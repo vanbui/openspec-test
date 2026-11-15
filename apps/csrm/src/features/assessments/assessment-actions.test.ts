@@ -79,6 +79,24 @@ describe('assessment Server Action boundary', () => {
     expect(searchActiveUsers).toHaveBeenCalledWith('Alex');
   });
 
+  /* Phase 17 (D-52, D-55): the people search needs two letters, so a shorter term never reaches the service. */
+  it('refuses a one-letter owner search without a service call', async () => {
+    await expect(actions.searchActiveUsersAction({ search: 'a' })).resolves.toMatchObject({ ok: false });
+    await expect(actions.searchActiveUsersAction({ search: '  a  ' })).resolves.toMatchObject({ ok: false });
+    expect(searchActiveUsers).not.toHaveBeenCalled();
+
+    searchActiveUsers.mockResolvedValueOnce(success([]));
+    await expect(actions.searchActiveUsersAction({ search: 'al' })).resolves.toEqual({ ok: true, data: [] });
+    expect(searchActiveUsers).toHaveBeenCalledWith('al');
+  });
+
+  it('keeps the Control search on one letter, because it is not a person search', async () => {
+    listAdministrationControls.mockResolvedValueOnce(success({ data: [], meta: { pagination: { page: 1, pageSize: 10, pageCount: 0, total: 0 } } }));
+    await actions.searchControlsAction({ search: 'A' });
+    expect(listAdministrationControls).toHaveBeenCalledTimes(1);
+    expect(listAdministrationControls).toHaveBeenCalledWith(expect.objectContaining({ q: 'A' }));
+  });
+
   it.each([403, 503])('maps owner-search %s failures to safe non-disclosing errors', async (status) => {
     searchActiveUsers.mockResolvedValueOnce(failure(status));
 
@@ -298,33 +316,53 @@ describe('assessment Server Action boundary', () => {
   /*
    * CR-02 with WR-103: removing a planned control an AI suggestion added proposes that suggestion again, recorded in the
    * run's history, so a history that can't take the record refuses the removal with its own reason, which a reload
-   * can't fix. Any other conflict keeps the generic sentence.
+   * can't fix. Phase 17.1 (carried W-1): a content refusal with a reason reads that reason's sentence; only a conflict
+   * that names no reason keeps the generic one.
    */
   it('reads a mitigation control removal refused by the AI review history as that refusal', async () => {
     deleteControlImplementation.mockResolvedValueOnce({ data: null, error: { message: 'raw internal detail', status: 409, reason: 'AI_RUN_RECORD_UNAVAILABLE' } });
     deleteControlImplementation.mockResolvedValueOnce({ data: null, error: { message: 'raw internal detail', status: 409, reason: 'ASSESSMENT_NOT_MUTABLE' } });
+    deleteControlImplementation.mockResolvedValueOnce({ data: null, error: { message: 'raw internal detail', status: 409 } });
     const input = { assessmentId: 'assessment-1', implementationId: 'implementation-1' };
 
     await expect(actions.deleteControlImplementationAction(input)).resolves.toEqual({
       ok: false,
       formError: 'The review history of this assessment’s AI proposals can’t record more changes, so your changes weren’t saved. Contact your administrator.',
     });
+    await expect(actions.deleteControlImplementationAction(input)).resolves.toEqual({
+      ok: false,
+      formError: 'This assessment can no longer be changed, so your change wasn’t saved. Refresh the page to see its current state.',
+    });
     await expect(actions.deleteControlImplementationAction(input)).resolves.toEqual({ ok: false, formError: 'This assessment changed. Reload and try again.' });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
+  /* Phase 17.1 (carried W-1): the assessment save and the Risk save read each content-path reason's own sentence. */
+  it('reads the closed reason of a refused assessment or Risk save as its own sentence', async () => {
+    updateAssessment.mockResolvedValueOnce({ data: null, error: { message: 'raw internal detail', status: 409, reason: 'ASSESSMENT_RECORD_UNAVAILABLE' } });
+    updateRisk.mockResolvedValueOnce({ data: null, error: { message: 'raw internal detail', status: 409, reason: 'OWNER_IS_ASSIGNED_ANALYST' } });
+    await expect(actions.saveAssessmentAction({ assessmentId: 'assessment-1', values: { summary: 'Keep this summary' } }))
+      .resolves.toEqual({ ok: false, values: { summary: 'Keep this summary' }, formError: 'This assessment’s record can’t take changes, so your change wasn’t saved. An administrator needs to repair it.' });
+    await expect(actions.updateRiskAction({ assessmentId: 'assessment-1', riskId: 'risk-1', values: { riskStatement: 'Keep this statement' } }))
+      .resolves.toEqual({ ok: false, values: { riskStatement: 'Keep this statement' }, formError: 'That person is the Security Analyst assigned to this request, so they can’t own its risks. Choose someone else.' });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   it('returns a retryable release failure and invalidates analyst and Requestor paths only on success', async () => {
+    const tokens = { roundNumber: 1, lastDecisionId: 'decision-1' };
     releaseAssessment
       .mockResolvedValueOnce(failure(409))
       .mockResolvedValueOnce(success({ documentId: 'assessment/1', assessmentStatus: 'approved' }));
 
-    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment/1' })).resolves.toEqual({
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment/1', ...tokens })).resolves.toEqual({
       ok: false,
       formError: 'This assessment changed or is not ready for release. Reload and try again.',
     });
     expect(revalidatePath).not.toHaveBeenCalled();
 
-    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment/1' })).resolves.toMatchObject({ ok: true });
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment/1', ...tokens })).resolves.toMatchObject({ ok: true });
+    // Phase 17.1 (D-41, D-42): the round and the newest decision the analyst saw reach the service as sent.
+    expect(releaseAssessment).toHaveBeenLastCalledWith('assessment/1', tokens);
     expect(revalidatePath.mock.calls).toEqual([
       ['/app'],
       ['/app/assessments'],
@@ -333,6 +371,33 @@ describe('assessment Server Action boundary', () => {
       ['/app/review/assessments'],
       ['/app/review/assessments/assessment%2F1'],
     ]);
+  });
+
+  /*
+   * Phase 17.1 (17.1-10; carried W-1's release share; record 3's table; the pilot's ruling (g)): a release and close
+   * refusal reads its served reason's sentence; the readiness and token refusals, whose sentences 17.1-14 adds, and a
+   * conflict naming no reason read the release's own sentence.
+   */
+  it('reads each release and close refusal reason as its own sentence', async () => {
+    const tokens = { roundNumber: 1, lastDecisionId: 'decision-1' };
+    const cases: Array<[string | undefined, string]> = [
+      ['RELEASE_NOT_CONFIRMED', 'We couldn’t confirm the release and close. Refresh the page to see where the request stands.'],
+      ['ASSESSMENT_CHANGED', 'This assessment changed. Reload and try again.'],
+      ['ASSESSMENT_RECORD_UNAVAILABLE', 'This assessment’s record can’t take changes, so your change wasn’t saved. An administrator needs to repair it.'],
+      ['ASSESSMENT_NOT_MUTABLE', 'This assessment can no longer be changed in its current state.'],
+      ['RELEASE_NOT_READY', 'This assessment changed or is not ready for release. Reload and try again.'],
+      ['ACCEPTANCE_ROUND_CHANGED', 'This assessment changed or is not ready for release. Reload and try again.'],
+      ['DECISION_CHANGED', 'This assessment changed or is not ready for release. Reload and try again.'],
+      [undefined, 'This assessment changed or is not ready for release. Reload and try again.'],
+    ];
+    for (const [reason, formError] of cases) {
+      releaseAssessment.mockResolvedValueOnce({ data: null, error: { message: 'raw internal detail', status: 409, ...(reason ? { reason } : {}) } });
+      await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', ...tokens }), String(reason)).resolves.toEqual({ ok: false, formError });
+    }
+    // A body without the round or the decision never reaches Strapi.
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1' })).resolves.toMatchObject({ ok: false });
+    expect(releaseAssessment).toHaveBeenCalledTimes(cases.length);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 

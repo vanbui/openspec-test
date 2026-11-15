@@ -358,7 +358,7 @@ test('Requestor completes an authorised assessment request journey @journey', as
    */
   await page.goto('/app');
   const needsYou = page.getByRole('region', { name: 'Needs your action', exact: true });
-  const withAnalyst = page.getByRole('region', { name: 'With the Security Analyst', exact: true });
+  const withAnalyst = page.getByRole('region', { name: 'With others', exact: true });
   for (const width of [375, 1440]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
     await expect(needsYou).toBeVisible();
@@ -367,7 +367,7 @@ test('Requestor completes an authorised assessment request journey @journey', as
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   await page.setViewportSize(primary);
-  await withAnalyst.getByRole('link', { name: /^View all [\d,]+ in My requests$/ }).click();
+  await withAnalyst.getByRole('link', { name: /^View [\d,]+ with the Security Analyst$/ }).click();
   await expect(page).toHaveURL(/\/app\/requests\?holder=analyst/);
   await expect(page.getByRole('combobox', { name: 'Show', exact: true })).toHaveValue('analyst');
 

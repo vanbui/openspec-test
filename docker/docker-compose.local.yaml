@@ -1,0 +1,168 @@
+# The local showcase: every component, from production builds, behind one https edge.
+# Laid over docker-compose.yaml by docker/showcase/showcase.mjs, which supplies the
+# project name and the generated docker/.env.showcase. See docker/README.md.
+
+x-stack-label: &stack-label
+  io.idambox.stack: ${IDAMBOX_STACK:-}
+
+services:
+  # Terminates https for the browser and, under the same names, for the servers.
+  edge:
+    image: caddy:2.10.2-alpine
+    container_name: idambox-edge
+    labels: *stack-label
+    ports:
+      - "127.0.0.1:443:443"
+    environment:
+      IDAMBOX_DOMAIN: ${IDAMBOX_DOMAIN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /data/caddy/pki/authorities/local/root.crt"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - ./showcase/Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+    networks:
+      default:
+        aliases:
+          - csrm.${IDAMBOX_DOMAIN:-}
+          - lms.${IDAMBOX_DOMAIN:-}
+          - auth.${IDAMBOX_DOMAIN:-}
+          - api.${IDAMBOX_DOMAIN:-}
+          - midpoint.${IDAMBOX_DOMAIN:-}
+          - mail.${IDAMBOX_DOMAIN:-}
+
+  # One-shot: hands the servers the edge's root certificate, and never its key.
+  edge_trust:
+    image: caddy:2.10.2-alpine
+    container_name: idambox-edge-trust
+    labels: *stack-label
+    command: ["sh", "-c", "cp /data/caddy/pki/authorities/local/root.crt /trust/root.crt && chmod 0644 /trust/root.crt"]
+    depends_on:
+      edge:
+        condition: service_healthy
+    volumes:
+      - edge_data:/data:ro
+      - edge_trust:/trust
+
+  keycloak:
+    labels: *stack-label
+    command: !override
+      - start
+      - --import-realm
+      - --http-enabled=true
+      - --proxy-headers=xforwarded
+      - --hostname=https://auth.${IDAMBOX_DOMAIN:-}
+      - --hostname-backchannel-dynamic=true
+      - --health-enabled=true
+    ports: !reset []
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 36
+    volumes:
+      - ./showcase/.generated/realm:/opt/keycloak/data/import:ro
+
+  clamav:
+    labels: *stack-label
+    ports: !reset []
+    # The scan limits apps/backend/README.md asks for (05-CONTEXT.md, D-09).
+    volumes:
+      - ./showcase/clamd.conf:/etc/clamav/clamd.conf:ro
+
+  midpoint_data:
+    labels: *stack-label
+
+  midpoint_init:
+    labels: *stack-label
+    environment:
+      IDAMBOX_SCIM_URL: http://idambox-backend:1337/scim/v2
+
+  midpoint_server:
+    labels: *stack-label
+    ports: !reset []
+    extra_hosts: !reset []
+    environment:
+      IDAMBOX_SCIM_URL: http://idambox-backend:1337/scim/v2
+
+  mailpit:
+    labels: *stack-label
+    ports: !reset []
+
+  backend_data:
+    labels: *stack-label
+
+  idambox-backend:
+    labels: *stack-label
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      edge_trust:
+        condition: service_completed_successfully
+    ports: !reset []
+    environment:
+      IDAMBOX_STACK: ${IDAMBOX_STACK:-}
+      # Koa sees only the edge, which says the request was https (05-CONTEXT.md, D-06).
+      IDAMBOX_TRUST_PROXY: "true"
+      NODE_EXTRA_CA_CERTS: /trust/root.crt
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_REALM: idambox
+      KEYCLOAK_ADMIN_CLIENT_ID: idambox-strapi-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      KEYCLOAK_ISSUER: https://auth.${IDAMBOX_DOMAIN:-}/realms/idambox
+      # One accepted client per application; each token is bound to its client's application (ADR 0004).
+      KEYCLOAK_TOKEN_CLIENT_IDS: idambox-csrm,idambox-lms
+      KEYCLOAK_TOKEN_CLIENT_APPLICATIONS: '{"idambox-csrm":"csrm","idambox-lms":"lms"}'
+      IDAMBOX_PRIVATE_STORAGE: local
+      CSRM_ATTACHMENT_SCANNER: clamav
+      CSRM_CLAMAV_HOST: clamav
+      CSRM_CLAMAV_PORT: "3310"
+      CSRM_AI_DATA_CLASSIFICATION_CEILING: ${CSRM_AI_DATA_CLASSIFICATION_CEILING:-}
+      CSRM_AI_PROVIDER: ${CSRM_AI_PROVIDER:-deterministic}
+      CSRM_AI_PROVIDER_LABEL: ${CSRM_AI_PROVIDER_LABEL:-openai-compatible}
+      CSRM_AI_ASSESSMENT_BASE_URL: ${CSRM_AI_ASSESSMENT_BASE_URL:-}
+      CSRM_AI_ASSESSMENT_API_KEY: ${CSRM_AI_ASSESSMENT_API_KEY:-}
+      CSRM_AI_ASSESSMENT_MODEL: ${CSRM_AI_ASSESSMENT_MODEL:-}
+      CSRM_AI_QUESTIONNAIRE_BASE_URL: ${CSRM_AI_QUESTIONNAIRE_BASE_URL:-}
+      CSRM_AI_QUESTIONNAIRE_API_KEY: ${CSRM_AI_QUESTIONNAIRE_API_KEY:-}
+      CSRM_AI_QUESTIONNAIRE_MODEL: ${CSRM_AI_QUESTIONNAIRE_MODEL:-}
+    volumes:
+      - backend_attachments:/app/.tmp/attachments
+      - edge_trust:/trust:ro
+
+  idambox-csrm:
+    labels: *stack-label
+    ports: !reset []
+    environment:
+      NODE_EXTRA_CA_CERTS: /trust/root.crt
+      AUTH_URL: https://csrm.${IDAMBOX_DOMAIN:-}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_KEYCLOAK_ID: idambox-csrm
+      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-}
+      AUTH_KEYCLOAK_ISSUER: https://auth.${IDAMBOX_DOMAIN:-}/realms/idambox
+    volumes:
+      - edge_trust:/trust:ro
+
+  idambox-lms:
+    labels: *stack-label
+    ports: !reset []
+    environment:
+      NODE_EXTRA_CA_CERTS: /trust/root.crt
+      LMS_AUTH_URL: https://lms.${IDAMBOX_DOMAIN:-}
+      # Auth.js reads only this name for the public origin; without it the callback's redirect_uri is the
+      # address the server listens on. LMS refuses a value that differs from LMS_AUTH_URL.
+      AUTH_URL: https://lms.${IDAMBOX_DOMAIN:-}
+      LMS_AUTH_SECRET: ${LMS_AUTH_SECRET:-}
+      LMS_AUTH_KEYCLOAK_ID: idambox-lms
+      LMS_AUTH_KEYCLOAK_SECRET: ${LMS_AUTH_KEYCLOAK_SECRET:-}
+      LMS_AUTH_KEYCLOAK_ISSUER: https://auth.${IDAMBOX_DOMAIN:-}/realms/idambox
+    volumes:
+      - edge_trust:/trust:ro
+
+volumes:
+  edge_data:
+  edge_trust:
+  backend_attachments:

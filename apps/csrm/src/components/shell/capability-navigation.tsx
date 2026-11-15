@@ -289,6 +289,8 @@ export function MobileNavigation({ granted, counts, footer }: MobileNavigationPr
         {/*
           * The visible label is the accessible name (WCAG 2.5.3 Label in Name), so the trigger
           * carries no aria-label. Radix's trigger supplies aria-haspopup and aria-controls.
+          * Below 768px the trigger is an icon-only circle at the touch-target size and its label
+          * is visually hidden, still its name (X-33, UI-D4), so the phone header fits four controls.
           */}
         <Dialog.Trigger asChild>
           <Button
@@ -299,7 +301,7 @@ export function MobileNavigation({ granted, counts, footer }: MobileNavigationPr
             ref={triggerRef}
           >
             <Menu aria-hidden="true" />
-            Menu
+            <span className="max-md:sr-only">Menu</span>
           </Button>
         </Dialog.Trigger>
         <NavigationSheetContent aria-describedby={undefined} onOverlayPress={() => handleOpenChange(false)} title="Navigation">

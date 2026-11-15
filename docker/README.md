@@ -1,6 +1,6 @@
 # IdamBox Local Docker Services
 
-This directory holds the local-only identity platform for IdamBox development, compose project `idp`:
+This directory holds the local-only identity platform for IdamBox development, compose project `iam`:
 
 | Service | Image | Address | Purpose |
 | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ Stop the stack and keep its data:
 docker compose stop
 ```
 
-Start it again with `docker compose up -d`; this also re-runs `midpoint_init`, which is safe to repeat. After changing `midpoint/Dockerfile` or `midpoint/init.sh`, run `docker compose up -d --build`.
+Start it again with `docker compose up -d`; this also re-runs `midpoint_init`, which is safe to repeat. After changing `midpoint/Dockerfile` or `midpoint/init.sh`, run `docker compose up -d --build`. `midpoint/render.sh` is mounted from the checkout, beside the objects it renders, so it needs no rebuild.
 
 ## Reset
 
@@ -65,9 +65,228 @@ To reset only midPoint, remove its containers and volumes and start again:
 
 ```bash
 docker compose rm -sf midpoint_server midpoint_init midpoint_data
-docker volume rm idp_midpoint_data idp_midpoint_home
+docker volume rm iam_midpoint_data iam_midpoint_home
 docker compose up -d
 ```
+
+### Moving an existing `idp` stack to `iam`
+
+The compose project was renamed from `idp` to `iam`, so Compose now uses `iam_keycloak_data`, `iam_midpoint_data`, `iam_midpoint_home` and network `iam_default`. `clamav-db` is explicitly named and is reused as is. Images are unchanged, so no rebuild is needed. A fresh checkout with no old volumes skips this subsection (check with `docker volume ls --filter name=idp_`).
+
+Do this once, from this `docker/` directory, before the first `docker compose up` under the new name. If the `iam` stack was already started, first run `docker compose down` and `docker volume rm iam_keycloak_data iam_midpoint_data iam_midpoint_home` (not `down -v`, which also deletes `clamav-db`).
+
+```bash
+docker compose -p idp --profile scim-spike --profile iam-pg-gate down
+docker compose up --no-start
+for v in keycloak_data midpoint_data midpoint_home; do
+  MSYS_NO_PATHCONV=1 docker run --rm -v "idp_$v:/from:ro" -v "iam_$v:/to" --entrypoint cp postgres:16-alpine -a /from/. /to/
+done
+docker compose up -d
+```
+
+The first command removes the old containers, which hold the fixed container names, and the `idp_default` network, and keeps every volume. `docker compose up --no-start` creates the Compose-labelled `iam_*` volumes and containers without starting anything. The source is mounted read-only, so the old volumes are not modified; `cp -a` preserves ownership; `postgres:16-alpine` is the stack's own image; `MSYS_NO_PATHCONV=1` stops Git Bash rewriting the container paths and is harmless elsewhere.
+
+```powershell
+docker compose -p idp --profile scim-spike --profile iam-pg-gate down
+docker compose up --no-start
+foreach ($v in 'keycloak_data', 'midpoint_data', 'midpoint_home') {
+  docker run --rm -v "idp_${v}:/from:ro" -v "iam_${v}:/to" --entrypoint cp postgres:16-alpine -a /from/. /to/
+}
+docker compose up -d
+```
+
+Once Keycloak (realm, users) and midPoint (users, resources) look right, remove the old data:
+
+```bash
+docker volume rm idp_keycloak_data idp_midpoint_data idp_midpoint_home
+```
+
+Until then the old volumes stay intact as a fallback.
+
+## Application images
+
+`docker-compose.yaml` is also the base file for the production images of the deployables. They sit behind the `apps` profile, so `docker compose up -d` stays infrastructure-only for apps run on the host, and `pnpm dev` is untouched.
+
+| Service | Image | Dockerfile | Address |
+| --- | --- | --- | --- |
+| `idambox-backend` | `idambox-backend:local` | `idambox-backend/Dockerfile` | `http://127.0.0.1:1337` |
+| `idambox-csrm` | `idambox-csrm:local` | `idambox-csrm/Dockerfile` | `http://127.0.0.1:3000` |
+| `idambox-lms` | `idambox-lms:local` | `idambox-lms/Dockerfile` | `http://127.0.0.1:3001` |
+| `backend_data` | `postgres:16-alpine` | none | internal only |
+
+Stop any host-run app on those ports first. A `docker/.env` created before this section needs the values under "The production application images" in `.env.example`, each a fresh random value such as `openssl rand -hex 16`. A missing one stops the container, not the infrastructure.
+
+Naming the service starts it and what it depends on, not the rest of the infrastructure. Leave the name off to start everything:
+
+```bash
+docker compose --profile apps up -d --build idambox-csrm
+```
+
+Add `--profile apps` to a reset too, or `backend_data` keeps its volume and the old password:
+
+```bash
+docker compose --profile apps down -v
+```
+
+Each Dockerfile builds from the repository root, so run these from there. `amd64` is the only supported architecture:
+
+```bash
+docker build -f docker/idambox-backend/Dockerfile -t idambox-backend:local .
+docker build -f docker/idambox-csrm/Dockerfile -t idambox-csrm:local .
+docker build -f docker/idambox-lms/Dockerfile -t idambox-lms:local .
+```
+
+Set `IDAMBOX_SEED_CORE=true` and `IDAMBOX_SEED_CSRM=true` in `.env` for sample records, `IDAMBOX_SEED_LMS=true` for the LMS capability catalogue, reference data and the example classes and learners, and `IDAMBOX_SEED_CSRM_UAT=true` and `IDAMBOX_SEED_LMS_UAT=true` for the UAT sample data; under this file's production images the backend loads UAT data only with `IDAMBOX_STACK` `local` or `demo`. The LMS image is built with the `edbright` theme: the theme is compiled in, and the BProton theme's fonts live in `apps/csrm`, outside the image's pruned workspace. Nobody can sign in with this file alone: the Keycloak flags stay off and the development identity bridge is refused.
+
+`node --test docker/tests/images.test.mjs` checks these guardrails without Docker.
+
+### Adding an application
+
+`idambox-lms` was added this way. For another `apps/<app>` with the package name `@idambox/<app>`, deployed as `idambox-<app>`:
+
+1. Add the same opt-in standalone setting to its `next.config.ts`, as in `apps/csrm/next.config.ts`.
+2. Copy `idambox-csrm/Dockerfile` to `idambox-<app>/Dockerfile`. Replace `@idambox/csrm` with the package name, `apps/csrm` with `apps/<app>`, `idambox-csrm` with `idambox-<app>`, `CSRM_NEXT_OUTPUT` with the application's setting, and port `3000` with its assigned port. An application with its own build directory copies from there, as `idambox-lms/Dockerfile` does.
+3. Copy the `idambox-csrm` service in `docker-compose.yaml` the same way, keeping `profiles: ["apps"]`, and set its own environment. In `idambox-backend`, set the application's `IDAMBOX_APP_<APP>_ENABLED` to `"true"`.
+4. Run `node --test docker/tests/images.test.mjs`, which finds the new service and image by itself, then `docker compose --profile apps up -d --build idambox-<app>`.
+
+To put it in the local showcase and the Demo environment as well:
+
+5. In `docker-compose.local.yaml`, add the service with its https `AUTH_URL`, secrets and the edge's root certificate, add `<app>.${IDAMBOX_DOMAIN:-}` to the edge's aliases, and add its Keycloak client to the backend's `KEYCLOAK_TOKEN_CLIENT_IDS` and `KEYCLOAK_TOKEN_CLIENT_APPLICATIONS`. In `docker-compose.demo.yaml`, give it the restart policy and its ECR image.
+6. Add an `<app>.{$IDAMBOX_DOMAIN}` site to `showcase/Caddyfile` and `showcase/Caddyfile.demo`.
+7. Add its secrets and its sign-in flag to `showcase/showcase.env.example`, and in `showcase/lib.mjs` add the flag to `SIGN_IN_FLAGS` and its Keycloak client to `WEB_CLIENTS`, so the rendered realm carries the client with the stack's redirect URIs.
+8. For the Demo environment, add the repository to `infra/demo/ecr.tf` and `REPOSITORIES` in `infra/demo/lib.mjs`, and the hostname to `HOSTNAMES` there and to `infra/demo/outputs.tf`. `infra/demo/README.md`, "Adding LMS to a running Demo environment", has the operator's steps.
+
+## Local showcase
+
+The whole product on one machine: production builds, real Keycloak sign-in with Strapi verifying the token, and midPoint provisioning over SCIM. The development identity bridge is off. It runs as Compose project `idambox-showcase`, from `docker-compose.yaml` with `docker-compose.local.yaml` over it, so it never touches the `iam` project's data. `pnpm dev` is not affected.
+
+Run these from the repository root, after `docker compose down` in `docker/` if the development infrastructure has run here: the two share container names, and `down` keeps its data. `bootstrap` runs `midpoint/reload.sh`, so `bash` must be on your `PATH`, as Git's or your system's. Give Docker at least 8 GB of memory and several GB of disk ("Memory" below).
+
+```bash
+node docker/showcase/showcase.mjs secrets
+```
+
+```bash
+node docker/showcase/showcase.mjs bootstrap
+```
+
+```bash
+node docker/showcase/showcase.mjs verify
+```
+
+| Command | What it does |
+| --- | --- |
+| `secrets` | Writes the git-ignored `docker/.env.showcase` from `showcase/showcase.env.example`, with fresh secrets and sign-in on. An existing file keeps every value it has and gains only the settings the example has added since, such as LMS's. `--force` replaces the whole file, and a forced file needs a `reset`. |
+| `up` | Renders the realm and starts every component. |
+| `bootstrap` | Does what `up` does, then registers the Identity Source, links the Demo personas, loads the CSRM Risk Types, issues midPoint's SCIM token, applies midPoint's objects and loads the HR reference data. It is safe to repeat: a working SCIM token is kept, and existing people are left alone. |
+| `verify` | Signs each Demo persona in to CSRM through a browser (from `apps/csrm`) and checks they see their part, then checks the same Keycloak session opens LMS. |
+| `scenarios` | Runs the Showcase scenarios against this stack ("Showcase scenarios" below). |
+| `reset` | Demo reset: deletes the Keycloak, midPoint and backend data and the attachments, then runs `bootstrap`. It takes about five minutes. |
+| `status` | Shows the services and their memory. |
+| `trust` | Exports the edge's root certificate. |
+| `down` | Stops the stack and keeps its data. |
+
+`pnpm showcase <command>` does the same. Each command refuses settings that do not make sense, and none prints a secret.
+
+| Address | What |
+| --- | --- |
+| `https://csrm.idambox.localhost` | CSRM |
+| `https://lms.idambox.localhost` | LMS |
+| `https://auth.idambox.localhost` | Keycloak |
+| `https://api.idambox.localhost` | Strapi |
+| `https://midpoint.idambox.localhost` | midPoint |
+| `https://mail.idambox.localhost` | Mailpit |
+
+Browsers resolve `*.localhost` to this machine without a hosts-file change. Only the edge is published, on `127.0.0.1:443`. Strapi runs with `IDAMBOX_TRUST_PROXY=true` behind it, so Koa trusts the edge's `X-Forwarded-Proto` and the `/admin` sign-in cookie is marked secure.
+
+The Demo environment is the same stack with `docker-compose.demo.yaml` laid over this one: Let's Encrypt certificates and a console gate at the edge (`showcase/Caddyfile.demo`), images from ECR, attachments in S3 and a real AI provider. The same `showcase.mjs` runs it on its instance; see `infra/demo/README.md`.
+
+### A showcase from before LMS
+
+A stack created before `idambox-lms` joined lacks LMS's settings, and its Keycloak has no `idambox-lms` client, because Keycloak imports the realm only into an empty database. Add the settings, then reset:
+
+```bash
+node docker/showcase/showcase.mjs secrets
+```
+
+```bash
+node docker/showcase/showcase.mjs reset
+```
+
+### Signing in
+
+The Demo personas are in `showcase/personas.json`: Jane Doe and Sam Reyes are Requestors, and Bob Doe is a Security Analyst. In LMS each of them is a Student, the birthright Role there, and none is enrolled in a class. One Keycloak session signs a person in to both applications. Their username is the part of their email before the `@`. They share the password `DEMO_PERSONA_PASSWORD` in `docker/.env.showcase`. Each has a fixed Keycloak id: Jane and Bob keep the local realm's ids, and a demo-only persona such as Sam takes one from `…5e21` up, clear of CSRM's fixture people (from `…5e01`) and LMS's (from `…5e11`), so one id never names two people (`apps/backend/tests/fixed-keycloak-ids.unit.test.ts` checks it).
+
+The stack also loads the UAT sample data `pnpm dev` loads with `apps/backend/.env.example`: `IDAMBOX_SEED_CSRM_UAT` adds the CSRM workflow fixtures (Jane's and Bob's requests, questionnaires, assessments, analyst insights and risk register records, and Riley Chen, Maya Requestor and Sam Analyst), `IDAMBOX_SEED_LMS` the LMS example classes and people, and `IDAMBOX_SEED_LMS_UAT` the LMS UAT scenario in Class A. The backend loads UAT data under `NODE_ENV=production` only with `IDAMBOX_STACK` `local` or `demo`, and logs each seed as `idambox.seed: <seed>: loading …` or `… skipped (<reason>)` at start. The seeded sample people in `samplePeople` of `showcase/personas.json` (Riley Chen and `lms.student.one`, `lms.student.two`, `lms.tutor` and `lms.tutor.analyst`) sign in with `DEMO_PERSONA_PASSWORD` too, under the local realm's ids; `lms.tutor` marks the Class A essay. Each is in the rendered realm only while its seed is on. Maya Requestor and Sam Analyst have no Keycloak password, as under `pnpm dev`, where the development identity names them. A stack from before these settings gains them with `secrets`, and its Keycloak gains the sample people only with `reset`, because Keycloak imports the realm only into an empty database.
+
+### Why https, and trusting the certificate
+
+Production builds refuse a non-https `AUTH_URL` or Keycloak issuer, so the local stack serves https like the demo does, with a certificate from Caddy's internal CA. The servers trust that CA through a copy of its root certificate, and the name `auth.idambox.localhost` reaches the edge from inside the Compose network too, so the browser and the servers share one issuer.
+
+Your browser warns until you trust the root, once per machine. Export it with `trust`, then:
+
+```powershell
+certutil -user -addstore Root docker\showcase\.generated\idambox-showcase-root.crt
+```
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain docker/showcase/.generated/idambox-showcase-root.crt
+```
+
+On Linux, import it in the browser's certificate settings. A Demo reset keeps the root, so it stays trusted. `docker compose down -v` on this project would replace it.
+
+### Showcase scenarios
+
+The five Showcase scenarios run in a real browser against the running stack, with real sign-in and real authorisation. They live in `apps/csrm/e2e/showcase/` and run under `apps/csrm/playwright.showcase.config.ts`, never in the ordinary end-to-end suite.
+
+```bash
+node docker/showcase/showcase.mjs scenarios
+```
+
+```bash
+node docker/showcase/showcase.mjs scenarios --headed --grep Joiner
+```
+
+Every argument goes to Playwright, so `--headed` makes the run a live walkthrough and `--grep` picks scenarios. A headed run waits 250 ms between actions; set `SHOWCASE_SLOW_MO` to change that. The runner hands Playwright the persona password from `docker/.env.showcase` and never prints it. A trace records what was typed, passwords included, so none is kept unless `SHOWCASE_TRACE=1` is set. The target is the stack in that file: `SHOWCASE_TARGET` is `local` or `demo`, each a set of URLs under its domain.
+
+| File | Scenario | What it shows |
+| --- | --- | --- |
+| `01-joiner-mover-leaver.spec.ts` | Joiner | HR adds a person, midPoint provisions the IdamBox User, Keycloak's set-password email arrives in Mailpit, and the person sets a password and signs in as a Requestor. |
+| | Mover | HR moves them to another department, the IdamBox User follows, and their session carries on. |
+| | Leaver | HR marks them terminated, the IdamBox User is deactivated, their open session is refused and Keycloak refuses a new sign-in. |
+| `02-assessment.spec.ts` | Assessment | Bob registers an asset classified Internal, Jane requests an assessment, Bob picks it up and releases the AI-generated questionnaire, Jane answers it, the AI drafts the assessment, release waits until Bob confirms every AI proposal, and Bob releases it for Jane to read. |
+| `03-access-refused.spec.ts` | Access refused | Jane types the URL of Sam's draft request, the analyst queue and the admin area, and each is refused by the server. |
+
+Each run creates its own data, so no reset is needed between runs: the Joiner is a new fictitious person in the HR snapshot, and the requests and asset carry the run's id in their names. A Demo reset clears them all.
+
+What a browser cannot do, the scenarios ask of the stack's operator (`apps/csrm/e2e/showcase/lib/operator.ts`): publish the HR snapshot through `midpoint/hr-publish.sh`, run midPoint's HR live sync at once rather than within five minutes, and read the IdamBox User over SCIM from inside the `midpoint` container. Locally that is `docker exec`. Against the Demo environment the same actions run on its instance over SSM Run Command, in the `midpoint` container there, after checking its `io.idambox.stack` label is `demo`; run them with `node infra/demo/demo.mjs scenarios`, which also hands the browser the console gate's password for Mailpit (`infra/demo/README.md`).
+
+Two things the scenarios report rather than simulate. The Assessment needs an asset at or below the AI's `Internal` classification ceiling, because CSRM refuses to send the seeded Restricted one to the AI, so Bob registers one in each run. A risk owner decision is not part of the merged CSRM workflow: Bob names each risk owner and treatment, and the run's report notes the decision as not covered.
+
+### Demo reset and its guard
+
+`reset` runs only when all of these hold: the project is `idambox-showcase`, `IDAMBOX_STACK` is `local` or `demo` with that stack's domain, `DOCKER_HOST` is unset, the Docker context is this machine's, and there is at least one container, and every container's `io.idambox.stack` label agrees. After `down`, run `up` before `reset`. On the Demo environment, reset also deletes the attachments under `csrm/attachments/` in its S3 bucket; their noncurrent versions expire 30 days later. The ClamAV signatures and the edge's root survive a reset.
+
+### AI
+
+The local stack uses the deterministic provider, with the classification ceiling at `Internal`. To try a real provider, set the `CSRM_AI_*` values from `apps/backend/.env.example` in `docker/.env.showcase`, then run `up` again.
+
+### Memory
+
+Measured on 2026-11-02 with `docker stats`, on a freshly reset stack with the HR reference data loaded, before `idambox-lms` joined the stack. On 2026-11-11 `idambox-lms` used 0.09 GiB with the three personas signed in, so the totals below hold to within that. The total stayed between 3.8 and 3.9 GiB while the three personas signed in.
+
+| Service | Memory |
+| --- | --- |
+| `midpoint` | 1.40 GiB |
+| `clamav` | 0.93 GiB |
+| `keycloak` | 0.76 GiB |
+| `idambox-backend` | 0.31 GiB |
+| `idambox-csrm` | 0.13 GiB |
+| `backend_data` and `midpoint_data` | 0.18 GiB |
+| `edge` and `mailpit` | 0.04 GiB |
+| **Total** | **3.8 GiB** |
+
+This was a quiet stack, so leave room above it. midPoint's heap can grow to its 2 GiB limit (`MP_MEM_MAX`), and the JVM adds to that, so allow about 5 GiB for the containers. Give Docker at least 8 GB.
 
 ## midPoint
 
@@ -80,7 +299,7 @@ midPoint 4.8.14 LTS runs with its native PostgreSQL 16 repository. `midpoint_ini
 5. seeds the reference HR CSV once into midPoint’s home at `var/hr/hr.csv`, only if absent; later changes are published with `midpoint/hr-publish.sh`;
 6. installs the IdamBox schema extension into `var/schema`.
 
-midPoint reaches Strapi on the host at `http://host.docker.internal:1337`.
+midPoint reaches Strapi on the host at `http://host.docker.internal:1337`. The local showcase sets `IDAMBOX_SCIM_URL` to reach it across the Compose network instead.
 
 ### Configuration as code and reload
 
@@ -170,9 +389,9 @@ docker compose up -d clamav
 docker compose logs -f clamav
 ```
 
-Initial startup downloads signatures before the scanner is ready. To re-import only the Keycloak realm while keeping signatures, remove only the Keycloak volume instead of running `down -v`.
+Initial startup downloads signatures before the scanner is ready. The development stack keeps the image's own `clamd.conf`; the local showcase and the Demo environment mount `showcase/clamd.conf`, which sets the limits `apps/backend/README.md` asks for (`StreamMaxLength` and `MaxFileSize` 30M, `MaxScanSize` 256M, `AlertExceedsMax yes`). To re-import only the Keycloak realm while keeping signatures, remove only the Keycloak volume instead of running `down -v`.
 
-The Compose project remains named `idp` so the existing `idp_keycloak_data` volume is reused after the directory rename. The ClamAV volume is explicitly named `clamav-db`, matching the standalone Docker command.
+The Compose project is `iam`, so the Keycloak and midPoint volumes are project-prefixed (`iam_*`). The ClamAV volume is explicitly named `clamav-db`, matching the standalone Docker command. To carry data over from an older stack, see [Moving an existing stack](#moving-an-existing-idp-stack-to-iam).
 
 ## Disposable backend PostgreSQL gate
 
@@ -222,6 +441,9 @@ pnpm --dir apps/backend exec node .tmp/tests-dist/tests/helpers/iam-postgres-gat
 | Bob Doe username               | `bob.doe`                           |
 | Bob Doe email                  | `bob.doe@idambox.com`               |
 | Bob Doe password               | `bob`                               |
+| Riley Chen username            | `riley.chen`                        |
+| Riley Chen email               | `riley.chen@idambox.com`            |
+| Riley Chen password            | `riley`                             |
 | CSRM OIDC client ID            | `idambox-csrm`                      |
 | CSRM OIDC client secret        | `idambox-csrm-local-secret`         |
 | Strapi admin API client ID     | `idambox-strapi-admin`              |
@@ -234,8 +456,8 @@ The import file is `keycloak/import/idambox-realm.json`. Docker Compose mounts i
 | Setting                 | Value                                              |
 | ----------------------- | -------------------------------------------------- |
 | Realm                   | `idambox`                                          |
-| Users                   | `jane.doe`, `bob.doe`                              |
-| Emails                  | `jane.doe@idambox.com`, `bob.doe@idambox.com`      |
+| Users                   | `jane.doe`, `bob.doe`, `riley.chen`                |
+| Emails                  | `jane.doe@idambox.com`, `bob.doe@idambox.com`, `riley.chen@idambox.com` |
 | Required user actions   | None                                               |
 | Client                  | `idambox-csrm`                                     |
 | Client type             | Confidential OpenID Connect client                 |
@@ -245,7 +467,13 @@ The import file is `keycloak/import/idambox-realm.json`. Docker Compose mounts i
 | Strapi admin API client | `idambox-strapi-admin`                             |
 | `idambox-csrm` scopes   | default scopes include `basic`, so the access token carries `sub` |
 | `idambox-csrm` audience | an audience mapper adds `idambox-csrm` to the access token's `aud` |
-| Fixed user ids          | `jane.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e01`, `bob.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02` |
+| LMS client              | `idambox-lms`, confidential OpenID Connect, standard flow with S256 PKCE |
+| LMS callback URL        | `http://localhost:3001/api/auth/callback/keycloak` |
+| LMS post-logout/home URL | `http://localhost:3001` |
+| LMS web origin          | `http://localhost:3001` |
+| `idambox-lms` scopes     | default scopes include `basic`, so the access token carries `sub` |
+| `idambox-lms` audience   | its own audience mapper adds `idambox-lms` to the access token's `aud` |
+| Fixed user ids          | `jane.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e01`, `bob.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02`, `riley.chen` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e03` |
 
 The scope, audience and fixed ids let Strapi verify the web's forwarded access token and map its `sub` to the seeded IdamBox User's `externalSubject` (`docs/adr/0004-strapi-verifies-keycloak-access-tokens.md`). The ids must stay in step with `apps/backend/src/keycloak/development-fixture-subjects.ts`.
 
@@ -292,6 +520,23 @@ AUTH_KEYCLOAK_ID=idambox-csrm
 AUTH_KEYCLOAK_SECRET=idambox-csrm-local-secret
 AUTH_KEYCLOAK_ISSUER=http://localhost:8080/realms/idambox
 ```
+
+The same realm includes `idambox-lms` beside `idambox-csrm`, with local-only secret `idambox-lms-local-secret`, following the existing `idambox-csrm-local-secret` convention. Neither committed value may be reused outside local development. Both clients use confidential standard flow, S256 PKCE, the `basic` default scope and their own audience mapper; implicit flow, direct access grants and service accounts are disabled.
+
+LMS uses **3001**: CSRM is assigned 3000 (`apps/csrm/README.md` and the realm), and repository port assignments leave 3001 free, the next port under migration decision D-28. Its callback is `http://localhost:3001/api/auth/callback/keycloak`; its web origin and post-logout/home URL are `http://localhost:3001`. When the LMS web is available, use this origin for `AUTH_URL`, `idambox-lms` for `AUTH_KEYCLOAK_ID`, its local-only secret for `AUTH_KEYCLOAK_SECRET`, and the same realm issuer. This realm preparation does not start the LMS web or enable its backend routes.
+
+For local backend verification of both clients, explicitly opt in in the ignored backend environment:
+
+```env
+IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true
+KEYCLOAK_ISSUER=http://localhost:8080/realms/idambox
+KEYCLOAK_TOKEN_CLIENT_IDS=idambox-csrm,idambox-lms
+KEYCLOAK_TOKEN_CLIENT_APPLICATIONS={"idambox-csrm":"csrm","idambox-lms":"lms"}
+```
+
+Committed environment examples keep verification off and the new settings commented out. A present list takes precedence, including an invalid empty list. Its entries must be trimmed, unique, nonempty ids of 1–255 characters from `[A-Za-z0-9._-]`; the JSON plain-object mapping must have exactly those keys and only `csrm`/`lms` string values (never `iam`). Several clients may map to one human application. A legacy `KEYCLOAK_TOKEN_CLIENT_ID` also present must belong to the list and produces a deprecation warning. With both new variables absent, the legacy id alone binds only to `csrm`; a mapping without a list fails. Invalid settings stop boot naming variables only; verification off reads none of these settings. Full validation and compatibility rules: [backend README](../apps/backend/README.md#keycloak-access-token-verification).
+
+For both applications, forward only the caller's user access token in `Authorization: Bearer <token>`. Human routes select the `idambox-keycloak` strategy; no static API token is required. Strapi verifies the token, requires exactly one active `externalSubject` match and binds the verified `azp` to its configured application; it refuses an existing binding on another application's route. Verification on ignores the development identity header, whose guarded bridge remains bound to CSRM. For development without Keycloak, leave verification and web OIDC off and enable the development bridge in both applications; the backend requires `NODE_ENV=development`, `CSRM_ENVIRONMENT=development` and `CSRM_DEV_IDENTITY=true`. The web retains its development runtime guards and test-runtime attestation, without a static token. See the backend and CSRM READMEs for setup. Use the Realm Import instructions above for existing persisted volumes; ordinary restarts do not update an imported realm. This is static realm preparation; it does not establish live sign-in verification.
 
 ## Broker Boundary
 
@@ -347,7 +592,7 @@ and [offline regression gate](../.planning/workstreams/iam/phases/05-sign-in-and
 Repository-root `node docker/midpoint/e2e/journey.mjs --check` is inert.
 `--probe-keycloak`, `--run` and `--verify-evidence` belong to the orchestrator's
 live checkpoints; they require the private contract and exclusive disposable
-`idp` ownership, including a fresh reset on every run. They must not target the
+`iam` ownership, including a fresh reset on every run. They must not target the
 developer stack described above.
 
 The local realm adds only Mailpit SMTP (`mailpit:1025`, fictitious sender);

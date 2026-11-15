@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { mapDecisionToRiskFields, nextReviewDateAtRelease } from "../src/csrm/acceptance/release-mapping";
+import { DEFAULT_RISK_APPETITE, type RiskAppetite } from "../src/csrm/risk-scale";
+
+/*
+ * Phase 17.1 (D-36, D-43, D-44; G-13; research "Review dates and the time zone", Pitfall 5): what release and close
+ * writes to each active risk from its valid decision, and the assessment's next review date. Literals only.
+ */
+
+const accept = {
+  choice: "Accept" as const,
+  rationale: "Exposure is small and monitored; treatment is not practicable this year.",
+  treatmentPlan: null,
+  treatmentOwnerId: null,
+  treatmentResolveDate: null,
+  reviewDate: "2027-11-08",
+};
+
+const treat = {
+  choice: "Treat" as const,
+  rationale: null,
+  treatmentPlan: "Enforce multi-factor authentication on the payroll console.",
+  treatmentOwnerId: "user-riley",
+  treatmentResolveDate: "2027-03-31",
+  reviewDate: "2027-11-08",
+};
+
+test("Accept on Moderate: the rationale as the plan, the treatment fields cleared, no exemption (D-43)", () => {
+  assert.deepEqual(mapDecisionToRiskFields({ decision: accept, rating: "Moderate" }), {
+    treatmentAction: "Accept",
+    treatmentPlan: "Exposure is small and monitored; treatment is not practicable this year.",
+    treatmentOwner: null,
+    treatmentResolveDate: null,
+    treatmentStatus: null,
+    isExempted: false,
+    exemptionReviewDate: null,
+  });
+});
+
+test("Treat on Low: plan, owner and resolve date from the decision, starting Not Started", () => {
+  assert.deepEqual(mapDecisionToRiskFields({ decision: treat, rating: "Low" }), {
+    treatmentAction: "Treat",
+    treatmentPlan: "Enforce multi-factor authentication on the payroll console.",
+    treatmentOwner: "user-riley",
+    treatmentResolveDate: "2027-03-31",
+    treatmentStatus: "Not Started",
+    isExempted: false,
+    exemptionReviewDate: null,
+  });
+});
+
+test("Critical, either choice, is a time-limited exception at the review date's UTC midnight (D-36, D-43; Pitfall 5)", () => {
+  assert.deepEqual(mapDecisionToRiskFields({ decision: { ...treat, reviewDate: "2027-01-31" }, rating: "Critical" }), {
+    treatmentAction: "Treat",
+    treatmentPlan: "Enforce multi-factor authentication on the payroll console.",
+    treatmentOwner: "user-riley",
+    treatmentResolveDate: "2027-03-31",
+    treatmentStatus: "Not Started",
+    isExempted: true,
+    exemptionReviewDate: "2027-01-31T00:00:00.000Z",
+  });
+  const accepted = mapDecisionToRiskFields({ decision: { ...accept, reviewDate: "2027-02-28" }, rating: "Critical" });
+  assert.equal(accepted.isExempted, true);
+  assert.equal(accepted.exemptionReviewDate, "2027-02-28T00:00:00.000Z");
+  assert.equal(mapDecisionToRiskFields({ decision: treat, rating: "High" }).isExempted, false);
+});
+
+test("the exception rule comes from the appetite passed last", () => {
+  const highException: RiskAppetite = { ...DEFAULT_RISK_APPETITE, High: { ...DEFAULT_RISK_APPETITE.High, exception: true } };
+  assert.equal(mapDecisionToRiskFields({ decision: { ...treat, reviewDate: "2027-05-08" }, rating: "High", appetite: highException }).exemptionReviewDate, "2027-05-08T00:00:00.000Z");
+});
+
+test("a decision missing what its choice needs is refused, never written partially", () => {
+  assert.throws(() => mapDecisionToRiskFields({ decision: { ...accept, rationale: "  " }, rating: "Low" }), RangeError);
+  assert.throws(() => mapDecisionToRiskFields({ decision: { ...treat, treatmentPlan: null }, rating: "Low" }), RangeError);
+  assert.throws(() => mapDecisionToRiskFields({ decision: { ...treat, treatmentOwnerId: null }, rating: "Low" }), RangeError);
+  assert.throws(() => mapDecisionToRiskFields({ decision: { ...treat, treatmentResolveDate: "2027-02-30" }, rating: "Low" }), RangeError);
+  assert.throws(() => mapDecisionToRiskFields({ decision: { ...treat, reviewDate: null }, rating: "Critical" }), RangeError);
+});
+
+test("nextReviewDateAtRelease is the earlier of the analyst's date and the earliest review date (G-13)", () => {
+  assert.equal(nextReviewDateAtRelease({ analystNextReviewDate: "2027-03-01", reviewDates: ["2027-10-01", "2027-04-01"] }), "2027-03-01");
+  assert.equal(nextReviewDateAtRelease({ analystNextReviewDate: null, reviewDates: ["2027-10-01", "2027-04-01"] }), "2027-04-01");
+  assert.equal(nextReviewDateAtRelease({ analystNextReviewDate: "2027-12-31", reviewDates: ["2027-10-01", "2027-04-01"] }), "2027-04-01");
+  assert.equal(nextReviewDateAtRelease({ analystNextReviewDate: "2027-03-01", reviewDates: [] }), "2027-03-01");
+  assert.equal(nextReviewDateAtRelease({ analystNextReviewDate: null, reviewDates: [] }), null);
+});

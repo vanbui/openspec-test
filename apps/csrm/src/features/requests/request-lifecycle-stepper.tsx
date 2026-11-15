@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, ChevronDown, ChevronUp, Circle, CircleDot, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, Circle, CircleDot, SkipForward, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { RecordLink } from '@/components/csrm/record-link';
@@ -23,6 +23,16 @@ const statePresentation: Record<RequestLifecycleStepState, { label: string; icon
   },
   future: {
     label: 'Future',
+    icon: Circle,
+    className: 'rounded-xl border border-dashed border-border bg-surface-muted',
+    indexClassName: 'text-foreground-secondary',
+  },
+  /*
+   * Phase 17 X-41 (17-UI-SPEC §14.5): the response step of a request that moved past it with no round. It keeps a future
+   * step's frame, and its caption reads Not used in the caption size and secondary text with a 12px SkipForward.
+   */
+  skipped: {
+    label: 'Not used',
     icon: Circle,
     className: 'rounded-xl border border-dashed border-border bg-surface-muted',
     indexClassName: 'text-foreground-secondary',
@@ -65,7 +75,7 @@ export function RequestLifecycleStepper({ lifecycle, nextActionOverride }: { lif
         </div>
       </div>
       {/*
-        * At most four steps a row (walk D13(b)): eight to a row left each step about 95px of text at 1440, narrower than
+        * At most four steps a row (walk D13(b)): eight (now nine) to a row left each step about 95px of text at 1440, narrower than
         * "Questionnaire", which then broke inside the word. Four to a row leaves at least 120px from 1024px.
         */}
       <ol aria-label="Assessment request lifecycle" className={`mt-4 gap-3 md:grid md:grid-cols-2 lg:grid-cols-4 ${expanded ? 'grid' : 'hidden'}`} id={stepsId}>
@@ -83,7 +93,14 @@ export function RequestLifecycleStepper({ lifecycle, nextActionOverride }: { lif
                 <span className={`text-xs font-medium tabular-nums ${presentation.indexClassName}`}>Step {index + 1}</span>
               </div>
               <p className="mt-2 text-sm font-medium break-words text-foreground">{step.label}</p>
-              <p className="mt-1 text-xs text-foreground-secondary" data-testid="lifecycle-step-state">{presentation.label}</p>
+              {step.state === 'skipped' ? (
+                <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground" data-testid="lifecycle-step-state">
+                  <SkipForward aria-hidden="true" className="size-3 shrink-0" />
+                  {presentation.label}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-foreground-secondary" data-testid="lifecycle-step-state">{presentation.label}</p>
+              )}
             </li>
           );
         })}

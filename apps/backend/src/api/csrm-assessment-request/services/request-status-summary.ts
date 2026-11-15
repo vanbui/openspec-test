@@ -16,7 +16,7 @@ import { hasUnreadNotes } from "./review-queue-repository";
 
 type Knex = Database["connection"];
 
-/** The caller's own requests counted by who holds them (D-02 item 6, D-11); the three counts sum to the total. */
+/** The caller's own requests counted by who holds them (D-02 item 6, D-11; Phase 17 D-08); the counts sum to the total. */
 export type MyRequestHolderCounts = Record<RequestHolder, number>;
 
 /** One count per datamodel request status, under the key the contract publishes, plus their sum and the holder counts. */
@@ -75,7 +75,7 @@ export async function readOwnedRequestStatusSummary(connection: Knex, requestorI
     .whereExists(hasUnreadNotes({ id: requestorId, humanAnalyst: false }))
     .select(connection.raw("? as status", [UNREAD_NOTES_ROW])).countDistinct({ total: "r.id" });
   const rows = await connection.queryBuilder().unionAll([statusCounts, ...holderCounts, unreadCount]) as RequestStatusCountRow[];
-  const byHolder: MyRequestHolderCounts = { requestor: 0, analyst: 0, none: 0 };
+  const byHolder: MyRequestHolderCounts = { requestor: 0, participants: 0, analyst: 0, none: 0 };
   for (const holder of MY_REQUEST_HOLDERS) {
     byHolder[holder] = wholeCount(rows.find((row) => row.status === `holder:${holder}`)?.total ?? 0);
   }
@@ -134,7 +134,9 @@ export async function countOwnedRequestsByHolder(connection: Knex, requestorId: 
       .first() as Record<string, unknown> | undefined;
     return [holder, wholeCount(row?.total ?? 0)] as const;
   }));
-  return Object.fromEntries(counts) as MyRequestHolderCounts;
+  const byHolder: MyRequestHolderCounts = { requestor: 0, participants: 0, analyst: 0, none: 0 };
+  for (const [holder, count] of counts) byHolder[holder] = count;
+  return byHolder;
 }
 
 /**

@@ -3,8 +3,9 @@ import 'server-only';
 import type { DataTableFilter } from '@/components/csrm/data-table';
 import { statusLabel } from '@/components/csrm/status-badge';
 import { formatRequestDate } from '@/features/requests/request-domain';
+import { partLabel } from '@/features/responses/response-domain';
 
-import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery } from './assessment-service';
+import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery, MyRiskAssessmentQuery } from './assessment-service';
 
 /*
  * The filter chips of the review queue and both risk assessment lists (section 4 DataTable), as each list renders them,
@@ -44,5 +45,18 @@ export function assessmentCollectionFilterChips(query: CollectionChipQuery): Dat
     ...(query.overallRating ? [{ id: 'overallRating', label: 'Overall rating', value: query.overallRating }] : []),
     ...(query.approvedFrom ? [{ id: 'approvedFrom', label: 'Released from (UTC)', value: formatRequestDate(query.approvedFrom) ?? query.approvedFrom }] : []),
     ...(query.approvedTo ? [{ id: 'approvedTo', label: 'Released to (UTC)', value: formatRequestDate(query.approvedTo) ?? query.approvedTo }] : []),
+  ];
+}
+
+/**
+ * My risk assessments' chips (17-UI-SPEC §14.1; 17-18): the collection's, then the viewer's part, the stage by the one
+ * status mapping, and whether their response is awaited, in the order the list's selects stand.
+ */
+export function myRiskAssessmentFilterChips(query: CollectionChipQuery & Pick<MyRiskAssessmentQuery, 'part' | 'stage' | 'awaiting'>): DataTableFilter[] {
+  return [
+    ...assessmentCollectionFilterChips(query),
+    ...(query.part ? [{ id: 'part', label: 'Part', value: partLabel([query.part]) }] : []),
+    ...(query.stage ? [{ id: 'stage', label: 'Stage', value: statusLabel('stage', query.stage) }] : []),
+    ...(query.awaiting ? [{ id: 'awaiting', label: 'Response', value: 'Awaiting your response' }] : []),
   ];
 }

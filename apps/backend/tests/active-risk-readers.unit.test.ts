@@ -45,8 +45,8 @@ export const EXEMPT_READERS: Readonly<Record<string, { reason: string; sites: nu
     sites: 0,
   },
   "api/csrm-risk/services/risk-curation.ts": {
-    reason: "Withdrawal and reinstatement load the Risks the analyst named, by documentId, with their current withdrawal fact (D-05, D-10): a reinstatement reads withdrawn Risks by design.",
-    sites: 1,
+    reason: "Withdrawal and reinstatement load the Risks the analyst named, by documentId, with their current withdrawal fact (D-05, D-10): a reinstatement reads withdrawn Risks by design. 17-REVIEW BA-01's owner check reads the same named Risks' owners under the request lock before the reinstatement writes, while they are still withdrawn, so it cannot apply the rule either.",
+    sites: 2,
   },
   "api/csrm-risk/services/risk-workflow.ts": {
     reason: "loadAnalystAssessmentRiskDetails lists every Risk of the analyst's assessment detail, withdrawn ones marked with their withdrawal block (D-08); release readiness drops them in memory through activeRisks (16-06).",
@@ -283,7 +283,7 @@ test("the guard flags a stale exemption: a file that is gone, a changed site cou
     "GUARD_KEPT_AN_EXEMPTION_WITH_NO_UNRULED_SITE",
   );
   assert.deepEqual(
-    staleExemptions({ "api/csrm-risk/services/risk-curation.ts": { reason: "because", sites: 1 } }, unruled),
+    staleExemptions({ "api/csrm-risk/services/risk-curation.ts": { reason: "because", sites: 2 } }, unruled),
     ["api/csrm-risk/services/risk-curation.ts: no written reason"],
     "GUARD_KEPT_AN_EXEMPTION_WITHOUT_A_REASON",
   );

@@ -49,6 +49,40 @@ describe('QuestionnaireGovernance', () => {
     await vi.waitFor(() => expect(status).toHaveFocus());
     status.remove();
   });
+  it('lands on the mounted AI panel status after a successful release, which removes its trigger (D3)', async () => {
+    actions.releaseQuestionnaireAction.mockResolvedValueOnce({ ok: true });
+    const status = document.createElement('p');
+    status.tabIndex = -1;
+    status.dataset.aiProposalsStatus = '';
+    document.body.append(status);
+    try {
+      render(<QuestionnaireGovernance definition={definition} placements={placementsOf(definition)} questionnaire={questionnaire} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Release questionnaire' }));
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Release questionnaire' }));
+      await vi.waitFor(() => expect(status).toHaveFocus());
+    } finally {
+      status.remove();
+    }
+  });
+  it('returns focus to Release questionnaire when its dialog is dismissed or the release is refused', async () => {
+    actions.releaseQuestionnaireAction.mockResolvedValueOnce({ ok: false, formError: 'The questionnaire could not be released.' });
+    const status = document.createElement('p');
+    status.tabIndex = -1;
+    status.dataset.aiProposalsStatus = '';
+    document.body.append(status);
+    try {
+      render(<QuestionnaireGovernance definition={definition} placements={placementsOf(definition)} questionnaire={questionnaire} />);
+      const trigger = screen.getByRole('button', { name: 'Release questionnaire' });
+      fireEvent.click(trigger);
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Release questionnaire' }));
+      expect(await within(screen.getByRole('alertdialog')).findByText('The questionnaire could not be released.')).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+      await vi.waitFor(() => expect(trigger).toHaveFocus());
+      expect(status).not.toHaveFocus();
+    } finally {
+      status.remove();
+    }
+  });
   it('renders the analyst-only control matrix with text state labels', () => {
     render(<QuestionnaireGovernance definition={definition} placements={placementsOf(definition)} questionnaire={questionnaire} />);
     expect(screen.getByRole('heading', { name: 'Analyst review' })).toBeInTheDocument();

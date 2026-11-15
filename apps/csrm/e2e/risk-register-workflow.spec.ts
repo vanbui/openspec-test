@@ -530,8 +530,8 @@ test('Bob filters the Risk Register, maintains mitigation, and Jane learns no Ri
   await expect(page).toHaveURL(/residualRating=Moderate/);
   if (!mobile) filterPanel = await openFilterPanel(page, mobile);
   const furtherFilters = filterPanel.panel;
-  await selectMatchingOptionAndWait(page, furtherFilters.getByRole('combobox', { name: 'Risk owner', exact: true }), 'Bob Doe', 'riskOwner');
-  await selectMatchingOptionAndWait(page, furtherFilters.getByRole('combobox', { name: 'Treatment owner', exact: true }), 'Bob Doe', 'treatmentOwner');
+  await selectMatchingOptionAndWait(page, furtherFilters.getByRole('combobox', { name: 'Risk owner', exact: true }), 'Jane Doe', 'riskOwner');
+  await selectMatchingOptionAndWait(page, furtherFilters.getByRole('combobox', { name: 'Treatment owner', exact: true }), 'Jane Doe', 'treatmentOwner');
   await selectMatchingOptionAndWait(
     page,
     furtherFilters.getByRole('combobox', { name: 'Related assessment', exact: true }),
@@ -771,12 +771,12 @@ test('Bob filters the Risk Register, maintains mitigation, and Jane learns no Ri
 
   // A table that fits exposes no region and no tab stop (UI-SPEC section 5.5). My requests gained the Next step column
   // (11-11, D-34) and may now be wider than 1440px allows, which Phase 11 UI-SPEC §7 permits: its scroller still follows
-  // its measured width. The four-column My released risk assessments, whose request title wraps, is the table that fits.
+  // its measured width. The four-column My risk assessments, whose request title wraps, is the table that fits.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app/requests');
   await expectRegionFollowsOverflow(page, 'My assessment requests', 'My Requests at 1440px');
   await page.goto('/app/assessments');
-  expect(await expectRegionFollowsOverflow(page, 'My released risk assessments', 'My risk assessments at 1440px'), 'the analyst’s own released assessment list fits at 1440px').toBe(false);
+  expect(await expectRegionFollowsOverflow(page, 'My risk assessments', 'My risk assessments at 1440px'), 'the analyst’s own released assessment list fits at 1440px').toBe(false);
 
   await page.setViewportSize({ width: 720, height: 450 });
   await page.evaluate(() => {

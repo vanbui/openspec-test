@@ -77,7 +77,17 @@ export type CsrmFixtureUid =
   /* Phase 13 (D-26): a note's stored AI-input log, set directly to prove the full and unreadable log refusals. */
   | "api::csrm-request-note.csrm-request-note"
   /* Phase 14 (D-10, D-16): an attachment's facts, set directly to prove the window, limit and state rules. */
-  | "api::csrm-request-attachment.csrm-request-attachment";
+  | "api::csrm-request-attachment.csrm-request-attachment"
+  /* Phase 19.1 (D-01, D-09): a notification's stored kind, part and facts, set directly to prove the read-time rules. */
+  | "api::csrm-notification.csrm-notification"
+  /* Phase 17 (D-01, docs/contract-gaps/phase-17-response-rounds.md): rounds, responses and items, set directly to
+   * prove the storage, the stage and the participation rules before their operations exist. */
+  | "api::csrm-assessment-round.csrm-assessment-round"
+  | "api::csrm-round-response.csrm-round-response"
+  | "api::csrm-response-item.csrm-response-item"
+  /* Phase 17.1 (D-01, docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): a decision row, set directly to
+   * prove the storage and the decision rules before the operations exist. */
+  | "api::csrm-risk-decision.csrm-risk-decision";
 export type QuestionnaireLifecycleAnswerState = "none" | "draft" | "submitted";
 /** The analyst questionnaire mutations a test can run inside another mutation's transaction window, as the analyst. */
 export type InterleavedQuestionnaireWorkflows = {
@@ -275,10 +285,6 @@ const DEVELOPMENT_PERMISSION_ACTIONS = [
 
 function testIdentityMiddleware() {
   return async (ctx: { get: (name: string) => string; state: Record<string, unknown> }, next: () => Promise<unknown>) => {
-    const identity = testIdentities.get(ctx.get("x-csrm-test-identity"));
-    if (identity) {
-      ctx.state.idamboxUser = identity;
-    }
     await next();
     const developmentEmail = ctx.get("x-csrm-dev-identity");
     if (developmentEmail) {
@@ -333,9 +339,9 @@ export type AuthorizationHttpHarness = {
   /** Trusted fixture setup against the same persisted backend serving the mounted routes. */
   withBackendFixture: <T>(action: (backend: Core.Strapi) => Promise<T>) => Promise<T>;
   baseUrl: string;
-  identities: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; analystAgent: string; serviceAnalystAgent: string; inactiveAnalyst: string };
+  identities: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; analystAgent: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string };
   developmentEmails: { jane: string; bob: string; inactive: string; unknown: string };
-  users: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; serviceAnalystAgent: string; inactiveAnalyst: string };
+  users: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string };
   requests: { owner: string; otherRequestor: string };
   seedUatALikeFixture: () => Promise<{ requestId: string; questionnaireId: string; systemIds: string[]; assetIds: string[]; riskTypeIds: string[]; controlIds: string[] }>;
   /**
@@ -389,6 +395,20 @@ export type AuthorizationHttpHarness = {
     };
     concurrency: { request: string; assessment: string };
     jobTargets: { completed: string; providerFailure: string; providerFailureCode: string; writeFailure: string; zeroMapping: string };
+  }>;
+  /**
+   * Phase 17 (D-66, D-75; 17-07): Jane's request assigned to Bob, with its assessment shared with its participants and
+   * response round 1 open (rows written directly): Risk P1 owned by Jane, P2 owned by the risk owner with one control
+   * implementation, P3 withdrawn and owned by the risk owner, Jane's submitted response and the risk owner's draft. Seeded
+   * once; every title starts with `Participant fixture`.
+   */
+  seedParticipantFixtures: () => Promise<{
+    request: string;
+    assessment: string;
+    round: string;
+    risks: { requestor: string; owner: string; withdrawn: string };
+    controlImplementation: string;
+    responses: { requestor: string; owner: string };
   }>;
   seedAdministrationFixtures: () => Promise<{
     riskTypes: { update: string; unchanged: string };
@@ -536,6 +556,21 @@ export type AuthorizationHttpHarness = {
   /** The column names SQLite reports for `table` (`PRAGMA table_info`), in declaration order. */
   listTableColumns: (table: string) => Promise<string[]>;
   /**
+   * Phase 19.1 (D-01, D-10): the notifications told to the user `userDocumentId`, newest first, as the Document Service
+   * holds them, with the request, questionnaire and assessment populated. No route serves the rows unprojected.
+   */
+  getNotifications: (userDocumentId: string) => Promise<Record<string, unknown>[]>;
+  /**
+   * Phase 19.1 (D-13, 19.1-03): takes the seeded Role `roleName` from one IdamBox User, through the Document Service, so
+   * the user write evicts that user's cached grants (register-grant-invalidation.ts; ADR 0007). The roles held before
+   * the first removal are kept for `restoreRolesOfUser`.
+   */
+  removeRoleFromUser: (userDocumentId: string, roleName: "Requestor" | "Security Analyst" | "Security Analyst Agent") => Promise<void>;
+  /** Gives the user back the roles held before `removeRoleFromUser`, through the Document Service. */
+  restoreRolesOfUser: (userDocumentId: string) => Promise<void>;
+  /** Deletes one assessment request through the Document Service, outside every workflow, for "the subject gone" (D-34). */
+  deleteRequestDirectly: (requestDocumentId: string) => Promise<void>;
+  /**
    * Phase 16 (D-18): a Risk's history rows as the Document Service holds them, oldest first (by id), every relation as
    * its documentId. No route serves the rows unprojected, so a persistence comparison reads them here.
    */
@@ -582,7 +617,7 @@ export type AuthorizationHttpHarness = {
    */
   seedRequestNotes: (requestDocumentId: string, notes: ReadonlyArray<{ part: "requestor" | "security-analyst"; sequence: number; postedAt: string; body: string; changesAiInputs: boolean }>) => Promise<string[]>;
   /**
-   * Gives a user created in a test an `x-csrm-test-identity` label, so the test can call the mounted API as them
+   * Gives a user created in a test a bearer credential label, so the test can call the mounted API as them
    * (Phase 13: the participant-shaped caller Phase 17 will add).
    */
   registerTestIdentity: (label: string, userDocumentId: string) => void;
@@ -705,6 +740,12 @@ export type AuthorizationHttpHarness = {
   }) => Promise<string>;
   setRiskOwnerFixture: (riskDocumentId: string, ownerDocumentId: string) => Promise<void>;
   /**
+   * Phase 17.1 (D-61, D-68; 16-04's fixture precedent): records a current review on an assessment by a direct document
+   * write, for tests that need one before 17.1-05 serves Mark reviewed. It also clears `reviewWithdrawnAt` and
+   * `reviewWithdrawnBy`, so a test that edits after one fixture and arranges a review again reads ready.
+   */
+  setReviewFactsFixture: (assessmentDocumentId: string, facts: { reviewedByDocumentId: string; reviewedAt: string }) => Promise<void>;
+  /**
    * Moves a request fixture to a workflow status directly. The request routes never set a status past
    * submission (T-08-A2): the questionnaire, draft and release workflows do, so a fixture set up at a
    * later step is written here, through the Document Service.
@@ -782,6 +823,8 @@ export type AuthorizationHttpHarness = {
 };
 
 export type AuthorizationHttpHarnessOptions = {
+  /** Test-only verifier injection; normal bearer parsing and active-subject binding still run. */
+  verifyAccessToken?: import('../../src/keycloak/access-token-verifier').ApplicationAccessTokenVerifier;
   /** D-31: pin the data ceiling for this isolated test run. */
   aiDataClassificationCeiling?: string;
   /** Install the D-38 internal-error middleware, which throws for a request carrying INTERNAL_ERROR_HEADER. */
@@ -820,13 +863,13 @@ export const HARNESS_S3_ACCESS_KEY_ID = "csrm-test-access-key";
 
 /** D-15: every attachment setting a harness boot pins or clears, restored when the harness closes. */
 const ATTACHMENT_ENVIRONMENT = [
-  "CSRM_ATTACHMENT_STORAGE",
-  "CSRM_ATTACHMENT_LOCAL_DIR",
+  "IDAMBOX_PRIVATE_STORAGE",
+  "IDAMBOX_PRIVATE_LOCAL_DIR",
   "CSRM_ATTACHMENT_SCANNER",
-  "CSRM_ATTACHMENT_S3_BUCKET",
-  "CSRM_ATTACHMENT_S3_REGION",
-  "CSRM_ATTACHMENT_S3_KMS_KEY_ID",
-  "CSRM_ATTACHMENT_S3_ENDPOINT",
+  "IDAMBOX_PRIVATE_S3_BUCKET",
+  "IDAMBOX_PRIVATE_S3_REGION",
+  "IDAMBOX_PRIVATE_S3_KMS_KEY_ID",
+  "IDAMBOX_PRIVATE_S3_ENDPOINT",
   "CSRM_CLAMAV_HOST",
   "CSRM_CLAMAV_PORT",
   "CSRM_CLAMAV_TIMEOUT_MS",
@@ -865,7 +908,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   // WR-306: cleared to "", never deleted. Strapi's configuration module runs dotenv when the harness first requires
   // it, and dotenv fills every unset key from the developer's file but never overrides one that exists, even empty.
   process.env.CSRM_DEV_API_TOKEN = "";
-  process.env.csrmAppIsEnabled = "true";
+  process.env.IDAMBOX_APP_CSRM_ENABLED = "true";
   process.env.CSRM_AI_PROVIDER = "deterministic";
   process.env.CSRM_AI_DATA_CLASSIFICATION_CEILING = options.aiDataClassificationCeiling ?? "";
   process.env.CSRM_AI_COMPLETION_TRANSCRIPT_DIAGNOSTICS = "false";
@@ -889,8 +932,8 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   for (const name of ATTACHMENT_ENVIRONMENT) process.env[name] = "";
   process.env.NODE_ENV = "development";
   process.env.CSRM_ENVIRONMENT = "development";
-  process.env.CSRM_ATTACHMENT_STORAGE = "local";
-  process.env.CSRM_ATTACHMENT_LOCAL_DIR = attachmentStorageDirectory;
+  process.env.IDAMBOX_PRIVATE_STORAGE = "local";
+  process.env.IDAMBOX_PRIVATE_LOCAL_DIR = attachmentStorageDirectory;
   process.env.CSRM_ATTACHMENT_SCANNER = "development";
   if (options.attachmentScanner) {
     process.env.CSRM_ATTACHMENT_SCANNER = "clamav";
@@ -899,10 +942,10 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     if (options.attachmentScanner.timeoutMs !== undefined) process.env.CSRM_CLAMAV_TIMEOUT_MS = String(options.attachmentScanner.timeoutMs);
   }
   if (options.attachmentStorage) {
-    process.env.CSRM_ATTACHMENT_STORAGE = "s3";
-    process.env.CSRM_ATTACHMENT_S3_ENDPOINT = options.attachmentStorage.endpoint;
-    process.env.CSRM_ATTACHMENT_S3_BUCKET = options.attachmentStorage.bucket;
-    process.env.CSRM_ATTACHMENT_S3_KMS_KEY_ID = options.attachmentStorage.kmsKeyId;
+    process.env.IDAMBOX_PRIVATE_STORAGE = "s3";
+    process.env.IDAMBOX_PRIVATE_S3_ENDPOINT = options.attachmentStorage.endpoint;
+    process.env.IDAMBOX_PRIVATE_S3_BUCKET = options.attachmentStorage.bucket;
+    process.env.IDAMBOX_PRIVATE_S3_KMS_KEY_ID = options.attachmentStorage.kmsKeyId;
     // Dummy credentials, so the SDK never resolves a real one; kept until close, because the SDK resolves them on first
     // use. IN-301: the fake store checks no signature; a test checks a presigned URL's credential names this key id.
     process.env.AWS_ACCESS_KEY_ID = HARNESS_S3_ACCESS_KEY_ID;
@@ -919,6 +962,26 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   };
   const compiled = await strapiPackage.compileStrapi({ appDir });
   const instance = strapiPackage.createStrapi(compiled);
+  // Inject only the verifier at strategy registration. Production still parses the bearer,
+  // resolves exactly one active subject and binds its application through the normal strategy.
+  const auth = (instance as unknown as Core.Strapi).get('auth');
+  const registerAuth = auth.register.bind(auth);
+  const identityWrites = new Map<string, Promise<unknown>>();
+  auth.register = (type: string, strategy: ReturnType<typeof import('../../src/platform/keycloak-auth-strategy').createKeycloakAuthStrategy>) => {
+    if (type === 'content-api' && strategy.name === 'idambox-keycloak' && (options.verifyAccessToken || !options.keycloakTokenVerification)) {
+      const { createKeycloakAuthStrategy } = require(path.join(compiled.distDir, 'src/platform/keycloak-auth-strategy.js')) as typeof import('../../src/platform/keycloak-auth-strategy');
+      strategy = createKeycloakAuthStrategy(instance as unknown as Core.Strapi, options.verifyAccessToken ?? (async token => {
+        const label = /^harness\.([A-Za-z0-9_-]+)$/.exec(token)?.[1];
+        const identity = label ? testIdentities.get(label) : undefined;
+        if (!identity) throw new Error('Unknown fixture credential.');
+        await identityWrites.get(identity.documentId);
+        const row = await instance.documents('api::idambox-user.idambox-user').findOne!({ documentId: identity.documentId });
+        if (typeof row?.externalSubject !== 'string') throw new Error('Missing fixture subject.');
+        return { subject: row.externalSubject, clientId: 'harness-csrm', application: 'csrm' };
+      }));
+    }
+    return registerAuth(type, strategy);
+  };
   const rootRoutes: MountedApplicationRoute[] = [];
   const registerRoutes = instance.server.routes.bind(instance.server);
   // Observe actual root-manager registration before bootstrap; metadata is never synthesized from the manifest.
@@ -944,6 +1007,13 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     lifespan: null,
   });
   const authorizationHeader = { Authorization: `Bearer ${apiToken.accessKey}` };
+  const credentialHeaders = (requestPath: string, identity?: string, omitted = false, headers?: RequestInit["headers"]) => {
+    if (omitted) return {};
+    // Plugin routes retain their original API-token probes. A development bridge carries no bearer.
+    if (!requestPath.startsWith('/api/v1/') && !requestPath.startsWith('/api/csrm-')) return authorizationHeader;
+    if (new Headers(headers).has('x-csrm-dev-identity')) return {};
+    return identity ? { Authorization: `Bearer harness.${identity}` } : authorizationHeader;
+  };
 
   // Internal scheduled jobs (admin metrics, telemetry pings) reference the
   // global `strapi` binding, which is gone once the harness destroys this
@@ -1010,6 +1080,24 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   });
   await userService.update({ documentId: owner.documentId, data: { roles: [requestorRole.documentId] } });
   await userService.update({ documentId: otherRequestor.documentId, data: { roles: [requestorRole.documentId] } });
+  // Phase 17 (D-68, D-75): a first-line risk owner who is not the Requestor. Like `other`, it holds the Requestor role
+  // only, so every later Phase 17 test and the matrix's seventh caller read exactly what a Requestor reads.
+  const riskOwner = await createDocument(strapi, "api::idambox-user.idambox-user", {
+    email: "risk.owner@example.test",
+    username: "risk-owner",
+    displayName: "Risk Owner",
+    accountStatus: "active",
+  });
+  await userService.update({ documentId: riskOwner.documentId, data: { roles: [requestorRole.documentId] } });
+  // Phase 17.1 (D-61, D-68): a named executive approver who is neither the Requestor nor an analyst. Like `risk-owner`,
+  // it holds the Requestor role only (no eighth matrix caller): its grants and refusals are proven by integration tests.
+  const executiveApprover = await createDocument(strapi, "api::idambox-user.idambox-user", {
+    email: "executive.approver@example.test",
+    username: "executive-approver",
+    displayName: "Executive Approver",
+    accountStatus: "active",
+  });
+  await userService.update({ documentId: executiveApprover.documentId, data: { roles: [requestorRole.documentId] } });
   // This analyst-named identity has no explicit analyst role. It retains only
   // the implicit Requestor birthright so non-owner cases prove a role label
   // cannot substitute for an exact FunctionAPI grant.
@@ -1038,15 +1126,15 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     requestStatus: "draft",
     requestor: otherRequestor.documentId,
   });
-  if (options.keycloakTokenVerification) {
-    const links: Array<[string, string]> = [
-      [owner.documentId, keycloakSubjects.owner],
-      [analyst.documentId, keycloakSubjects.analyst],
-      [inactiveAnalyst.documentId, keycloakSubjects.inactiveAnalyst],
-      [serviceAnalystAgent.documentId, keycloakSubjects.serviceAnalystAgent],
-    ];
-    for (const [documentId, externalSubject] of links) await userService.update({ documentId, data: { externalSubject } });
-  }
+  const links: Array<[string, string]> = [
+    [owner.documentId, keycloakSubjects.owner], [analyst.documentId, keycloakSubjects.analyst],
+    [inactiveAnalyst.documentId, keycloakSubjects.inactiveAnalyst],
+    [serviceAnalystAgent.documentId, keycloakSubjects.serviceAnalystAgent],
+    [otherRequestor.documentId, 'harness-other'], [secondAnalyst.documentId, 'harness-second-analyst'],
+    [analystAgent.documentId, 'harness-agent'], [riskOwner.documentId, 'harness-risk-owner'],
+    [executiveApprover.documentId, 'harness-executive-approver'],
+  ];
+  for (const [documentId, externalSubject] of links) await userService.update({ documentId, data: { externalSubject } });
   testIdentities.set("owner", { documentId: owner.documentId });
   testIdentities.set("other", { documentId: otherRequestor.documentId });
   testIdentities.set("analyst", { documentId: analyst.documentId });
@@ -1054,6 +1142,8 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   testIdentities.set("agent", { documentId: analystAgent.documentId });
   testIdentities.set("service-agent", { documentId: serviceAnalystAgent.documentId });
   testIdentities.set("inactive", { documentId: inactiveAnalyst.documentId });
+  testIdentities.set("risk-owner", { documentId: riskOwner.documentId });
+  testIdentities.set("executive-approver", { documentId: executiveApprover.documentId });
 
   await new Promise<void>((resolve, reject) => {
     const server = strapi.server.httpServer as unknown as {
@@ -1076,9 +1166,12 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   let conditionalQuestionnaireFixture: Awaited<ReturnType<AuthorizationHttpHarness["seedConditionalQuestionnaireFixture"]>> | null = null;
   let concurrentQuestionnaireFixtures: Awaited<ReturnType<AuthorizationHttpHarness["seedConcurrentQuestionnaireFixtures"]>> | null = null;
   let assessmentWorkflowFixtures: Awaited<ReturnType<AuthorizationHttpHarness["seedAssessmentWorkflowFixtures"]>> | null = null;
+  let participantFixtures: Awaited<ReturnType<AuthorizationHttpHarness["seedParticipantFixtures"]>> | null = null;
   let uatALikeFixture: Awaited<ReturnType<AuthorizationHttpHarness["seedUatALikeFixture"]>> | null = null;
   let administrationFixtures: Awaited<ReturnType<AuthorizationHttpHarness["seedAdministrationFixtures"]>> | null = null;
   let lifecycleQuestionnaireSequence = 0;
+  /* Phase 19.1 (19.1-03): the role documentIds each user held before removeRoleFromUser first took one. */
+  const rolesBeforeRemoval = new Map<string, string[]>();
   const jobObservations: AssessmentJobObservation[] = [];
 
   /*
@@ -1252,7 +1345,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
 
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
-    identities: { owner: "owner", otherRequestor: "other", analyst: "analyst", secondAnalyst: "second-analyst", analystAgent: "agent", serviceAnalystAgent: "service-agent", inactiveAnalyst: "inactive" },
+    identities: { owner: "owner", otherRequestor: "other", analyst: "analyst", secondAnalyst: "second-analyst", analystAgent: "agent", serviceAnalystAgent: "service-agent", inactiveAnalyst: "inactive", riskOwner: "risk-owner", executiveApprover: "executive-approver" },
     developmentEmails: { jane: "jane.doe@idambox.com", bob: "bob.doe@idambox.com", inactive: "inactive@idambox.com", unknown: "unknown@idambox.com" },
     users: {
       owner: owner.documentId,
@@ -1261,6 +1354,8 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       secondAnalyst: secondAnalyst.documentId,
       serviceAnalystAgent: serviceAnalystAgent.documentId,
       inactiveAnalyst: inactiveAnalyst.documentId,
+      riskOwner: riskOwner.documentId,
+      executiveApprover: executiveApprover.documentId,
     },
     requests: { owner: ownerRequest.documentId, otherRequestor: otherRequest.documentId },
     seedUatALikeFixture: seedUatALikeLibrary,
@@ -1721,6 +1816,55 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       };
       return assessmentWorkflowFixtures;
     },
+    async seedParticipantFixtures() {
+      if (participantFixtures) return participantFixtures;
+      const at = (minute: number) => `2026-11-06T01:${String(minute).padStart(2, "0")}:00.000Z`;
+      const request = await createDocument(strapi, "api::csrm-assessment-request.csrm-assessment-request", {
+        requestNumber: "PARTICIPANT-FIXTURE-001", title: "Participant fixture request", requestStatus: "under-review", requestor: owner.documentId,
+        assignedAnalyst: analyst.documentId, assignedBy: analyst.documentId, assignedAt: at(0),
+      });
+      const assessment = await createDocument(strapi, "api::csrm-assessment.csrm-assessment", {
+        assessmentNumber: "ASM-2026-PART01", assessmentStatus: "in-review", summary: "Participant fixture assessment",
+        assessmentRequest: request.documentId, sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst.documentId,
+      });
+      const round = await createDocument(strapi, "api::csrm-assessment-round.csrm-assessment-round", {
+        assessment: assessment.documentId, kind: "response", number: 1, openedAt: at(1), openedBy: analyst.documentId,
+        message: "Participant fixture round: tell us which controls you have or plan.",
+      });
+      const risk = (suffix: string, ownerDocumentId: string, withdrawn = false) => createDocument(strapi, "api::csrm-risk.csrm-risk", {
+        riskNumber: `RSK-2026-PART0${suffix}`, riskStatement: `Participant fixture risk P${suffix}`, assessment: assessment.documentId, riskOwner: ownerDocumentId,
+        ...(withdrawn ? { withdrawnAt: at(2), withdrawnBy: analyst.documentId, withdrawalReason: "Participant fixture withdrawal" } : {}),
+      });
+      const [requestorRisk, ownerRisk, withdrawnRisk] = [await risk("1", owner.documentId), await risk("2", riskOwner.documentId), await risk("3", riskOwner.documentId, true)];
+      const control = await createDocument(strapi, "api::csrm-control.csrm-control", {
+        controlNumber: "PARTICIPANT-CTRL-001", name: "Participant fixture control", description: "Participant fixture control", controlType: "Preventive",
+        framework: "Mounted test framework", frameworkVersion: "1",
+      });
+      const implementation = await createDocument(strapi, "api::csrm-control-implementation.csrm-control-implementation", {
+        control: control.documentId, risk: ownerRisk.documentId, controlStatus: "Planned", controlOwner: riskOwner.documentId,
+        effectivenessRating: "Not Assessed", evidence: "Participant fixture evidence", implementationDueDate: "2026-12-01",
+      });
+      const requestorResponse = await createDocument(strapi, "api::csrm-round-response.csrm-round-response", {
+        round: round.documentId, assessment: assessment.documentId, responder: owner.documentId,
+        // Jane is the Requestor and owns P1, so opening writes both parts (response-rounds.ts writes participant.parts).
+        partsAtOpening: { schemaVersion: 1, parts: ["requestor", "risk-owner"], ownedRiskIds: [requestorRisk.documentId] },
+        status: "submitted", draft: { schemaVersion: 1, nothingToAdd: true, risks: [] }, nothingToAdd: true, savedAt: at(3), submittedAt: at(3),
+      });
+      const ownerResponse = await createDocument(strapi, "api::csrm-round-response.csrm-round-response", {
+        round: round.documentId, assessment: assessment.documentId, responder: riskOwner.documentId,
+        partsAtOpening: { schemaVersion: 1, parts: ["risk-owner"], ownedRiskIds: [ownerRisk.documentId] },
+        status: "draft", draft: { schemaVersion: 1, nothingToAdd: false, risks: [] }, savedAt: at(4),
+      });
+      participantFixtures = {
+        request: request.documentId,
+        assessment: assessment.documentId,
+        round: round.documentId,
+        risks: { requestor: requestorRisk.documentId, owner: ownerRisk.documentId, withdrawn: withdrawnRisk.documentId },
+        controlImplementation: implementation.documentId,
+        responses: { requestor: requestorResponse.documentId, owner: ownerResponse.documentId },
+      };
+      return participantFixtures;
+    },
     async seedAdministrationFixtures() {
       if (administrationFixtures) return administrationFixtures;
 
@@ -1763,8 +1907,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       return fetch(`http://127.0.0.1:${address.port}${requestPath}`, {
         ...init,
         headers: {
-          ...(!omitApiToken ? authorizationHeader : {}),
-          ...(identity ? { "x-csrm-test-identity": identity } : {}),
+          ...credentialHeaders(requestPath, identity, omitApiToken, init.headers),
           ...init.headers,
         },
       });
@@ -1773,8 +1916,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       return Promise.all(requests.map((request) => fetch(`http://127.0.0.1:${address.port}${request.path}`, {
         ...request.init,
         headers: {
-          ...(!request.omitApiToken ? authorizationHeader : {}),
-          ...(request.identity ? { "x-csrm-test-identity": request.identity } : {}),
+          ...credentialHeaders(request.path, request.identity, request.omitApiToken, request.init?.headers),
           ...request.init?.headers,
         },
       })));
@@ -1985,7 +2127,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       };
       const analystRequest = (requestPath: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${address.port}${requestPath}`, {
         ...init,
-        headers: { ...authorizationHeader, "x-csrm-test-identity": "analyst", ...init.headers },
+        headers: { ...credentialHeaders(requestPath, "analyst"), ...init.headers },
       });
       let jobId: string | undefined;
       try {
@@ -2163,6 +2305,48 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       const rows = await connection.raw(`PRAGMA table_info(${table})`) as Array<{ name: string }>;
       return rows.map((row) => row.name);
     },
+    async getNotifications(userDocumentId) {
+      const rows = await strapi.documents("api::csrm-notification.csrm-notification").findMany({
+        filters: { recipient: { documentId: { $eq: userDocumentId } } },
+        populate: {
+          recipient: { fields: ["documentId"] },
+          assessmentRequest: { fields: ["documentId", "requestNumber", "title", "requestStatus"] },
+          questionnaire: { fields: ["documentId", "questionnaireNumber", "title"] },
+          assessment: { fields: ["documentId", "assessmentNumber"] },
+          risk: { fields: ["documentId"] },
+        },
+        sort: ["notifiedAt:desc", "id:desc"],
+        limit: 1_000,
+      });
+      return rows as Record<string, unknown>[];
+    },
+    async removeRoleFromUser(userDocumentId, roleName) {
+      const users = strapi.documents("api::idambox-user.idambox-user") as unknown as {
+        findOne: (query: Record<string, unknown>) => Promise<{ roles?: Array<{ documentId: string; name?: string }> } | null>;
+        update: (query: { documentId: string; data: Record<string, unknown> }) => Promise<unknown>;
+      };
+      const user = await users.findOne({ documentId: userDocumentId, populate: { roles: { fields: ["documentId", "name"] } } });
+      assert.ok(user, `IdamBox User ${userDocumentId} must exist`);
+      const held = user.roles ?? [];
+      assert.ok(held.some((role) => role.name === roleName), `IdamBox User ${userDocumentId} must hold ${roleName}`);
+      if (!rolesBeforeRemoval.has(userDocumentId)) rolesBeforeRemoval.set(userDocumentId, held.map((role) => role.documentId));
+      await users.update({ documentId: userDocumentId, data: { roles: held.filter((role) => role.name !== roleName).map((role) => role.documentId) } });
+    },
+    async restoreRolesOfUser(userDocumentId) {
+      const roles = rolesBeforeRemoval.get(userDocumentId);
+      assert.ok(roles, `IdamBox User ${userDocumentId} must have had a role removed`);
+      const users = strapi.documents("api::idambox-user.idambox-user") as unknown as {
+        update: (query: { documentId: string; data: Record<string, unknown> }) => Promise<unknown>;
+      };
+      await users.update({ documentId: userDocumentId, data: { roles } });
+      rolesBeforeRemoval.delete(userDocumentId);
+    },
+    async deleteRequestDirectly(requestDocumentId) {
+      const requests = strapi.documents("api::csrm-assessment-request.csrm-assessment-request") as unknown as {
+        delete: (query: { documentId: string }) => Promise<unknown>;
+      };
+      await requests.delete({ documentId: requestDocumentId });
+    },
     async riskHistoryRowsFixture(riskDocumentId) {
       const rows = await strapi.documents("api::csrm-risk-history-event.csrm-risk-history-event").findMany({
         filters: { risk: { documentId: { $eq: riskDocumentId } } },
@@ -2273,6 +2457,13 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     },
     registerTestIdentity(label, userDocumentId) {
       testIdentities.set(label, { documentId: userDocumentId });
+      identityWrites.set(userDocumentId, (async () => {
+        const service = strapi.documents('api::idambox-user.idambox-user');
+        const row = await service.findOne!({ documentId: userDocumentId });
+        // Below the Document Service: the identity write guard rightly refuses externalSubject on a source-owned user.
+        if (!row?.externalSubject) await (strapi.db.query('api::idambox-user.idambox-user') as unknown as { updateMany: (input: Record<string, unknown>) => Promise<unknown> }).updateMany({
+          where: { documentId: userDocumentId }, data: { externalSubject: `harness-${userDocumentId}` } });
+      })());
     },
     developmentPermissionActions: DEVELOPMENT_PERMISSION_ACTIONS,
     getObservedDevelopmentIdentity(email) {
@@ -2742,6 +2933,11 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
         update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Document>;
       }).update({ documentId: riskDocumentId, data: { riskOwner: ownerDocumentId } });
     },
+    async setReviewFactsFixture(assessmentDocumentId, { reviewedByDocumentId, reviewedAt }) {
+      await (strapi.documents("api::csrm-assessment.csrm-assessment") as StrapiDocumentService & {
+        update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Document>;
+      }).update({ documentId: assessmentDocumentId, data: { reviewedBy: reviewedByDocumentId, reviewedAt, reviewWithdrawnAt: null, reviewWithdrawnBy: null } });
+    },
     async setRequestStatusFixture(requestDocumentId, requestStatus) {
       await (strapi.documents("api::csrm-assessment-request.csrm-assessment-request") as StrapiDocumentService & {
         update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Document>;
@@ -2934,4 +3130,144 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       }
     },
   };
+}
+
+/** One person who decides on an assessment's risks: the identity they call with and their IdamBox User. */
+export type AcceptanceDecider = { identity: string; documentId: string };
+
+type AcceptanceJson = Record<string, unknown>;
+
+async function acceptanceCall(harness: AuthorizationHttpHarness, identity: string, method: string, pathname: string, body?: unknown): Promise<{ status: number; data: unknown; text: string }> {
+  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  const response = await harness.request({ path: pathname, identity, init });
+  const text = await response.text();
+  const parsed = (text ? JSON.parse(text) : null) as { data?: unknown } | null;
+  return { status: response.status, data: parsed?.data ?? null, text };
+}
+
+async function acceptanceOk(harness: AuthorizationHttpHarness, identity: string, method: string, pathname: string, body: unknown, status: number, label: string): Promise<AcceptanceJson> {
+  const reply = await acceptanceCall(harness, identity, method, pathname, body);
+  assert.equal(reply.status, status, `RELEASE_THROUGH_ACCEPTANCE_${label}: ${reply.status} ${reply.text.slice(0, 600)}`);
+  return (reply.data ?? {}) as AcceptanceJson;
+}
+
+/* Today's UTC calendar date plus `months`, as the decision operation reads a resolve date. */
+function utcDatePlusMonths(months: number): string {
+  const now = new Date();
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, Math.min(now.getUTCDate(), 28)));
+  return date.toISOString().slice(0, 10);
+}
+
+/** What releaseThroughAcceptance needs: the assessment, its assigned analyst's identity and the people who decide. */
+export type ReleaseThroughAcceptanceInput = {
+  assessmentDocumentId: string;
+  analyst: string;
+  deciders: readonly AcceptanceDecider[];
+  peer?: AcceptanceDecider;
+  rationale?: string;
+};
+
+/**
+ * Phase 17.1 (17.1-10): everything before release and close, through the API. As `analyst` (the request's assigned
+ * analyst) it marks the assessment reviewed when its review is not current, asks `peer` (default the second analyst)
+ * and has them approve when the review policy requires it, and submits the final assessment; each decider then
+ * records, through the participant risk read and "Record decisions", every act their `viewerActs` allow and wait on
+ * (Accept with a rationale where it is available, else Treat with a plan, the decider as treatment owner and a resolve
+ * date six months out; an executive approver's approval approves the owner's decision), until no act waits. Each step
+ * asserts its status, so a refusal names the step. Returns the body release and close takes: the open round's number
+ * and the newest decision the analyst detail serves.
+ */
+export async function decideForReleaseAndClose(harness: AuthorizationHttpHarness, input: ReleaseThroughAcceptanceInput): Promise<{ roundNumber: number; lastDecisionId: string }> {
+  const base = `/api/v1/risk_assessments/${encodeURIComponent(input.assessmentDocumentId)}`;
+  const detail = () => acceptanceOk(harness, input.analyst, "GET", base, undefined, 200, "ANALYST_DETAIL");
+  let review = (await detail()).review as AcceptanceJson;
+  if (review.state !== "current") {
+    await acceptanceOk(harness, input.analyst, "POST", `${base}/review`, {}, 200, "MARK_REVIEWED");
+    review = (await detail()).review as AcceptanceJson;
+  }
+  const peerApproval = review.peerApproval as AcceptanceJson;
+  if (peerApproval.required === true && peerApproval.state !== "approved") {
+    const peer = input.peer ?? { identity: harness.identities.secondAnalyst, documentId: harness.users.secondAnalyst };
+    const current = peerApproval.approver as AcceptanceJson | null;
+    if (current?.documentId !== peer.documentId) {
+      await acceptanceOk(harness, input.analyst, "PUT", `${base}/peer_approver`, { approverId: peer.documentId, expectedApproverId: current?.documentId ?? null }, 200, "ASK_PEER");
+    }
+    await acceptanceOk(harness, peer.identity, "POST", `${base}/peer_approval`, { reviewedAt: review.reviewedAt }, 200, "APPROVE_AS_PEER");
+  }
+  const round = await acceptanceOk(harness, input.analyst, "POST", `${base}/acceptance_rounds`, {}, 201, "SUBMIT");
+  const roundNumber = round.number as number;
+  // An executive approver's act waits on the owner's, so a second pass records what the first made available.
+  for (let pass = 0; pass < 3; pass += 1) {
+    let recorded = false;
+    for (const decider of input.deciders) {
+      // A participant reads their acts on the risk list; a Security Analyst named on a risk reads them on the analyst
+      // detail's risks (17.1-09), because their risk list is the analyst's.
+      const listed = await acceptanceOk(harness, decider.identity, "GET", `${base}/risks`, undefined, 200, "PARTICIPANT_RISKS") as unknown as AcceptanceJson[];
+      const risks = listed.every((risk) => Array.isArray(risk.viewerActs))
+        ? listed
+        : (await acceptanceOk(harness, decider.identity, "GET", base, undefined, 200, "DECIDER_DETAIL")).risks as AcceptanceJson[];
+      const items: AcceptanceJson[] = [];
+      for (const risk of risks) {
+        const act = (Array.isArray(risk.viewerActs) ? risk.viewerActs as AcceptanceJson[] : []).find((candidate) => candidate.allowed === true && candidate.pending === true);
+        if (!act) continue;
+        const item: AcceptanceJson = { riskId: risk.documentId, roundNumber, act: act.act };
+        if (act.act === "approve") item.approvesDecisionId = act.approvesDecisionId;
+        else if (act.acceptAvailable === true) Object.assign(item, { choice: "Accept", rationale: input.rationale ?? "Within appetite: retained at release and close." });
+        else Object.assign(item, { choice: "Treat", treatmentPlan: "Apply the recommended treatment.", treatmentOwnerId: decider.documentId, treatmentResolveDate: utcDatePlusMonths(6) });
+        if (typeof act.revisesDecisionId === "string") item.revisesDecisionId = act.revisesDecisionId;
+        items.push(item);
+      }
+      if (items.length === 0) continue;
+      await acceptanceOk(harness, decider.identity, "POST", `${base}/risk_decisions`, { items }, 200, "RECORD_DECISIONS");
+      recorded = true;
+    }
+    if (!recorded) break;
+  }
+  const acceptanceRound = (await detail()).acceptanceRound as AcceptanceJson;
+  const lastDecisionId = acceptanceRound.lastDecisionId;
+  assert.equal(typeof lastDecisionId, "string", "RELEASE_THROUGH_ACCEPTANCE_NO_DECISION_SERVED");
+  return { roundNumber: (acceptanceRound.current as AcceptanceJson | null)?.number as number ?? roundNumber, lastDecisionId: lastDecisionId as string };
+}
+
+/**
+ * Phase 17.1 (17.1-10): the API path to a released assessment and a closed request, for every later test that needs
+ * one: decideForReleaseAndClose, then release and close with the body it returns. Returns the released assessment.
+ */
+export async function releaseThroughAcceptance(harness: AuthorizationHttpHarness, input: ReleaseThroughAcceptanceInput): Promise<AcceptanceJson> {
+  const tokens = await decideForReleaseAndClose(harness, input);
+  const base = `/api/v1/risk_assessments/${encodeURIComponent(input.assessmentDocumentId)}`;
+  return acceptanceOk(harness, input.analyst, "POST", `${base}/release`, tokens, 200, "RELEASE_AND_CLOSE");
+}
+
+/** What fieldCompletenessOf answers: the check's result, and whether one requirement is missing, by key and record. */
+export type FieldCompleteness = { ready: boolean; missing: readonly string[]; isMissing: (key: string, riskDocumentId?: string) => boolean };
+
+/**
+ * Phase 17.1 (17.1-10): the field-completeness check (validateReleaseReadiness) over the assessment as the server loads
+ * it, with the facts v1's release checklist passed (the open risk AI proposals and the response round facts). v1's
+ * checklist retired with v1 release (record 3, "Readiness"): the analyst detail's releaseReadiness is release-and-close
+ * readiness, and its per-field requirements are submission readiness's. Tests that pin a field requirement of a record
+ * read it here, by its key and, for a risk's, the risk's documentId (the check's `risks[index]` over the active risks).
+ */
+export async function fieldCompletenessOf(harness: AuthorizationHttpHarness, assessmentDocumentId: string): Promise<FieldCompleteness> {
+  return harness.withBackendFixture(async (backend) => {
+    const workflow = await import("../../src/api/csrm-assessment/services/assessment-workflow");
+    const proposals = await import("../../src/csrm/ai/risk-proposals/risk-proposals-read");
+    const rounds = await import("../../src/api/csrm-assessment/services/response-rounds");
+    const assessment = await (backend.documents as unknown as (uid: string) => { findOne: (query: Record<string, unknown>) => Promise<Record<string, unknown> | null> })(
+      "api::csrm-assessment.csrm-assessment").findOne({ documentId: assessmentDocumentId, populate: workflow.assessmentReleasePopulate });
+    assert.ok(assessment, "FIELD_COMPLETENESS_ASSESSMENT_MISSING");
+    const result = workflow.validateReleaseReadiness(assessment, {
+      openAiProposals: (await proposals.openRiskProposalSummary(backend as never, assessmentDocumentId)).openCount,
+      responseRounds: await workflow.releaseReadinessRoundFacts(backend, assessmentDocumentId, await rounds.loadOpenResponseRound(backend as never, assessmentDocumentId)),
+    });
+    const active = (Array.isArray(assessment.risks) ? assessment.risks as Array<Record<string, unknown>> : [])
+      .filter((risk) => risk.withdrawnAt === null || risk.withdrawnAt === undefined)
+      .map((risk) => String(risk.documentId));
+    return {
+      ready: result.ready,
+      missing: result.missing,
+      isMissing: (key: string, riskDocumentId?: string) => result.missing.includes(riskDocumentId === undefined ? key : `risks[${active.indexOf(riskDocumentId)}].${key}`),
+    };
+  });
 }

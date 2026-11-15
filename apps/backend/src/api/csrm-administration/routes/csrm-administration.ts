@@ -37,17 +37,17 @@ const fileRoutes = ({ segment, template, errorReport, exportList, listRead }: Fi
   {
     method: "GET" as const, path: `/v1/${segment}/export`, handler: `api::csrm-administration.csrm-administration.${exportList}`,
     config: {
-      auth: { strategies: ["content-api-token"] },
+      auth: { strategies: ["idambox-keycloak"] },
       policies: exportPolicies(CSRM_ADMINISTRATION_OPERATIONS[exportList], CSRM_ADMINISTRATION_OPERATIONS[listRead]),
     },
   },
   {
     method: "GET" as const, path: `/v1/${segment}/import/template`, handler: `api::csrm-administration.csrm-administration.${template}`,
-    config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS[template]) },
+    config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS[template]) },
   },
   {
     method: "POST" as const, path: `/v1/${segment}/import/error_report`, handler: `api::csrm-administration.csrm-administration.${errorReport}`,
-    config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS[errorReport]) },
+    config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS[errorReport]) },
   },
 ];
 
@@ -60,91 +60,91 @@ const config: Core.RouterConfig = {
     ...fileRoutes({ segment: "information_assets", template: "downloadInformationAssetsImportTemplate", errorReport: "downloadInformationAssetsImportErrorReport", exportList: "exportInformationAssets", listRead: "listInformationAssets" }),
     {
       method: "POST", path: "/v1/risk_types", handler: "api::csrm-administration.csrm-administration.createRiskType",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createRiskType) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createRiskType) },
     },
     {
       method: "GET", path: "/v1/risk_types/:riskTypeId", handler: "api::csrm-administration.csrm-administration.getRiskType",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getRiskType) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getRiskType) },
     },
     {
       method: "PATCH", path: "/v1/risk_types/:riskTypeId", handler: "api::csrm-administration.csrm-administration.updateRiskType",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateRiskType) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateRiskType) },
     },
     {
       method: "POST", path: "/v1/risk_types/import/preview", handler: "api::csrm-administration.csrm-administration.previewRiskTypesImport",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewRiskTypesImport) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewRiskTypesImport) },
     },
     {
       method: "POST", path: "/v1/risk_types/import", handler: "api::csrm-administration.csrm-administration.importRiskTypes",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importRiskTypes) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importRiskTypes) },
     },
     {
       method: "POST", path: "/v1/controls", handler: "api::csrm-administration.csrm-administration.createControl",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createControl) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createControl) },
     },
     {
       method: "GET", path: "/v1/controls/:controlId", handler: "api::csrm-administration.csrm-administration.getControl",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getControl) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getControl) },
     },
     {
       method: "PATCH", path: "/v1/controls/:controlId", handler: "api::csrm-administration.csrm-administration.updateControl",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateControl) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateControl) },
     },
     {
       method: "POST", path: "/v1/controls/import/preview", handler: "api::csrm-administration.csrm-administration.previewControlsImport",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewControlsImport) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewControlsImport) },
     },
     {
       method: "POST", path: "/v1/controls/import", handler: "api::csrm-administration.csrm-administration.importControls",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importControls) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importControls) },
     },
     {
       method: "GET", path: "/v1/information_systems", handler: "api::csrm-administration.csrm-administration.listInformationSystems",
-      config: { auth: { strategies: ["content-api-token"] }, policies: pickerPolicies(CSRM_INFORMATION_SYSTEM_OPERATIONS.selector, CSRM_ADMINISTRATION_OPERATIONS.listInformationSystems) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: pickerPolicies(CSRM_INFORMATION_SYSTEM_OPERATIONS.selector, CSRM_ADMINISTRATION_OPERATIONS.listInformationSystems) },
     },
     {
       method: "POST", path: "/v1/information_systems", handler: "api::csrm-administration.csrm-administration.createInformationSystem",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createInformationSystem) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createInformationSystem) },
     },
     {
       method: "GET", path: "/v1/information_systems/:informationSystemId", handler: "api::csrm-administration.csrm-administration.getInformationSystem",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getInformationSystem) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getInformationSystem) },
     },
     {
       method: "PATCH", path: "/v1/information_systems/:informationSystemId", handler: "api::csrm-administration.csrm-administration.updateInformationSystem",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateInformationSystem) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateInformationSystem) },
     },
     {
       method: "POST", path: "/v1/information_systems/import/preview", handler: "api::csrm-administration.csrm-administration.previewInformationSystemsImport",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewInformationSystemsImport) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewInformationSystemsImport) },
     },
     {
       method: "POST", path: "/v1/information_systems/import", handler: "api::csrm-administration.csrm-administration.importInformationSystems",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importInformationSystems) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importInformationSystems) },
     },
     {
       method: "GET", path: "/v1/information_assets", handler: "api::csrm-administration.csrm-administration.listInformationAssets",
-      config: { auth: { strategies: ["content-api-token"] }, policies: pickerPolicies(CSRM_INFORMATION_ASSET_OPERATIONS.selector, CSRM_ADMINISTRATION_OPERATIONS.listInformationAssets) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: pickerPolicies(CSRM_INFORMATION_ASSET_OPERATIONS.selector, CSRM_ADMINISTRATION_OPERATIONS.listInformationAssets) },
     },
     {
       method: "POST", path: "/v1/information_assets", handler: "api::csrm-administration.csrm-administration.createInformationAsset",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createInformationAsset) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.createInformationAsset) },
     },
     {
       method: "GET", path: "/v1/information_assets/:informationAssetId", handler: "api::csrm-administration.csrm-administration.getInformationAsset",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getInformationAsset) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.getInformationAsset) },
     },
     {
       method: "PATCH", path: "/v1/information_assets/:informationAssetId", handler: "api::csrm-administration.csrm-administration.updateInformationAsset",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateInformationAsset) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.updateInformationAsset) },
     },
     {
       method: "POST", path: "/v1/information_assets/import/preview", handler: "api::csrm-administration.csrm-administration.previewInformationAssetsImport",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewInformationAssetsImport) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.previewInformationAssetsImport) },
     },
     {
       method: "POST", path: "/v1/information_assets/import", handler: "api::csrm-administration.csrm-administration.importInformationAssets",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importInformationAssets) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ADMINISTRATION_OPERATIONS.importInformationAssets) },
     },
   ],
 };

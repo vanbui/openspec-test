@@ -2018,7 +2018,9 @@ const RISK_ASSESSMENTS_EXPORT = "/api/v1/risk_assessments/export";
 const MY_RISK_ASSESSMENTS_EXPORT = "/api/v1/my_risk_assessments/export";
 const LIST_PREFIX = "EXPLIST";
 const RISK_ASSESSMENT_LABELS = ["Assessment", "Request title", "Status", "Risks", "Highest residual rating", "Draft initiated by", "Released"];
-const MY_RISK_ASSESSMENT_LABELS = ["Assessment", "Request title", "Overall rating", "Released"];
+const MY_RISK_ASSESSMENT_LABELS = ["Assessment", "Request title", "Stage", "Your part", "Overall rating", "Released"];
+/** The stage words the web shows (statusLabel('stage', …)), restated here. */
+const STAGE_WORDS: Readonly<Record<string, string>> = { "released-for-response": "Released for response", "with-security-analyst": "With the Security Analyst", released: "Released" };
 /** The assessment status words the web shows (statusLabel('assessment', …)), restated here. */
 const ASSESSMENT_STATUS_WORDS: Readonly<Record<string, string>> = { draft: "Draft", "in-review": "In review", approved: "Released", closed: "Closed" };
 const LIST_RISKED = `ASM-2026-${LIST_PREFIX}1`;
@@ -2066,9 +2068,12 @@ function riskAssessmentRow(item: Json): string[] {
   ];
 }
 
+/** A My risk assessments item as the default columns write it (17-18: the list's Stage and Your part are visible). */
 function myRiskAssessmentRow(item: Json): string[] {
   const text = (value: unknown) => (value === null || value === undefined ? "" : String(value));
-  return [text(item.assessmentNumber), text(item.requestTitle), text(item.overallRating), text(item.approvalDate).slice(0, 10)];
+  const count = Number(item.ownRiskCount);
+  const part = (item.parts as string[]).map((entry) => (entry === "requestor" ? "Requestor" : `Risk owner · ${count} ${count === 1 ? "risk" : "risks"}`)).join(" · ");
+  return [text(item.assessmentNumber), text(item.requestTitle), STAGE_WORDS[String(item.stage)], part, text(item.overallRating), text(item.approvalDate).slice(0, 10)];
 }
 
 test("risk-assessments: Bob's Risk assessments list exports whole as a workbook equal to the list's pages in order, Released for approved and the Risk figures without the withdrawn Risk, with one log line", async () => {
@@ -2466,4 +2471,101 @@ test("reference-lists: a page, pageSize, unknown column or format or a filter th
   assert.equal(template.status, 200, await template.clone().text());
   assert.equal(template.headers.get("content-type"), XLSX);
   assert.deepEqual(exportEvents(events), [], "a template is not an export");
+});
+
+/*
+ * Plan 17-08 Task 2 (Phase 17 D-29; RB-W2; 19 D-05; T-17-21): the released export follows the participant read. From
+ * the gate on, every participant (Jane and the risk owner of the shared participant fixture) may read the assessment, so
+ * before release each is refused for what it is, 409 ASSESSMENT_NOT_RELEASED with one export.refused line, and once
+ * released each exports the same tables. Maya, who takes part in nothing, gets the missing record's 404 at both moments
+ * with no export event; the service identity is refused by the policy.
+ */
+test("released-assessment: every participant exports the released assessment with the Requestor's tables; before release a participant gets 409 and anyone else 404 (D-29)", async () => {
+  const harness = await harnessPromise;
+  const fixture = await harness.seedParticipantFixtures();
+
+  for (const [label, identity] of [["RISK_OWNER", harness.identities.riskOwner], ["JANE", harness.identities.owner]] as const) {
+    const { result: response, events } = await withSecurityEvents(harness, () => exportReleasedAs(harness, fixture.assessment, "format=xlsx", identity));
+    assert.equal(response.status, 409, `PARTICIPANT_${label}_BEFORE_RELEASE: ${await response.clone().text()}`);
+    assert.equal(((await errorOf(response)).details as Json | undefined)?.reason, "ASSESSMENT_NOT_RELEASED", `PARTICIPANT_${label}_REASON`);
+    const refused = exportEvents(events);
+    assert.equal(refused.length, 1, `PARTICIPANT_${label}_EVENTS: ${JSON.stringify(refused)}`);
+    assert.equal(refused[0].event.event, "export.refused");
+    assert.equal(refused[0].event.reason, "ASSESSMENT_NOT_RELEASED");
+  }
+  const mayaBefore = await withSecurityEvents(harness, () => exportReleasedAs(harness, fixture.assessment, "format=xlsx", harness.identities.otherRequestor));
+  assert.equal(mayaBefore.result.status, 404, "MAYA_BEFORE_RELEASE_NOT_404");
+  assert.deepEqual(exportEvents(mayaBefore.events), [], "MAYA_BEFORE_RELEASE_LOGGED_AN_EXPORT");
+  assert.equal((await exportReleasedAs(harness, fixture.assessment, "format=xlsx", harness.identities.serviceAnalystAgent)).status, 403, "SERVICE_IDENTITY_NOT_403");
+
+  // The round closes and the release facts are written, as the release transition writes them. This changes the memoised
+  // participant fixture for the rest of the file (it is released from here on); no later test depends on either state.
+  const at = "2026-11-06T03:00:00.000Z";
+  await harness.updateFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", fixture.round, { closedAt: at, closedBy: harness.users.analyst });
+  await harness.updateFixtureDocument("api::csrm-assessment.csrm-assessment", fixture.assessment, { assessmentStatus: "approved", approvalDate: at, assessmentDate: at, approvedBy: harness.users.analyst });
+  await harness.setRequestStatusFixture(fixture.request, "approved");
+
+  const tables = new Map<string, unknown>();
+  for (const [label, identity] of [["RISK_OWNER", harness.identities.riskOwner], ["JANE", harness.identities.owner]] as const) {
+    const { result: response, events } = await withSecurityEvents(harness, () => exportReleasedAs(harness, fixture.assessment, "format=xlsx", identity));
+    assert.equal(response.status, 200, `PARTICIPANT_${label}_AFTER_RELEASE: ${await response.clone().text()}`);
+    const sheets = await readExportWorkbook(await fileOf(response, `PARTICIPANT_${label}_RELEASED`));
+    // Every sheet but the last, About this export, which names who exported it.
+    tables.set(label, sheets.slice(0, -1));
+    const completed = exportEvents(events);
+    assert.equal(completed.length, 1, `PARTICIPANT_${label}_RELEASED_EVENTS`);
+    assert.equal(completed[0].event.event, "export.completed");
+  }
+  assert.deepEqual(tables.get("RISK_OWNER"), tables.get("JANE"), "THE_RISK_OWNERS_TABLES_ARE_NOT_THE_REQUESTORS");
+  assert.ok(JSON.stringify(tables.get("RISK_OWNER")).includes("ASM-2026-PART01"), "THE_RELEASED_TABLES_MISS_THE_ASSESSMENT");
+  const mayaAfter = await withSecurityEvents(harness, () => exportReleasedAs(harness, fixture.assessment, "format=xlsx", harness.identities.otherRequestor));
+  assert.equal(mayaAfter.result.status, 404, "MAYA_AFTER_RELEASE_NOT_404");
+  assert.deepEqual(exportEvents(mayaAfter.events), [], "MAYA_AFTER_RELEASE_LOGGED_AN_EXPORT");
+});
+
+/*
+ * Plan 17-08 Task 2 (D-28, D-29; 19 D-05): the My risk assessments export holds exactly its list's rows, every
+ * participation at every stage, and its Stage and Your part columns can be chosen; without columns it writes the list's
+ * visible columns, Stage and Your part among them since 17-18 shows them.
+ */
+test("my-risk-assessments: the risk owner's export holds exactly their list's rows, with the Stage and Your part columns when chosen (D-28)", async () => {
+  const harness = await harnessPromise;
+  const fixture = await harness.seedParticipantFixtures();
+  // A second participation, open for response: the risk owner owns one active Risk of a shared assessment of Jane's.
+  const requestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", { requestNumber: "EXPORT-MY-PART-002", title: "My export second participation", requestStatus: "under-review", requestor: harness.users.owner });
+  const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", { assessmentNumber: "ASM-2026-MYEXP2", assessmentStatus: "in-review", assessmentRequest: requestId, sharedWithParticipantsAt: "2026-11-06T04:00:00.000Z", sharedWithParticipantsBy: harness.users.analyst });
+  await harness.createRiskRegisterFixture(assessmentId, { riskNumber: "RSK-2026-MYEXP21", riskStatement: "My export risk one", riskOwner: harness.users.riskOwner });
+  await harness.createRiskRegisterFixture(assessmentId, { riskNumber: "RSK-2026-MYEXP22", riskStatement: "My export risk two", riskOwner: harness.users.riskOwner });
+  // A third participation of the test's own, released (the release facts as the release transition writes them), so the
+  // Stage filter below has a released row to keep whether or not another test has released the shared fixture.
+  const releasedAt = "2026-11-06T05:00:00.000Z";
+  const releasedRequestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", { requestNumber: "EXPORT-MY-PART-003", title: "My export released participation", requestStatus: "approved", requestor: harness.users.owner });
+  const releasedAssessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", { assessmentNumber: "ASM-2026-MYEXP3", assessmentStatus: "approved", assessmentRequest: releasedRequestId, sharedWithParticipantsAt: "2026-11-06T04:30:00.000Z", sharedWithParticipantsBy: harness.users.analyst, approvalDate: releasedAt, assessmentDate: releasedAt, approvedBy: harness.users.analyst });
+  await harness.createRiskRegisterFixture(releasedAssessmentId, { riskNumber: "RSK-2026-MYEXP31", riskStatement: "My export released risk", riskOwner: harness.users.riskOwner });
+
+  const list = await readAllPages(harness, "/api/v1/my_risk_assessments", "pageSize=10", "page", harness.identities.riskOwner);
+  const ids = list.items.map((item) => item.documentId);
+  assert.ok(ids.includes(fixture.assessment) && ids.includes(assessmentId) && ids.includes(releasedAssessmentId), "THE_RISK_OWNERS_LIST_MISSES_A_PARTICIPATION");
+
+  const stageWords: Record<string, string> = { "released-for-response": "Released for response", "with-security-analyst": "With the Security Analyst", released: "Released" };
+  const partOf = (item: Json) => (item.parts as string[]).map((part) => (part === "requestor" ? "Requestor" : `Risk owner · ${String(item.ownRiskCount)} ${item.ownRiskCount === 1 ? "risk" : "risks"}`)).join(" · ");
+  const chosen = readExportCsv(await fileOf(await exportAt(harness, MY_RISK_ASSESSMENTS_EXPORT, "format=csv&columns=assessmentNumber,stage,yourPart", harness.identities.riskOwner), "MY_RISK_ASSESSMENTS_CHOSEN"));
+  assert.deepEqual(chosen, [
+    ["Assessment", "Stage", "Your part"],
+    ...list.items.map((item) => [String(item.assessmentNumber), stageWords[String(item.stage)], partOf(item)]),
+  ], "MY_RISK_ASSESSMENTS_CHOSEN_NOT_THE_LIST");
+  assert.ok(chosen.some((row) => row[0] === "ASM-2026-MYEXP2" && row[2] === "Risk owner · 2 risks"), "MY_RISK_ASSESSMENTS_YOUR_PART_COUNT");
+
+  const plain = readExportCsv(await fileOf(await exportAt(harness, MY_RISK_ASSESSMENTS_EXPORT, "format=csv", harness.identities.riskOwner), "MY_RISK_ASSESSMENTS_DEFAULT"));
+  assert.deepEqual(plain, [MY_RISK_ASSESSMENT_LABELS, ...list.items.map(myRiskAssessmentRow)], "MY_RISK_ASSESSMENTS_DEFAULT_NOT_THE_LIST");
+
+  // The list's Stage filter: exactly the list's released rows.
+  const released = await readAllPages(harness, "/api/v1/my_risk_assessments", "pageSize=10&filters[stage]=released", "page", harness.identities.riskOwner);
+  const filtered = readExportCsv(await fileOf(await exportAt(harness, MY_RISK_ASSESSMENTS_EXPORT, "format=csv&filters[stage]=released", harness.identities.riskOwner), "MY_RISK_ASSESSMENTS_RELEASED"));
+  // A filter that lost every row would leave both sides as the label row alone, so the released row must be there.
+  assert.ok(released.items.length > 0, "THE_RELEASED_FILTER_RETURNED_NOTHING");
+  assert.ok(released.items.some((item) => item.documentId === releasedAssessmentId), "THE_RELEASED_FILTER_LOST_A_RELEASED_ROW");
+  assert.ok(filtered.some((row) => row[0] === "ASM-2026-MYEXP3"), "THE_RELEASED_FILE_LOST_A_RELEASED_ROW");
+  assert.deepEqual(filtered, [MY_RISK_ASSESSMENT_LABELS, ...released.items.map(myRiskAssessmentRow)], "MY_RISK_ASSESSMENTS_RELEASED_NOT_THE_LIST");
+  assert.equal(released.items.some((item) => item.documentId === assessmentId), false, "AN_UNRELEASED_PARTICIPATION_IN_THE_RELEASED_FILE");
 });

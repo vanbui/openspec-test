@@ -1,0 +1,18 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_online_test_assignments",
+  "info": { "singularName": "lms-online-test-assignment", "pluralName": "lms-online-test-assignments", "displayName": "LMS Online Test Assignment", "description": "Assignment of an online test to one Student" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "studentTestKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "assignedAt": { "type": "datetime", "column": { "notNullable": true } },
+    "sentAt": { "type": "datetime" },
+    "sendCount": { "type": "integer", "default": 0, "min": 0 },
+    "lastSentBy": { "type": "integer", "private": true },
+    "revokedAt": { "type": "datetime" },
+    "revokedBy": { "type": "integer", "private": true },
+    "student": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true },
+    "onlineTest": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test.lms-online-test", "required": true }
+  }
+}

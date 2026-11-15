@@ -1,10 +1,12 @@
+import { admittedFunctionApiGrants, type GateState } from "../../../platform/function-api-gate";
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
+import { APPLICATION_SLUGS } from "../../../platform/application-slugs";
 import {
   HUMAN_ANALYST_ONLY_OPERATIONS,
   SERVICE_IDENTITY_REFUSED_OPERATIONS,
   hasHumanAnalystOperation,
   hasOperation,
-  loadEffectiveGrants,
+  admitEffectiveGrants,
   type AuthorizationStrapi,
   type EffectiveGrants,
   type IdamBoxIdentity,
@@ -54,14 +56,14 @@ export function isOperationGranted(grants: EffectiveGrants, operation: string): 
   return !HUMAN_ANALYST_ONLY_OPERATIONS.has(operation) || hasHumanAnalystOperation(grants.explicitRoles, operation);
 }
 
-export function summariseEffectiveAccess(grants: EffectiveGrants): EffectiveAccess {
+export function summariseEffectiveAccess(grants: EffectiveGrants, application: string = APPLICATION_SLUGS.CSRM): EffectiveAccess {
   const operations = new Set<string>();
   const functions = new Map<string, EffectiveMenuFunction>();
 
   for (const role of effectiveRoles(grants)) {
     for (const functionGrant of role.functions ?? []) {
       for (const functionApi of functionGrant.functionApis ?? []) {
-        if (functionApi.url && isOperationGranted(grants, functionApi.url)) operations.add(functionApi.url);
+        if (functionApi.url && (application !== APPLICATION_SLUGS.CSRM || isOperationGranted(grants, functionApi.url))) operations.add(functionApi.url);
       }
       if (functionGrant.name && functionGrant.menuPath) {
         functions.set(functionGrant.menuPath, { name: functionGrant.name, menuPath: functionGrant.menuPath });
@@ -76,8 +78,18 @@ export function summariseEffectiveAccess(grants: EffectiveGrants): EffectiveAcce
   };
 }
 
-export async function readEffectiveAccess(strapi: AuthorizationStrapi, identity: IdamBoxIdentity): Promise<EffectiveAccess> {
-  const grants = await loadEffectiveGrants(strapi, identity);
+export async function readEffectiveAccess(
+  strapi: AuthorizationStrapi,
+  identity: IdamBoxIdentity,
+  application: string = APPLICATION_SLUGS.CSRM,
+  state?: GateState,
+): Promise<EffectiveAccess> {
+  if (application === APPLICATION_SLUGS.IAM || (!state && application !== APPLICATION_SLUGS.CSRM)) {
+    throw new EffectiveAccessError("CSRM FunctionAPI access is denied.");
+  }
+  const grants = state
+    ? admittedFunctionApiGrants(state, application, "GET:/api/v1/me/access")
+    : await admitEffectiveGrants(strapi, identity, application);
   if (!grants) throw new EffectiveAccessError("CSRM FunctionAPI access is denied.");
-  return summariseEffectiveAccess(grants);
+  return summariseEffectiveAccess(grants, application);
 }

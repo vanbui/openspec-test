@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { CapabilityAdapter } from '@/lib/capabilities/capability-adapter';
 
-export const developmentRoles = ['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst'] as const;
+export const developmentRoles = ['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager'] as const;
 
 export type DevelopmentRole = (typeof developmentRoles)[number];
 export type SessionRuntimeMode = 'development' | 'oidc' | 'unavailable';

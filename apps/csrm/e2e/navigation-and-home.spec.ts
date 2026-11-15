@@ -29,6 +29,13 @@ async function viewAllOf(section: Locator, list: string): Promise<{ link: Locato
   return { link, total: Number((await link.textContent())!.replace(/[^\d]/g, '')) };
 }
 
+/** With others' "View {n} with the Security Analyst" link (Phase 17 D-08; 17-UI-SPEC §14.2) and the total it names. */
+async function viewWithAnalystOf(section: Locator): Promise<{ link: Locator; total: number }> {
+  const link = section.getByRole('link', { name: /^View [\d,]+ with the Security Analyst$/ });
+  await expect(link).toHaveCount(1);
+  return { link, total: Number((await link.textContent())!.replace(/[^\d]/g, '')) };
+}
+
 async function expectStrapiHealthy(page: Page): Promise<void> {
   const health = await page.request.get(strapiHealthUrl);
   if (!health.ok()) throw new Error(`SERVER_STRAPI_HEALTH_FAILED:${health.status()}`);
@@ -226,9 +233,9 @@ test('UX08_REQUESTOR_HOME_SPLIT: the Requestor Home separates what needs them fr
 
   await page.goto('/app');
   const needs = page.getByRole('region', { name: 'Needs your action', exact: true });
-  const withAnalyst = page.getByRole('region', { name: 'With the Security Analyst', exact: true });
+  const withAnalyst = page.getByRole('region', { name: 'With others', exact: true });
   const released = page.getByRole('region', { name: 'Released assessments', exact: true });
-  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Needs your action', 'With the Security Analyst', 'Released assessments']);
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Needs your action', 'With others', 'Released assessments']);
 
   await expect(needs.getByRole('link', { name: draftTitle, exact: true }), 'UX08_REQUESTOR_HOME_SPLIT: the draft needs the Requestor').toHaveCount(1);
   await expect(withAnalyst.getByRole('link', { name: draftTitle, exact: true })).toHaveCount(0);
@@ -246,7 +253,7 @@ test('UX08_REQUESTOR_HOME_SPLIT: the Requestor Home separates what needs them fr
   expect(releasedBox!.y, 'UX08_REQUESTOR_HOME_SPLIT: Released assessments is beneath').toBeGreaterThan(needsBox!.y);
 
   const needsAll = await viewAllOf(needs, 'My requests');
-  const withAnalystAll = await viewAllOf(withAnalyst, 'My requests');
+  const withAnalystAll = await viewWithAnalystOf(withAnalyst);
   await expect(needsAll.link).toHaveAttribute('href', '/app/requests?holder=requestor');
   await expect(withAnalystAll.link).toHaveAttribute('href', '/app/requests?holder=analyst');
 
@@ -290,8 +297,12 @@ test('UX08_ANALYST_OWN_REQUESTS: the analyst’s own request counts equal the li
 /*
  * UAT-002, D-09, UI-SPEC §2.1: every sidebar label is the level-one heading of the page it opens, and
  * that page's title is "{label} | IdamBox CSRM". The sidebar shows from 1024px, so this proof runs at the
- * desktop project's 1440 only, outside the @journey describe. It reads each visible link's text before
- * clicking it, so a label and a heading that drift apart fail here by name.
+ * desktop project's 1440 only, outside the @journey describe. It reads each visible link's label before
+ * clicking it, so a label and a heading that drift apart fail here by name. The label is the link's label
+ * element without the hidden comma that joins a count to it: the comma and the count each wait for the
+ * streamed counts in their own Suspense boundary (capability-navigation.tsx), so the link's whole text can
+ * be read between the two reveals, as "Requests 10 waiting for pick-up". The label element's own text never
+ * waits for a count, so the read does not depend on when the counts arrive.
  */
 test('UX07_LABEL_EQUALS_HEADING: every navigation label opens a page headed and titled with that label', async ({ page }) => {
   await expectStrapiHealthy(page);
@@ -300,9 +311,13 @@ test('UX07_LABEL_EQUALS_HEADING: every navigation label opens a page headed and 
     const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
     const links = await navigation.getByRole('link').evaluateAll((elements) => elements
       .filter((element) => (element as HTMLElement).offsetParent !== null)
-      .map((element) => ({ href: element.getAttribute('href') ?? '', text: element.textContent ?? '' })))
-      .then((entries) => entries.map(({ href, text }) => ({ href, label: navigationLabel(text) })));
+      .map((element) => {
+        const label = element.querySelector('.nav-link-label')?.cloneNode(true) as Element | undefined;
+        label?.querySelector('.nav-count-separator')?.remove();
+        return { href: element.getAttribute('href') ?? '', label: label?.textContent?.trim() ?? '' };
+      }));
     expect(links.length, `UX07_LABEL_EQUALS_HEADING:${role} has visible navigation links`).toBeGreaterThan(0);
+    expect(links.filter(({ label }) => label === '').map(({ href }) => href), `UX07_LABEL_EQUALS_HEADING:${role}: every visible link has a label`).toEqual([]);
 
     for (const { href, label } of links) {
       await page.goto('/app');
@@ -317,13 +332,20 @@ test('UX07_LABEL_EQUALS_HEADING: every navigation label opens a page headed and 
 
 /*
  * The visible section names and section buttons inside Primary navigation, in DOM order. A collapsed
- * section's group is hidden, so its button stands for it.
+ * section's group is hidden, so its button stands for it. A button carries its items' count, so it is
+ * named by its label element without the hidden comma, as UX07_LABEL_EQUALS_HEADING reads a link.
  */
 async function navigationOutline(page: Page): Promise<string[]> {
-  return (await page.getByRole('navigation', { name: 'Primary navigation' }).evaluate((nav) => Array
+  return page.getByRole('navigation', { name: 'Primary navigation' }).evaluate((nav) => Array
     .from(nav.querySelectorAll<HTMLElement>('[role="group"]:not([hidden]), button[aria-expanded]'))
     .filter((element) => element.offsetParent !== null)
-    .map((element) => element.getAttribute('aria-label') ?? element.textContent ?? ''))).map(navigationLabel);
+    .map((element) => {
+      const name = element.getAttribute('aria-label');
+      if (name !== null) return name;
+      const label = element.querySelector('.nav-link-label')?.cloneNode(true) as Element | undefined;
+      label?.querySelector('.nav-count-separator')?.remove();
+      return label?.textContent?.trim() ?? '';
+    }));
 }
 
 /** The visible links outside every section, in DOM order. */
@@ -362,7 +384,7 @@ test('UX07_SECTIONS_PER_ACTOR: each actor’s sidebar is divided into job-named 
   expect(await ungroupedLinks(page), 'UX07_SECTIONS_PER_ACTOR:Requestor leads with New request, then Home').toEqual(['New request', 'Home']);
   await expect(navigation.getByRole('link').first()).toHaveAttribute('href', '/app/requests/new');
   expect(await navigationOutline(page), 'UX07_SECTIONS_PER_ACTOR:Requestor sections').toEqual(['My work']);
-  await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), 'My risk assessments']);
+  await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), navigationText('My risk assessments')]);
 });
 
 /** The count a navigation link shows, read from its visible tag; a link with no count fails here. */
@@ -500,11 +522,20 @@ test('UX07_COUNTS_REFRESH_AFTER_SUBMIT: My requests’ count drops by one when t
   expect(await navigationCount(myRequests)).toBe(before - 1);
 });
 
-/** The visible section names and section buttons inside one Primary navigation landmark, in DOM order. */
+/**
+ * The visible section names and section buttons inside one Primary navigation landmark, in DOM order. A
+ * button is named by its label element without the hidden comma before its count, as in navigationOutline.
+ */
 async function sectionsOf(navigation: Locator): Promise<string[]> {
-  return (await navigation.evaluate((nav) => Array
+  return navigation.evaluate((nav) => Array
     .from(nav.querySelectorAll<HTMLElement>('[role="group"]:not([hidden]), button[aria-expanded]'))
-    .map((element) => element.getAttribute('aria-label') ?? element.textContent ?? ''))).map(navigationLabel);
+    .map((element) => {
+      const name = element.getAttribute('aria-label');
+      if (name !== null) return name;
+      const label = element.querySelector('.nav-link-label')?.cloneNode(true) as Element | undefined;
+      label?.querySelector('.nav-count-separator')?.remove();
+      return label?.textContent?.trim() ?? '';
+    }));
 }
 
 /*
@@ -526,7 +557,7 @@ test.describe('Sectioned navigation @journey', () => {
     await expect(sheet.getByRole('link', { name: 'New request', exact: true }), 'UX07_DRAWER_SAME_SECTIONS: New request follows Close').toBeFocused();
     let navigation = sheet.getByRole('navigation', { name: 'Primary navigation' });
     expect(await sectionsOf(navigation), 'UX07_DRAWER_SAME_SECTIONS:Requestor sections').toEqual(['My work']);
-    await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), 'My risk assessments']);
+    await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), navigationText('My risk assessments')]);
 
     await signInAs(page, 'Security Analyst');
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
@@ -666,9 +697,10 @@ test.describe('Sectioned navigation @journey', () => {
         await expect(ownRequests).toHaveAccessibleName('My requests');
       }
       await shownCount(navigation.getByRole('link', { name: navigationText('My questionnaires') }));
-      // Any count shown sits on the Requestor's own My requests or My questionnaires.
+      // Any count shown sits on the Requestor's own My requests, My questionnaires or, for responses awaited, My risk
+      // assessments (17-UI-SPEC §14.2; 17-18).
       const counted = await navigation.locator('a:has(.nav-count)').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-      expect(counted.every((href) => href === '/app/requests' || href === '/app/questionnaires'), `${role} counts only their own work: ${counted.join(', ')}`).toBe(true);
+      expect(counted.every((href) => href === '/app/requests' || href === '/app/questionnaires' || href === '/app/assessments'), `${role} counts only their own work: ${counted.join(', ')}`).toBe(true);
     }
   });
 });

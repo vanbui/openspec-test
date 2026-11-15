@@ -1,5 +1,5 @@
 {
-  "name": "idambox-csrm",
+  "name": "idambox",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@11.24.0",
@@ -13,6 +13,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
+    "showcase": "node docker/showcase/showcase.mjs",
+    "demo": "node infra/demo/demo.mjs",
     "verify:csrm-seed": "node scripts/verify-csrm-seed.mjs && node scripts/verify-csrm-seed-runtime.mjs"
   },
   "devDependencies": {

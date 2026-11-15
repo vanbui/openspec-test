@@ -1,0 +1,40 @@
+# Build context for the images in docker/idambox-*. Each image is built from the
+# repository root, so this keeps secrets, dependencies and build output out of it.
+
+# Secrets and local runtime state
+**/.env
+**/.env.*
+!**/.env.example
+**/.npmrc
+**/.tmp
+**/.strapi
+**/.strapi-updater.json
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+apps/backend/public/uploads
+
+# Dependencies and build output: images install and build their own
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/build
+**/coverage
+**/*.tsbuildinfo
+**/playwright-report
+**/test-results
+
+# Not needed by any image
+.git
+.agents
+.claude
+.cursor
+.playwright-mcp
+.planning
+docs
+docker
+overlay-onto-bproton-dev-csrm.sh
+
+# Copied straight into its image
+!docker/idambox-backend/entrypoint.sh

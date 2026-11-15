@@ -14,20 +14,18 @@
 |---|------------|-----------|
 | 1 | `strapi::logger` | Writes one `http` line per request: method, URL with its query string, duration, status (see Logging review). |
 | 2 | `strapi::errors` | Turns every thrown error into the JSON error envelope (see Error envelope). Everything below it is covered. |
-| 3 | `global::csrm-development-identity` | Development only (`NODE_ENV=development` and `CSRM_DEV_IDENTITY=true`): resolves `x-csrm-dev-identity` to an active IdamBox User and sets `ctx.state.idamboxUser`; inert in every other runtime. INT-02 (deferred) replaces it. |
-| 4 | `global::csrm-keycloak-identity` | Off by default: a pass-through unless `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true` ([ADR 0004](../adr/0004-strapi-verifies-keycloak-access-tokens.md)). When on, it verifies the caller's Keycloak access token from `x-csrm-identity-token` against the realm JWKS and sets `ctx.state.idamboxUser` to the active IdamBox User whose `externalSubject` equals the token's `sub`; any unusable token leaves it unset, which the authorization policy answers with the ordinary 403, and the reason is logged by error name only. |
-| 5 | `strapi::security` | koa-helmet 7.1.0 over helmet 6.2.0, Strapi's defaults (table below). |
-| 6 | `strapi::cors` | `@koa/cors`, granting only the origins listed in `CSRM_CORS_ALLOWED_ORIGINS`, none by default (see CORS). |
-| 7 | `strapi::query` | Parses the query string. |
-| 8 | `strapi::body` | koa-body 6.0.1 with the limits below (see Body limits). |
-| 9 | `global::csrm-multipart-cleanup` | Phase 14 (14-04): removes every multipart part's temporary file after every request, whatever the outcome (see Body limits). |
-| 10 | `strapi::session` | koa-session: signed, `httpOnly`, `secure` when `NODE_ENV=production`. The CSRM routes authenticate with the API token and never read it. |
-| 11 | `strapi::favicon` | Serves the favicon. |
-| 12 | `strapi::public` | Serves `apps/backend/public`: `robots.txt` and the stock local upload directory, which stays empty. Request attachments (Phase 14) are stored privately outside `public/` or in a private bucket, and nothing serves them: `/uploads/` and `/csrm-private/` answer 404 (`http-hardening.integration.test.ts` › "nothing serves a stored attachment"). |
+| 3 | `strapi::security` | koa-helmet 7.1.0 over helmet 6.2.0, Strapi's defaults (table below). |
+| 4 | `strapi::cors` | `@koa/cors`, granting only the origins listed in `CSRM_CORS_ALLOWED_ORIGINS`, none by default (see CORS). |
+| 5 | `strapi::query` | Parses the query string. |
+| 6 | `strapi::body` | koa-body 6.0.1 with the limits below (see Body limits). |
+| 7 | `global::csrm-multipart-cleanup` | Phase 14 (14-04): removes every multipart part's temporary file after every request, whatever the outcome (see Body limits). |
+| 8 | `strapi::session` | koa-session: signed, `httpOnly`, `secure` when `NODE_ENV=production`. The CSRM routes authenticate with the user bearer and never read this cookie. |
+| 9 | `strapi::favicon` | Serves the favicon. |
+| 10 | `strapi::public` | Serves `apps/backend/public`: `robots.txt` and the stock local upload directory, which stays empty. Request attachments (Phase 14) are stored privately outside `public/` or in a private bucket, and nothing serves them: `/uploads/` and `/csrm-private/` answer 404 (`http-hardening.integration.test.ts` › "nothing serves a stored attachment"). |
 
 `strapi::poweredBy` was the sixth entry until this plan and is removed (see X-Powered-By).
 
-Row 4, `global::csrm-keycloak-identity`, was missing from this table after ADR 0004 added the middleware, so every row from 4 onwards was numbered one short of the file; the row was inserted and the rows below renumbered after the Phase 14 code review (2026-10-11, IN-701). The table only documents the order: no Keycloak source, configuration or setting changed.
+Human route authentication now runs in the `idambox-keycloak` content-API strategy registered before routes. It reads only the user's Authorization bearer, verifies RS256, issuer, time, audience and authorized party, and resolves exactly one active IdamBox User by `externalSubject`. Client application binding comes from the verified authorized party. With verification disabled, the strategy can instead resolve `x-csrm-dev-identity` under the existing development guards. Pre-set middleware identity is cleared before authentication. Missing credentials refuse 401; invalid credentials refuse 403 without provider details. SCIM retains its separate source-credential boundary.
 
 ## `strapi::security` settings, observed headers and reasons
 
@@ -103,7 +101,7 @@ The upload plugin's `POST /api/upload` was the other multipart route. Since Phas
 - a preflight allowed `GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS` and the headers `Content-Type, Authorization, Origin, Accept`, cached for a year.
 
 This review observed all of it for `Origin: https://untrusted.example`, and first recorded it as not exploitable. That reasoning covered the CSRM content API only:
-- browsers never call Strapi, because the web's transport is server-only and holds the API token;
+- browsers never call Strapi, because the web's transport is server-only and holds the user access token;
 - every CSRM route requires that bearer token, which a cross-origin page cannot obtain and a browser never attaches by itself;
 - `x-csrm-dev-identity` is not an allowed CORS request header.
 

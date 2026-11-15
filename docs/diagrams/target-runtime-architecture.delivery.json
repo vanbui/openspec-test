@@ -3,15 +3,15 @@
   "ok": true,
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/vanbui/src/test/idambox/docs/diagrams/target-runtime.architecture.json",
-  "output": "/Users/vanbui/src/test/idambox/docs/diagrams/target-runtime-architecture.html",
+  "input": "C:\\bproton\\idambox\\docs\\diagrams\\target-runtime.architecture.json",
+  "output": "C:\\bproton\\idambox\\docs\\diagrams\\target-runtime-architecture.html",
   "specification": {
-    "sha256": "3332c31e68ade567aa70ac9b0a9a2b6847775810bfe87bc0f20b53761105fbae",
-    "bytes": 5964
+    "sha256": "f9b46804f88aee7e0e37a28d38ef9e2cac7635f8afaf4871dd8c0f7238967db1",
+    "bytes": 9236
   },
   "artifact": {
-    "sha256": "170d3c8c1b16a6321584b4025a83b6a3f6d26a54574c360cc7526acd224d224d",
-    "bytes": 816176
+    "sha256": "ac3bc1fe5310409577f917bb29eb404625f1eb711f218319a82ae6e9b1055099",
+    "bytes": 819420
   },
   "validation": {
     "checksPassed": 9,
@@ -24,8 +24,8 @@
   "evidence": {
     "verified": true,
     "repository": "https://github.com/vanbui/idambox",
-    "revision": "37d10d9927419909974674a1a8f78d2778255962",
-    "references": 10,
+    "revision": "037a87f34c67c8faa85dc237237e4c5f5f3595ba",
+    "references": 14,
     "linkMode": "local-only"
   }
 }

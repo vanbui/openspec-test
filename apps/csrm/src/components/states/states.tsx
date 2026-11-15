@@ -67,6 +67,8 @@ type EmptyStateBaseProps = {
   filtered?: boolean;
   headingLevel?: HeadingLevel;
   onClearFilters?: () => void;
+  /** A state whose own heading is not a list's `No {noun} yet` (Phase 17: `This report isn’t available yet`). */
+  title?: string;
 };
 
 /*
@@ -83,9 +85,9 @@ function emptyStateHeading({ filtered, kind, noun }: { filtered: boolean; kind: 
   return kind === 'cleared' ? `No ${noun}` : `No ${noun} yet`;
 }
 
-export function EmptyState({ action, clearFiltersHref, density, description, filtered = false, headingLevel, kind = 'first-use', noun, onClearFilters }: EmptyStateProps = {}) {
+export function EmptyState({ action, clearFiltersHref, density, description, filtered = false, headingLevel, kind = 'first-use', noun, onClearFilters, title }: EmptyStateProps = {}) {
   const defaultCopy = !noun && !filtered && !description && !action && !clearFiltersHref && !onClearFilters;
-  const heading = emptyStateHeading({ filtered, kind, noun });
+  const heading = title ?? emptyStateHeading({ filtered, kind, noun });
   const detail = description ?? (defaultCopy ? 'Items available to you will appear here. Try changing your filters or return when work has been assigned.' : undefined);
 
   return (

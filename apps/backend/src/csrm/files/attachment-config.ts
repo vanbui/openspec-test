@@ -1,5 +1,8 @@
 import path from "node:path";
 
+import { PRIVATE_DEFAULT_LOCAL_DIR, PRIVATE_DEFAULT_S3_REGION, PrivateStorageConfigurationError, readPrivateStorageConfig, type PrivateStorageConfig } from "../../platform/files/config";
+export { isWithinDirectory } from "../../platform/files/config";
+
 import { isDevelopmentRuntime } from "../ai/data-policy";
 
 /*
@@ -19,9 +22,7 @@ import { isDevelopmentRuntime } from "../ai/data-policy";
  * environment's standard provider chain and are never read here. Reversibility: costly (an operator contract).
  */
 
-export type AttachmentStorageConfig =
-  | { readonly kind: "local"; readonly directory: string }
-  | { readonly kind: "s3"; readonly bucket: string; readonly region: string; readonly kmsKeyId: string; readonly endpoint: string | null };
+export type AttachmentStorageConfig = PrivateStorageConfig;
 
 export type AttachmentScannerConfig =
   | { readonly kind: "development" }
@@ -43,8 +44,8 @@ export class AttachmentConfigurationError extends Error {
   }
 }
 
-export const ATTACHMENT_DEFAULT_LOCAL_DIR = ".tmp/attachments";
-export const ATTACHMENT_DEFAULT_S3_REGION = "ap-southeast-2";
+export const ATTACHMENT_DEFAULT_LOCAL_DIR = PRIVATE_DEFAULT_LOCAL_DIR;
+export const ATTACHMENT_DEFAULT_S3_REGION = PRIVATE_DEFAULT_S3_REGION;
 export const CLAMAV_DEFAULT_TIMEOUT_MS = 60_000;
 export const CLAMAV_TIMEOUT_RANGE_MS = Object.freeze({ min: 1_000, max: 600_000 });
 
@@ -74,51 +75,6 @@ function integerIn(value: string, name: string, min: number, max: number): numbe
   return parsed;
 }
 
-/**
- * Whether `candidate` is `parent` or inside it, as `platform`'s file system sees paths (IN-209): Windows and macOS
- * (darwin) are case-insensitive by default, so both are compared case-folded; every other platform exactly. Windows
- * paths are compared with Windows path rules, every other platform's with POSIX rules.
- */
-export function isWithinDirectory(parent: string, candidate: string, platform: NodeJS.Platform = process.platform): boolean {
-  const paths = platform === "win32" ? path.win32 : path.posix;
-  const fold = platform === "win32" || platform === "darwin" ? (location: string) => location.toLowerCase() : (location: string) => location;
-  const relative = paths.relative(fold(parent), fold(candidate));
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative));
-}
-
-function readStorage(env: AttachmentEnvironment, appRoot: string, publicDirectory: string, development: boolean): AttachmentStorageConfig | null {
-  const kind = setting(env, "CSRM_ATTACHMENT_STORAGE") ?? (development ? "local" : null);
-  if (kind === null) return null;
-  if (kind === "local") {
-    const directory = path.resolve(appRoot, setting(env, "CSRM_ATTACHMENT_LOCAL_DIR") ?? ATTACHMENT_DEFAULT_LOCAL_DIR);
-    if (isWithinDirectory(path.resolve(appRoot, publicDirectory), directory)) {
-      throw new AttachmentConfigurationError("CSRM_ATTACHMENT_LOCAL_DIR must not be inside Strapi's public folder (strapi.dirs.static.public), which Strapi serves to anyone.");
-    }
-    return { kind: "local", directory };
-  }
-  if (kind === "s3") {
-    const block = "CSRM_ATTACHMENT_STORAGE=s3";
-    const bucket = required(env, "CSRM_ATTACHMENT_S3_BUCKET", block);
-    const kmsKeyId = required(env, "CSRM_ATTACHMENT_S3_KMS_KEY_ID", block);
-    const region = setting(env, "CSRM_ATTACHMENT_S3_REGION") ?? ATTACHMENT_DEFAULT_S3_REGION;
-    const endpoint = setting(env, "CSRM_ATTACHMENT_S3_ENDPOINT");
-    if (endpoint !== null) {
-      let protocol: string;
-      try {
-        protocol = new URL(endpoint).protocol;
-      } catch {
-        protocol = "";
-      }
-      if (protocol !== "https:" && protocol !== "http:") throw new AttachmentConfigurationError("CSRM_ATTACHMENT_S3_ENDPOINT must be an https URL.");
-      if (protocol === "http:" && !development) {
-        throw new AttachmentConfigurationError("CSRM_ATTACHMENT_S3_ENDPOINT must be an https URL: http is allowed only when NODE_ENV and CSRM_ENVIRONMENT are both development.");
-      }
-    }
-    return { kind: "s3", bucket, region, kmsKeyId, endpoint };
-  }
-  throw new AttachmentConfigurationError("CSRM_ATTACHMENT_STORAGE must be local or s3.");
-}
-
 function readScanner(env: AttachmentEnvironment, development: boolean): AttachmentScannerConfig | null {
   const kind = setting(env, "CSRM_ATTACHMENT_SCANNER") ?? (development ? "development" : null);
   if (kind === null) return null;
@@ -145,7 +101,13 @@ function readScanner(env: AttachmentEnvironment, development: boolean): Attachme
  */
 export function readAttachmentConfig(env: AttachmentEnvironment, options: { readonly appRoot: string; readonly publicDirectory: string }): AttachmentConfig {
   const development = isDevelopmentRuntime({ NODE_ENV: env.NODE_ENV, CSRM_ENVIRONMENT: env.CSRM_ENVIRONMENT });
-  const storage = readStorage(env, options.appRoot, options.publicDirectory, development);
+  let storage: AttachmentStorageConfig | null;
+  try {
+    storage = readPrivateStorageConfig(env, options);
+  } catch (error) {
+    if (error instanceof PrivateStorageConfigurationError) throw new AttachmentConfigurationError(error.message);
+    throw error;
+  }
   const scanner = readScanner(env, development);
   if (storage === null || scanner === null) return { storage, scanner, available: false, unavailableReason: "ATTACHMENTS_NOT_CONFIGURED" };
   return { storage, scanner, available: true, unavailableReason: null };
@@ -169,7 +131,7 @@ export function assertAttachmentConfiguration(strapi: StrapiWithConfig, env: Att
   if (config.available && config.storage && config.scanner) {
     strapi.log.info(`CSRM attachments: ${config.storage.kind} storage, ${config.scanner.kind} malware scanning.`);
   } else {
-    strapi.log.info("CSRM attachments are unavailable (ATTACHMENTS_NOT_CONFIGURED): set CSRM_ATTACHMENT_STORAGE and CSRM_ATTACHMENT_SCANNER to enable them.");
+    strapi.log.info("CSRM attachments are unavailable (ATTACHMENTS_NOT_CONFIGURED): set IDAMBOX_PRIVATE_STORAGE and CSRM_ATTACHMENT_SCANNER to enable them.");
   }
 }
 

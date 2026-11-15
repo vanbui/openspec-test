@@ -23,7 +23,7 @@ import {
 const APP_ROOT = path.resolve("/srv/csrm-backend");
 const DEVELOPMENT = { NODE_ENV: "development", CSRM_ENVIRONMENT: "development" } as const;
 const PRODUCTION = { NODE_ENV: "production", CSRM_ENVIRONMENT: "production" } as const;
-const S3 = { CSRM_ATTACHMENT_STORAGE: "s3", CSRM_ATTACHMENT_S3_BUCKET: "csrm-attachments-prod", CSRM_ATTACHMENT_S3_KMS_KEY_ID: "alias/csrm-attachments" } as const;
+const S3 = { IDAMBOX_PRIVATE_STORAGE: "s3", IDAMBOX_PRIVATE_S3_BUCKET: "csrm-attachments-prod", IDAMBOX_PRIVATE_S3_KMS_KEY_ID: "alias/csrm-attachments" } as const;
 const CLAMAV = { CSRM_ATTACHMENT_SCANNER: "clamav", CSRM_CLAMAV_HOST: "clamd.internal", CSRM_CLAMAV_PORT: "3310" } as const;
 
 /** Strapi's `dirs.static.public` under its default `server.dirs.public` (IN-209: the check reads the configured one). */
@@ -61,8 +61,8 @@ test("production with storage but no scanner, or a scanner but no storage, is un
 });
 
 test("empty settings count as unset", () => {
-  assert.equal(read({ ...PRODUCTION, CSRM_ATTACHMENT_STORAGE: "", CSRM_ATTACHMENT_SCANNER: "" }).available, false);
-  assert.equal(read({ ...DEVELOPMENT, CSRM_ATTACHMENT_STORAGE: "", CSRM_ATTACHMENT_SCANNER: "" }).available, true);
+  assert.equal(read({ ...PRODUCTION, IDAMBOX_PRIVATE_STORAGE: "", CSRM_ATTACHMENT_SCANNER: "" }).available, false);
+  assert.equal(read({ ...DEVELOPMENT, IDAMBOX_PRIVATE_STORAGE: "", CSRM_ATTACHMENT_SCANNER: "" }).available, true);
 });
 
 test("production with S3 and ClamAV is available, the region defaulting to ap-southeast-2 and the timeout to 60 s", () => {
@@ -75,29 +75,29 @@ test("production with S3 and ClamAV is available, the region defaulting to ap-so
 });
 
 test("S3 takes a region and an S3-compatible endpoint; ClamAV a scan timeout", () => {
-  const config = read({ ...PRODUCTION, ...S3, ...CLAMAV, CSRM_ATTACHMENT_S3_REGION: "ap-southeast-4", CSRM_ATTACHMENT_S3_ENDPOINT: "https://s3.example.internal", CSRM_CLAMAV_TIMEOUT_MS: "120000" });
+  const config = read({ ...PRODUCTION, ...S3, ...CLAMAV, IDAMBOX_PRIVATE_S3_REGION: "ap-southeast-4", IDAMBOX_PRIVATE_S3_ENDPOINT: "https://s3.example.internal", CSRM_CLAMAV_TIMEOUT_MS: "120000" });
   assert.deepEqual(config.storage, { kind: "s3", bucket: "csrm-attachments-prod", region: "ap-southeast-4", kmsKeyId: "alias/csrm-attachments", endpoint: "https://s3.example.internal" });
   assert.deepEqual(config.scanner, { kind: "clamav", host: "clamd.internal", port: 3310, timeoutMs: 120_000 });
 });
 
 test("a local directory resolves from the app root; an absolute one is kept", () => {
-  assert.deepEqual(read({ ...DEVELOPMENT, CSRM_ATTACHMENT_LOCAL_DIR: "var/attachments" }).storage, { kind: "local", directory: path.join(APP_ROOT, "var", "attachments") });
+  assert.deepEqual(read({ ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "var/attachments" }).storage, { kind: "local", directory: path.join(APP_ROOT, "var", "attachments") });
   const absolute = path.resolve("/data/csrm/attachments");
-  assert.deepEqual(read({ ...PRODUCTION, CSRM_ATTACHMENT_STORAGE: "local", CSRM_ATTACHMENT_LOCAL_DIR: absolute, ...CLAMAV }).storage, { kind: "local", directory: absolute });
+  assert.deepEqual(read({ ...PRODUCTION, IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: absolute, ...CLAMAV }).storage, { kind: "local", directory: absolute });
 });
 
-test("an invalid storage kind fails boot naming CSRM_ATTACHMENT_STORAGE", () => {
-  refusesNaming({ ...DEVELOPMENT, CSRM_ATTACHMENT_STORAGE: "ftp" }, "CSRM_ATTACHMENT_STORAGE");
-  refusesNaming({ ...PRODUCTION, CSRM_ATTACHMENT_STORAGE: "S3" }, "CSRM_ATTACHMENT_STORAGE");
+test("an invalid storage kind fails boot naming IDAMBOX_PRIVATE_STORAGE", () => {
+  refusesNaming({ ...DEVELOPMENT, IDAMBOX_PRIVATE_STORAGE: "ftp" }, "IDAMBOX_PRIVATE_STORAGE");
+  refusesNaming({ ...PRODUCTION, IDAMBOX_PRIVATE_STORAGE: "S3" }, "IDAMBOX_PRIVATE_STORAGE");
 });
 
 test("S3 without a bucket or a KMS key fails boot naming the missing setting", () => {
-  refusesNaming({ ...PRODUCTION, ...S3, CSRM_ATTACHMENT_S3_BUCKET: undefined }, "CSRM_ATTACHMENT_S3_BUCKET");
-  refusesNaming({ ...PRODUCTION, ...S3, CSRM_ATTACHMENT_S3_KMS_KEY_ID: "" }, "CSRM_ATTACHMENT_S3_KMS_KEY_ID");
+  refusesNaming({ ...PRODUCTION, ...S3, IDAMBOX_PRIVATE_S3_BUCKET: undefined }, "IDAMBOX_PRIVATE_S3_BUCKET");
+  refusesNaming({ ...PRODUCTION, ...S3, IDAMBOX_PRIVATE_S3_KMS_KEY_ID: "" }, "IDAMBOX_PRIVATE_S3_KMS_KEY_ID");
 });
 
 test("an S3 endpoint that is not an http(s) URL fails boot", () => {
-  refusesNaming({ ...PRODUCTION, ...S3, CSRM_ATTACHMENT_S3_ENDPOINT: "s3.example.internal" }, "CSRM_ATTACHMENT_S3_ENDPOINT");
+  refusesNaming({ ...PRODUCTION, ...S3, IDAMBOX_PRIVATE_S3_ENDPOINT: "s3.example.internal" }, "IDAMBOX_PRIVATE_S3_ENDPOINT");
 });
 
 test("an invalid scanner kind fails boot naming CSRM_ATTACHMENT_SCANNER", () => {
@@ -121,9 +121,9 @@ test("a ClamAV timeout outside 1,000 to 600,000 ms fails boot", () => {
 
 test("a local directory inside public/ fails boot, because Strapi serves that folder", () => {
   for (const directory of ["public/uploads", "public", "./public/../public/attachments", path.join(APP_ROOT, "public", "files")]) {
-    refusesNaming({ ...DEVELOPMENT, CSRM_ATTACHMENT_LOCAL_DIR: directory }, "CSRM_ATTACHMENT_LOCAL_DIR");
+    refusesNaming({ ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: directory }, "IDAMBOX_PRIVATE_LOCAL_DIR");
   }
-  assert.equal(read({ ...DEVELOPMENT, CSRM_ATTACHMENT_LOCAL_DIR: "public-files" }).available, true);
+  assert.equal(read({ ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "public-files" }).available, true);
 });
 
 test("the development scanner outside development fails boot", () => {
@@ -187,9 +187,9 @@ test("an http S3 endpoint outside the development key fails boot, naming the set
   const endpoint = "http://s3.secret-host.internal:9000";
   for (const runtime of [PRODUCTION, { NODE_ENV: "development", CSRM_ENVIRONMENT: "production" }, { NODE_ENV: "production", CSRM_ENVIRONMENT: "development" }, {}]) {
     for (const value of [endpoint, "HTTP://s3.secret-host.internal:9000"]) {
-      assert.throws(() => read({ ...runtime, ...S3, ...CLAMAV, CSRM_ATTACHMENT_S3_ENDPOINT: value }), (error: unknown) => {
+      assert.throws(() => read({ ...runtime, ...S3, ...CLAMAV, IDAMBOX_PRIVATE_S3_ENDPOINT: value }), (error: unknown) => {
         assert.ok(error instanceof AttachmentConfigurationError, `AN_HTTP_ENDPOINT_WAS_ACCEPTED_OUTSIDE_DEVELOPMENT_${JSON.stringify(runtime)}`);
-        assert.match(error.message, /CSRM_ATTACHMENT_S3_ENDPOINT/);
+        assert.match(error.message, /IDAMBOX_PRIVATE_S3_ENDPOINT/);
         assert.match(error.message, /https/);
         assert.ok(!error.message.includes("secret-host"), "THE_ENDPOINT_WAS_ECHOED");
         return true;
@@ -197,13 +197,13 @@ test("an http S3 endpoint outside the development key fails boot, naming the set
     }
   }
   const strapi = fakeStrapi();
-  assert.throws(() => assertAttachmentConfiguration(strapi, { ...PRODUCTION, ...S3, ...CLAMAV, CSRM_ATTACHMENT_S3_ENDPOINT: endpoint }), AttachmentConfigurationError, "THE_BOOT_ACCEPTED_AN_HTTP_ENDPOINT");
+  assert.throws(() => assertAttachmentConfiguration(strapi, { ...PRODUCTION, ...S3, ...CLAMAV, IDAMBOX_PRIVATE_S3_ENDPOINT: endpoint }), AttachmentConfigurationError, "THE_BOOT_ACCEPTED_AN_HTTP_ENDPOINT");
 });
 
 test("an https S3 endpoint is accepted everywhere, and an http one under the development key (WR-705, IN-209)", () => {
-  assert.equal((read({ ...PRODUCTION, ...S3, ...CLAMAV, CSRM_ATTACHMENT_S3_ENDPOINT: "https://s3.example.internal" }).storage as { endpoint: string }).endpoint, "https://s3.example.internal");
-  assert.equal((read({ ...DEVELOPMENT, ...S3, CSRM_ATTACHMENT_S3_ENDPOINT: "https://s3.example.internal" }).storage as { endpoint: string }).endpoint, "https://s3.example.internal");
-  assert.equal((read({ ...DEVELOPMENT, ...S3, CSRM_ATTACHMENT_S3_ENDPOINT: "http://127.0.0.1:9000" }).storage as { endpoint: string }).endpoint, "http://127.0.0.1:9000", "THE_DEVELOPMENT_HTTP_ENDPOINT_WAS_REFUSED");
+  assert.equal((read({ ...PRODUCTION, ...S3, ...CLAMAV, IDAMBOX_PRIVATE_S3_ENDPOINT: "https://s3.example.internal" }).storage as { endpoint: string }).endpoint, "https://s3.example.internal");
+  assert.equal((read({ ...DEVELOPMENT, ...S3, IDAMBOX_PRIVATE_S3_ENDPOINT: "https://s3.example.internal" }).storage as { endpoint: string }).endpoint, "https://s3.example.internal");
+  assert.equal((read({ ...DEVELOPMENT, ...S3, IDAMBOX_PRIVATE_S3_ENDPOINT: "http://127.0.0.1:9000" }).storage as { endpoint: string }).endpoint, "http://127.0.0.1:9000", "THE_DEVELOPMENT_HTTP_ENDPOINT_WAS_REFUSED");
 });
 
 /*
@@ -214,11 +214,11 @@ test("an https S3 endpoint is accepted everywhere, and an http one under the dev
 test("a local directory inside Strapi's configured static folder fails boot, wherever that folder is (IN-209)", () => {
   const site = path.join(APP_ROOT, "site");
   for (const directory of ["site", "site/attachments", path.join(site, "files")]) {
-    refusesNamingWith(() => read({ ...DEVELOPMENT, CSRM_ATTACHMENT_LOCAL_DIR: directory }, site), "CSRM_ATTACHMENT_LOCAL_DIR", `THE_CONFIGURED_STATIC_FOLDER_WAS_NOT_CHECKED_${directory}`);
+    refusesNamingWith(() => read({ ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: directory }, site), "IDAMBOX_PRIVATE_LOCAL_DIR", `THE_CONFIGURED_STATIC_FOLDER_WAS_NOT_CHECKED_${directory}`);
   }
-  assert.equal(read({ ...DEVELOPMENT, CSRM_ATTACHMENT_LOCAL_DIR: "site-private" }, site).available, true);
+  assert.equal(read({ ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "site-private" }, site).available, true);
   const strapi = fakeStrapi(site);
-  assert.throws(() => assertAttachmentConfiguration(strapi, { ...DEVELOPMENT, CSRM_ATTACHMENT_LOCAL_DIR: "site/attachments" }), AttachmentConfigurationError, "THE_BOOT_DID_NOT_READ_DIRS_STATIC_PUBLIC");
+  assert.throws(() => assertAttachmentConfiguration(strapi, { ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "site/attachments" }), AttachmentConfigurationError, "THE_BOOT_DID_NOT_READ_DIRS_STATIC_PUBLIC");
 });
 
 function refusesNamingWith(action: () => unknown, variable: string, message: string): void {

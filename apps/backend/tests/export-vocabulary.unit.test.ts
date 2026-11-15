@@ -33,7 +33,9 @@ const LIST_VIEWS = [
 const REFERENCE_VIEWS = { "risk-types": ["applicableControls"], controls: [], "information-systems": ["owner"], "information-assets": [] } as const;
 const FAMILIES = [
   "requestStatus", "questionnaireStatus", "assessmentStatus", "treatmentStatus", "treatmentDueState", "riskStage", "riskState",
-  "requestHolder", "alertKind", "alertUrgency",
+  "requestHolder", "alertKind", "alertUrgency", "stage",
+  // Phase 17.1 (17.1-09; D-53): the review and acceptance values, labelled as the one status mapping labels them.
+  "review", "peerApproval", "decisionState", "viewerDecisionState",
 ] as const;
 const REPORT_KEYS = ["risk-exposure", "treatment-performance", "assessment-throughput", "control-effectiveness"] as const;
 const COLUMN_KEY = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
@@ -163,7 +165,7 @@ test("each report has a slug, a heading and its tables, each with a slug", () =>
   }
 });
 
-test("the ten label families map stored values to the screen's words: approved reads Released, every Risk state has its label", () => {
+test("the fifteen label families map stored values to the screen's words: approved reads Released, every Risk state has its label", () => {
   assert.deepEqual(Object.keys(EXPORT_VOCABULARY.labels).sort(), [...FAMILIES].sort());
   assert.equal(exportLabel("requestStatus", "approved"), "Released");
   assert.equal(exportLabel("assessmentStatus", "approved"), "Released");

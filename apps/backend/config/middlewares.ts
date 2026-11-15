@@ -6,8 +6,6 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   'global::scim-request-logger',
   'strapi::errors',
   'global::scim-boundary',
-  'global::csrm-development-identity',
-  'global::csrm-keycloak-identity',
   'strapi::security',
   {
     name: 'strapi::cors',
@@ -20,6 +18,7 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
     },
   },
   'strapi::query',
+  'global::lms-public-body',
   {
     name: 'strapi::body',
     config: {

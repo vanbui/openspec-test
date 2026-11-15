@@ -40,6 +40,8 @@ const curationActions = vi.hoisted(() => ({
 vi.mock('./assessment-actions', () => actionMocks);
 vi.mock('@/features/ai-assistance/ai-assistance-actions', () => ({ decideAiProposalsAction: vi.fn() }));
 vi.mock('@/features/risk-curation/risk-curation-actions', () => curationActions);
+/* Phase 17 (17-15): the response stage's actions, which the editor's Participants section sends. */
+vi.mock('@/features/responses/response-actions', () => ({ releaseForResponseAction: vi.fn(), closeResponseRoundAction: vi.fn(), nominateRiskOwnersAction: vi.fn(), readResponseRoundsAction: vi.fn(), decideResponseItemsAction: vi.fn() }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/review/assessments/assessment-1',
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
@@ -55,6 +57,7 @@ vi.stubGlobal('ResizeObserver', TestResizeObserver);
 
 import { AssessmentEditor } from './assessment-editor';
 import { NavigationGuardProvider, useNavigationGuard } from '@/components/csrm/navigation-guard';
+import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
 
 const analyst = { documentId: 'bob-id', displayName: 'Bob Doe' };
 const riskValues: RiskUpdateInput = {
@@ -70,12 +73,14 @@ const riskValues: RiskUpdateInput = {
 const risk = { ...riskValues, documentId: 'r3', riskNumber: 'RSK-0003', riskStatement: 'Files reconciled by hand', inherentRating: null, residualRating: 'High', aiProvenance: null, withdrawal: null } as AnalystRiskDetail;
 const withdrawnRisk: AnalystRiskDetail = { ...risk, documentId: 'r4', riskNumber: 'RSK-0004', withdrawal: { at: '2026-10-14T01:00:00.000Z', by: analyst, reason: 'Out of scope' } };
 const assessment: AnalystAssessmentDetail = {
+  // Plan 17-09 (D-06, D-10, D-13, D-37): the response stage, before any round.
+  stage: 'not-shared' as const, participants: [], responseRounds: { current: null, latest: null, earlier: [], undecidedCount: 0 }, releaseForResponseReadiness: { ready: false, requirements: [], undecidedFromEarlierRounds: 0 }, releaseForResponse: { viewerMayAct: false, assignedAnalyst: null }, viewerParticipation: { parts: [], ownRiskIds: [], namedOwner: false },
   actor: 'analyst', released: false, documentId: 'assessment-1', assessmentNumber: 'ASM-0001', assessmentStatus: 'in-review', assessmentDate: null,
   generatedDate: '2026-10-01T01:00:00.000Z', nextReviewDate: null, approvalDate: null, summary: 'Payments assessment.',
   overallRating: 'High', overallControlEffectiveness: null, recommendationsSummary: null, overallRiskRationale: null,
   assessmentRequest: { documentId: 'request-1', requestNumber: 'RAR-0001', title: 'Payments review', requestStatus: 'under-review' },
-  generatedBy: analyst, reviewedBy: null, approvedBy: null, risks: [risk, withdrawnRisk], ownerLabels: [analyst], generation: null,
-  aiProvenance: null, releaseReadiness: { ready: false, requirements: [] },
+  generatedBy: analyst, reviewedBy: null, approvedBy: null, risks: [withRiskAcceptance(risk), withRiskAcceptance(withdrawnRisk)], ownerLabels: [analyst], generation: null,
+  aiProvenance: null, releaseReadiness: { ready: false, requirements: [] }, ...analystAcceptanceFacts,
 };
 const allowed = { allowed: true, reason: null } as const;
 const changes = [statementChangeFixture, causeChangeFixture] as unknown as RiskAiProposalItem[];

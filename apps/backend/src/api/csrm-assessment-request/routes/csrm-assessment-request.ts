@@ -2,9 +2,17 @@ import type { Core } from "@strapi/strapi";
 import { factories } from "@strapi/strapi";
 import { CSRM_ASSESSMENT_REQUEST_OPERATIONS, exportAnalystReviewRequests, listAnalystReviewRequests } from '../operations';
 
+/*
+ * CSRM's request service calls this core router, so its actions authenticate like every other CSRM
+ * route. Strapi copies core-router config onto each mounted route, where content-API authentication
+ * reads `auth.strategies`; the core-router typings only declare `scope`, hence the cast.
+ */
+const keycloakAuth = { strategies: ['idambox-keycloak'] } as unknown as { scope: string[] };
+
 const coreRouter = factories.createCoreRouter('api::csrm-assessment-request.csrm-assessment-request', {
   config: {
     find: {
+      auth: keycloakAuth,
       policies: [
         'global::csrm-app-enabled',
         {
@@ -17,6 +25,7 @@ const coreRouter = factories.createCoreRouter('api::csrm-assessment-request.csrm
       ],
     },
     findOne: {
+      auth: keycloakAuth,
       policies: [
         'global::csrm-app-enabled',
         {
@@ -29,6 +38,7 @@ const coreRouter = factories.createCoreRouter('api::csrm-assessment-request.csrm
       ],
     },
     create: {
+      auth: keycloakAuth,
       policies: [
         'global::csrm-app-enabled',
         {
@@ -38,6 +48,7 @@ const coreRouter = factories.createCoreRouter('api::csrm-assessment-request.csrm
       ],
     },
     update: {
+      auth: keycloakAuth,
       policies: [
         'global::csrm-app-enabled',
         {
@@ -50,6 +61,7 @@ const coreRouter = factories.createCoreRouter('api::csrm-assessment-request.csrm
       ],
     },
     delete: {
+      auth: keycloakAuth,
       policies: [
         'global::csrm-app-enabled',
         {
@@ -69,6 +81,7 @@ const reviewQueueRoute = {
   path: "/v1/assessment_requests",
   handler: "api::csrm-assessment-request.csrm-assessment-request.find",
   config: {
+    auth: { strategies: ["idambox-keycloak"] },
     policies: [
       "global::csrm-app-enabled",
       {
@@ -91,7 +104,7 @@ const reviewQueueExportRoute = {
   path: "/v1/assessment_requests/export",
   handler: "api::csrm-assessment-request.csrm-assessment-request.exportReviewRequests",
   config: {
-    auth: { strategies: ["content-api-token"] },
+    auth: { strategies: ["idambox-keycloak"] },
     policies: [
       "global::csrm-app-enabled",
       {
@@ -111,6 +124,7 @@ const revertToDraftRoute = {
   path: "/v1/assessment_requests/:requestId/revert_to_draft",
   handler: "api::csrm-assessment-request.csrm-assessment-request.revertToDraft",
   config: {
+    auth: { strategies: ["idambox-keycloak"] },
     policies: [
       "global::csrm-app-enabled",
       {

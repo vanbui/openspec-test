@@ -7,8 +7,11 @@ import { isRiskSuggestionKey, parseRiskDecisionEvents, parseRiskProposal, RISK_P
 import { aiRunCreatedItem } from "../../csrm-risk-history-event/services/risk-history";
 import { FOCUS_PARTS } from "../../../csrm/ai/risk-proposals/field-units";
 
-/* Phase 16 D-25 (the approved Phase 16 amendment): "Suggest more risks" and "Rewrite this risk" join the closed vocabulary. */
-export const AI_RUN_OPERATIONS = ["questionnaire-generation", "assessment-draft", "questionnaire-proposals", "question-rewrite", "risk-suggestions", "risk-rewrite"] as const satisfies readonly AiRunOperation[];
+/*
+ * Phase 16 D-25 (the approved Phase 16 amendment): "Suggest more risks" and "Rewrite this risk" join the closed vocabulary.
+ * Phase 17 D-47 (the Phase 17 amendment): "Reassess residual risk" joins it too.
+ */
+export const AI_RUN_OPERATIONS = ["questionnaire-generation", "assessment-draft", "questionnaire-proposals", "question-rewrite", "risk-suggestions", "risk-rewrite", "residual-reassessment"] as const satisfies readonly AiRunOperation[];
 export const AI_RUN_STATUSES = ["running", "completed", "failed", "interrupted"] as const;
 // WR-104: the context builder refuses a summary over its bound as CONTEXT_TOO_LARGE, so both read the one bound.
 export const AI_RUN_BOUNDS = { contextSummaryBytes: CONTEXT_BOUNDS.summaryBytes, proposalBytes: 1_048_576, decisionEvents: 5_000 } as const;
@@ -113,6 +116,7 @@ const INSTRUCTION_SOURCES_BY_OPERATION: Readonly<Record<AiRunOperation, readonly
   "questionnaire-generation": ["analyst", "default-task"], "questionnaire-proposals": ["analyst", "default-task"],
   "question-rewrite": ["analyst", "plain-language-preset"], "assessment-draft": [],
   "risk-suggestions": ["analyst", "default-task"], "risk-rewrite": ["analyst", "default-task"],
+  "residual-reassessment": ["analyst", "default-task"],
 };
 function parseSummaryInstruction(value: unknown, operation: AiRunOperation): ContextSummaryInstruction | null | undefined {
   const sources = INSTRUCTION_SOURCES_BY_OPERATION[operation];
@@ -123,9 +127,12 @@ function parseSummaryInstruction(value: unknown, operation: AiRunOperation): Con
 const isRiskProposalOperation = (operation: unknown): operation is RiskProposalOperation => (RISK_PROPOSAL_OPERATIONS as readonly unknown[]).includes(operation);
 /* The amendment's bound: the entries one risk proposal context may list across its lists. */
 const RISK_CONTEXT_ENTRIES_MAX = 200;
+/* The Phase 17 amendment's bounds: the Risks one residual reassessment lists, and their control implementations. */
+const RESIDUAL_RISKS_LISTED_MAX = 50;
+const RISK_CONTROLS_LISTED_MAX = 1_000;
 /*
  * Phase 16 D-25 and D-31 (G-3; the approved Phase 16 amendment, "Context summary: risk proposal section"): the risk
- * proposal section, closed, counts and closed values only. It is set exactly for the two risk proposal operations and
+ * proposal section, closed, counts and closed values only. It is set exactly for the risk proposal operations and
  * its scope agrees with the operation: suggestions list existing, withdrawn, rejected and open entries and carry no
  * controls or focus; a rewrite lists its other Risks and its target's controls, with its focus or null. The listed
  * entries are within the bound of 200 together. Undefined means malformed.
@@ -136,7 +143,18 @@ function parseSummaryRiskProposals(value: unknown, operation: AiRunOperation): C
   const { risksListed, withdrawnListed, rejectedListed, openListed, controlsListed, focus } = value;
   if (!count(risksListed) || !count(withdrawnListed) || !count(rejectedListed) || !count(openListed) || risksListed + withdrawnListed + rejectedListed + openListed > RISK_CONTEXT_ENTRIES_MAX) return undefined;
   if (operation === "risk-suggestions") return value.scope === "assessment" && controlsListed === null && focus === null ? value as ContextSummaryRiskProposals : undefined;
-  if (value.scope !== "risk" || withdrawnListed !== 0 || rejectedListed !== 0 || openListed !== 0 || !count(controlsListed) || controlsListed > 1_000) return undefined;
+  /*
+   * Phase 17 (the amendment, "The context summary"): a residual reassessment lists its target Risks (one for a one-Risk
+   * run, scope `risk`; 1 to 50 for a whole-assessment run, scope `assessment`) and their control implementations, the
+   * other lists empty and no focus.
+   */
+  if (operation === "residual-reassessment") {
+    const scoped = value.scope === "risk" ? risksListed === 1 : value.scope === "assessment" && risksListed >= 1;
+    return scoped && risksListed <= RESIDUAL_RISKS_LISTED_MAX && withdrawnListed === 0 && rejectedListed === 0 && openListed === 0 && count(controlsListed) && controlsListed <= RISK_CONTROLS_LISTED_MAX && focus === null
+      ? value as ContextSummaryRiskProposals
+      : undefined;
+  }
+  if (value.scope !== "risk" || withdrawnListed !== 0 || rejectedListed !== 0 || openListed !== 0 || !count(controlsListed) || controlsListed > RISK_CONTROLS_LISTED_MAX) return undefined;
   if (focus !== null && (!Array.isArray(focus) || focus.length === 0 || new Set(focus).size !== focus.length || !focus.every((part) => (FOCUS_PARTS as readonly unknown[]).includes(part)))) return undefined;
   return value as ContextSummaryRiskProposals;
 }
@@ -148,7 +166,7 @@ const SUMMARY_KEYS_BY_VERSION: Readonly<Record<number, readonly string[]>> = { 1
  * (Phase 16 D-25, v4 plus the risk proposal section). A v1 summary is projected with an empty notes section, a v1 or v2
  * summary with an empty attachments section, a v1 to v3 summary with both Phase 15 sections null, and a v1 to v4
  * summary with the risk proposal section null. A summary of either questionnaire proposal operation is v4 or later,
- * and one of either risk proposal operation v5, since those runs began with them. Anything else, or a summary over its
+ * and one of any risk proposal operation v5, since those runs began with them. Anything else, or a summary over its
  * 64 KB bound (WR-104), is null.
  */
 export function parseContextSummary(value: unknown): ContextSummaryRead | null {
@@ -331,6 +349,25 @@ export async function appendAiRunDecisions(strapi: Core.Strapi, runId: string, e
       for (const event of added.fieldReview) {
         const fieldEvent = event.item === undefined && event.implementation === undefined && Array.isArray(event.fields) && event.fields.length > 0;
         if (!riskId || event.target !== riskId || !fieldEvent || !(event.fields ?? []).every((field) => unitFields.has(field))) throw new AiRunRecordError();
+      }
+    }
+    return documents(strapi).update({ documentId: runId, data: { decisions: [...stored.events, ...added.events] } });
+  }
+  /*
+   * Phase 17 (the Phase 17 amendment; the Phase 16 code review amendment's rule for a rewrite, item 2): a residual
+   * reassessment run also takes Phase 12's v1 field events whose target is one of its unit Risks and whose fields all
+   * belong to that Risk's residual units, since a confirmed residual value names the run that proposed it.
+   */
+  if (run.operation === "residual-reassessment") {
+    const stored = parseRiskProposalDecisionLog(run.decisions);
+    const added = parseRiskProposalDecisionLog(events);
+    if (!stored || !added || stored.events.length + added.events.length > AI_RUN_BOUNDS.decisionEvents) throw new AiRunRecordError();
+    if (added.fieldReview.length) {
+      const proposal = parseRunProposalFor("residual-reassessment", run.proposal);
+      for (const event of added.fieldReview) {
+        const unitFields = new Set<string>(proposal?.items.flatMap((item) => item.kind === "change" && item.riskDocumentId === event.target ? [...item.fields] : []) ?? []);
+        const fieldEvent = event.item === undefined && event.implementation === undefined && Array.isArray(event.fields) && event.fields.length > 0;
+        if (unitFields.size === 0 || !fieldEvent || !(event.fields ?? []).every((field) => unitFields.has(field))) throw new AiRunRecordError();
       }
     }
     return documents(strapi).update({ documentId: runId, data: { decisions: [...stored.events, ...added.events] } });

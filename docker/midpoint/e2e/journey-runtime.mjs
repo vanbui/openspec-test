@@ -109,7 +109,7 @@ export function backendEnvironment(env, listener = false) {
     IDAMBOX_SEED_CORE: 'false', IDAMBOX_SEED_CSRM: 'false', IDAMBOX_SEED_IAM: 'false',
     IDAMBOX_KEYCLOAK_PROVISIONING: String(listener), IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: String(listener),
     // The owned listener serves the CSRM sign-in journey; administration children serve no routes.
-    csrmAppIsEnabled: String(listener),
+    IDAMBOX_APP_CSRM_ENABLED: String(listener),
     CSRM_DEV_IDENTITY: 'false', STRAPI_TELEMETRY_DISABLED: 'true', pnpm_config_verify_deps_before_run: 'false' };
 }
 
@@ -191,7 +191,7 @@ process.stdout.write = process.stderr.write.bind(process.stderr);
     try { process.env.IDAMBOX_SEED_CORE = 'true'; await mod('bootstrap/seed-core-data.js').seedCoreData(app); }
     finally { if (saved === undefined) delete process.env.IDAMBOX_SEED_CORE; else process.env.IDAMBOX_SEED_CORE = saved; }
     await mod('bootstrap/seed-csrm-data.js').seedCapabilityCatalogue(app);
-    const apps = await app.documents('api::application.application').findMany({ filters: { slug: 'idambox-iam' }, limit: 2 });
+    const apps = await app.documents('api::application.application').findMany({ filters: { slug: 'iam' }, limit: 2 });
     const roles = await app.documents('api::role.role').findMany({ filters: { name: 'Identity Provisioning' },
       populate: { functions: { populate: { application: true, functionApis: true } } }, limit: 2 });
     const catalogue = require(path.resolve(process.cwd(), '../../docs/references/idambox-csrm-role-function-api-catalogue.json'));
@@ -232,7 +232,6 @@ process.stdout.write = process.stderr.write.bind(process.stderr);
   const {createLocalAdmin} = await import(require('node:url').pathToFileURL(path.resolve(process.cwd(),'../../docker/midpoint/e2e/journey-bindings.mjs')).href);
   const catalogue = require(path.resolve(process.cwd(),'../../docs/references/idambox-csrm-role-function-api-catalogue.json'));
   const access = createAccessDriver({app,mod,env:process.env,catalogue,admin:createLocalAdmin({env:process.env})});
-  const webCredential = await access.initialize();
   app.server.app.middleware.unshift(async (ctx,next) => {
     await access.capture(ctx); await scim.run(ctx,next);
   });
@@ -240,7 +239,6 @@ process.stdout.write = process.stderr.write.bind(process.stderr);
     try {
       let value;
       if (message.action === 'ready') value = true;
-      else if (message.action === 'web-credential') value = webCredential;
       else if (message.action === 'access-prepare') value = await access.prepare(message.value);
       else if (message.action === 'access-mover') value = await access.mover(message.value);
       else if (message.action === 'access-refuse') { if (!held) throw Error(); value = await access.refuse(message.value); }
@@ -261,12 +259,12 @@ process.stdout.write = process.stderr.write.bind(process.stderr);
           filters: { sourceExternalId: message.value }, populate: { identitySource: true, roles: true }, limit: 2 });
         if (users.length !== 1) throw Error();
         const user = users[0];
-        const outbox = await app.documents('api::keycloak-sync-outbox.keycloak-sync-outbox').findFirst({ filters: { userDocumentId: user.documentId } });
+        const outbox = await app.documents('api::idambox-job.idambox-job').findFirst({ filters: { application: 'iam', type: 'keycloak-sync', userDocumentId: user.documentId } });
         value = { sourceKey: user.sourceExternalId, sourceIdentityKey: user.sourceIdentityKey,
           sourceDocumentId: user.identitySource?.documentId, sourceName: user.identitySource?.name,
           localMatches: users.length, documentId: user.documentId, remoteSubject: user.externalSubject, accountStatus: user.accountStatus,
           employeeNumber: user.employeeNumber, email: user.email, department: user.department, jobTitle: user.jobTitle,
-          roles: user.roles.map(role => role.name), outboxStatus: outbox?.syncStatus ?? null };
+          roles: user.roles.map(role => role.name), outboxStatus: outbox?.status ?? null };
       } else throw Error();
       process.send({ id: message.id, ok: true, value });
     } catch { process.send({ id: message.id, ok: false }); }
@@ -469,7 +467,7 @@ export function createJourneyRuntime({ env, io = fs, start = startOwned, portsFr
   const compose = async (args, signal, options = {}) => {
     await checkCompose();
     if (ownedInventory !== undefined && await inventory(signal) !== ownedInventory) fail('JOURNEY_FOREIGN_IDP');
-    const result = await command('docker', ['compose', '--project-name', 'idp', '--env-file', env.IAM_JOURNEY_COMPOSE_ENV_FILE,
+    const result = await command('docker', ['compose', '--project-name', 'iam', '--env-file', env.IAM_JOURNEY_COMPOSE_ENV_FILE,
       '--project-directory', 'docker', '-f', 'docker/docker-compose.yaml', ...args], { ...options, signal });
     ownedInventory = await inventory(signal);
     return result;
@@ -478,9 +476,9 @@ export function createJourneyRuntime({ env, io = fs, start = startOwned, portsFr
   async function inventory(signal) {
     const rows = [];
     for (const args of [
-      ['ps', '-aq', '--filter', 'label=com.docker.compose.project=idp'],
-      ['volume', 'ls', '-q', '--filter', 'label=com.docker.compose.project=idp'],
-      ['network', 'ls', '-q', '--filter', 'label=com.docker.compose.project=idp'],
+      ['ps', '-aq', '--filter', 'label=com.docker.compose.project=iam'],
+      ['volume', 'ls', '-q', '--filter', 'label=com.docker.compose.project=iam'],
+      ['network', 'ls', '-q', '--filter', 'label=com.docker.compose.project=iam'],
     ]) rows.push((await docker(args, signal, { capture: true })).trim().split('\n').sort().join('\n'));
     return JSON.stringify(rows);
   }
@@ -520,9 +518,9 @@ export function createJourneyRuntime({ env, io = fs, start = startOwned, portsFr
       || env.CSRM_API_BASE_URL !== 'http://127.0.0.1:1337' || env.KEYCLOAK_BASE_URL !== 'http://localhost:8080'
       || env.KEYCLOAK_ISSUER !== 'http://localhost:8080/realms/idambox' || env.AUTH_KEYCLOAK_ISSUER !== env.KEYCLOAK_ISSUER
       || env.KEYCLOAK_REALM !== 'idambox' || env.KEYCLOAK_ADMIN !== undefined || env.KEYCLOAK_ADMIN_PASSWORD !== undefined
-      || env.COMPOSE_PROJECT_NAME && env.COMPOSE_PROJECT_NAME !== 'idp') fail('JOURNEY_OWNERSHIP');
+      || env.COMPOSE_PROJECT_NAME && env.COMPOSE_PROJECT_NAME !== 'iam') fail('JOURNEY_OWNERSHIP');
     const marker = await privateFile(path.join(runDir, '.journey-owner'), runDir, io);
-    if (marker.text !== `${runId}\nidp\n`) fail('JOURNEY_OWNERSHIP');
+    if (marker.text !== `${runId}\niam\n`) fail('JOURNEY_OWNERSHIP');
     if (!within(runDir, env.DATABASE_FILENAME)) fail('JOURNEY_OWNERSHIP');
     try { await io.lstat(env.DATABASE_FILENAME); fail('JOURNEY_DATABASE_EXISTS'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const config = await privateFile(env.ENV_PATH, runDir, io);
@@ -542,8 +540,8 @@ export function createJourneyRuntime({ env, io = fs, start = startOwned, portsFr
     const volumes = (await docker(['volume', 'ls', '--format', '{{.Name}}'], signal, { capture: true })).trim().split('\n');
     const networks = (await docker(['network', 'ls', '--format', '{{.Name}}'], signal, { capture: true })).trim().split('\n');
     if (containers.some(name => ['keycloak', 'midpoint', 'midpoint_init', 'midpoint_data', 'mailpit', 'clamav', 'scim_stub'].includes(name))
-      || volumes.some(name => ['idp_keycloak_data', 'idp_midpoint_data', 'idp_midpoint_home', 'clamav-db'].includes(name))
-      || networks.includes('idp_default')) fail('JOURNEY_FOREIGN_IDP');
+      || volumes.some(name => ['iam_keycloak_data', 'iam_midpoint_data', 'iam_midpoint_home', 'clamav-db'].includes(name))
+      || networks.includes('iam_default')) fail('JOURNEY_FOREIGN_IDP');
     contractSnapshot = await snapshotJourneyContracts();
     setup = true;
   }
@@ -729,7 +727,6 @@ export function createJourneyRuntime({ env, io = fs, start = startOwned, portsFr
         try { if (await listener.request('ready', undefined, signal) === true) break; } catch { /* Bounded startup. */ }
         await pause(500, undefined, { signal });
       }
-      env.CSRM_API_TOKEN = await listener.request('web-credential', undefined, signal);
       return;
     }
     if (stage === 'connection') {
@@ -857,7 +854,7 @@ export function createJourneyBrowser({ env, start = startOwned, transport = fetc
     supports: stage => /^(password-setup|requestor-sign-in|requestor-access|csv-mover|immediate-refusal|remote-completion)-(1440|375)$/.test(stage),
     async start({ origin, env: controlEnv, signal }) {
       if (origin !== 'http://localhost:3000' || env.AUTH_KEYCLOAK_ISSUER !== 'http://localhost:8080/realms/idambox'
-        || !env.AUTH_KEYCLOAK_ID || !env.AUTH_KEYCLOAK_SECRET || !env.CSRM_API_TOKEN
+        || !env.AUTH_KEYCLOAK_ID || !env.AUTH_KEYCLOAK_SECRET
         || !/^iam-journey-[a-f0-9-]{36}$/.test(path.basename(env.IAM_JOURNEY_RUN_DIR ?? ''))) fail('JOURNEY_BROWSER_INVALID');
       const app = path.join(ROOT, 'apps/csrm');
       await fs.mkdir(path.join(app, '.tmp'), { recursive: true });
@@ -867,7 +864,7 @@ export function createJourneyBrowser({ env, start = startOwned, transport = fetc
         AUTH_SECRET: randomBytes(32).toString('base64url'), AUTH_KEYCLOAK_ID: env.AUTH_KEYCLOAK_ID,
         AUTH_KEYCLOAK_SECRET: env.AUTH_KEYCLOAK_SECRET, AUTH_KEYCLOAK_ISSUER: env.AUTH_KEYCLOAK_ISSUER,
         CSRM_AUTH_OIDC_ENABLED: 'true', CSRM_DEV_IDENTITY: 'false', CSRM_ENVIRONMENT: 'development',
-        CSRM_API_BASE_URL: 'http://127.0.0.1:1337/api', CSRM_API_TOKEN: env.CSRM_API_TOKEN,
+        CSRM_API_BASE_URL: 'http://127.0.0.1:1337/api',
         CSRM_NEXT_DIST_DIR: path.relative(app, path.join(buildDirectory, 'next')), NEXT_TELEMETRY_DISABLED: '1', pnpm_config_verify_deps_before_run: 'false' };
       const web = start('pnpm', ['exec', 'next', 'dev', '--hostname', 'localhost', '--port', '3000'], { cwd: app, env: webEnv }); children.push(web);
       const end = now() + BUDGETS.ordinary;

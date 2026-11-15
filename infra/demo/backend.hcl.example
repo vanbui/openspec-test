@@ -1,0 +1,5 @@
+# Copy to backend.hcl (git-ignored) and replace the account id with the bucket that
+# `terraform -chdir=infra/demo/state output -raw bucket` prints.
+bucket = "idambox-demo-tfstate-000000000000"
+key    = "demo/terraform.tfstate"
+region = "ap-southeast-2"

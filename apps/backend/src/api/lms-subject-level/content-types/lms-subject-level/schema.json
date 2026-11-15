@@ -1,0 +1,14 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_subject_levels",
+  "info": { "singularName": "lms-subject-level", "pluralName": "lms-subject-levels", "displayName": "LMS Subject Level", "description": "A subject at one level; the grain of classes, knowledge points and practice" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "displayName": { "type": "string" },
+    "uniqueKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "subject": { "type": "relation", "relation": "manyToOne", "target": "api::lms-subject.lms-subject", "inversedBy": "subjectLevels", "required": true },
+    "level": { "type": "relation", "relation": "manyToOne", "target": "api::lms-level.lms-level", "inversedBy": "subjectLevels", "required": true },
+    "classes": { "type": "relation", "relation": "oneToMany", "target": "api::lms-class.lms-class", "mappedBy": "subjectLevel" }
+  }
+}

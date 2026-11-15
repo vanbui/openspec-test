@@ -44,7 +44,7 @@ function remoteFixture(patch = {}) {
   const calls = [];
   const observe = createRemoteObservation({ env, command: async (program, args, options) => {
     assert.equal(program, 'docker');
-    if (args[0] === 'inspect') return `quay.io/keycloak/keycloak:${patch.image ?? '26.6.1'} idp 127.0.0.1:8080 `;
+    if (args[0] === 'inspect') return `quay.io/keycloak/keycloak:${patch.image ?? '26.6.1'} iam 127.0.0.1:8080 `;
     if (args.at(-1) === '/opt/keycloak/version.txt') return `Keycloak - Version ${patch.version ?? '26.6.1'}\n`;
     assert.ok(options.input.includes(identityOid));
     return JSON.stringify([{ id: 'audit-1', taskOid, taskName: 'HR import', outcome: 'success', startedAt: at(100), at: at(900), ...patch.audit }]);

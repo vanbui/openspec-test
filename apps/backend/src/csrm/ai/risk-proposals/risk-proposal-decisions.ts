@@ -34,6 +34,7 @@ import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-
 import { AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, initialRiskAiProvenance } from "../../../api/csrm-assessment/services/assessment-workflow";
 import { createRiskWithinMutation, RiskWorkflowError, updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../../api/csrm-risk/services/risk-workflow";
 import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, unitApplyValues, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
+import { isResidualUnitStale } from "../residual-reassessment/residual-reassessment";
 import type { RiskChangeUnitItem, RiskDecisionEvent, RiskProposalItem, RiskProposalOperation, RiskSuggestionItem } from "./risk-proposal-envelope";
 
 type Row = Record<string, unknown>;
@@ -44,7 +45,8 @@ export const RISK_PROPOSAL_REASON_MAX_LENGTH = 500;
 export type RiskProposalDecisionAction = "accept" | "reject" | "restore";
 /** One parsed run-scoped decision, in the order the batch sent it. */
 export type RiskProposalDecision = { runId: string; item: string; action: RiskProposalDecisionAction; reason?: string };
-export type RiskProposalDecisionOutcome = { applied: number; unchanged: number; contentChanged: boolean };
+/** Phase 17.1 (D-07): `firstEditRiskId` is the first Risk a content decision added or changed, which names the edit. */
+export type RiskProposalDecisionOutcome = { applied: number; unchanged: number; contentChanged: boolean; firstEditRiskId: string | null };
 
 /** A named run as the decisions read it: its items by key and its events, the ones this batch adds appended in order. */
 export type RiskProposalDecisionRun = {
@@ -58,7 +60,8 @@ export type RiskProposalDecisionRun = {
 const RUN_UID = "api::csrm-ai-run.csrm-ai-run";
 const RISK_UID = "api::csrm-risk.csrm-risk";
 const RISK_TYPE_UID = "api::csrm-risk-type.csrm-risk-type";
-const OPERATIONS: readonly RiskProposalOperation[] = ["risk-suggestions", "risk-rewrite"];
+/* Phase 16's two operations and Phase 17's residual reassessment, whose units decide as a rewrite's do (D-50). */
+const OPERATIONS: readonly RiskProposalOperation[] = ["risk-suggestions", "risk-rewrite", "residual-reassessment"];
 const RUN_NOT_FOUND = "CSRM AI proposal run was not found.";
 const INVALID = "Proposal decision data is invalid.";
 
@@ -81,8 +84,8 @@ function refusal(message: string, reason: DecisionRefusal): never {
 type DecisionStrapi = RiskWorkflowStrapi;
 
 /**
- * Every run the batch names, read inside the transaction: each must exist, be a completed `risk-suggestions` or
- * `risk-rewrite` run and belong to the path's assessment, otherwise the whole batch is 404 and no run is named
+ * Every run the batch names, read inside the transaction: each must exist, be a completed `risk-suggestions`,
+ * `risk-rewrite` or `residual-reassessment` run and belong to the path's assessment, otherwise the whole batch is 404 and no run is named
  * (T-16-28). A run whose proposal or decisions do not read takes no decision (AI_RUN_RECORD_UNAVAILABLE). An item the
  * run's proposal does not hold is a 400.
  */
@@ -121,16 +124,32 @@ function addEvent(run: RiskProposalDecisionRun, event: Omit<RiskDecisionEvent, "
   run.additions.push(stored);
 }
 
-/* A Risk's create and update refusals answer in the decision operation's own error type; a gone record is stale. */
+/*
+ * Phase 17.1 (carried BE2-11; docs/contract-gaps/phase-17.1-review-and-peer-approval.md "The assessment-side reasons"):
+ * what a Risk create or update refusal means for an AI decision, by its class. Only a record the proposal names that no
+ * longer exists is stale (AI_PROPOSAL_STALE); a limit the change would pass is RISK_LIMIT_REACHED; any other refusal of
+ * the proposal's values by the Risk's own validation (a RiskWorkflowError 400, or the Risk field parser's 400) is
+ * AI_PROPOSAL_NOT_APPLICABLE. A 409 keeps its own reason, and a 404 its status, in the decision operation's error type.
+ */
+export function decisionErrorOf(error: unknown): unknown {
+  if (error instanceof RiskWorkflowError) {
+    if (error.status !== 400) return new AssessmentWorkflowError(error.status, error.message);
+    if (error.failure === "missing-relation") return new AssessmentWorkflowError(409, "The records this AI proposal names have changed.", "AI_PROPOSAL_STALE");
+    if (error.failure === "limit") return new AssessmentWorkflowError(409, "The assessment cannot hold the risk this AI proposal adds.", "RISK_LIMIT_REACHED");
+    return new AssessmentWorkflowError(409, "This AI proposal's values cannot be applied to the risk.", "AI_PROPOSAL_NOT_APPLICABLE");
+  }
+  if (error instanceof AssessmentWorkflowError && error.status === 400) {
+    return new AssessmentWorkflowError(409, "This AI proposal's values cannot be applied to the risk.", "AI_PROPOSAL_NOT_APPLICABLE");
+  }
+  return error;
+}
+
+/* A Risk's create and update refusals answer in the decision operation's own error type (decisionErrorOf). */
 async function asDecisionError<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof RiskWorkflowError) {
-      if (error.status === 400) refusal("The records this AI proposal names have changed.", "AI_PROPOSAL_STALE");
-      throw new AssessmentWorkflowError(error.status, error.message);
-    }
-    throw error;
+    throw decisionErrorOf(error);
   }
 }
 
@@ -213,7 +232,7 @@ function storedProvenance(risk: Row): RiskAiProvenanceV1 | null {
  */
 async function confirmChange(input: ApplyInput, run: RiskProposalDecisionRun, unit: RiskChangeUnitItem, risk: Row, at: string): Promise<void> {
   const change = unit as unknown as ChangeUnit;
-  if (isUnitStale(change, risk)) refusal("The risk has changed since the AI proposed this, so it can only be rejected.", "AI_PROPOSAL_STALE");
+  if (isUnitStale(change, risk) || isResidualUnitStale(unit, risk)) refusal("The risk has changed since the AI proposed this, so it can only be rejected.", "AI_PROPOSAL_STALE");
   const provenance = storedProvenance(risk);
   const fieldFacts: Record<string, AiFieldFact | null> = Object.fromEntries(unit.fields.map((field) => [field, (provenance?.fields as Record<string, AiFieldFact | undefined> | undefined)?.[field] ?? null]));
   await asDecisionError(() => updateRiskWithinMutation({
@@ -311,6 +330,7 @@ export async function applyRiskProposalDecisions(input: ApplyInput): Promise<Ris
   let applied = 0;
   let unchanged = 0;
   let contentChanged = false;
+  let firstEditRiskId: string | null = null;
   const confirmed = new Map<string, { aiAccept: boolean; residual: boolean }>();
   for (const decision of input.decisions) {
     const run = input.runs.get(decision.runId) as RiskProposalDecisionRun;
@@ -331,6 +351,7 @@ export async function applyRiskProposalDecisions(input: ApplyInput): Promise<Ris
         const riskDocumentId = await addSuggestedRisk(input, run, item);
         addEvent(run, { at, by, item: item.key, action, applied: { riskDocumentId } });
         contentChanged = true;
+        firstEditRiskId ??= riskDocumentId;
       } else if (action === "rejected") {
         addEvent(run, { at, by, item: item.key, action, ...(decision.reason ? { reason: decision.reason } : {}) });
       } else {
@@ -355,12 +376,14 @@ export async function applyRiskProposalDecisions(input: ApplyInput): Promise<Ris
         residual: units.residual || item.fields.some((field) => RESIDUAL_FIELDS.includes(field)),
       });
       contentChanged = true;
+      firstEditRiskId ??= item.riskDocumentId;
     } else {
       await undoConfirmedChange(input, run, item, risk, at);
       // 16-REVIEW BE2-02 (D-38, T-16-30): an Undo that writes a residual rating back is a residual change, so the Accept rule re-checks it.
       const units = confirmed.get(item.riskDocumentId) ?? { aiAccept: false, residual: false };
       confirmed.set(item.riskDocumentId, { aiAccept: units.aiAccept, residual: units.residual || item.fields.some((field) => RESIDUAL_FIELDS.includes(field)) });
       contentChanged = true;
+      firstEditRiskId ??= item.riskDocumentId;
     }
     applied += 1;
   }
@@ -369,5 +392,5 @@ export async function applyRiskProposalDecisions(input: ApplyInput): Promise<Ris
   for (const run of input.runs.values()) {
     if (run.additions.length) await appendAiRunDecisionsWithinMutation(input.strapi, run.runId, run.additions);
   }
-  return { applied, unchanged, contentChanged };
+  return { applied, unchanged, contentChanged, firstEditRiskId };
 }

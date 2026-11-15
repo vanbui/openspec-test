@@ -7,7 +7,7 @@ import {
   type NavigationCounts,
 } from '@/config/navigation/navigation';
 import { getAlertSummary } from '@/features/alerts/alert-service';
-import { countReviewQueue } from '@/features/assessments/assessment-service';
+import { countMyRiskAssessments, countReviewQueue } from '@/features/assessments/assessment-service';
 import { getMyQuestionnaireSummary } from '@/features/questionnaires/questionnaire-service';
 import { getMyRequestStatusSummary } from '@/features/requests/request-service';
 import type { TransportResult } from '@/lib/api/transport/server-client';
@@ -35,7 +35,7 @@ async function figure<T>(read: () => Promise<TransportResult<T>>, pick: (data: T
   }
 }
 
-/* Two reads for a Requestor; four for an analyst. All are aggregates except the queues' one-row pages (T-11-32, T-13-45). */
+/* Three reads for a Requestor; four for an analyst. All are aggregates except the one-row pages of the queues and of My risk assessments (T-11-32, T-13-45). */
 const readers: Record<NavigationCountKey, () => Promise<number | undefined>> = {
   // The requests whose next action is the Requestor's, by the same holder rule as My requests' filter.
   myRequestsNeedingAction: () => figure(getMyRequestStatusSummary, (summary) => summary.byHolder.requestor),
@@ -47,6 +47,8 @@ const readers: Record<NavigationCountKey, () => Promise<number | undefined>> = {
   requestsWaitingForPickUp: () => figure(() => countReviewQueue('requires-attention', { assignee: 'unassigned' }), (total) => total),
   // Overdue alerts, the figure the Alerts list's overdue filter totals.
   overdueAlerts: () => figure(getAlertSummary, (summary) => summary.byUrgency.overdue),
+  // Plan 17-18 (D-28; X-10): the responses awaited from the viewer, the total of My risk assessments with awaiting=me.
+  myRiskAssessmentsAwaitingResponse: () => figure(() => countMyRiskAssessments({ awaiting: 'me' }), (total) => total),
 };
 
 /** The count keys of the items the viewer's navigation shows, collapsed sections included. */

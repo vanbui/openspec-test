@@ -278,7 +278,7 @@ export function AssignPicker({ anchor, currentAssigneeId, draftOwnerKey, mode, o
           ) : (
             <div className="grid gap-1 px-3 py-4">
               <p className="text-sm font-medium text-foreground">No other Security Analyst can be assigned</p>
-              <p className="text-xs text-foreground-secondary">Only active Security Analysts who didn’t raise this request can be assigned.</p>
+              <p className="text-xs text-foreground-secondary">Only active Security Analysts who didn’t raise this request and own none of its risks can be assigned.</p>
             </div>
           )
         ) : null}

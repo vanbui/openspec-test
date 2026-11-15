@@ -39,7 +39,7 @@ export function GlobalErrorCard({ retry }: Pick<GlobalErrorProps, 'retry'>) {
  */
 export default function GlobalError({ retry }: GlobalErrorProps) {
   return (
-    <html lang="en" className={fontVariableClassName}>
+    <html lang="en" className={fontVariableClassName} data-theme="bproton">
       <head>
         <title>Something went wrong | IdamBox CSRM</title>
       </head>

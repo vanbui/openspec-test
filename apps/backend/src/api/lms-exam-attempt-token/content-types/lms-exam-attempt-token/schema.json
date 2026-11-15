@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_exam_attempt_tokens",
+  "info": { "singularName": "lms-exam-attempt-token", "pluralName": "lms-exam-attempt-tokens", "displayName": "LMS Exam Attempt Token", "description": "Hashed single-test expiring attempt token; never a login session" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "tokenHash": { "type": "string", "required": true, "unique": true, "private": true, "minLength": 64, "maxLength": 64, "column": { "notNullable": true } },
+    "expiresAt": { "type": "datetime", "required": true, "column": { "notNullable": true } },
+    "usedAt": { "type": "datetime" },
+    "assignment": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test-assignment.lms-online-test-assignment", "required": true }
+  }
+}

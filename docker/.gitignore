@@ -1,2 +1,4 @@
 # midPoint renames loaded post-initial objects to *.done inside the midpoint_home volume; never let one into the repository
 *.done
+# Rendered by docker/showcase/showcase.mjs; holds secrets
+showcase/.generated/

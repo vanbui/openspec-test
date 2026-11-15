@@ -1,0 +1,22 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_modules",
+  "info": { "singularName": "lms-module", "pluralName": "lms-modules", "displayName": "LMS Module", "description": "A lesson or test module of a class" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "description": { "type": "string" },
+    "moduleType": { "type": "enumeration", "enum": ["LESSON", "TEST"], "default": "LESSON", "required": true, "column": { "notNullable": true } },
+    "assessmentType": { "type": "enumeration", "enum": ["PRACTICE", "TERM", "MOCK"] },
+    "orderIndex": { "type": "integer", "required": true },
+    "startDate": { "type": "datetime" },
+    "endDate": { "type": "datetime" },
+    "lmsClass": { "type": "relation", "relation": "manyToOne", "target": "api::lms-class.lms-class", "inversedBy": "modules", "required": true },
+    "classRecordings": { "type": "relation", "relation": "oneToMany", "target": "api::lms-class-recording.lms-class-recording", "mappedBy": "module" },
+    "materials": { "type": "relation", "relation": "oneToMany", "target": "api::lms-material.lms-material", "mappedBy": "module" },
+    "writingHomeworks": { "type": "relation", "relation": "oneToMany", "target": "api::lms-writing-homework.lms-writing-homework", "mappedBy": "module" },
+    "homeworkVideos": { "type": "relation", "relation": "oneToMany", "target": "api::lms-homework-video.lms-homework-video", "mappedBy": "module" },
+    "onlineTests": { "type": "relation", "relation": "oneToMany", "target": "api::lms-online-test.lms-online-test", "mappedBy": "module" }
+  }
+}

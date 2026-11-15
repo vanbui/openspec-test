@@ -11,7 +11,18 @@ test("the owner summary reads status and holder counts in one statement snapshot
     await connection.schema.createTable("csrm_assessment_requests_requestor_lnk", (t) => { t.increments("id"); t.integer("csrm_assessment_request_id"); t.integer("idambox_user_id"); });
     await connection.schema.createTable("csrm_questionnaires_assessment_request_lnk", (t) => { t.integer("id"); t.integer("csrm_assessment_request_id"); t.integer("csrm_questionnaire_id"); });
     await connection.schema.createTable("csrm_questionnaires", (t) => { t.integer("id"); t.string("released_at"); });
-    await connection.schema.createTable("csrm_assessments_assessment_request_lnk", (t) => { t.integer("id"); t.integer("csrm_assessment_request_id"); });
+    await connection.schema.createTable("csrm_assessments_assessment_request_lnk", (t) => { t.integer("id"); t.integer("csrm_assessment_request_id"); t.integer("csrm_assessment_id"); });
+    // Phase 17 D-08: the response round tables the holder predicate reads (RESPONSE_ROUND_SQL_NAMES), empty: no round here.
+    await connection.schema.createTable("csrm_assessment_rounds", (t) => { t.integer("id"); t.string("kind"); t.string("closed_at"); });
+    await connection.schema.createTable("csrm_assessment_rounds_assessment_lnk", (t) => { t.integer("id"); t.integer("csrm_assessment_round_id"); t.integer("csrm_assessment_id"); });
+    await connection.schema.createTable("csrm_round_responses", (t) => { t.integer("id"); t.string("status"); });
+    await connection.schema.createTable("csrm_round_responses_round_lnk", (t) => { t.integer("id"); t.integer("csrm_round_response_id"); t.integer("csrm_assessment_round_id"); });
+    await connection.schema.createTable("csrm_round_responses_responder_lnk", (t) => { t.integer("id"); t.integer("csrm_round_response_id"); t.integer("idambox_user_id"); });
+    // Phase 17.1 D-49: the risk tables the acceptance holder predicate reads (pendingAcceptanceActOf), empty: no round here.
+    await connection.schema.createTable("csrm_risks", (t) => { t.integer("id"); t.string("withdrawn_at"); t.string("acceptance_state"); t.string("residual_rating"); });
+    await connection.schema.createTable("csrm_risks_assessment_lnk", (t) => { t.integer("id"); t.integer("csrm_risk_id"); t.integer("csrm_assessment_id"); });
+    await connection.schema.createTable("csrm_risks_risk_owner_lnk", (t) => { t.integer("id"); t.integer("csrm_risk_id"); t.integer("idambox_user_id"); });
+    await connection.schema.createTable("csrm_risks_executive_approver_lnk", (t) => { t.integer("id"); t.integer("csrm_risk_id"); t.integer("idambox_user_id"); });
     await connection.schema.createTable("csrm_questions_questionnaire_lnk", (t) => { t.integer("id"); t.integer("csrm_questionnaire_id"); t.integer("csrm_question_id"); });
     await connection.schema.createTable("csrm_questions", (t) => { t.integer("id"); t.json("answer"); });
     await connection("csrm_assessment_requests").insert([{ id: 1, request_status: "draft" }, { id: 2, request_status: "submitted" }, { id: 3, request_status: "approved" }, { id: 4, request_status: "draft" }]);
@@ -41,7 +52,7 @@ test("the owner summary reads status and holder counts in one statement snapshot
     connection.on("query", (q: { sql: string }) => { statements.push(q.sql); });
     const response = await controller.statusSummary({ query: {}, state: { csrmAuthorization: { assessmentRequestCollectionScope: "own", assessmentRequestRequestorId: 7 } } });
     // One request with new notes, however many notes it holds; another Requestor's and the owner's own notes are not counted.
-    assert.deepEqual(response, { data: { draft: 1, submitted: 1, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 1, closed: 0, total: 3, byHolder: { requestor: 1, analyst: 1, none: 1 }, withUnreadNotes: 1 } });
+    assert.deepEqual(response, { data: { draft: 1, submitted: 1, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 1, closed: 0, total: 3, byHolder: { requestor: 1, participants: 0, analyst: 1, none: 1 }, withUnreadNotes: 1 } });
     assert.equal(statements.length, 1, "SUMMARY_COUNTS_REQUIRE_ONE_STATEMENT_SNAPSHOT");
   } finally {
     globalThis.strapi = previous;

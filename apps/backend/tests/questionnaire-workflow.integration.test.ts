@@ -786,3 +786,36 @@ test("mounted analyst reads say which files changed the questionnaire's AI input
   assert.equal(janeRequest.data.aiInputs, null, "FILES_SIGNAL_JANE_REQUEST_READ_SIGNAL");
   assert.ok(!janeRequest.text.includes('"change"'), "FILES_SIGNAL_JANE_REQUEST_READ_DISCLOSED");
 });
+
+/*
+ * Phase 19.1 (D-11, D-20, D-21): the submit now tells the assigned analyst and reads the Requestor's release
+ * notification, and the return to draft reads the analyst's submission notification, in their own transactions. The
+ * published answers are unchanged: the same QuestionnaireMutationResult keys, and nothing about a notification.
+ */
+test("mounted submit and return to draft answer exactly as before the notifications were added (Phase 19.1 regression)", async () => {
+  const harness = await harnessPromise;
+  const requestId = await harness.createAssessmentRequestFixture({
+    requestNumber: `QUESTIONNAIRE-WORKFLOW-REGRESSION-${Date.now().toString(36)}`,
+    title: "Questionnaire workflow regression fixture",
+    requestStatus: "submitted",
+    requestor: "owner",
+  });
+  const { questionnaire } = await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: requestId, released: true, answerState: "draft" });
+
+  const submitted = await request(`/api/v1/questionnaires/${questionnaire}/submit`, harness.identities.owner, { method: "POST" });
+  assert.equal(submitted.status, 200, "REGRESSION_SUBMIT_FAILED");
+  const submission = (await payload(submitted)).data as Record<string, unknown>;
+  assert.deepEqual(Object.keys(submission).sort(), ["answers", "progress", "questionnaireId", "state", "submittedAt", "updatedAt"], "SUBMIT_ANSWER_KEYS_CHANGED");
+  assert.equal(submission.questionnaireId, questionnaire, "SUBMIT_ANSWER_NAMES_ANOTHER_QUESTIONNAIRE");
+  assert.equal(submission.state, "submitted", "SUBMIT_ANSWER_STATE_CHANGED");
+
+  const reverted = await request(`/api/v1/questionnaires/${questionnaire}/revert_to_draft`, harness.identities.owner, revertRequest({ reason: "Correct the answer." }));
+  assert.equal(reverted.status, 200, "REGRESSION_REVERT_FAILED");
+  const reversal = (await payload(reverted)).data as Record<string, unknown>;
+  assert.deepEqual(Object.keys(reversal).sort(), ["answers", "progress", "questionnaireId", "revert", "state", "updatedAt"], "REVERT_ANSWER_KEYS_CHANGED");
+  assert.equal(reversal.state, "draft", "REVERT_ANSWER_STATE_CHANGED");
+  const revert = reversal.revert as Record<string, unknown>;
+  assert.deepEqual(Object.keys(revert).sort(), ["reason", "revertedAt", "revertedBy"], "REVERT_FACT_SHAPE_CHANGED");
+  assert.equal(revert.reason, "Correct the answer.", "REVERT_REASON_CHANGED");
+  assert.deepEqual(revert.revertedBy, { documentId: harness.users.owner }, "REVERT_ACTOR_CHANGED");
+});

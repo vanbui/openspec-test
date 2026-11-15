@@ -1,0 +1,58 @@
+{
+  "personas": [
+    {
+      "keycloakId": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e01",
+      "username": "jane.doe",
+      "email": "jane.doe@idambox.com",
+      "firstName": "Jane",
+      "lastName": "Doe",
+      "displayName": "Jane Doe",
+      "part": "Requestor",
+      "roles": []
+    },
+    {
+      "keycloakId": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02",
+      "username": "bob.doe",
+      "email": "bob.doe@idambox.com",
+      "firstName": "Bob",
+      "lastName": "Doe",
+      "displayName": "Bob Doe",
+      "part": "Security Analyst",
+      "roles": [
+        "Security Analyst"
+      ]
+    },
+    {
+      "keycloakId": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e21",
+      "username": "sam.reyes",
+      "email": "sam.reyes@idambox.test",
+      "firstName": "Sam",
+      "lastName": "Reyes",
+      "displayName": "Sam Reyes",
+      "part": "A second Requestor, for records Jane must not reach",
+      "roles": []
+    }
+  ],
+  "samplePeople": [
+    {
+      "username": "riley.chen",
+      "seed": "csrm"
+    },
+    {
+      "username": "lms.student.one",
+      "seed": "lms"
+    },
+    {
+      "username": "lms.student.two",
+      "seed": "lms"
+    },
+    {
+      "username": "lms.tutor",
+      "seed": "lms"
+    },
+    {
+      "username": "lms.tutor.analyst",
+      "seed": "lms"
+    }
+  ]
+}

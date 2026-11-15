@@ -6,7 +6,7 @@ import type { RelationPickerItem } from '@/components/csrm/relation-picker';
 import { listAdministrationControls } from '@/features/administration/administration-service';
 import { parseAdministrationQuery } from '@/features/administration/administration-schema';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
-import { assessmentEditRefusalMessage, refusalMessage } from '@/lib/api/refusal-copy';
+import { assessmentEditRefusalMessage, refusalMessage, releaseAndCloseRefusalMessage } from '@/lib/api/refusal-copy';
 import { aiProposalStartRefusalCopy } from '@/features/questionnaire-ai/questionnaire-ai-refusal-copy';
 import { riskCurationRefusal } from '@/features/risk-curation/risk-curation-refusal-copy';
 import { generationFailureMessage, type GenerationOperation, type GenerationSubject } from './generation-failure-copy';
@@ -100,9 +100,15 @@ const deleteControlImplementationInputSchema = z.object({
   assessmentId: documentIdSchema,
   implementationId: documentIdSchema,
 }).strict();
-const releaseInputSchema = z.object({ assessmentId: documentIdSchema }).strict();
+/* Phase 17.1 (D-41, D-42): release and close carries the round and the newest decision the analyst saw. */
+const releaseInputSchema = z.object({
+  assessmentId: documentIdSchema,
+  roundNumber: z.number().int().min(1),
+  lastDecisionId: documentIdSchema,
+}).strict();
+/* Phase 17 (D-52, D-55): the people search needs two letters, as Strapi does, so a shorter term is never sent. */
 const activeUserSearchInputSchema = z.object({
-  search: z.string().trim().min(1).max(100),
+  search: z.string().trim().min(2).max(100),
 }).strict();
 /* The Control picker's search: the Administration list's own 200-character bound on its query. */
 const controlSearchInputSchema = z.object({
@@ -156,7 +162,11 @@ function serviceFailure(
   if (status === 400) formError = 'The submitted assessment data is invalid. Check the fields and try again.';
   else if (status === 403) formError = 'You do not have permission to change this assessment.';
   else if (status === 404) formError = 'This assessment is no longer available.';
-  else if (status === 409 && release) formError = 'This assessment changed or is not ready for release. Reload and try again.';
+  /*
+   * Phase 17.1 (17.1-10; carried W-1's release share): a release and close refusal reads its reason's sentence; the
+   * readiness and token refusals, whose sentences 17.1-14's round panel adds, and a conflict naming no reason keep this one.
+   */
+  else if (status === 409 && release) formError = releaseAndCloseRefusalMessage(reason) ?? 'This assessment changed or is not ready for release. Reload and try again.';
   /* Phase 16 §6.5 (16-UI-SPEC §13 R1): an edit or control change on a Risk withdrawn meanwhile says so. Server-only copy. */
   else if (withdrawn) formError = riskCurationRefusal({ status, reason }, 'edit').message;
   /* WR-103: a refusal a reload can't fix reads its own sentence. */
@@ -404,8 +414,9 @@ export async function deleteControlImplementationAction(input: unknown): Promise
 export async function releaseAssessmentAction(input: unknown): Promise<AssessmentServerActionResult<ReleasedAssessmentDetail>> {
   const parsed = releaseInputSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error, input);
-  const result = await releaseAssessment(parsed.data.assessmentId);
-  if (result.error) return serviceFailure(result.error.status, undefined, true);
+  const { assessmentId, roundNumber, lastDecisionId } = parsed.data;
+  const result = await releaseAssessment(assessmentId, { roundNumber, lastDecisionId });
+  if (result.error) return serviceFailure(result.error.status, undefined, true, result.error.reason);
   revalidateAssessmentPages(parsed.data.assessmentId);
   return { ok: true, data: result.data };
 }

@@ -1,42 +1,39 @@
-<!-- generated-by: gsd-doc-writer -->
-# IdamBox Cyber Risk Manager (CSRM)
+# IdamBox
 
-CSRM helps Requestors raise Assessment Requests and answer Questionnaires, and helps Security Analysts review and release Risk Assessments. AI supplies advisory proposals; an authorised human releases the assessment.
+IdamBox is BProton's platform for identity, compliance, automation, cyber security and cryptography. This private pnpm/Turborepo monorepo holds the IdamBox applications, the one Strapi backend they all share, and the identity platform and deployment tooling around them.
 
-This private pnpm/Turborepo workspace contains the Next.js App Router client in `apps/csrm` and the shared Strapi API in `apps/backend`. Keycloak authenticates; Strapi enforces IdamBox Role → Function → FunctionAPI grants and record-level access.
+## Applications
+
+| Application | Location | Status | README |
+|---|---|---|---|
+| IdamBox Cyber Risk Manager (CSRM) | `apps/csrm` (Next.js App Router) | In development | [README.CSRM.md](README.CSRM.md) |
+| IdamBox LMS | `apps/lms` (Next.js, planned) | Migration in progress | [README.LMS.md](README.LMS.md) |
+
+New applications get their own folder under `apps/`, their own `README.<APP>.md` at the repository root, and their own GSD workstream.
+
+## Stack
+
+| Layer | Location | Role |
+|---|---|---|
+| Shared backend | `apps/backend` | Strapi API for every application. Owns persistence, workflow transitions and authorisation: IdamBox Role → Function → FunctionAPI grants and record-level access. See [Backend README](apps/backend/README.md). |
+| Authentication | `docker/keycloak` | Keycloak signs people in over OIDC. It does not hold authorisation roles. |
+| Identity provisioning | `docker/midpoint` | midPoint provisions IdamBox Users from a customer's Identity Source into Strapi over SCIM 2.0 ([ADR 0005](docs/adr/0005-midpoint-identity-engine-and-strapi-scim.md)). |
+| Shared packages | `packages/` | `design-tokens`, `web-auth`, `strapi-client`, `eslint-config`, `typescript-config` and `online-test-grading`. |
+| Local services | `docker/` | Keycloak, midPoint, ClamAV and Mailpit for local development. See [Local Docker services](docker/README.md). |
+| Demo environment | `infra/demo`, `docker/` | Single-instance Compose deployment on AWS, managed with Terraform ([ADR 0011](docs/adr/0011-single-instance-compose-for-demo-environment.md)). See [Demo environment](infra/demo/README.md). |
+
+Navigation visibility in any application is not security: Strapi enforces every grant on the server.
 
 ## Installation
 
-Use Node.js `>=24.19.0 <25` and pnpm `11.24.0`. Run from the repository root:
+Use Node.js `>=24.19.0 <25` and pnpm `11.24.0`. From the repository root:
 
 ```bash
 pnpm install
 cp apps/backend/.env.example apps/backend/.env
-cp apps/csrm/.env.local.example apps/csrm/.env.local
 ```
 
-The examples contain development placeholders. Keep real credentials in ignored environment files or a deployment secret store.
-
-## Quick start
-
-1. Start both applications with `pnpm dev`.
-2. Open http://localhost:1337/admin, create the initial administrator, and create a **Full access API token** in **Settings → API Tokens**.
-3. Replace `CSRM_API_TOKEN` in `apps/csrm/.env.local` with that token and restart the servers.
-4. Open http://localhost:3000 and use a development fixture identity.
-
-The development identity bridge needs no Keycloak. A normal production build requires OIDC sign-in. See [Getting started](docs/guides/getting-started.md) for local and Keycloak walkthroughs.
-
-## Local Docker services
-
-Run `docker compose -f docker/docker-compose.yaml up -d` to start local Keycloak and ClamAV. ClamAV listens only on `127.0.0.1:3310` and persists its signatures in `clamav-db`. See [Local Docker services](docker/README.md).
-
-## Usage
-
-- Requestors save and submit requests, answer released Questionnaires, and read their released Risk Assessments.
-- Security Analysts pick up requests, curate Questionnaires and AI drafts, review release readiness, and release assessments.
-- Request notes and attachments provide supporting context; an analyst explicitly chooses which note and file text the AI may read.
-
-AI defaults to the deterministic provider. Configure a compatible provider through the backend environment; see [Configuration](docs/configuration/configuration.md).
+Each application has its own environment file as well; see its README. Keep real credentials in ignored environment files or a deployment secret store.
 
 ## Development commands
 
@@ -44,25 +41,20 @@ AI defaults to the deterministic provider. Configure a compatible provider throu
 |---|---|
 | `pnpm dev` | Start workspace development servers |
 | `pnpm build` | Build workspace applications |
-| `pnpm lint` | Run defined workspace lint tasks |
-| `pnpm typecheck` | Check types and dependent generated contract |
+| `pnpm lint` | Run workspace lint tasks |
+| `pnpm typecheck` | Check types and the generated API contract |
 | `pnpm test` | Run workspace tests through Turbo |
-| `pnpm test:e2e` | Run browser tests after dependent build and test tasks |
+| `pnpm test:e2e` | Run browser tests |
 
-See [Development](docs/guides/development.md) and [Testing](docs/guides/testing.md) for package commands and test isolation.
+The backend test suite (`pnpm --dir apps/backend test`) is part of every application's gate, because a backend change reaches every application. See [Development](docs/guides/development.md) and [Testing](docs/guides/testing.md).
 
-## Documentation
+## Planning and contributing
 
-- [Architecture](docs/architecture/overview.md)
-- [Configuration](docs/configuration/configuration.md)
-- [Frontend components](docs/frontend/components.md)
-- [Backend services](docs/services/backend-services.md)
-- [Project brief](docs/CSRM-PROJECT-BRIEF.md)
-- [Domain glossary](CONTEXT.md)
-- [Design direction](docs/design/csrm-design-direction.md)
-
-The API contract is `docs/references/specification.json`; domain terminology comes from `docs/references/idambox-datamodel.jdl`. Contract extensions and limitations are recorded under `docs/contract-gaps/`.
+- Engineering rules for people and coding agents are in [AGENTS.md](AGENTS.md).
+- Work is planned in GSD workstreams, one per application plus the `iam` and `demo` platform workstreams, under `.planning/workstreams/`. The shared-backend rules are in `.planning/PROJECT.md`, "GSD Workstreams".
+- Architecture decisions are recorded in [docs/adr/](docs/adr/). Domain terminology is in [CONTEXT.md](CONTEXT.md).
+- Issues are tracked in GitHub Issues on `bproton-dev/csrm`.
 
 ## License
 
-The workspace is private. No root LICENSE file or root package license declaration is present; this README does not grant redistribution rights.
+Proprietary. Copyright (c) 2025-2026 BProton Pty Ltd. All rights reserved. See [LICENSE](LICENSE).

@@ -24,14 +24,17 @@ The [CSRM project brief](../docs/CSRM-PROJECT-BRIEF.md) defines the application 
 
 Planning uses GSD workstreams (from 2026-10-04). Each application under `apps/` is planned and built in its own workstream, and every workstream shares the one Strapi backend in `apps/backend`.
 
-| Workstream | Application | Planning directory |
-|---|---|---|
-| `csrm` | `apps/csrm` (IdamBox Cyber Risk Manager) | `.planning/workstreams/csrm/` |
-| `iam` | none: platform workstream (midPoint identity engine in `docker/midpoint/`, Strapi SCIM in `apps/backend`) | `.planning/workstreams/iam/` |
+| Workstream | Application                                                                                               | Planning directory            |
+| ---------- | --------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `csrm`     | `apps/csrm` (IdamBox Cyber Risk Manager)                                                                  | `.planning/workstreams/csrm/` |
+| `iam`      | none: platform workstream (midPoint identity engine in `docker/midpoint/`, Strapi SCIM in `apps/backend`) | `.planning/workstreams/iam/`  |
+| `lms`      | `apps/lms` (IdamBox LMS)                                                                                  | `.planning/workstreams/lms/`  |
+| `demo`     | none: platform workstream (container images, Compose, Terraform and CI/CD for the Demo environment)       | `.planning/workstreams/demo/` |
 
-A new application gets its own folder under `apps/` and its own workstream (`/gsd-workstreams create <app>`), named after the folder. `apps/backend` never gets a workstream of its own: each backend change is planned in the workstream of the application that needs it. The one exception is `iam`, a platform workstream with no application folder: it plans the identity engine (`docker/midpoint/`) and the backend SCIM provisioning it needs.
+A new application gets its own folder under `apps/` and its own workstream (`/gsd-workstreams create <app>`), named after the folder. `apps/backend` never gets a workstream of its own: each backend change is planned in the workstream of the application that needs it. The exceptions are two platform workstreams with no application folder: `iam` plans the identity engine (`docker/midpoint/`) and the backend SCIM provisioning it needs, and `demo` plans the container images, Compose, Terraform and CI/CD for the Demo environment.
 
 **What lives where:**
+
 - `.planning/workstreams/<name>/` holds that workstream's `PROJECT.md`, `REQUIREMENTS.md`, `ROADMAP.md`, `STATE.md`, `phases/`, `milestones/`, `quick/`, `debug/`, `research/`, `uat/`, briefs and prompts. Each workstream numbers its phases and milestones independently.
 - The root of `.planning/` holds only what all workstreams share: this file, `config.json` (the GSD settings every workstream inherits), `WINDOWS.md` (the cross-phase defect ledger) and GSD's own `state.json`.
 - Within a workstream's documents, a path such as `.planning/workstreams/csrm/STATE.md` is written in full from the repository root. Records written before the move keep the `.planning/...` paths that were true at the time; read them as relative to their workstream directory.
@@ -39,12 +42,14 @@ A new application gets its own folder under `apps/` and its own workstream (`/gs
 **Selecting a workstream.** Run `/gsd-workstreams switch <name>` at the start of a session, or pass `--ws <name>` to each GSD command. GSD keeps the selection per session where the runtime exposes a session id, and otherwise in `.planning/active-workstream`. That file is git-ignored, so one developer's selection never reaches another's checkout. Check it with `/gsd-workstreams status <name>` before planning or executing.
 
 **The shared backend.** Every workstream builds on `apps/backend`, so a backend change reaches every application:
+
 - A content-type change (schema, field or relation) still starts with its `docs/contract-gaps/` record and an approval checkpoint. The record names every workstream whose application reads the content type.
 - Changes to shared backend code (policies, middlewares, bootstrap, the role-function catalogue, the OpenAPI contract in `docs/references/specification.json`) keep existing endpoints and grants backward compatible unless every affected workstream's plan includes the change.
-- Before executing a phase that touches `apps/backend`, pull in the latest backend changes from the other workstreams and re-run the plan check against them. The backend test suite (`pnpm --dir apps/backend test`) is part of every workstream's gate.
+- Before executing a phase that touches `apps/backend`, pull in the latest backend changes from the other workstreams and re-run the plan check against them. The backend tests are part of every workstream's gate, run as targeted validation: a phase that changes `apps/backend` runs the backend tests its changes reach (`SingleAgentPrompt.md`, "Validation scope"), and the full suite (`pnpm --dir apps/backend test`) runs when a milestone closes or when the operator asks.
 - Each application's typed API client is regenerated from the shared contract by its own workstream (for CSRM, `pnpm --dir apps/csrm api:check`).
 
 **Portable briefs and prompts.** Briefs, prompts and planning documents must work for any developer, wherever they cloned the repository and whatever branch they work on:
+
 - Never write an absolute checkout path. Write paths relative to the repository root, and when a command needs the root, find it with `git rev-parse --show-toplevel`. Run gate commands from the repository root.
 - Never name the working branch. Work happens on the branch checked out when the session starts; find it with `git branch --show-current`, and its remote counterpart with `git rev-parse --abbrev-ref --symbolic-full-name @{u}`. Don't create, switch or rename branches unless the developer asks.
 - Machine-specific facts (a Node install directory, a shell shim) are host notes. Write them as variables a developer sets for their own machine, with the original host's value as an example only.

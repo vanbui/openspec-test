@@ -1,0 +1,69 @@
+# The Demo environment's edge (EDGE-01, EDGE-02). Let's Encrypt certificates over the
+# HTTP-01 challenge on port 80, which otherwise redirects to https. One shared password
+# guards the consoles: midPoint, Mailpit, Strapi's /admin and Keycloak's admin console.
+# SCIM never comes this way; midPoint reaches the backend on the Compose network.
+# See infra/demo/README.md and 05-CONTEXT.md, D-05.
+(public) {
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+(console_gate) {
+	basic_auth {
+		{$CONSOLE_GATE_USER} {$CONSOLE_GATE_HASH}
+	}
+}
+
+# A console behind the gate never sees the gate's credentials.
+(gated_proxy) {
+	import console_gate
+	reverse_proxy {args[0]} {
+		header_up -Authorization
+	}
+}
+
+# An admin console's own API calls carry its Bearer token in the Authorization header,
+# where basic auth would need it, so those pass to the console, which checks the token.
+# Everything else under /admin, the sign-in page included, is behind the gate.
+(admin_gate) {
+	@admin_ui {
+		path /admin /admin/*
+		not header Authorization "Bearer *"
+	}
+	handle @admin_ui {
+		import gated_proxy {args[0]}
+	}
+	handle {
+		reverse_proxy {args[0]}
+	}
+}
+
+csrm.{$IDAMBOX_DOMAIN} {
+	import public
+	reverse_proxy idambox-csrm:3000
+}
+
+lms.{$IDAMBOX_DOMAIN} {
+	import public
+	reverse_proxy idambox-lms:3001
+}
+
+auth.{$IDAMBOX_DOMAIN} {
+	import public
+	import admin_gate keycloak:8080
+}
+
+api.{$IDAMBOX_DOMAIN} {
+	import public
+	import admin_gate idambox-backend:1337
+}
+
+midpoint.{$IDAMBOX_DOMAIN} {
+	import public
+	redir / /midpoint/ 302
+	import gated_proxy midpoint_server:8080
+}
+
+mail.{$IDAMBOX_DOMAIN} {
+	import public
+	import gated_proxy mailpit:8025
+}

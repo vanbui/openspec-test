@@ -134,9 +134,175 @@ describe('conflict reasons', () => {
     'IMPORT_CSV_MALFORMED',
   ];
   it.each(phase19Reasons)('recognises the Phase 19 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
-  it('appends the Phase 19 refusals in their recorded order, with no parallel not-released code', () => {
-    expect(CONFLICT_REASONS.slice(-phase19Reasons.length)).toEqual(phase19Reasons);
+  /*
+   * Phase 17 (D-03 item 11): the response round, participant and residual reassessment refusals in the approved record's
+   * order, then Phase 13's two assigned-analyst refusals, which Phase 17 publishes because its release for response
+   * returns them first. They are appended after Phase 19's and close the list.
+   */
+  const phase17Reasons = [
+    'RESPONSE_ROUND_OPEN',
+    'RESPONSE_ROUND_NOT_OPEN',
+    'RELEASE_FOR_RESPONSE_NOT_READY',
+    'OWNER_NOT_ELIGIBLE',
+    'OWNER_IS_ASSIGNED_ANALYST',
+    'ACTOR_IS_RISK_OWNER',
+    'RESPONSE_ALREADY_SUBMITTED',
+    'CONTROL_ALREADY_ON_RISK',
+    'RESPONSES_UNDECIDED',
+    'RESPONSE_CHANGED',
+    'RESPONSE_INCOMPLETE',
+    'RESPONSE_ITEM_DECIDED',
+    'RESPONSE_DECISION_UNDO_UNAVAILABLE',
+    'RESPONSE_ROUND_LIMIT',
+    'RESIDUAL_REASSESSMENT_NOT_ELIGIBLE',
+    'NOT_A_PARTICIPANT',
+    'RESPONSE_NOT_PERMITTED',
+    'REQUEST_UNASSIGNED',
+    'NOT_ASSIGNED_ANALYST',
+  ];
+  it.each(phase17Reasons)('recognises the Phase 17 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
+  /*
+   * Phase 17.1 (D-03 item 11): the review, peer approval, acceptance round, executive approver, decision and release and
+   * close refusals in 17.1-01's recorded order, then the five assessment-side reasons (W-1, BE2-11). They are appended
+   * after Phase 17's and close the list.
+   */
+  const phase17_1Reasons = [
+    'REVIEW_NOT_READY',
+    'SUBMISSION_NOT_READY',
+    'REVIEW_NOT_CURRENT',
+    'PEER_APPROVAL_REQUIRED',
+    'PEER_APPROVER_NOT_ELIGIBLE',
+    'NOT_PEER_APPROVER',
+    'ACCEPTANCE_ROUND_OPEN',
+    'ACCEPTANCE_ROUND_NOT_OPEN',
+    'ACCEPTANCE_ROUND_CHANGED',
+    'ACCEPTANCE_ROUND_LIMIT',
+    'EXECUTIVE_APPROVER_NOT_ELIGIBLE',
+    'EXECUTIVE_APPROVER_NOT_NEEDED',
+    'ACTOR_IS_EXECUTIVE_APPROVER',
+    'DECISION_NOT_AVAILABLE',
+    'DECISION_CHANGED',
+    'ACCEPT_NOT_AVAILABLE',
+    'DECISION_FIELD_NOT_WRITABLE',
+    'RELEASE_NOT_READY',
+    'DECISION_NOT_PERMITTED',
+    'ASSESSMENT_CHANGED',
+    'ASSESSMENT_RECORD_UNAVAILABLE',
+    'AI_PROPOSAL_NOT_APPLICABLE',
+    'RISK_LIMIT_REACHED',
+    'RELEASE_NOT_CONFIRMED',
+  ];
+  it.each(phase17_1Reasons)('recognises the Phase 17.1 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
+  it('keeps the Phase 19 refusals, in their recorded order, directly before the Phase 17 refusals, with no parallel not-released code', () => {
+    const end = CONFLICT_REASONS.length - phase17_1Reasons.length - phase17Reasons.length;
+    expect(CONFLICT_REASONS.slice(end - phase19Reasons.length, end)).toEqual(phase19Reasons);
     expect(isConflictReason('EXPORT_NOT_RELEASED')).toBe(false);
+  });
+  it('keeps the Phase 17 refusals, in their recorded order, directly before the Phase 17.1 refusals, which close the list', () => {
+    expect(phase17Reasons).toHaveLength(19);
+    expect(phase17_1Reasons).toHaveLength(24);
+    const end = CONFLICT_REASONS.length - phase17_1Reasons.length;
+    expect(CONFLICT_REASONS.slice(end - phase17Reasons.length, end)).toEqual(phase17Reasons);
+    expect(CONFLICT_REASONS.slice(-phase17_1Reasons.length)).toEqual(phase17_1Reasons);
+  });
+  it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
+    'name every Phase 17 refusal in the reason description %s publishes',
+    (schemaName) => {
+      const reason = specification.components.schemas[schemaName]?.properties.error.properties.details.properties?.reason as
+        | { description?: string }
+        | undefined;
+      for (const code of phase17Reasons) expect(String(reason?.description)).toMatch(new RegExp(`\\b${code}\\b`));
+    },
+  );
+
+  /*
+   * Phase 17 (D-10, D-31): the two refusals that carry more than a reason, each in its own closed error schema. A small
+   * structural reader over the published schema (type, const, enum, required, closed properties, bounded arrays, $ref)
+   * accepts the served shape and refuses an unknown outstanding key, an unknown issue field and any extra property.
+   */
+  type SchemaNode = {
+    $ref?: string;
+    type?: string | string[];
+    const?: unknown;
+    enum?: unknown[];
+    required?: string[];
+    properties?: Record<string, SchemaNode>;
+    additionalProperties?: boolean;
+    items?: SchemaNode;
+    minItems?: number;
+    maxItems?: number;
+    uniqueItems?: boolean;
+    minLength?: number;
+    maxLength?: number;
+  };
+  const schemaNodes = specification.components.schemas as unknown as Record<string, SchemaNode>;
+  function conforms(node: SchemaNode | undefined, value: unknown): boolean {
+    if (node === undefined) return false;
+    if (node.$ref !== undefined) return conforms(schemaNodes[node.$ref.replace('#/components/schemas/', '')], value);
+    if (node.const !== undefined && value !== node.const) return false;
+    if (node.enum !== undefined && !node.enum.includes(value)) return false;
+    const types = node.type === undefined ? [] : Array.isArray(node.type) ? node.type : [node.type];
+    const typeOf = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value;
+    if (types.length > 0 && !types.includes(typeOf) && !(typeOf === 'integer' && types.includes('number'))) return false;
+    if (typeof value === 'string') {
+      if (node.minLength !== undefined && value.length < node.minLength) return false;
+      if (node.maxLength !== undefined && value.length > node.maxLength) return false;
+    }
+    if (Array.isArray(value)) {
+      if (node.minItems !== undefined && value.length < node.minItems) return false;
+      if (node.maxItems !== undefined && value.length > node.maxItems) return false;
+      if (node.uniqueItems && new Set(value.map((entry) => JSON.stringify(entry))).size !== value.length) return false;
+      return value.every((entry) => conforms(node.items, entry));
+    }
+    if (typeOf === 'object') {
+      const record = value as Record<string, unknown>;
+      if ((node.required ?? []).some((key) => !(key in record))) return false;
+      for (const [key, entry] of Object.entries(record)) {
+        const property = node.properties?.[key];
+        if (property === undefined) {
+          if (node.additionalProperties === false) return false;
+          continue;
+        }
+        if (!conforms(property, entry)) return false;
+      }
+    }
+    return true;
+  }
+  const notReady = (outstanding: unknown, extra: Record<string, unknown> = {}) => ({
+    error: { status: 409, name: 'ConflictError', message: 'CSRM assessment is not ready to release for response.', details: { reason: 'RELEASE_FOR_RESPONSE_NOT_READY', outstanding, ...extra } },
+  });
+  const incomplete = (issues: unknown, extra: Record<string, unknown> = {}) => ({
+    error: { status: 409, name: 'ConflictError', message: 'CSRM response is incomplete.', details: { reason: 'RESPONSE_INCOMPLETE', issues, ...extra } },
+  });
+  it('publishes RELEASE_FOR_RESPONSE_NOT_READY with its outstanding readiness keys and refuses an unknown key', () => {
+    const schema = schemaNodes.ReleaseForResponseNotReadyErrorResponse;
+    expect(schema).toBeDefined();
+    expect(schemaNodes.ReleaseForResponseRequirementKey?.enum).toEqual([
+      'activeRisk', 'riskStatement', 'inherentRating', 'residualRating', 'eligibleOwner', 'aiValuesConfirmed',
+      'aiProposalsDecided', 'noAiJobRunning', 'noRoundOpen', 'noAcceptanceRoundOpen', 'assessmentEditable', 'requestAssigned',
+    ]);
+    expect(conforms(schema, notReady(['eligibleOwner', 'noAiJobRunning']))).toBe(true);
+    expect(conforms(schema, notReady(['eligibleOwner', 'releaseFields']))).toBe(false);
+    expect(conforms(schema, notReady([]))).toBe(false);
+    expect(conforms(schema, notReady(['noRoundOpen', 'noRoundOpen']))).toBe(false);
+    expect(conforms(schema, notReady(['noRoundOpen'], { rowCount: 1 }))).toBe(false);
+    expect(conforms(schema, { error: { status: 409, name: 'ConflictError', message: 'x', details: { reason: 'RESPONSE_ROUND_OPEN', outstanding: ['noRoundOpen'] } } })).toBe(false);
+  });
+  it('publishes RESPONSE_INCOMPLETE with its closed issue list and refuses an unknown field', () => {
+    const schema = schemaNodes.ResponseIncompleteErrorResponse;
+    expect(schema).toBeDefined();
+    expect(conforms(schema, incomplete([
+      { riskId: 'risk-1', key: 'control-1', field: 'title' },
+      { riskId: 'risk-1', key: 'control-2', field: 'dueDate' },
+      { riskId: 'risk-2', field: 'reason' },
+      { riskId: null, field: 'nothingToAdd' },
+    ]))).toBe(true);
+    expect(conforms(schema, incomplete([{ riskId: 'risk-1', key: 'control-1', field: 'description' }]))).toBe(false);
+    expect(conforms(schema, incomplete([{ riskId: 'risk-1', field: 'title', value: 'leaked' }]))).toBe(false);
+    expect(conforms(schema, incomplete([{ key: 'control-1', field: 'title' }]))).toBe(false);
+    expect(conforms(schema, incomplete([]))).toBe(false);
+    expect(conforms(schema, incomplete(Array.from({ length: 501 }, () => ({ riskId: 'risk-1', field: 'title' }))))).toBe(false);
+    expect(conforms(schema, incomplete([{ riskId: 'risk-1', field: 'title' }], { outstanding: ['noRoundOpen'] }))).toBe(false);
   });
   it('keeps one "no longer open" code for a proposal', () => {
     expect(isConflictReason('AI_PROPOSAL_NOT_OPEN')).toBe(false);

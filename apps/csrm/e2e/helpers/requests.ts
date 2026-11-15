@@ -3,17 +3,18 @@ import { expect, type Page } from '@playwright/test';
 /**
  * Scope is chosen by searching now, not by ticking an enumerated list.
  */
-export async function chooseRelation(page: Page, label: string): Promise<void> {
+export async function chooseRelation(page: Page, label: string, name?: string): Promise<void> {
   const group = page.getByRole('group', { name: label });
   const combobox = group.getByRole('combobox', { name: `Search ${label.toLowerCase()}` });
-  await combobox.fill('e');
+  await combobox.fill(name ?? 'e');
   const selected = group.getByRole('list', { name: `Selected ${label}` });
+  const chosen = name ? selected.getByRole('listitem').filter({ hasText: name }) : selected.getByRole('listitem');
   // Enter takes the first match and is a no-op until the debounced search has
   // returned, so press until a selection lands. This is also the keyboard path
   // a person without a pointer uses.
   await expect(async () => {
     await combobox.press('Enter');
-    await expect(selected.getByRole('listitem')).not.toHaveCount(0, { timeout: 1_000 });
+    await expect(chosen).not.toHaveCount(0, { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 }
 
@@ -23,6 +24,8 @@ export type SubmittedRequestInput = {
   businessCriticality: 'Low' | 'Moderate' | 'High' | 'Critical';
   /** A `YYYY-MM-DD` calendar date, or null to leave the due date empty. */
   dueDate: string | null;
+  /** The Information Asset to name, by its exact name; otherwise the first one the search finds. */
+  informationAsset?: string;
 };
 
 export type SubmittedRequest = { requestNumber: string; documentId: string };
@@ -63,7 +66,7 @@ export async function createCompleteDraftRequest(page: Page, input: SubmittedReq
    */
   if (input.dueDate) await page.getByRole('textbox', { name: 'Due date', exact: true }).fill(input.dueDate);
   await chooseRelation(page, 'Information systems');
-  await chooseRelation(page, 'Information assets');
+  await chooseRelation(page, 'Information assets', input.informationAsset);
   await page.getByRole('button', { name: 'Save draft' }).click();
 
   // `new` would also satisfy a bare single-segment pattern while the redirect is still in flight.

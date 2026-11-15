@@ -241,7 +241,8 @@ assert(
   "CSRM seed must not map a source type into controlType",
 );
 assert(
-  seedSource.includes('const CSRM_APPLICATION_SLUG = "idambox-csrm"'),
+  seedSource.includes("export const CSRM_APPLICATION_SLUG = APPLICATION_SLUGS.CSRM;")
+    && read("apps/backend/src/platform/application-slugs.ts").includes('CSRM: "csrm"'),
   "CSRM seed must use the canonical application slug",
 );
 assert(

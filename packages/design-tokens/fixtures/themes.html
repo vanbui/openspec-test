@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-AU" data-theme="bproton">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Semantic theme conformance</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/bproton.css">
+    <link rel="stylesheet" href="/edbright.css">
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--background); color: var(--foreground); font: 14px/20px system-ui, sans-serif; }
+      html[data-theme="edbright"] body { font-family: var(--font-jakarta); }
+      main { max-width: var(--container-max); margin: auto; padding: var(--gutter-xs); }
+      h1 { font-size: var(--text-heading-lg-size); line-height: var(--text-heading-lg-line-height); letter-spacing: var(--text-heading-lg-tracking); font-weight: 400; }
+      section { margin-block: var(--gutter-xs); padding: var(--gutter-xs); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+      .pair { padding: var(--gutter-xs); margin-block: var(--gutter-xs); border-radius: var(--radius-sm); }
+      #foreground { color: var(--foreground); background: var(--background); }
+      #primary { color: var(--primary-foreground); background: var(--primary); }
+      #info { color: var(--info); background: var(--info-bg); }
+      #success { color: var(--success); background: var(--success-bg); }
+      #warning { color: var(--warning); background: var(--warning-bg); }
+      #destructive { color: var(--destructive); background: var(--destructive-bg); }
+      button { font: inherit; font-size: var(--text-button-size); line-height: var(--text-button-line-height); letter-spacing: var(--text-button-tracking); font-weight: 500; min-height: var(--control-h); padding-inline: var(--gutter-xs); border: 1px solid var(--border-strong); border-radius: var(--radius-full); color: var(--foreground); background: var(--surface); }
+      button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+      @media (min-width: 1024px) { main { padding-inline: var(--gutter-md); } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Semantic theme conformance</h1>
+      <p>Foreground, action, status and keyboard focus samples.</p>
+      <section aria-label="Semantic pairs">
+        <p id="foreground" class="pair">Foreground on background</p>
+        <p id="primary" class="pair">Primary action text</p>
+        <p id="info" class="pair">Information: review available</p>
+        <p id="success" class="pair">Success: saved</p>
+        <p id="warning" class="pair">Warning: review required</p>
+        <p id="destructive" class="pair">Error: action refused</p>
+        <button id="focus" type="button">Focus sample</button>
+      </section>
+    </main>
+  </body>
+</html>

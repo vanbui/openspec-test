@@ -2,11 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { getAnalystAssessment } from '@/features/assessments/assessment-service';
 import { getRequest } from '@/features/requests/request-service';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
 import { assignmentRefusal } from '@/lib/api/refusal-copy';
 
-import type { AssignmentPerson, RequestAssignment } from './assignment-domain';
+import { assessmentSharedWithParticipants, type AssignmentPerson, type RequestAssignment } from './assignment-domain';
 import { changeRequestAssignee, listAssignableAnalysts } from './assignment-service';
 
 /*
@@ -56,7 +57,7 @@ const REASON_MAX_LENGTH = 500;
 /** What a refused service call carries: its status and closed reason (the transport keeps nothing else). */
 type ServiceFailure = { message: string; status?: number; reason?: ConflictReason };
 
-function refused(error: ServiceFailure, names: { holderName?: string | null; targetName?: string | null } = {}): AssignmentFailure {
+function refused(error: ServiceFailure, names: { holderName?: string | null; targetName?: string | null; assessmentShared?: boolean; targetOwnsRisk?: boolean } = {}): AssignmentFailure {
   const { message, kind } = assignmentRefusal(error.reason, names, error.status);
   return { ok: false, kind, ...(error.reason ? { reason: error.reason } : {}), message };
 }
@@ -83,6 +84,29 @@ async function currentHolderName(requestId: string): Promise<string | null | und
   const assignment = result.error ? undefined : result.data.assignment;
   if (!assignment) return undefined;
   return assignment.assignee?.displayName ?? null;
+}
+
+/**
+ * U6 (17-UI-SPEC §13; D-15, D-20): the facts a refused change's sentence names, read again after the refusal from served
+ * reads: whether participants read the assessment (the request's lifecycle), and whether the chosen analyst owns one of
+ * its risks (the analyst detail's participants). They shape copy only; a fact that can't be read reads as false, so the
+ * sentence falls back to family K's. Strapi has already refused the change.
+ */
+async function refusalFacts(requestId: string, reason: ConflictReason | undefined, analyst: string | null): Promise<{ assessmentShared?: boolean; targetOwnsRisk?: boolean }> {
+  if (reason !== 'ASSIGNMENT_REQUIRED' && reason !== 'ASSIGNEE_NOT_ELIGIBLE') return {};
+  try {
+    const request = await getRequest(requestId);
+    if (request.error || !request.data) return {};
+    if (reason === 'ASSIGNMENT_REQUIRED') return { assessmentShared: assessmentSharedWithParticipants(request.data.lifecycle) };
+    const related = request.data.relationships?.assessment;
+    const assessmentId = request.data.assessment?.documentId ?? (related?.availability === 'available' ? related.documentId : undefined);
+    if (!assessmentId || analyst === null) return {};
+    const detail = await getAnalystAssessment(assessmentId);
+    if (detail.error || !detail.data) return {};
+    return { targetOwnsRisk: detail.data.participants.some((person) => person.documentId === analyst && person.parts.includes('risk-owner')) };
+  } catch {
+    return {};
+  }
 }
 
 /** Picks up, assigns, reassigns or unassigns a request (D-05); Strapi derives which and decides every rule. */
@@ -113,7 +137,7 @@ export async function changeAssigneeAction(input: unknown): Promise<AssignmentAc
     const failure = refused(result.error, { holderName });
     return holderName === undefined ? failure : { ...failure, currentHolder: holderName };
   }
-  return refused(result.error, { targetName: analystName ?? null });
+  return refused(result.error, { targetName: analystName ?? null, ...(await refusalFacts(requestId, result.error.reason, analyst)) });
 }
 
 /** The Security Analysts who may hold the request, for the assign picker (D-06). A read: it revalidates nothing. */

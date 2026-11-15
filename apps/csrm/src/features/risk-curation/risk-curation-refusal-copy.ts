@@ -8,7 +8,7 @@
  * field refusal is fixed in the form; a retryable one offers Try again.
  */
 import type { ConflictReason } from '../../lib/api/conflict-reasons';
-import { aiDecisionRefusalCopy, aiPolicyRefusalCopy } from '../../lib/api/refusal-copy';
+import { ACTOR_IS_RISK_OWNER_COPY, aiDecisionRefusalCopy, aiPolicyRefusalCopy } from '../../lib/api/refusal-copy';
 import { aiJobFailureCopy } from '../ai-assistance/ai-assistance-domain';
 import { aiProposalStartRefusalCopy } from '../questionnaire-ai/questionnaire-ai-refusal-copy';
 import { ASK_AI_RETRY_LINE, CURATION_REASON_MAX_LENGTH, curationRetryLine, reasonTooLong, type RiskCurationFailureKind, type RiskDecisionIntent, type RiskStartField } from './risk-curation-domain';
@@ -100,9 +100,29 @@ const startReasons: Readonly<Partial<Record<ConflictReason | 'CONTEXT_TOO_LARGE'
  */
 export function riskAiStartRefusal(
   failure: { readonly status?: number; readonly reason?: ConflictReason | 'CONTEXT_TOO_LARGE' },
-  options: { readonly instructionLength?: number; readonly operation?: 'suggest' | 'rewrite' } = {},
+  options: {
+    readonly instructionLength?: number;
+    readonly operation?: 'suggest' | 'rewrite' | 'residual';
+    /** U5: the Risk a residual reassessment named, and the open round, when the page knows them. */
+    readonly riskNumber?: string;
+    readonly roundNumber?: number;
+  } = {},
 ): RiskRefusal {
   const { status, reason } = failure;
+  /* Family U5 (17-UI-SPEC §13): Reassess residual risk's additions to R2. */
+  if (reason === 'RESPONSE_ROUND_OPEN' && options.roundNumber !== undefined) {
+    return blocked(`Round ${options.roundNumber.toLocaleString('en-AU')} is open for responses, so the AI can’t be asked until it’s closed.`);
+  }
+  /*
+   * U5 words only the one-risk case; a whole-assessment run names no risk, so it reads R2's fallback below (WD-09; the
+   * pilot's R1 reuse).
+   */
+  if (reason === 'RESIDUAL_REASSESSMENT_NOT_ELIGIBLE' || (options.operation === 'residual' && status === 400 && reason === undefined)) {
+    return blocked(options.riskNumber === undefined
+      ? 'The AI can’t be asked in this assessment’s current state.'
+      : `${options.riskNumber} needs inherent ratings and a mitigation control before its residual risk can be reassessed.`);
+  }
+  if (reason === 'ACTOR_IS_RISK_OWNER') return blocked(ACTOR_IS_RISK_OWNER_COPY);
   if (reason !== undefined && INSTRUCTION_REASONS.has(reason)) {
     const copy = aiProposalStartRefusalCopy({ status: 400, reason: reason as ConflictReason }, options.instructionLength === undefined ? {} : { instructionLength: options.instructionLength });
     return { message: copy.text, kind: 'field', field: 'instruction' };
@@ -181,6 +201,8 @@ const jobFailures = new Map<string, (riskNumber: string) => string>([
   ['RISK_WITHDRAWN', (riskNumber) => `${riskNumber} was withdrawn before the AI started, so nothing was sent.`],
   ['CONTEXT_TOO_LARGE', () => CONTEXT_TOO_LARGE],
   ['AI_PROPOSAL_RUN_LIMIT', () => RUN_LIMIT],
+  /* U5: a residual reassessment's job, failed because a response round opened before it ran. */
+  ['RESPONSE_ROUND_OPEN', () => 'A response round opened before the AI started, so nothing was sent.'],
 ]);
 
 /**

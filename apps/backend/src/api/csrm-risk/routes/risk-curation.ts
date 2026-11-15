@@ -20,19 +20,19 @@ const config: Core.RouterConfig = {
       method: "POST",
       path: "/v1/risk_assessments/:assessmentId/risk_withdrawals",
       handler: "api::csrm-risk.risk-curation.withdraw",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_RISK_OPERATIONS.withdrawRisks) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_RISK_OPERATIONS.withdrawRisks) },
     },
     {
       method: "POST",
       path: "/v1/risk_assessments/:assessmentId/risk_reinstatements",
       handler: "api::csrm-risk.risk-curation.reinstate",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_RISK_OPERATIONS.reinstateRisks) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_RISK_OPERATIONS.reinstateRisks) },
     },
     {
       method: "GET",
       path: "/v1/risks/:riskId/history",
       handler: "api::csrm-risk.risk-curation.history",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_RISK_OPERATIONS.getRiskHistory) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_RISK_OPERATIONS.getRiskHistory) },
     },
   ],
 };

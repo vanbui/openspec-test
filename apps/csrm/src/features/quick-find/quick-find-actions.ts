@@ -7,7 +7,7 @@ import type { TransportResult } from '@/lib/api/transport/server-client';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can } from '@/lib/capabilities/capability-adapter';
 import type { AssessmentSummary } from '../assessments/assessment-schema';
-import { listAnalystAssessments, listAssessmentRequests, listMyReleasedAssessments } from '../assessments/assessment-service';
+import { listAnalystAssessments, listAssessmentRequests, listMyRiskAssessments } from '../assessments/assessment-service';
 import type { QuestionnaireSummary } from '../questionnaires/questionnaire-service';
 import { listMyQuestionnaires, listQuestionnairesForReview } from '../questionnaires/questionnaire-service';
 import { listMyRequests } from '../requests/request-service';
@@ -75,7 +75,8 @@ function questionnairePage(path: string) {
 }
 
 function assessmentPage(path: string) {
-  return ({ records, pagination }: { records: readonly AssessmentSummary[]; pagination: { total: number } }): GroupPage => ({
+  // Both lists name an assessment the same way; only the analyst item carries readyToReleaseAndClose (Phase 17.1).
+  return ({ records, pagination }: { records: readonly Omit<AssessmentSummary, 'readyToReleaseAndClose'>[]; pagination: { total: number } }): GroupPage => ({
     total: pagination.total,
     options: records.map((assessment) => ({
       id: assessment.documentId,
@@ -140,7 +141,8 @@ const readers: Readonly<Record<QuickFindGroupKind, (term: string) => Promise<Tra
     await listMyQuestionnaires({ q: term, sort: 'updatedAt:desc', ...firstPage }),
     questionnairePage('/app/questionnaires'),
   ),
-  'my-assessments': async (term) => pageOf(await listMyReleasedAssessments(assessmentQuery(term)), assessmentPage('/app/assessments')),
+  // Plan 17-18 (D-28; Phase 11 D-49): the full My list, so the group widens with it, every participation at every stage.
+  'my-assessments': async (term) => pageOf(await listMyRiskAssessments(assessmentQuery(term)), assessmentPage('/app/assessments')),
 };
 
 /*

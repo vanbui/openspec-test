@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { controlLabel, controlPickerItem, controlTitle } from './control-label';
+import { controlLabel, controlPickerItem, controlTitle, servedControlLabel } from './control-label';
 
 const isoFramework = 'ISO/IEC 27001 Information security management systems — Annex A';
 
@@ -87,5 +87,22 @@ describe('a control as a record picker item (D-36, UI-SPEC §16.2)', () => {
     const item = controlPickerItem({ documentId: 'control-5-1', controlNumber: '5.1', name: '5.1', framework: isoFramework });
     expect(item).toEqual({ documentId: 'control-5-1', name: '5.1 · ISO/IEC 27001 Information security management systems — Annex A' });
     expect(item).not.toHaveProperty('detail');
+  });
+});
+
+/*
+ * F1 (17-UI-SPEC §8.2): a label the server composed as `{number} · {name}` (ResponseItemDecisionView.controlLabel) is
+ * named by the same rule, so a stored name that repeats the number shows the number once.
+ */
+describe('a served control label (F1; 17-UI-SPEC §8.2)', () => {
+  it('drops the name’s leading copy of the number', () => {
+    expect(servedControlLabel('8.24 · 8.24 — Use of cryptography')).toBe('8.24 · Use of cryptography');
+    expect(servedControlLabel('ACCESS-1a · ACCESS-1a: Establish Identities')).toBe('ACCESS-1a · Establish Identities');
+  });
+
+  it('keeps a label that names the number once, and a number alone', () => {
+    expect(servedControlLabel('APP-11 · Web application firewall')).toBe('APP-11 · Web application firewall');
+    expect(servedControlLabel('5.1')).toBe('5.1');
+    expect(servedControlLabel('5.1 · 5.1 — ')).toBe('5.1');
   });
 });

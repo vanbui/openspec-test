@@ -30,10 +30,20 @@ See: `.planning/workstreams/iam/PROJECT.md` (updated 2026-10-19)
 
 ## Current Position
 
+**Shared platform notice (2026-11-08, from the csrm pilot, on the operator's delegation):** csrm Phase 17 (response rounds and the participant read) is complete on the working branch. Two iam-owned test files changed, and one shared operation:
+- **`apps/backend/tests/iam-human-selectors.integration.test.ts`:** one disclosed edit, inside its test "risk and treatment owner creates and updates reject services and keep persisted owners unchanged". G-11 now refuses the request's assigned analyst as a risk owner (csrm decision 14; `docs/contract-gaps/phase-17-participant-read.md`, position (2)).
+- **`docker/midpoint/e2e/journey-seed.test.mjs`:** the realm digest is re-pinned to `ac88e0f0…` for csrm's development persona `riley.chen`. That user was proven to be the only realm change since lms re-pinned the digest in `cf6af1c5`. The file passes 7/7, and the six other static journey suites pass (96 tests). csrm Phase 17.1 adds `morgan.lee` and re-pins the digest the same way.
+- **The people search, `GET /api/v1/users?search=`:**
+  - it now needs two characters;
+  - it excludes registered services and agent-role holders;
+  - it refuses the service identity with 403;
+  - it logs each search;
+  - it reads `idambox_users` through one constant `SELECT`, which iam's write guard accepts as a read.
+
 Phase: Milestone v1.0 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-10-19 — Milestone v1.0 completed and archived
+Last activity: 2026-10-25 - Completed quick task 261025-h90: Rename the idp docker compose project to iam
 
 ## Performance Metrics
 
@@ -130,6 +140,7 @@ The brief's decisions D1–D26 (`.planning/workstreams/iam/IDENTITY-PROVISIONING
 
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
+| 1 | Rename the idp docker compose project to iam | 2026-10-25 | 5ee79ed4 | [261025-h90-rename-the-idp-docker-compose-project-to](../../quick/261025-h90-rename-the-idp-docker-compose-project-to/) |
 
 ## Deferred Items
 

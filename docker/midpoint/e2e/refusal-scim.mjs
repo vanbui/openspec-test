@@ -144,7 +144,7 @@ export async function runLive(env = process.env) {
     const webEnv = isolatedGateEnvironment({ NODE_ENV: 'development', CSRM_AUTH_OIDC_ENABLED: 'true', CSRM_DEV_IDENTITY: 'false',
       AUTH_URL: publicOrigin, NEXT_TELEMETRY_DISABLED: '1', AUTH_SECRET: randomBytes(32).toString('base64url'), AUTH_KEYCLOAK_ID: env.IAM_LIVE_CLIENT_ID,
       AUTH_KEYCLOAK_SECRET: env.IAM_LIVE_CLIENT_SECRET, AUTH_KEYCLOAK_ISSUER: env.KEYCLOAK_ISSUER,
-      CSRM_API_BASE_URL: `${live.baseUrl}/api`, CSRM_API_TOKEN: live.apiToken,
+      CSRM_API_BASE_URL: `${live.baseUrl}/api`,
       CSRM_NEXT_DIST_DIR: `.tmp/iam-refusal-${runId}/next` });
     web = processRun('pnpm', ['exec', 'next', 'dev', '--hostname', '127.0.0.1', '--port', webUrl.port], { cwd: path.join(ROOT, 'apps/csrm'), env: webEnv });
     await new GateDeadline(Math.min(180000, deadline.remaining())).run('refusal-web-ready', async () => {

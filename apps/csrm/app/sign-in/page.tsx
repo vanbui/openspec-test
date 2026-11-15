@@ -114,6 +114,7 @@ export default async function SignIn({ searchParams }: SignInPageProps) {
           <Button name="role" type="submit" value="Secondary Requestor" variant="outline" className="h-control-h">Continue as Secondary Requestor</Button>
           <Button name="role" type="submit" value="Security Analyst" variant="outline" className="h-control-h">Continue as Security Analyst</Button>
           <Button name="role" type="submit" value="Second Security Analyst" variant="outline" className="h-control-h">Continue as Second Security Analyst</Button>
+          <Button name="role" type="submit" value="Payroll Manager" variant="outline" className="h-control-h">Continue as Payroll Manager</Button>
         </form>
         <p className="sign-in-note">
           Strapi remains the authorization authority: navigation and actions never grant access on

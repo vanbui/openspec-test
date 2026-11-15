@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test, { after } from "node:test";
 
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 import {
   deriveRequestLifecycle,
   holderFor,
+  loadLifecycleRoundFacts,
+  reviewIsCurrent,
   type LifecycleKey,
   type RequestHolder,
   type RequestLifecycleFacts,
 } from "../src/api/csrm-assessment-request/services/request-lifecycle";
+import { RESPONSE_ROUND_SQL_NAMES } from "../src/api/csrm-assessment-request/services/review-queue-repository";
+import { ACCEPTANCE_SQL_NAMES, PARTICIPATION_SQL_NAMES } from "../src/api/csrm-assessment/services/assessment-participation";
 import { utcToday } from "../src/csrm/insights/utc-date";
 
 /*
@@ -85,7 +91,7 @@ type Fixtures = {
 
 const NO_FACTS = {
   questionnaireExists: false, questionnaireReleased: false, questionnaireSubmitted: false,
-  assessmentExists: false, assessmentReviewedAndReady: false, assessmentReleased: false,
+  assessmentExists: false, reviewCurrent: false, assessmentReleased: false,
 } as const;
 
 async function buildFixtures(): Promise<Fixtures> {
@@ -157,18 +163,22 @@ async function buildFixtures(): Promise<Fixtures> {
   const a06 = await assessment("06", step06, { assessmentStatus: "draft" });
   add({ step: "06", documentId: step06, questionnaire: q06, assessment: a06, facts: { requestStatus: "risk-assessment-drafted", ...submittedFacts, assessmentExists: true }, expectedHolder: "analyst", expectedKey: "assessment-drafted" });
 
-  // Assessment reviewed and ready for release.
+  /*
+   * Assessment reviewed and ready to submit. Phase 17.1 (D-09, D-10, D-49): reviewed means an explicit review at
+   * reviewedAt by the request's assigned analyst, with no peer approval needed for a Moderate risk.
+   */
   const step07 = await request("07", "under-review", 8);
+  await harness.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", step07, { assignedAnalyst: analyst });
   const q07 = await questionnaire(step07, true, "submitted");
   const a07 = await assessment("07", step07, {
-    assessmentStatus: "in-review", reviewedBy: analyst, overallRating: "Moderate", overallRiskRationale: "One accepted risk.",
+    assessmentStatus: "in-review", reviewedBy: analyst, reviewedAt: "2026-06-08T00:00:00.000Z", overallRating: "Moderate", overallRiskRationale: "One accepted risk.",
   });
   await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
     riskNumber: "RSK-MYR-07", riskStatement: "Customer data could be exposed.", assessment: a07,
     inherentLikelihood: "Possible", highestInherentConsequence: "Major", residualLikelihood: "Unlikely", highestResidualConsequence: "Moderate",
     inherentRating: "High", residualRating: "Moderate", riskOwner: harness.users.owner, treatmentAction: "Accept", targetDate: "2026-12-31",
   });
-  add({ step: "07", documentId: step07, questionnaire: q07, assessment: a07, facts: { requestStatus: "under-review", ...submittedFacts, assessmentExists: true, assessmentReviewedAndReady: true }, expectedHolder: "analyst", expectedKey: "assessment-reviewed" });
+  add({ step: "07", documentId: step07, questionnaire: q07, assessment: a07, facts: { requestStatus: "under-review", ...submittedFacts, assessmentExists: true, reviewCurrent: true }, expectedHolder: "analyst", expectedKey: "assessment-reviewed" });
 
   // Released.
   const step08 = await request("08", "approved", 9);
@@ -180,7 +190,8 @@ async function buildFixtures(): Promise<Fixtures> {
   const step09 = await request("09", "closed", 10);
   const q09 = await questionnaire(step09, true, "submitted");
   const a09 = await assessment("09", step09, { assessmentStatus: "approved", approvedBy: analyst, reviewedBy: analyst, ...approval });
-  add({ step: "09", documentId: step09, questionnaire: q09, assessment: a09, facts: { requestStatus: "closed", ...submittedFacts, assessmentExists: true, assessmentReleased: true }, expectedHolder: "none", expectedKey: "assessment-released" });
+  // Phase 17.1 (D-53): a closed request ends at Closed.
+  add({ step: "09", documentId: step09, questionnaire: q09, assessment: a09, facts: { requestStatus: "closed", ...submittedFacts, assessmentExists: true, assessmentReleased: true }, expectedHolder: "none", expectedKey: "closed" });
 
   // The second Requestor's own requests, one with a released questionnaire.
   const otherSubmitted = await harness.createAssessmentRequestFixture({
@@ -225,11 +236,11 @@ test("each of my requests names who holds it, equal to the lifecycle's holder at
     const lifecycle = deriveRequestLifecycle(fixture.facts);
     // The oracle agrees with the D-20 holder written out by hand, so neither can drift alone.
     assert.equal(lifecycle.currentKey, fixture.expectedKey, `ORACLE_KEY_${fixture.step}`);
-    assert.equal(holderFor(lifecycle.currentKey), fixture.expectedHolder, `ORACLE_HOLDER_${fixture.step}`);
+    assert.equal(holderFor(lifecycle), fixture.expectedHolder, `ORACLE_HOLDER_${fixture.step}`);
 
     const row = byId.get(fixture.documentId);
     assert.ok(row, `MY_REQUEST_MISSING_${fixture.step}`);
-    assert.equal(row.holder, holderFor(lifecycle.currentKey), `MY_REQUEST_HOLDER_${fixture.step}`);
+    assert.equal(row.holder, holderFor(lifecycle), `MY_REQUEST_HOLDER_${fixture.step}`);
     assert.deepEqual(row.stage, { key: lifecycle.currentKey, label: lifecycle.currentLabel }, `MY_REQUEST_STAGE_${fixture.step}`);
     assert.equal(row.requestNumber, fixture.requestNumber, `MY_REQUEST_NUMBER_${fixture.step}`);
   }
@@ -239,7 +250,7 @@ test("each of my requests names who holds it, equal to the lifecycle's holder at
   expected.set(harness.requests.owner, "requestor");
   assert.deepEqual(idsOf(page).sort(), [...expected.keys()].sort(), "OWNER_LIST_NOT_EXACTLY_THE_OWNER_REQUESTS");
   assert.equal(page.pagination.total, expected.size, "OWNER_LIST_TOTAL");
-  for (const holder of ["requestor", "analyst", "none"] as const) {
+  for (const holder of ["requestor", "participants", "analyst", "none"] as const) {
     const filtered = await ownerList([["holder", holder]]);
     const members = [...expected].filter(([, value]) => value === holder).map(([documentId]) => documentId).sort();
     assert.deepEqual(idsOf(filtered).sort(), members, `HOLDER_FILTER_MEMBERS_${holder}`);
@@ -270,14 +281,17 @@ test("my requests carry the Requestor's next step, age, return facts and release
   // Nobody has picked these requests up (13-UI-SPEC §12.1).
   assert.deepEqual(row("01").nextAction, { summary: "Your request is waiting for a Security Analyst to pick it up. They’ll then send you a questionnaire to answer." }, "SUBMITTED_NEXT_ACTION");
   assert.deepEqual(row("03").nextAction, { summary: "Answer and submit the questionnaire.", href: `/app/questionnaires/${step("03").questionnaire}` }, "RELEASED_NEXT_ACTION");
-  assert.deepEqual(row("07").nextAction, { summary: "A Security Analyst is finalising your risk assessment before releasing it to you." }, "REVIEWED_NEXT_ACTION");
-  for (const name of ["00", "01", "07", "08", "09"]) {
+  // Phase 17.1 (17.1-UI-SPEC §11.4): the assigned analyst who recorded the review is finishing it before asking for decisions.
+  const reviewer = row("07").assignee as { displayName?: unknown } | null;
+  assert.ok(reviewer && typeof reviewer.displayName === "string" && reviewer.displayName.length > 0, "REVIEWED_ASSIGNEE");
+  assert.deepEqual(row("07").nextAction, { summary: `${reviewer.displayName} is finishing your risk assessment before asking for decisions.` }, "REVIEWED_NEXT_ACTION");
+  for (const name of ["00", "01", "08", "09"]) {
     assert.equal(row(name).assignee, null, `UNASSIGNED_REQUEST_NAMES_AN_ASSIGNEE_${name}`);
     assert.equal(row(name).unreadNotes, 0, `REQUEST_WITHOUT_NOTES_HAS_NEW_NOTES_${name}`);
   }
   assert.deepEqual(row("08").nextAction, { summary: "No action is required." }, "RELEASED_ASSESSMENT_NEXT_ACTION");
   assert.equal(row("09").nextAction, null, "CLOSED_NEXT_ACTION");
-  assert.deepEqual(row("09").stage, { key: "assessment-released", label: "Assessment released" }, "CLOSED_STAGE");
+  assert.deepEqual(row("09").stage, { key: "closed", label: "Closed" }, "CLOSED_STAGE");
 
   // Age in whole UTC days from submission; a draft has none.
   assert.ok([daysFrom("2026-05-02", todayBefore), daysFrom("2026-05-02", todayAfter)].includes(row("01").daysSinceSubmission), "SUBMITTED_AGE");
@@ -669,4 +683,264 @@ test("my requests name the assigned Security Analyst and count the Requestor's n
   const served = JSON.stringify(await ownerList());
   assert.equal(served.includes("@"), false, "MY_REQUESTS_SERVED_AN_EMAIL");
   assert.equal(served.includes(harness.users.analyst), false, "MY_REQUESTS_SERVED_THE_ASSIGNEE_IDENTIFIER");
+});
+
+/*
+ * Phase 17 D-07, D-08 (RB-B3): with a response round open, a request is at the response step and held by the Requestor
+ * until their response is submitted, then by the other participants until theirs are, then by the Security Analyst; a
+ * closed round leaves it with the analyst. The served holder and stage equal the pure lifecycle over the same round
+ * facts, the participants filter and count select exactly the request waiting on a risk owner, and every served stage
+ * key and holder is a member of the published MyRequestItem enums.
+ */
+const repositoryDir = path.resolve(__dirname, "..", "..", "..", "..", "..");
+const specification = JSON.parse(readFileSync(path.join(repositoryDir, "docs", "references", "specification.json"), "utf8")) as Record<string, any>;
+
+type RoundCase = { label: string; documentId: string; holder: RequestHolder; key: LifecycleKey };
+
+async function buildRoundCases(): Promise<RoundCase[]> {
+  const harness = await harnessPromise;
+  const { analyst, owner, riskOwner } = harness.users;
+  const at = (minute: number) => `2026-11-06T02:${String(minute).padStart(2, "0")}:00.000Z`;
+  const cases: RoundCase[] = [];
+  const build = async (label: string, round: "none" | "open" | "closed", statuses: { requestor: string; owner: string }, holder: RequestHolder, key: LifecycleKey) => {
+    const documentId = await harness.createAssessmentRequestFixture({
+      requestNumber: `MYR-ROUND-${label}`, title: `My requests round ${label}`, requestStatus: "under-review", requestor: "owner",
+      submittedDate: "2026-06-01T00:00:00.000Z",
+    });
+    await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: documentId, released: true, answerState: "submitted" });
+    const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `ASM-MYR-ROUND-${label}`, summary: `My requests round ${label} assessment`, assessmentRequest: documentId,
+      assessmentStatus: "in-review", reviewedBy: analyst,
+      ...(round === "none" ? {} : { sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst }),
+    });
+    if (round !== "none") {
+      const roundId = await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+        assessment, kind: "response", number: 1, openedAt: at(1), openedBy: analyst,
+        ...(round === "closed" ? { closedAt: at(5), closedBy: analyst } : {}),
+      });
+      for (const [responder, status] of [[owner, statuses.requestor], [riskOwner, statuses.owner]] as const) {
+        await harness.createFixtureDocument("api::csrm-round-response.csrm-round-response", {
+          round: roundId, assessment, responder, status, ...(status === "submitted" ? { submittedAt: at(3) } : {}),
+        });
+      }
+    }
+    cases.push({ label, documentId, holder, key });
+  };
+  await build("NONE", "none", { requestor: "", owner: "" }, "analyst", "assessment-drafted");
+  await build("REQUESTOR", "open", { requestor: "requested", owner: "requested" }, "requestor", "released-for-response");
+  await build("PARTICIPANTS", "open", { requestor: "submitted", owner: "draft" }, "participants", "released-for-response");
+  await build("ANALYST", "open", { requestor: "submitted", owner: "submitted" }, "analyst", "released-for-response");
+  await build("CLOSED", "closed", { requestor: "submitted", owner: "not-submitted" }, "analyst", "assessment-reviewed");
+  return cases;
+}
+
+test("with a response round, each request is held where its work waits, equal to the lifecycle over its round facts (Phase 17 D-07, D-08)", async () => {
+  const harness = await harnessPromise;
+  await fixtures();
+  const cases = await buildRoundCases();
+  const rounds = await harness.withBackendFixture((backend) => loadLifecycleRoundFacts(backend, cases.map((entry) => entry.documentId)));
+  const page = await ownerList();
+  const byId = new Map(page.rows.map((row) => [String(row.documentId), row]));
+  for (const entry of cases) {
+    const document = await harness.getRequestLifecycleDocument(entry.documentId);
+    assert.ok(document, `ROUND_DOCUMENT_MISSING_${entry.label}`);
+    const lifecycle = deriveRequestLifecycle({
+      requestStatus: document.requestStatus, questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true,
+      assessmentExists: true, reviewCurrent: false, assessmentReleased: false, responseRounds: rounds.get(entry.documentId),
+    });
+    assert.equal(lifecycle.currentKey, entry.key, `ROUND_ORACLE_KEY_${entry.label}`);
+    assert.equal(holderFor(lifecycle), entry.holder, `ROUND_ORACLE_HOLDER_${entry.label}`);
+    const row = byId.get(entry.documentId);
+    assert.ok(row, `ROUND_REQUEST_MISSING_${entry.label}`);
+    assert.equal(row.holder, holderFor(lifecycle), `ROUND_SERVED_HOLDER_${entry.label}`);
+    assert.deepEqual(row.stage, { key: lifecycle.currentKey, label: lifecycle.currentLabel }, `ROUND_SERVED_STAGE_${entry.label}`);
+  }
+  const open = cases.filter((entry) => entry.key === "released-for-response").map((entry) => byId.get(entry.documentId)?.stage);
+  assert.deepEqual(open, Array.from({ length: 3 }, () => ({ key: "released-for-response", label: "Released for response" })), "ROUND_OPEN_STAGES");
+
+  // The participants filter and count hold exactly the request whose round waits on the risk owner.
+  const participants = await ownerList([["holder", "participants"]]);
+  const waiting = cases.filter((entry) => entry.holder === "participants").map((entry) => entry.documentId);
+  assert.deepEqual(idsOf(participants), waiting, "PARTICIPANTS_FILTER_MEMBERS");
+  assert.equal(participants.pagination.total, waiting.length, "PARTICIPANTS_FILTER_TOTAL");
+  const summary = await harness.request({ path: "/api/v1/my_requests/status_summary", identity: harness.identities.owner });
+  assert.equal(summary.status, 200, "ROUND_SUMMARY_READ_FAILED");
+  const byHolder = ((await summary.json()) as { data: { byHolder: Record<string, number> } }).data.byHolder;
+  assert.equal(byHolder.participants, participants.pagination.total, "PARTICIPANTS_COUNT_DISAGREES_WITH_THE_LIST");
+  for (const holder of ["requestor", "participants", "analyst", "none"]) {
+    const list = await ownerList([["holder", holder]]);
+    assert.equal(byHolder[holder], list.pagination.total, `ROUND_COUNT_DISAGREES_${holder}`);
+  }
+
+  // RB-B3: the closed web parser admits what the server serves, because every value is a published enum member.
+  const item = specification.components.schemas.MyRequestItem;
+  const stageKeys: string[] = item.properties.stage.properties.key.enum;
+  const holders: string[] = item.properties.holder.enum;
+  for (const row of (await ownerList()).rows) {
+    assert.ok(stageKeys.includes(String(row.stage?.key)), `STAGE_KEY_NOT_PUBLISHED_${String(row.requestNumber)}`);
+    assert.ok(holders.includes(String(row.holder)), `HOLDER_NOT_PUBLISHED_${String(row.requestNumber)}`);
+  }
+});
+
+test("every round table, link table and column the holder and queue SQL read is the name Strapi's metadata resolves (research Pitfall 5)", async () => {
+  const harness = await harnessPromise;
+  await harness.withBackendFixture(async (backend) => {
+    const metadata = backend.db.metadata as unknown as { get: (uid: string) => { tableName: string; attributes: Record<string, { columnName?: string; joinTable?: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } } }> } };
+    const names = RESPONSE_ROUND_SQL_NAMES;
+    const ROUND = "api::csrm-assessment-round.csrm-assessment-round";
+    const RESPONSE = "api::csrm-round-response.csrm-round-response";
+    assert.equal(metadata.get(ROUND).tableName, names.rounds, "ROUNDS_TABLE");
+    assert.equal(metadata.get(RESPONSE).tableName, names.responses, "RESPONSES_TABLE");
+    assert.equal(metadata.get(ROUND).attributes.kind.columnName ?? "kind", names.roundKindColumn, "ROUND_KIND_COLUMN");
+    assert.equal(metadata.get(ROUND).attributes.closedAt.columnName ?? "closed_at", names.roundClosedColumn, "ROUND_CLOSED_COLUMN");
+    assert.equal(metadata.get(RESPONSE).attributes.status.columnName ?? "status", names.responseStatusColumn, "RESPONSE_STATUS_COLUMN");
+    for (const [label, uid, attribute, link] of [
+      ["ROUND_ASSESSMENT", ROUND, "assessment", names.roundAssessmentLink],
+      ["RESPONSE_ROUND", RESPONSE, "round", names.responseRoundLink],
+      ["RESPONSE_RESPONDER", RESPONSE, "responder", names.responseResponderLink],
+      ["ASSESSMENT_REQUEST", "api::csrm-assessment.csrm-assessment", "assessmentRequest", names.assessmentRequestLink],
+      ["REQUESTOR", "api::csrm-assessment-request.csrm-assessment-request", "requestor", names.requestorLink],
+    ] as const) {
+      const joinTable = metadata.get(uid).attributes[attribute].joinTable;
+      assert.ok(joinTable, `${label}_NOT_A_LINK`);
+      assert.deepEqual({ table: joinTable.name, from: joinTable.joinColumn.name, to: joinTable.inverseJoinColumn.name }, link, `${label}_LINK_NAMES`);
+    }
+    for (const [table, column] of [[names.rounds, names.roundKindColumn], [names.rounds, names.roundClosedColumn], [names.responses, names.responseStatusColumn]] as const) {
+      assert.ok(column in await backend.db.connection(table).columnInfo(), `${table}_${column}_NOT_IN_THE_TABLE`);
+    }
+  });
+});
+
+/*
+ * Phase 17.1 (D-49; 17.1-UI-SPEC §11.4): with an acceptance round open, Jane's request is hers while she has a risk to
+ * decide or a decision to approve, the participants' while only a risk owner or executive approver has one, and the
+ * Security Analyst's once every active risk is decided; nobody holds it once it is closed. The holder SQL, the
+ * lifecycle over its round facts and the status summary's counts agree.
+ */
+type AcceptanceCase = RoundCase & { summary: string | RegExp | null };
+async function buildAcceptanceCases(): Promise<AcceptanceCase[]> {
+  const harness = await harnessPromise;
+  const { analyst, owner, riskOwner, executiveApprover } = harness.users;
+  const at = (minute: number) => `2026-11-08T05:${String(minute).padStart(2, "0")}:00.000Z`;
+  type RiskFacts = { owner: string; approver?: string; rating: "Moderate" | "High" | "Critical"; state: string; withdrawn?: boolean };
+  const cases: AcceptanceCase[] = [];
+  const build = async (label: string, round: "open" | "recalled" | "completed", risks: readonly RiskFacts[], holder: RequestHolder, key: LifecycleKey, summary: AcceptanceCase["summary"]) => {
+    const closed = round === "completed";
+    const documentId = await harness.createAssessmentRequestFixture({
+      requestNumber: `MYR-ACC-${label}`, title: `My requests acceptance ${label}`, requestStatus: closed ? "closed" : "under-review", requestor: "owner",
+      submittedDate: "2026-06-02T00:00:00.000Z",
+    });
+    await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: documentId, released: true, answerState: "submitted" });
+    const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `ASM-MYR-ACC-${label}`, summary: `My requests acceptance ${label} assessment`, assessmentRequest: documentId,
+      assessmentStatus: closed ? "approved" : "in-review", reviewedBy: analyst, sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst,
+      ...(closed ? { approvedBy: analyst, approvalDate: at(9), assessmentDate: at(9) } : {}),
+    });
+    await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+      assessment, kind: "acceptance", number: 1, openedAt: at(1), openedBy: analyst,
+      ...(round === "open" ? {} : { closedAt: at(8), closedBy: analyst, outcome: round === "recalled" ? "recalled" : "completed" }),
+    });
+    for (const [index, risk] of risks.entries()) {
+      await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+        riskNumber: `RSK-MYR-ACC-${label}-${index + 1}`, riskStatement: `My requests acceptance ${label} risk ${index + 1}`, assessment,
+        inherentRating: risk.rating, residualRating: risk.rating, riskOwner: risk.owner, acceptanceState: risk.state,
+        ...(risk.approver ? { executiveApprover: risk.approver } : {}), ...(risk.withdrawn ? { withdrawnAt: at(2) } : {}),
+      });
+    }
+    cases.push({ label, documentId, holder, key, summary: typeof summary === "string" ? summary.replace("{assessment}", assessment) : summary });
+  };
+  await build("JANE", "open", [{ owner, rating: "Moderate", state: "awaiting-owner" }, { owner, rating: "Critical", state: "awaiting-owner" }, { owner: riskOwner, rating: "Moderate", state: "awaiting-owner" }],
+    "requestor", "awaiting-acceptance", "Decide 2 risks.");
+  await build("JANE-APPROVES", "open", [{ owner: riskOwner, approver: owner, rating: "High", state: "awaiting-executive" }],
+    "requestor", "awaiting-acceptance", "Approve 1 decision.");
+  await build("OWNER", "open", [{ owner: riskOwner, rating: "Moderate", state: "awaiting-owner" }, { owner, rating: "Moderate", state: "decided" }],
+    "participants", "awaiting-acceptance", /^Waiting for \S.* to decide\.$/u);
+  await build("EXECUTIVE", "open", [{ owner: riskOwner, approver: executiveApprover, rating: "Critical", state: "awaiting-executive" }],
+    "participants", "awaiting-acceptance", /^Waiting for \S.* to decide\.$/u);
+  await build("DECIDED", "open", [
+    { owner: riskOwner, rating: "Moderate", state: "decided" }, { owner, rating: "Moderate", state: "decided" },
+    { owner, rating: "Moderate", state: "awaiting-owner", withdrawn: true },
+  ], "analyst", "awaiting-acceptance", "A Security Analyst will release the assessment and close the request.");
+  await build("RECALLED", "recalled", [{ owner, rating: "Moderate", state: "awaiting-owner" }], "analyst", "assessment-drafted", "A Security Analyst is preparing your risk assessment.");
+  await build("CLOSED", "completed", [{ owner, rating: "Moderate", state: "decided" }], "none", "closed", null);
+  return cases;
+}
+
+test("with an acceptance round, each request is held by whoever still has to decide, equal to the lifecycle over its round facts (Phase 17.1 D-49)", async () => {
+  const harness = await harnessPromise;
+  await fixtures();
+  const cases = await buildAcceptanceCases();
+  const rounds = await harness.withBackendFixture((backend) => loadLifecycleRoundFacts(backend, cases.map((entry) => entry.documentId)));
+  const page = await ownerList();
+  const byId = new Map(page.rows.map((row) => [String(row.documentId), row]));
+  for (const entry of cases) {
+    const document = await harness.getRequestLifecycleDocument(entry.documentId);
+    assert.ok(document, `ACCEPTANCE_DOCUMENT_MISSING_${entry.label}`);
+    const facts = rounds.get(entry.documentId);
+    const lifecycle = deriveRequestLifecycle({
+      requestStatus: document.requestStatus, questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true,
+      assessmentExists: true, reviewCurrent: reviewIsCurrent(facts?.review), assessmentReleased: entry.key === "closed", responseRounds: facts,
+    });
+    assert.equal(lifecycle.currentKey, entry.key, `ACCEPTANCE_ORACLE_KEY_${entry.label}`);
+    assert.equal(holderFor(lifecycle), entry.holder, `ACCEPTANCE_ORACLE_HOLDER_${entry.label}`);
+    const row = byId.get(entry.documentId);
+    assert.ok(row, `ACCEPTANCE_REQUEST_MISSING_${entry.label}`);
+    assert.equal(row.holder, holderFor(lifecycle), `ACCEPTANCE_SERVED_HOLDER_${entry.label}`);
+    assert.deepEqual(row.stage, { key: lifecycle.currentKey, label: lifecycle.currentLabel }, `ACCEPTANCE_SERVED_STAGE_${entry.label}`);
+    if (entry.summary === null) assert.equal(row.nextAction, null, `ACCEPTANCE_NO_NEXT_ACTION_${entry.label}`);
+    else if (typeof entry.summary === "string") assert.equal(row.nextAction?.summary, entry.summary, `ACCEPTANCE_NEXT_ACTION_${entry.label}`);
+    else assert.match(String(row.nextAction?.summary), entry.summary, `ACCEPTANCE_NEXT_ACTION_${entry.label}`);
+  }
+  // Jane's own decisions link to the participant page's decisions area; nobody else's sentence links.
+  for (const entry of cases) {
+    const href = byId.get(entry.documentId)?.nextAction?.href;
+    if (entry.holder === "requestor") assert.match(String(href), /^\/app\/assessments\/[^/#]+#your-decisions$/u, `ACCEPTANCE_DECISIONS_LINK_${entry.label}`);
+    else assert.equal(href, undefined, `ACCEPTANCE_UNLINKED_${entry.label}`);
+  }
+  assert.deepEqual(byId.get(cases.find((entry) => entry.label === "CLOSED")!.documentId)?.stage, { key: "closed", label: "Closed" }, "ACCEPTANCE_CLOSED_STAGE");
+
+  // Each holder filter holds exactly its acceptance cases, and the status summary's counts equal the filtered lists.
+  const scoped = new Set(cases.map((entry) => entry.documentId));
+  for (const holder of ["requestor", "participants", "analyst", "none"] as const) {
+    const list = await ownerList([["holder", holder]]);
+    const members = idsOf(list).filter((documentId) => scoped.has(documentId)).sort();
+    assert.deepEqual(members, cases.filter((entry) => entry.holder === holder).map((entry) => entry.documentId).sort(), `ACCEPTANCE_HOLDER_FILTER_${holder}`);
+    assert.ok(list.rows.every((row) => row.holder === holder), `ACCEPTANCE_HOLDER_FILTER_ROW_DISAGREES_${holder}`);
+  }
+  const summary = await harness.request({ path: "/api/v1/my_requests/status_summary", identity: harness.identities.owner });
+  assert.equal(summary.status, 200, "ACCEPTANCE_SUMMARY_READ_FAILED");
+  const byHolder = ((await summary.json()) as { data: { byHolder: Record<string, number> } }).data.byHolder;
+  for (const holder of ["requestor", "participants", "analyst", "none"]) {
+    const list = await ownerList([["holder", holder]]);
+    assert.equal(byHolder[holder], list.pagination.total, `ACCEPTANCE_COUNT_DISAGREES_${holder}`);
+  }
+});
+
+test("every acceptance table, link table and column the pending-act SQL reads is the name Strapi's metadata resolves (research Pitfall 5)", async () => {
+  const harness = await harnessPromise;
+  await harness.withBackendFixture(async (backend) => {
+    const metadata = backend.db.metadata as unknown as { get: (uid: string) => { tableName: string; attributes: Record<string, { columnName?: string; joinTable?: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } } }> } };
+    const ROUND = "api::csrm-assessment-round.csrm-assessment-round";
+    const RISK = "api::csrm-risk.csrm-risk";
+    const names = ACCEPTANCE_SQL_NAMES;
+    assert.equal(metadata.get(ROUND).tableName, names.rounds, "ACCEPTANCE_ROUNDS_TABLE");
+    assert.equal(metadata.get(RISK).tableName, PARTICIPATION_SQL_NAMES.risks, "RISKS_TABLE");
+    assert.equal(metadata.get(ROUND).attributes.kind.columnName ?? "kind", names.roundKindColumn, "ACCEPTANCE_ROUND_KIND_COLUMN");
+    assert.equal(metadata.get(ROUND).attributes.closedAt.columnName ?? "closed_at", names.roundClosedColumn, "ACCEPTANCE_ROUND_CLOSED_COLUMN");
+    assert.equal(metadata.get(RISK).attributes.acceptanceState.columnName ?? "acceptance_state", names.stateColumn, "ACCEPTANCE_STATE_COLUMN");
+    assert.equal(metadata.get(RISK).attributes.residualRating.columnName ?? "residual_rating", names.ratingColumn, "RESIDUAL_RATING_COLUMN");
+    for (const [label, uid, attribute, link] of [
+      ["ACCEPTANCE_ROUND_ASSESSMENT", ROUND, "assessment", names.roundAssessmentLink],
+      ["RISK_ASSESSMENT", RISK, "assessment", PARTICIPATION_SQL_NAMES.riskAssessmentLink],
+      ["RISK_OWNER", RISK, "riskOwner", PARTICIPATION_SQL_NAMES.riskOwnerLink],
+      ["RISK_EXECUTIVE_APPROVER", RISK, "executiveApprover", PARTICIPATION_SQL_NAMES.executiveApproverLink],
+    ] as const) {
+      const joinTable = metadata.get(uid).attributes[attribute].joinTable;
+      assert.ok(joinTable, `${label}_NOT_A_LINK`);
+      assert.deepEqual({ table: joinTable.name, from: joinTable.joinColumn.name, to: joinTable.inverseJoinColumn.name }, link, `${label}_LINK_NAMES`);
+    }
+    for (const [table, column] of [[names.rounds, names.roundKindColumn], [names.rounds, names.roundClosedColumn], [PARTICIPATION_SQL_NAMES.risks, names.stateColumn], [PARTICIPATION_SQL_NAMES.risks, names.ratingColumn]] as const) {
+      assert.ok(column in await backend.db.connection(table).columnInfo(), `${table}_${column}_NOT_IN_THE_TABLE`);
+    }
+  });
 });

@@ -18,6 +18,8 @@ const requestorCapabilities = [
   'my-questionnaires:export',
   'my-risk-assessments:export',
   'released-assessment:export',
+  // Phase 19.1 (D-37): the header's notification control, as Strapi grants the Notifications Function to role.requestor.
+  'notification:read',
 ];
 
 describe('development capability projection', () => {
@@ -65,7 +67,20 @@ describe('development capability projection', () => {
       'controls:export',
       'information-systems:export',
       'information-assets:export',
+      // Phase 19.1 (D-37): the header's notification control, as Strapi grants role.security_analyst.
+      'notification:read',
     ]));
+  });
+
+  /*
+   * Phase 19.1 (D-37; G-1): every development role is a person, and Strapi grants the Notifications Function to both
+   * role.requestor and role.security_analyst, so all four hold notification:read. The map has no agent role: the
+   * Security Analyst Agent's effective access withholds the notification operations, so it never holds the capability.
+   */
+  it.each(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst'] as const)('grants notification:read to the %s', async (role) => {
+    const granted = await new DevelopmentCapabilityAdapter(role).granted();
+
+    expect(granted.has('notification:read')).toBe(true);
   });
 
   it('projects the same shell capabilities for the Second Security Analyst fixture (D-31)', async () => {

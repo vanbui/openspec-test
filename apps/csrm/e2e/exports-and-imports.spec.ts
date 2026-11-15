@@ -93,7 +93,12 @@ test.describe('the Risk register export', () => {
       await page.goto(editorPath);
       await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
       const riskForm = page.getByRole('region', { name: 'Identified Risks' }).locator('form').first();
-      await riskForm.getByRole('textbox', { name: 'Risk statement' }).fill(statement);
+      // A fill that lands while the editor hydrates loses its select-all and appends to the drafted text, so it is repeated until the field holds the formula alone.
+      const statementBox = riskForm.getByRole('textbox', { name: 'Risk statement' });
+      await expect(async () => {
+        await statementBox.fill(statement);
+        await expect(statementBox).toHaveValue(statement, { timeout: 1_000 });
+      }).toPass();
       const saved = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/app/review/assessments/'));
       await riskForm.getByRole('button', { name: 'Save risk' }).click();
       expect((await saved).ok(), 'the statement is saved').toBe(true);
@@ -271,7 +276,7 @@ test.describe('the released assessment', () => {
 
     await test.step('Jane’s released view offers Print report, then Export', async () => {
       await page.goto(path);
-      await expect(page.getByRole('heading', { level: 1, name: 'Released risk assessment' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Risk assessment', exact: true })).toBeVisible();
       const print = page.getByRole('link', { name: 'Print report' });
       const exportButton = page.getByRole('button', { name: `Export ${janesAssessmentNumber}` });
       await expect(print).toBeVisible();

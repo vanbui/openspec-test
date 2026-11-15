@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_enrolments",
+  "info": { "singularName": "lms-enrolment", "pluralName": "lms-enrolments", "displayName": "LMS Enrolment", "description": "Enrolment application; administrator only" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "firstName": { "type": "string", "required": true, "private": true },
+    "lastName": { "type": "string", "required": true, "private": true },
+    "contactEmail": { "type": "email", "required": true, "private": true },
+    "contactPhone": { "type": "string", "private": true },
+    "guardianName": { "type": "string", "private": true },
+    "guardianEmail": { "type": "string", "private": true },
+    "guardianPhone": { "type": "string", "private": true },
+    "enrolmentStatus": { "type": "enumeration", "enum": ["PENDING", "APPROVED", "REJECTED"], "default": "PENDING", "required": true },
+    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus" },
+    "provisionedUser": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "private": true }
+  }
+}

@@ -7,7 +7,8 @@ import {
   underAssessmentRow,
 } from '../analyst-dashboard/analyst-dashboard-presentation';
 import type { DashboardRiskExposure } from '../analyst-dashboard/analyst-dashboard-schema';
-import { ownRequestsRows, ratingChipLinks, requestorHomeCopy, sectionFooter } from '../home/requestor-home-presentation';
+import { needsActionFooter, ownRequestsRows, ratingChipLinks, requestorHomeCopy, sectionFooter, withOthersFooter } from '../home/requestor-home-presentation';
+import { navigationCountMeaning } from '../../config/navigation/navigation';
 import {
   dueStateRows,
   effectivenessRatingRows,
@@ -71,6 +72,8 @@ const exceptions: Record<string, string> = {
     'D-36: a count of mitigation controls never poses as an equal list; its row header opens the Risks that hold them.',
   'control-effectiveness | Implementation status | notProvided | row header':
     'Not provided: no list holds the Risks whose mitigation controls have no recorded implementation status (the register’s none lists Risks with no mitigation control); Phase 18’s mitigation-control table owns that list.',
+  'Navigation | My risk assessments | awaited responses | count':
+    'Navigation count (Phase 11 D-10; 17-UI-SPEC §14.2): the badge of the My risk assessments item, which opens its page; the count is in the item’s accessible name, never a link of its own, as every navigation count.',
 };
 
 function matchesException(key: string, pattern: string): boolean {
@@ -153,9 +156,10 @@ const reviewQueue = {
   unassigned: 1,
 };
 const homeExposure: DashboardRiskExposure = { released: ratings(2), releasedAccepted: ratings(1), underAssessment: ratings(1) };
-const byHolder = { requestor: 2, analyst: 3, none: 1 };
+const byHolder = { requestor: 2, participants: 4, analyst: 3, none: 1 };
 const homeRatings = { Low: 1, Moderate: 2, High: 3, Critical: 4 };
-const homeSections = { needsAction: { shown: 10, total: 12 }, withAnalyst: { shown: 3, total: 3 }, released: { shown: 5, total: 9 } };
+/* Phase 17 D-08: With others shows five of its requests and links each holder's list (17-UI-SPEC §14.2). */
+const homeSections = { needsAction: { shown: 10, requests: 9, responses: 3 }, withAnalyst: { shown: 5, analyst: 3, participants: 2 }, released: { shown: 5, total: 9 }, awaitedResponses: 3 };
 
 /* ------------------------------------------------------------------ the walk */
 
@@ -269,11 +273,27 @@ function homeFigures(fixtures: {
     })),
   ];
   const requestor: AuditedFigure[] = [
-    ...(['needsAction', 'withAnalyst', 'released'] as const).map((section) => {
-      const { shown, total } = fixtures.sections[section];
-      const link = sectionFooter(requestorHomeCopy[section], shown, total).links[0];
+    /*
+     * UL-09: Needs your action's footer as the Home renders it (needsActionFooter, 17-18): one figure per link, the
+     * requests opening My requests and the awaited responses My risk assessments, each shown only above zero.
+     */
+    ...(['requests', 'responses'] as const).map((list) => {
+      const { shown, requests, responses } = fixtures.sections.needsAction;
+      const href = list === 'requests' ? requestorHomeCopy.needsAction.list.href : requestorHomeCopy.needsAction.awaitedList.href;
+      const link = needsActionFooter(shown, { requests, responses }).links.find((candidate) => candidate.href === href);
+      return { key: `Requestor Home | Needs your action | ${list} | View all`, visible: link?.label ?? '', link, plainAtZero: true, value: list === 'requests' ? requests : responses };
+    }),
+    (() => {
+      const { shown, total } = fixtures.sections.released;
+      const link = sectionFooter(requestorHomeCopy.released, shown, total).links[0];
       // The section total is a figure only when there is one: an empty section shows its empty state instead.
-      return { key: `Requestor Home | ${requestorHomeCopy[section].heading} | total | View all`, visible: link?.label ?? '', link, plainAtZero: true, value: total };
+      return { key: `Requestor Home | ${requestorHomeCopy.released.heading} | total | View all`, visible: link?.label ?? '', link, plainAtZero: true, value: total };
+    })(),
+    ...(['analyst', 'participants'] as const).map((holder) => {
+      const { shown, analyst, participants } = fixtures.sections.withAnalyst;
+      const link = withOthersFooter(shown, { analyst, participants }).links.find((candidate) => candidate.href === `/app/requests?holder=${holder}`);
+      // Each holder's link renders only above zero, so it is a figure that is plain, by absence, at zero.
+      return { key: `Requestor Home | With others | ${holder} | View`, visible: link?.label ?? '', link, plainAtZero: true, value: holder === 'analyst' ? analyst : participants };
     }),
     ...ratingChipLinks(fixtures.chips).map((chip) => ({
       key: `Requestor Home | Released assessments | ${chip.rating} | chip`,
@@ -283,7 +303,18 @@ function homeFigures(fixtures: {
       value: chip.count,
     })),
   ];
-  return [...analyst, ...requestor];
+  /*
+   * UL-09: the sidebar's awaited-responses count (17-UI-SPEC §14.2), named by its meaning. It is the navigation item's
+   * badge, so it carries no link of its own: a documented exception, as every navigation count.
+   */
+  const navigation: AuditedFigure[] = [{
+    key: 'Navigation | My risk assessments | awaited responses | count',
+    visible: `${fixtures.sections.awaitedResponses}`,
+    link: null,
+    plainAtZero: true,
+    value: fixtures.sections.awaitedResponses,
+  }];
+  return [...analyst, ...requestor, ...navigation];
 }
 
 const populated = [
@@ -312,16 +343,16 @@ const zeroed = [
       unassigned: 0,
     },
     exposure: { released: zeroRatings, releasedAccepted: zeroRatings, underAssessment: zeroRatings },
-    holders: { requestor: 0, analyst: 0, none: 0 },
+    holders: { requestor: 0, participants: 0, analyst: 0, none: 0 },
     chips: { Low: 0, Moderate: 0, High: 0, Critical: 0 },
-    sections: { needsAction: { shown: 0, total: 0 }, withAnalyst: { shown: 0, total: 0 }, released: { shown: 0, total: 0 } },
+    sections: { needsAction: { shown: 0, requests: 0, responses: 0 }, withAnalyst: { shown: 0, analyst: 0, participants: 0 }, released: { shown: 0, total: 0 }, awaitedResponses: 0 },
   }),
 ];
 
 describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
   it('walks a figure on every surface, with every count above zero', () => {
     const surfaces = new Set(populated.map((figure) => figure.key.split(' | ')[0]));
-    expect([...surfaces]).toEqual(['risk-exposure', 'treatment-performance', 'assessment-throughput', 'control-effectiveness', 'analyst Home', 'Requestor Home']);
+    expect([...surfaces]).toEqual(['risk-exposure', 'treatment-performance', 'assessment-throughput', 'control-effectiveness', 'analyst Home', 'Requestor Home', 'Navigation']);
     expect(populated.filter((figure) => figure.value <= 0).map((figure) => figure.key)).toEqual([]);
   });
 
@@ -338,6 +369,48 @@ describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
     expect(populated.filter((figure) => figure.key.startsWith('analyst Home | Review queue |'))).toHaveLength(11);
   });
 
+  /* Phase 17 D-08 (17-UI-SPEC §14.2): the participants holder's figures, each opening the list whose total equals it. */
+  it('walks the analyst’s With other participants row and the With others section’s two footer links (D-08)', () => {
+    const walked = populated.filter((figure) => /^(analyst Home \| Your own requests \| participants \| row|Requestor Home \| With others \| [a-z]+ \| View)$/.test(figure.key));
+    expect(walked.map((figure) => [figure.key, figure.visible, figure.link?.href, figure.value])).toEqual([
+      ['analyst Home | Your own requests | participants | row', 'With other participants', '/app/requests?holder=participants', 4],
+      ['Requestor Home | With others | analyst | View', 'View 3 with the Security Analyst', '/app/requests?holder=analyst', 3],
+      ['Requestor Home | With others | participants | View', 'View 2 with other participants', '/app/requests?holder=participants', 2],
+    ]);
+    expect(populated.some((figure) => figure.key.startsWith('Requestor Home | With others | total'))).toBe(false);
+    expect(zeroed.filter((figure) => figure.key.startsWith('Requestor Home | With others |')).map((figure) => figure.link)).toEqual([undefined, undefined]);
+  });
+
+  /* UL-09 (17-UI-SPEC §14.2; X-10): the footers the Requestor Home renders, each opening the list whose total equals it. */
+  it('walks Needs your action’s two footer links, the released footer and the sidebar’s awaited count (UL-09)', () => {
+    const walked = populated.filter((figure) => /^(Requestor Home \| (Needs your action|Released assessments) \| [a-z]+ \| View all|Navigation \|.*)$/.test(figure.key));
+    expect(walked.map((figure) => [figure.key, figure.visible, figure.link?.href ?? null, figure.value])).toEqual([
+      ['Requestor Home | Needs your action | requests | View all', 'View all 9 in My requests', '/app/requests?holder=requestor', 9],
+      ['Requestor Home | Needs your action | responses | View all', 'View all 3 in My risk assessments', '/app/assessments?awaiting=me', 3],
+      ['Requestor Home | Released assessments | total | View all', 'View all 9 in My risk assessments', '/app/assessments?stage=released', 9],
+      ['Navigation | My risk assessments | awaited responses | count', '3', null, 3],
+    ]);
+    expect(navigationCountMeaning('myRiskAssessmentsAwaitingResponse', 3)).toBe('need your response');
+    expect(exceptionFor('Navigation | My risk assessments | awaited responses | count')).toBeTruthy();
+    expect(zeroed.filter((figure) => figure.key.startsWith('Requestor Home | Needs your action |')).map((figure) => figure.link)).toEqual([undefined, undefined]);
+  });
+
+  /*
+   * UL-01, the pilot's revised fix (X-10): each released rating chip opens My risk assessments filtered by its rating
+   * alone, which Strapi matches against released assessments only, so the list's total is the chip's figure. A zero
+   * is plain.
+   */
+  it('walks each released rating chip, opening the list filtered by its rating, whose total is its figure (UL-01)', () => {
+    const chips = populated.filter((figure) => figure.key.startsWith('Requestor Home | Released assessments |') && figure.key.endsWith('| chip'));
+    expect(chips.map((figure) => [figure.key, figure.visible, figure.link?.href ?? null, figure.value])).toEqual([
+      ['Requestor Home | Released assessments | Low | chip', 'Low', '/app/assessments?overallRating=Low', 1],
+      ['Requestor Home | Released assessments | Moderate | chip', 'Moderate', '/app/assessments?overallRating=Moderate', 2],
+      ['Requestor Home | Released assessments | High | chip', 'High', '/app/assessments?overallRating=High', 3],
+      ['Requestor Home | Released assessments | Critical | chip', 'Critical', '/app/assessments?overallRating=Critical', 4],
+    ]);
+    expect(zeroed.filter((figure) => figure.key.endsWith('| chip')).map((figure) => figure.link)).toEqual([null, null, null, null]);
+  });
+
   it('finds every figure on the four reports and both Homes opening its records, or a documented exception', () => {
     const unlinked = populated.filter((figure) => !figure.link?.href && !exceptionFor(figure.key));
     expect(unlinked.map((figure) => figure.key)).toEqual([]);
@@ -350,7 +423,8 @@ describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
 
   it('cites D-36 or D-37 in each exception, or documents the plain Not provided implementation status, and matches each to a figure', () => {
     for (const [pattern, reason] of Object.entries(exceptions)) {
-      const documented = /\bD-3[67]\b/.test(reason) || (pattern.endsWith('| notProvided | row header') && reason.startsWith('Not provided:'));
+      const documented = /\bD-3[67]\b/.test(reason) || (pattern.endsWith('| notProvided | row header') && reason.startsWith('Not provided:'))
+        || (pattern.startsWith('Navigation |') && reason.startsWith('Navigation count (Phase 11 D-10'));
       expect(documented, `${pattern} cites its decision`).toBe(true);
       expect(populated.some((figure) => matchesException(figure.key, pattern)), `${pattern} still matches a figure`).toBe(true);
     }

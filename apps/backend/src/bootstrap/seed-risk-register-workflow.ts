@@ -1,9 +1,15 @@
 import type { Core } from "@strapi/strapi";
 
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { csrmUatFixturesEnabled } from "./seed-plan";
 import { seedRequestDetails } from "./seed-request-details";
 
 const BOB_EMAIL = "bob.doe@idambox.com";
+/*
+ * Phase 17 G-11 (research Pitfall 1): nobody who owns a risk assesses it, so the seeded risks are owned and treated by
+ * Jane, the first line, never by Bob, the Security Analyst who edits them. Bob stays the control owner (a control owner
+ * is not a risk owner).
+ */
+const JANE_EMAIL = "jane.doe@idambox.com";
 const RISK_TYPE_NAME = "Internet Exposure";
 
 export const RISK_REGISTER_FIXTURE_KEYS = {
@@ -37,6 +43,12 @@ async function requiredDocument(
   return document;
 }
 
+function relationDocumentId(value: unknown): string | null {
+  return typeof value === "object" && value !== null && typeof (value as { documentId?: unknown }).documentId === "string"
+    ? (value as { documentId: string }).documentId
+    : null;
+}
+
 async function reconcileByStableKey(input: {
   documentService: SeedDocumentService;
   filters: Record<string, unknown>;
@@ -60,8 +72,9 @@ async function reconcileRiskRegisterWorkflow(strapi: Core.Strapi): Promise<void>
   const systemService = service(strapi, "api::csrm-information-system.csrm-information-system");
   const assetService = service(strapi, "api::csrm-information-asset.csrm-information-asset");
 
-  const [bob, riskType, control, informationSystem, informationAsset] = await Promise.all([
+  const [bob, jane, riskType, control, informationSystem, informationAsset] = await Promise.all([
     requiredDocument(userService, { email: { $eq: BOB_EMAIL } }, `owner ${BOB_EMAIL}`),
+    requiredDocument(userService, { email: { $eq: JANE_EMAIL } }, `risk owner ${JANE_EMAIL}`),
     requiredDocument(riskTypeService, { name: { $eq: RISK_TYPE_NAME } }, `RiskType ${RISK_TYPE_NAME}`),
     requiredDocument(controlService, { controlNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.controlNumber } }, `Control ${RISK_REGISTER_FIXTURE_KEYS.controlNumber}`),
     requiredDocument(systemService, { name: { $eq: "Customer portal" } }, "information system Customer portal"),
@@ -126,8 +139,8 @@ async function reconcileRiskRegisterWorkflow(strapi: Core.Strapi): Promise<void>
         treatmentStatus: "Complete",
         closureDate: "2026-08-30",
         riskType: riskType.documentId,
-        riskOwner: bob.documentId,
-        treatmentOwner: bob.documentId,
+        riskOwner: jane.documentId,
+        treatmentOwner: jane.documentId,
         informationSystemImpacted: informationSystem.documentId,
         informationAssetImpacted: informationAsset.documentId,
         assessment: releasedAssessment.documentId,
@@ -181,16 +194,22 @@ async function reconcileRiskRegisterWorkflow(strapi: Core.Strapi): Promise<void>
 
   const riskRelations = {
     riskType: riskType.documentId,
-    riskOwner: bob.documentId,
-    treatmentOwner: bob.documentId,
+    riskOwner: jane.documentId,
+    treatmentOwner: jane.documentId,
     informationSystemImpacted: informationSystem.documentId,
     informationAssetImpacted: informationAsset.documentId,
     assessment: assessment.documentId,
   };
   const [riskBeforeSeed] = await riskService.findMany({
     filters: { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.riskNumber } },
+    populate: { riskOwner: { fields: ["documentId"] }, treatmentOwner: { fields: ["documentId"] } },
     limit: 1,
   });
+  // G-11: an earlier seed named Bob as risk and treatment owner of this mutable risk, which would refuse him every analyst
+  // act on it. Exactly that stale seed value is repaired to Jane; any other owner (or none) is the running workflow's.
+  const ownerRepair = Object.fromEntries((["riskOwner", "treatmentOwner"] as const)
+    .filter((field) => relationDocumentId(riskBeforeSeed?.[field]) === bob.documentId)
+    .map((field) => [field, jane.documentId]));
   const risk = await reconcileByStableKey({
     documentService: riskService,
     filters: { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.riskNumber } },
@@ -223,8 +242,8 @@ async function reconcileRiskRegisterWorkflow(strapi: Core.Strapi): Promise<void>
       ...riskRelations,
     },
     // Mutable Risk facts and editable relations belong to the running workflow.
-    // Reseeding intentionally leaves an existing Risk byte-for-byte untouched.
-    updateData: {},
+    // Reseeding leaves an existing Risk byte-for-byte untouched, but for the G-11 owner repair above.
+    updateData: ownerRepair,
   });
 
   const implementationRelations = {
@@ -268,7 +287,7 @@ async function reconcileRiskRegisterWorkflow(strapi: Core.Strapi): Promise<void>
 let reconciliationQueue: Promise<void> = Promise.resolve();
 
 export function seedRiskRegisterWorkflow(strapi: Core.Strapi): Promise<void> {
-  if (process.env.IDAMBOX_SEED_CSRM !== "true" || !developmentIdentityEnabled()) {
+  if (!csrmUatFixturesEnabled()) {
     return Promise.resolve();
   }
 

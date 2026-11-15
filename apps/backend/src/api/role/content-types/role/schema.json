@@ -31,6 +31,23 @@
       "relation": "manyToMany",
       "target": "api::idambox-user.idambox-user",
       "mappedBy": "roles"
+    },
+    "application": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::application.application",
+      "required": true
+    },
+    "birthright": {
+      "type": "boolean",
+      "required": true,
+      "default": false
+    },
+    "birthrightApplicationKey": {
+      "type": "string",
+      "private": true,
+      "unique": true,
+      "maxLength": 24
     }
   }
 }

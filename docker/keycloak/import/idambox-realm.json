@@ -52,6 +52,91 @@
       ]
     },
     {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e03",
+      "username": "riley.chen",
+      "email": "riley.chen@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Riley",
+      "lastName": "Chen",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "riley",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e11",
+      "username": "lms.student.one",
+      "email": "lms.student.one@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "One",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "student.one",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e12",
+      "username": "lms.student.two",
+      "email": "lms.student.two@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "Two",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "student.two",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e13",
+      "username": "lms.tutor",
+      "email": "lms.tutor@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Tutor",
+      "lastName": "One",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tutor",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e14",
+      "username": "lms.tutor.analyst",
+      "email": "lms.tutor.analyst@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Tutor",
+      "lastName": "Analyst",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tutor.analyst",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "service-account-idambox-strapi-admin",
       "enabled": true,
       "serviceAccountClientId": "idambox-strapi-admin",
@@ -111,6 +196,59 @@
           "consentRequired": false,
           "config": {
             "included.client.audience": "idambox-csrm",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "idambox-lms",
+      "name": "IdamBox LMS",
+      "description": "Local-only confidential OIDC client for the future IdamBox LMS Next.js app.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "idambox-lms-local-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "redirectUris": [
+        "http://localhost:3001/api/auth/callback/keycloak"
+      ],
+      "webOrigins": [
+        "http://localhost:3001"
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:3001",
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "basic",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt"
+      ],
+      "protocolMappers": [
+        {
+          "name": "idambox-lms-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "idambox-lms",
             "id.token.claim": "false",
             "access.token.claim": "true",
             "introspection.token.claim": "true"

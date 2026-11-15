@@ -301,9 +301,12 @@ const SYDNEY = "Australia/Sydney";
 const FORMULA_NOTE = "Values that begin with =, +, -, @, a tab or a line break start with an apostrophe (') so they open as text. CSRM removes it when the file is imported.";
 const UTC_SENTENCE = "(UTC, because your time zone wasn’t known; dates in this file use UTC)";
 
-type AssessmentRow = { assessmentNumber: string; requestTitle: string; overallRating: string | null; releasedAt: string | null };
+type AssessmentRow = { assessmentNumber: string; requestTitle: string; stage: string; yourPart: string; overallRating: string | null; releasedAt: string | null };
 
-/** A fake list view over the My risk assessments vocabulary, which has an instant column. */
+/**
+ * A fake list view over the My risk assessments vocabulary, which has an instant column. Its visible columns are 17-18's:
+ * Assessment, Request title, Stage, Your part, Overall rating and Released.
+ */
 function fakeAssessmentView(rows: readonly AssessmentRow[], options: { total?: number; ids?: readonly string[] } = {}) {
   const calls = { count: 0, selectIds: 0, hydrate: [] as number[] };
   const view: ListExportView<Record<string, never>, AssessmentRow> = {
@@ -330,10 +333,12 @@ function fakeAssessmentView(rows: readonly AssessmentRow[], options: { total?: n
       return ids.map((id) => ({ documentId: id }));
     },
     project: (document) => rows.find((row) => row.assessmentNumber === document.documentId)
-      ?? { assessmentNumber: String(document.documentId), requestTitle: "Bulk", overallRating: null, releasedAt: null },
+      ?? { assessmentNumber: String(document.documentId), requestTitle: "Bulk", stage: "released", yourPart: "Requestor", overallRating: null, releasedAt: null },
     extractors: {
       assessmentNumber: (row) => row.assessmentNumber,
       requestTitle: (row) => row.requestTitle,
+      stage: (row) => row.stage,
+      yourPart: (row) => row.yourPart,
       overallRating: (row) => row.overallRating,
       releasedAt: (row) => row.releasedAt,
     },
@@ -342,7 +347,7 @@ function fakeAssessmentView(rows: readonly AssessmentRow[], options: { total?: n
 }
 
 const RELEASED: readonly AssessmentRow[] = [
-  { assessmentNumber: "ASM-001", requestTitle: "Payroll upgrade", overallRating: "High", releasedAt: "2026-09-30T15:00:00.000Z" },
+  { assessmentNumber: "ASM-001", requestTitle: "Payroll upgrade", stage: "released", yourPart: "Requestor", overallRating: "High", releasedAt: "2026-09-30T15:00:00.000Z" },
 ];
 
 async function assessmentExport(query: Record<string, unknown>, now = NOW) {
@@ -359,13 +364,13 @@ function csvText(bytes: Buffer): string {
 
 test("an instant is the viewer's local calendar date: 1 Oct in Sydney, 30 Sep in UTC", async () => {
   const sydney = await assessmentExport({ format: "xlsx", timeZone: SYDNEY });
-  const released = sydney.sheets[0].rows[1][3];
+  const released = sydney.sheets[0].rows[1][5];
   assert.ok(released instanceof Date);
   assert.equal(released.toISOString(), "2026-10-01T00:00:00.000Z");
   const csv = await assessmentExport({ format: "csv", timeZone: SYDNEY });
-  assert.equal(csvText(csv.file.bytes).split("\r\n")[1], '"ASM-001","Payroll upgrade","High",2026-10-01');
+  assert.equal(csvText(csv.file.bytes).split("\r\n")[1], '"ASM-001","Payroll upgrade","Released","Requestor","High",2026-10-01');
   const utc = await assessmentExport({ format: "xlsx" });
-  assert.equal((utc.sheets[0].rows[1][3] as Date).toISOString(), "2026-09-30T00:00:00.000Z");
+  assert.equal((utc.sheets[0].rows[1][5] as Date).toISOString(), "2026-09-30T00:00:00.000Z");
   assert.equal(parseLine(sydney.log.calls[0].message).timeZone, SYDNEY);
   assert.equal(parseLine(utc.log.calls[0].message).timeZone, "UTC-fallback");
 });
@@ -741,7 +746,7 @@ test("inIdOrder keeps the ids' order and leaves out an id with no document, the 
 const LONG_TEXT = "L".repeat(40_000);
 
 test("a list export whose xlsx text cell is longer than 32,767 characters is refused EXPORT_CELL_TOO_LONG; the CSV is whole (BE1-02)", async () => {
-  const rows: AssessmentRow[] = [{ assessmentNumber: "ASM-001", requestTitle: LONG_TEXT, overallRating: "High", releasedAt: null }];
+  const rows: AssessmentRow[] = [{ assessmentNumber: "ASM-001", requestTitle: LONG_TEXT, stage: "released", yourPart: "Requestor", overallRating: "High", releasedAt: null }];
   const { view } = fakeAssessmentView(rows);
   const log = recordingLogger();
   await assert.rejects(runListExport({ view, query: { format: "xlsx" }, state: STATE, actor: ACTOR, now: NOW, log }), (error: unknown) => {

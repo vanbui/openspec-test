@@ -10,7 +10,7 @@ import { keycloakSubjects, startAuthorizationHttpHarness, type AuthorizationHttp
 /*
  * Keycloak access-token identity end to end through the mounted Strapi (docs/adr/0004): a local
  * JWKS stands in for the realm, the harness boots with verification on, and every call carries the
- * API token plus x-csrm-identity-token, exactly as the web's OIDC transport sends them.
+ * user Authorization bearer, exactly as the web's OIDC transport sends them.
  */
 
 const CLIENT_ID = "idambox-csrm";
@@ -63,7 +63,7 @@ async function readAccess(response: Response): Promise<{ displayName: string; fu
 
 test("a verified Requestor token resolves Jane and reports only the Requestor birthright", async () => {
   const harness = await harnessPromise;
-  const access = await readAccess(await get(harness, ACCESS, { "x-csrm-identity-token": await accessToken(keycloakSubjects.owner) }));
+  const access = await readAccess(await get(harness, ACCESS, { Authorization: `Bearer ${await accessToken(keycloakSubjects.owner)}` }));
 
   assert.equal(access.displayName, "Jane Doe");
   assert.ok(access.operations.includes("GET:/api/v1/me/access"));
@@ -77,7 +77,7 @@ test("a verified Requestor token resolves Jane and reports only the Requestor bi
 
 test("a verified Security Analyst token resolves Bob with the analyst grants, human-only operations included", async () => {
   const harness = await harnessPromise;
-  const access = await readAccess(await get(harness, ACCESS, { "x-csrm-identity-token": await accessToken(keycloakSubjects.analyst) }));
+  const access = await readAccess(await get(harness, ACCESS, { Authorization: `Bearer ${await accessToken(keycloakSubjects.analyst)}` }));
 
   assert.equal(access.displayName, "Bob Doe");
   for (const operation of [
@@ -93,7 +93,7 @@ test("a verified Security Analyst token resolves Bob with the analyst grants, hu
 
 test("the service agent's token never lists a human-analyst-only operation", async () => {
   const harness = await harnessPromise;
-  const access = await readAccess(await get(harness, ACCESS, { "x-csrm-identity-token": await accessToken(keycloakSubjects.serviceAnalystAgent) }));
+  const access = await readAccess(await get(harness, ACCESS, { Authorization: `Bearer ${await accessToken(keycloakSubjects.serviceAnalystAgent)}` }));
 
   assert.equal(access.operations.includes("POST:/api/v1/risk_assessments/{assessmentId}/release"), false);
   assert.equal(access.operations.includes("GET:/api/v1/dashboard/summary"), false);
@@ -101,8 +101,8 @@ test("the service agent's token never lists a human-analyst-only operation", asy
 
 test("the token-resolved identity is enforced by the ordinary policy on other operations", async () => {
   const harness = await harnessPromise;
-  const jane = { "x-csrm-identity-token": await accessToken(keycloakSubjects.owner) };
-  const bob = { "x-csrm-identity-token": await accessToken(keycloakSubjects.analyst) };
+  const jane = { Authorization: `Bearer ${await accessToken(keycloakSubjects.owner)}` };
+  const bob = { Authorization: `Bearer ${await accessToken(keycloakSubjects.analyst)}` };
 
   // Record-level authorisation follows the token's person: Jane reads her own request, not another requestor's.
   assert.equal((await get(harness, `/api/csrm-assessment-requests/${harness.requests.owner}`, jane)).status, 200);
@@ -132,7 +132,7 @@ test("every unusable token is refused with the ordinary 403, and nothing says wh
   ];
 
   for (const [label, token] of refused) {
-    const response = await get(harness, ACCESS, { "x-csrm-identity-token": token });
+    const response = await get(harness, ACCESS, { Authorization: `Bearer ${token}` });
     assert.equal(response.status, 403, label);
     const body = await response.text();
     for (const leak of ["expired", "audience", "signature", "issuer", "inactive", "JWT"]) {
@@ -157,20 +157,26 @@ test("the development identity header is ignored while token verification is on"
   }
 });
 
-test("the access operation still needs the API token", async () => {
+test("the access operation refuses a missing user bearer", async () => {
+  const harness = await harnessPromise;
+  const response = await harness.request({ path: ACCESS, omitApiToken: true });
+  assert.equal(response.status, 401);
+});
+
+test("the access operation accepts only the user bearer without an API token", async () => {
   const harness = await harnessPromise;
   const response = await harness.request({
     path: ACCESS,
     omitApiToken: true,
-    init: { headers: { "x-csrm-identity-token": await accessToken(keycloakSubjects.analyst) } },
+    init: { headers: { Authorization: `Bearer ${await accessToken(keycloakSubjects.analyst)}` } },
   });
 
-  assert.equal(response.status, 401);
+  assert.equal(response.status, 200);
 });
 
 test("an already signed-in identity is refused on the next request after internal deactivation", async () => {
   const harness = await harnessPromise;
-  const headers = { "x-csrm-identity-token": await accessToken(keycloakSubjects.owner) };
+  const headers = { Authorization: `Bearer ${await accessToken(keycloakSubjects.owner)}` };
   assert.equal((await get(harness, ACCESS, headers)).status, 200);
   try {
     await harness.setUserAccountStatusFixture(harness.users.owner, "inactive");

@@ -5,13 +5,15 @@ import {
   assertAnalystAssessmentScope,
   assertClosedAssessmentQuery,
   AssessmentScopeError,
-  parseActiveUserSearchQuery,
+  parsePeopleSearchQuery,
+  peopleSearchLogTerm,
   projectActiveUserSummary,
   projectControlSummary,
   projectRiskSummary,
   projectRiskTypeSummary,
 } from "../../csrm-assessment/services/assessment-scope";
 import { AssessmentWorkflowError } from "../../csrm-assessment/services/assessment-workflow";
+import { executiveApproverRefusalDetails } from "../../csrm-assessment/services/executive-approvers";
 import {
   createAssessmentRisk,
   listControlDocuments,
@@ -36,7 +38,7 @@ import { utcToday } from "../../../csrm/insights/utc-date";
 import { riskRegisterExportView } from "../../../csrm/exports/export-views";
 import { runListExport } from "../../../csrm/exports/run-export";
 import { resolveExportActor, sendExportError, sendExportFile } from "../../../csrm/exports/send-export";
-import type { SecurityEventLogger } from "../../../csrm/audit/security-event-log";
+import { recordPeopleSearch, type SecurityEventLogger } from "../../../csrm/audit/security-event-log";
 
 const UID = "api::csrm-risk.csrm-risk" as const;
 type RecordValue = Record<string, unknown>;
@@ -63,6 +65,18 @@ function analystDocumentId(ctx: RecordValue): string | null {
   const state = isRecord(ctx.state) ? ctx.state : null;
   const identity = state && isRecord(state.idamboxUser) ? state.idamboxUser : null;
   return identity && typeof identity.documentId === "string" ? identity.documentId : null;
+}
+
+/**
+ * The people search's actor for its log line (D-54): the resolved IdamBox User from ctx.state, which the identity
+ * middlewares set, with the display name read from persistence; never from the query. Null when it cannot be read.
+ */
+async function peopleSearchActor(strapi: unknown, ctx: RecordValue): Promise<{ documentId: string; displayName: string } | null> {
+  const documentId = analystDocumentId(ctx);
+  if (!documentId || !isRecord(strapi) || typeof strapi.documents !== "function") return null;
+  const users = (strapi.documents as (uid: string) => { findOne: (query: RecordValue) => Promise<RecordValue | null> })("api::idambox-user.idambox-user");
+  const user = await users.findOne({ documentId, fields: ["displayName"] });
+  return user && typeof user.displayName === "string" ? { documentId, displayName: user.displayName } : null;
 }
 
 function mutationBody(ctx: RecordValue): unknown {
@@ -105,6 +119,13 @@ async function listAdministrationCollection(
 }
 
 function handleError(ctx: RecordValue, error: unknown): unknown {
+  // Phase 17.1 (D-16): EXECUTIVE_APPROVER_NOT_ELIGIBLE names the Risk and why (ExecutiveApproverRefusalErrorResponse).
+  const approverRefusal = executiveApproverRefusalDetails(error);
+  if (approverRefusal && error instanceof AssessmentWorkflowError) {
+    if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, approverRefusal);
+    ctx.status = 409;
+    return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details: approverRefusal } };
+  }
   if (error instanceof AdministrationValidationError || error instanceof AdministrationWorkflowError) {
     return safeError(ctx, 400, "CSRM Administration query is invalid.");
   }
@@ -228,10 +249,24 @@ export function riskControllerExtension({ strapi }: { strapi: unknown }) {
         return handleError(ctx, error);
       }
     },
+    /*
+     * Phase 17 (D-52 to D-54): the hardened people search. The policy has refused the service identity; every search
+     * handled here writes one people.search line, then answers: 400 for a refused query, else at most 20 eligible
+     * people as documentId and displayName.
+     */
     async searchActiveUsers(ctx: RecordValue) {
       try {
-        const search = parseActiveUserSearchQuery(ctx.query);
-        return { data: (await searchActiveUserDocuments(workflowStrapi, search)).map(projectActiveUserSummary) };
+        const actor = await peopleSearchActor(strapi, ctx);
+        if (!actor) return safeError(ctx, 403, "CSRM FunctionAPI access is denied.");
+        const log = (strapi as { log: SecurityEventLogger }).log;
+        const parsed = parsePeopleSearchQuery(ctx.query);
+        if (!parsed.ok) {
+          recordPeopleSearch(log, { actor, term: peopleSearchLogTerm(ctx.query, parsed), resultCount: 0, outcome: "refused", reason: parsed.reason });
+          return safeError(ctx, 400, "CSRM people search is invalid.");
+        }
+        const people = await searchActiveUserDocuments(workflowStrapi, parsed.term);
+        recordPeopleSearch(log, { actor, term: parsed.term, resultCount: people.length, outcome: "searched" });
+        return { data: people.map(projectActiveUserSummary) };
       } catch (error) {
         return handleError(ctx, error);
       }

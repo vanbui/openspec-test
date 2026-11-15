@@ -1,0 +1,74 @@
+# The Demo environment on AWS: laid over docker-compose.yaml and docker-compose.local.yaml
+# by docker/showcase/showcase.mjs when IDAMBOX_STACK is demo. Public certificates, the
+# console gate, images from ECR, S3 attachments and a real AI provider; everything else is
+# the local showcase. See infra/demo/README.md and 05-CONTEXT.md.
+
+# The long-running services come back by themselves when the instance starts again (INFRA-04).
+x-restart: &restart unless-stopped
+
+services:
+  edge:
+    restart: *restart
+    ports: !override
+      - "80:80"
+      - "443:443"
+    environment:
+      CONSOLE_GATE_USER: ${CONSOLE_GATE_USER:-}
+      CONSOLE_GATE_HASH: ${CONSOLE_GATE_HASH:-}
+    # Let's Encrypt certificates leave no local root behind, so health is Caddy's admin API.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/"]
+    volumes: !override
+      - ./showcase/Caddyfile.demo:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+
+  # The servers trust the public certificate, so there is no root to hand over.
+  edge_trust:
+    command: !override ["true"]
+
+  keycloak:
+    restart: *restart
+
+  clamav:
+    restart: *restart
+
+  midpoint_data:
+    restart: *restart
+
+  mailpit:
+    restart: *restart
+
+  backend_data:
+    restart: *restart
+
+  midpoint_init:
+    image: ${IDAMBOX_REGISTRY:?}/idambox-midpoint:${IDAMBOX_IMAGE_TAG:?}
+
+  midpoint_server:
+    restart: *restart
+    image: ${IDAMBOX_REGISTRY:?}/idambox-midpoint:${IDAMBOX_IMAGE_TAG:?}
+
+  idambox-backend:
+    restart: *restart
+    image: ${IDAMBOX_REGISTRY:?}/idambox-backend:${IDAMBOX_IMAGE_TAG:?}
+    environment:
+      NODE_EXTRA_CA_CERTS: ""
+      IDAMBOX_PRIVATE_STORAGE: s3
+      IDAMBOX_PRIVATE_S3_BUCKET: ${IDAMBOX_PRIVATE_S3_BUCKET:?}
+      IDAMBOX_PRIVATE_S3_REGION: ${IDAMBOX_PRIVATE_S3_REGION:?}
+      IDAMBOX_PRIVATE_S3_KMS_KEY_ID: ${IDAMBOX_PRIVATE_S3_KMS_KEY_ID:?}
+      AWS_REGION: ${IDAMBOX_PRIVATE_S3_REGION:?}
+    volumes: !override
+      - edge_trust:/trust:ro
+
+  idambox-csrm:
+    restart: *restart
+    image: ${IDAMBOX_REGISTRY:?}/idambox-csrm:${IDAMBOX_IMAGE_TAG:?}
+    environment:
+      NODE_EXTRA_CA_CERTS: ""
+
+  idambox-lms:
+    restart: *restart
+    image: ${IDAMBOX_REGISTRY:?}/idambox-lms:${IDAMBOX_IMAGE_TAG:?}
+    environment:
+      NODE_EXTRA_CA_CERTS: ""

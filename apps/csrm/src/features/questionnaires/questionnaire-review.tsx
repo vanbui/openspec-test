@@ -4,7 +4,7 @@ import { AlertCircle, Clock3 } from 'lucide-react';
 import { RevertAuditSummary } from '@/components/csrm/revert-audit-summary';
 import { RecordLink } from '@/components/csrm/record-link';
 import { useRouter } from 'next/navigation';
-import { useId, useState, type ReactNode } from 'react';
+import { Fragment, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 
 import type { AiProvenanceHeaderProps } from '@/features/ai-assistance/ai-provenance-domain';
 // This page spaces its blocks with a 24px bottom margin (the direction's section rhythm, §3.9); the header keeps it (walk D6).
@@ -26,7 +26,7 @@ import { revertQuestionnaireToDraftAction } from './questionnaire-actions';
 import { availableAssessmentRequest } from './questionnaire-domain';
 import dynamic from 'next/dynamic';
 import type { QuestionRowAiFacts } from '@/features/questionnaire-ai/questionnaire-ai-domain';
-import { QuestionFormScope, QuestionnaireGovernance, ReleasedQuestionList } from './questionnaire-governance';
+import { focusAiProposalsStatus, QuestionFormScope, QuestionnaireGovernance, ReleasedQuestionList } from './questionnaire-governance';
 import type { QuestionnaireQuestion } from './questionnaire-schema';
 import { QuestionnaireRevisionTimeline, type ProposalAnchors } from './questionnaire-revision-timeline';
 import type { AnalystRefusal } from '@/features/assessments/assessment-detail';
@@ -36,6 +36,14 @@ import { canRevertQuestionnaireToDraft } from './questionnaire-workflow-rules';
 const QuestionAiRowExtras = dynamic(() => import('@/features/questionnaire-ai/question-rewrite-control').then((module) => module.QuestionAiRowExtras));
 
 export type QuestionnaireReviewState = 'submitted' | 'analyst-review' | 'awaiting-submission' | 'empty' | 'error' | 'permission';
+
+/*
+ * Phase 15 D-33: the AI proposals panel is one slot in the submitted, analyst-review and awaiting-submission layouts, but
+ * what comes before it differs (the submitted layout leads with Return to draft). The key keeps it the same panel across a
+ * return to analyst review, a release and a return to draft: a remount would lose the focus a dialog lands on its status
+ * line (D3) and land on the page's #ai-proposals fragment again.
+ */
+const AI_PROPOSALS_SLOT_KEY = 'ai-proposals';
 
 export interface QuestionnaireReviewProps {
   /**
@@ -74,7 +82,13 @@ export interface QuestionnaireReviewProps {
   state: QuestionnaireReviewState;
 }
 
-function SafeReviewState({ aiInputsChanged, aiProposals, assessmentRequestHref, definition = [], placements = [], proposalAnchors, provenance, questionnaire, refusal = 'record', requestContext, state }: Pick<QuestionnaireReviewProps, 'aiInputsChanged' | 'aiProposals' | 'assessmentRequestHref' | 'placements' | 'proposalAnchors' | 'provenance' | 'refusal' | 'requestContext'> & { definition?: QuestionnaireDefinition; questionnaire?: QuestionnaireSummary; state: Exclude<QuestionnaireReviewState, 'submitted' | 'analyst-review'> }) {
+/*
+ * The safe states and the awaiting-submission view. A render function, not a component, so every state of the review
+ * returns the same QuestionFormScope root and React keeps the AI proposals slot across a release, a return to analyst
+ * review and a return to draft; a component boundary here remounted the whole review on each (quick 261026-9wd). It holds
+ * no hooks, because QuestionnaireReview calls it from conditional returns.
+ */
+function safeReviewState({ aiInputsChanged, aiProposals, assessmentRequestHref, definition = [], placements = [], proposalAnchors, provenance, questionnaire, refusal = 'record', requestContext, state }: Pick<QuestionnaireReviewProps, 'aiInputsChanged' | 'aiProposals' | 'assessmentRequestHref' | 'placements' | 'proposalAnchors' | 'provenance' | 'refusal' | 'requestContext'> & { definition?: QuestionnaireDefinition; questionnaire?: QuestionnaireSummary; state: Exclude<QuestionnaireReviewState, 'submitted' | 'analyst-review'> }): ReactElement {
   const roleRefusal = state === 'permission' && refusal === 'role';
   const content = (() => {
   if (state === 'permission') {
@@ -109,23 +123,23 @@ function SafeReviewState({ aiInputsChanged, aiProposals, assessmentRequestHref, 
   const heading = identify
     ? { title: questionnaire.title, description: `${questionnaire.questionnaireNumber} · ${availableAssessmentRequest(questionnaire.assessmentRequest)?.requestNumber ?? ''}` }
     : { title: 'Questionnaire review', description: 'Review an authorised questionnaire submission.' };
-  return <QuestionFormScope><PageHeader status={identify ? <StatusBadge family="questionnaire" value={identify.state} /> : undefined} title={heading.title} description={heading.description} />{identify ? <QuestionnaireRequestRelationship assessmentRequestHref={assessmentRequestHref} questionnaire={identify} requestContext={requestContext} /> : null}{identify && provenance ? <AiProvenanceHeader aiInputsChanged={aiInputsChanged} className="mb-6" {...provenance} /> : null}{identify ? aiProposals : null}{governable ? <QuestionnaireGovernance definition={definition} placements={placements} questionnaire={governable} /> : null}{content}{governable ? <ReleasedQuestions definition={definition} progress={governable.progress} /> : null}<RevertAuditSummary className="my-6" facts={questionnaire ?? {}} />{questionnaire ? <QuestionnaireRevisionTimeline depth="detail" proposalAnchors={anchorSets(proposalAnchors)} questionnaire={questionnaire} /> : null}{roleRefusal ? <Link className={buttonVariants({ variant: 'outline' })} href="/app/questionnaires">Go to My questionnaires</Link> : <Link className={buttonVariants({ variant: 'outline' })} href="/app/review/questionnaires">Back to questionnaire reviews</Link>}</QuestionFormScope>;
+  return <QuestionFormScope><PageHeader status={identify ? <StatusBadge family="questionnaire" value={identify.state} /> : undefined} title={heading.title} description={heading.description} />{identify ? <QuestionnaireRequestRelationship assessmentRequestHref={assessmentRequestHref} questionnaire={identify} requestContext={requestContext} /> : null}{identify && provenance ? <AiProvenanceHeader aiInputsChanged={aiInputsChanged} className="mb-6" {...provenance} /> : null}{identify ? <Fragment key={AI_PROPOSALS_SLOT_KEY}>{aiProposals}</Fragment> : null}{governable ? <QuestionnaireGovernance definition={definition} placements={placements} questionnaire={governable} /> : null}{content}{governable ? <ReleasedQuestions definition={definition} progress={governable.progress} /> : null}<RevertAuditSummary className="my-6" facts={questionnaire ?? {}} />{questionnaire ? <QuestionnaireRevisionTimeline depth="detail" proposalAnchors={anchorSets(proposalAnchors)} questionnaire={questionnaire} /> : null}{roleRefusal ? <Link className={buttonVariants({ variant: 'outline' })} href="/app/questionnaires">Go to My questionnaires</Link> : <Link className={buttonVariants({ variant: 'outline' })} href="/app/review/questionnaires">Back to questionnaire reviews</Link>}</QuestionFormScope>;
 }
 
 export function QuestionnaireReview({ aiInputsChanged, aiProposals, assessmentRequestHref, questionAi, releaseGate, definition = [], placements = [], proposalAnchors, provenance, questionnaire, refusal, requestContext, state }: QuestionnaireReviewProps) {
   if (state === 'analyst-review' && questionnaire) {
-    if (definition.length === 0) return <SafeReviewState assessmentRequestHref={assessmentRequestHref} questionnaire={questionnaire} state="empty" />;
+    if (definition.length === 0) return safeReviewState({ assessmentRequestHref, questionnaire, state: 'empty' });
     /*
      * The governance question editor is the single list of questions here (D-32): an unreleased
      * questionnaire has no answers to show, and the read-only renderer would repeat every question
      * under a Submitted notice that is untrue before release.
      */
-    return <QuestionFormScope><PageHeader status={<StatusBadge family="questionnaire" value="analyst-review" />} description={questionnaire.questionnaireNumber} title={questionnaire.title} /><QuestionnaireRequestRelationship assessmentRequestHref={assessmentRequestHref} questionnaire={questionnaire} requestContext={requestContext} />{provenance ? <AiProvenanceHeader aiInputsChanged={aiInputsChanged} className="mb-6" {...provenance} /> : null}{aiProposals}<QuestionnaireGovernance definition={definition} placements={placements} questionnaire={questionnaire} releaseGate={releaseGate} rowExtras={rowExtrasFor(questionAi, questionnaire.documentId)} /><QuestionnaireRevisionTimeline depth="detail" proposalAnchors={anchorSets(proposalAnchors)} questionnaire={questionnaire} /></QuestionFormScope>;
+    return <QuestionFormScope><PageHeader status={<StatusBadge family="questionnaire" value="analyst-review" />} description={questionnaire.questionnaireNumber} title={questionnaire.title} /><QuestionnaireRequestRelationship assessmentRequestHref={assessmentRequestHref} questionnaire={questionnaire} requestContext={requestContext} />{provenance ? <AiProvenanceHeader aiInputsChanged={aiInputsChanged} className="mb-6" {...provenance} /> : null}<Fragment key={AI_PROPOSALS_SLOT_KEY}>{aiProposals}</Fragment><QuestionnaireGovernance definition={definition} placements={placements} questionnaire={questionnaire} releaseGate={releaseGate} rowExtras={rowExtrasFor(questionAi, questionnaire.documentId)} /><QuestionnaireRevisionTimeline depth="detail" proposalAnchors={anchorSets(proposalAnchors)} questionnaire={questionnaire} /></QuestionFormScope>;
   }
   if (state !== 'submitted' || !questionnaire || questionnaire.state !== 'submitted') {
-    return <SafeReviewState aiInputsChanged={aiInputsChanged} aiProposals={aiProposals} assessmentRequestHref={assessmentRequestHref} definition={definition} placements={placements} proposalAnchors={proposalAnchors} provenance={provenance} questionnaire={questionnaire} refusal={refusal} requestContext={requestContext} state={state === 'submitted' || state === 'analyst-review' ? 'empty' : state} />;
+    return safeReviewState({ aiInputsChanged, aiProposals, assessmentRequestHref, definition, placements, proposalAnchors, provenance, questionnaire, refusal, requestContext, state: state === 'submitted' || state === 'analyst-review' ? 'empty' : state });
   }
-  if (definition.length === 0) return <SafeReviewState assessmentRequestHref={assessmentRequestHref} questionnaire={questionnaire} state="empty" />;
+  if (definition.length === 0) return safeReviewState({ assessmentRequestHref, questionnaire, state: 'empty' });
 
   return (
     <QuestionFormScope>
@@ -145,7 +159,7 @@ export function QuestionnaireReview({ aiInputsChanged, aiProposals, assessmentRe
         * governance panel follow it.
         */}
       {canRevertQuestionnaireToDraft(questionnaire) ? <AnalystQuestionnaireRevert documentId={questionnaire.documentId} /> : null}
-      {aiProposals}
+      <Fragment key={AI_PROPOSALS_SLOT_KEY}>{aiProposals}</Fragment>
       <QuestionnaireGovernance definition={definition} placements={placements} questionnaire={questionnaire} />
       {questionnaire.description ? <p className="mb-6 max-w-3xl text-sm text-muted-foreground">{questionnaire.description}</p> : null}
       <QuestionnaireRevisionTimeline depth="detail" proposalAnchors={anchorSets(proposalAnchors)} questionnaire={questionnaire} />
@@ -206,6 +220,9 @@ function QuestionnaireRequestRelationship({ assessmentRequestHref, questionnaire
 
 function AnalystQuestionnaireRevert({ documentId }: { documentId: string }) {
   const router = useRouter(); const [error, setError] = useState<string | null>(null);
-  async function revert(reason?: string) { const result = await revertQuestionnaireToDraftAction({ documentId, reason }); if (!result.ok) { setError(result.formError ?? 'The questionnaire could not be reverted.'); throw new Error('Questionnaire revert failed'); } router.refresh(); }
-  return <div className="mb-4"><ConfirmDialog confirmLabel="Return questionnaire to draft" confirmVariant="destructive" description="The Requestor’s answers go back to draft so they can change them and submit again. Their answers are kept." errorMessage={error} onConfirm={revert} pendingLabel="Returning questionnaire to draft…" reasonRequired title="Return this questionnaire to draft?" trigger={<Button type="button">Return to draft</Button>} /></div>;
+  /* D3: the return to draft removes this trigger, so focus lands on the AI proposals panel's status line when the review has one. */
+  const reverted = useRef(false);
+  async function revert(reason?: string) { const result = await revertQuestionnaireToDraftAction({ documentId, reason }); if (!result.ok) { setError(result.formError ?? 'The questionnaire could not be reverted.'); throw new Error('Questionnaire revert failed'); } reverted.current = true; router.refresh(); }
+  function landFocus(event: Event) { if (!reverted.current) return; reverted.current = false; if (focusAiProposalsStatus()) event.preventDefault(); }
+  return <div className="mb-4"><ConfirmDialog confirmLabel="Return questionnaire to draft" confirmVariant="destructive" description="The Requestor’s answers go back to draft so they can change them and submit again. Their answers are kept." errorMessage={error} onCloseAutoFocus={landFocus} onConfirm={revert} pendingLabel="Returning questionnaire to draft…" reasonRequired title="Return this questionnaire to draft?" trigger={<Button type="button">Return to draft</Button>} /></div>;
 }

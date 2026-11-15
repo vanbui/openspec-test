@@ -9,7 +9,9 @@ vi.mock('server-only', () => ({}));
 
 import { responseParserModule as assessmentResponseParserModule, type ContractResponseParser } from './assessments/assessment-service';
 import { analystRiskDetailSchema, riskWithdrawalSchema } from './assessments/assessment-schema';
+import { analystRiskReadSchema } from './assessments/assessment-server-schema';
 import { parserFreeModules } from './parser-free-modules';
+import { requestLifecycleStepKeys } from './requests/request-domain';
 import { responseParserModule as requestResponseParserModule } from './requests/request-service';
 import { responseParserModule as questionnaireResponseParserModule } from './questionnaires/questionnaire-service';
 import { responseParserModule as riskSchemaResponseParserModule, riskDetailSchema, riskRegisterQuerySchema } from './risks/risk-schema';
@@ -26,6 +28,8 @@ import { responseParserModule as riskCurationResponseParserModule } from './risk
 import { responseParserModule as requestAssignmentResponseParserModule } from './request-assignment/assignment-service';
 import { responseParserModule as requestNotesResponseParserModule } from './request-notes/notes-service';
 import { responseParserModule as requestAttachmentsResponseParserModule } from './attachments/attachments-service';
+import { responseParserModule as notificationsResponseParserModule } from './notifications/notifications-service';
+import { responseParserModule as responsesResponseParserModule } from './responses/responses-service';
 import { ATTACHMENT_RESPONSE_CONTENT_TYPES, EXPORT_RESPONSE_CONTENT_TYPES } from '../lib/files/file-response';
 
 /**
@@ -67,6 +71,8 @@ const responseParserModuleInventory: readonly ResponseParserModule[] = [
   requestAssignmentResponseParserModule,
   requestNotesResponseParserModule,
   requestAttachmentsResponseParserModule,
+  notificationsResponseParserModule,
+  responsesResponseParserModule,
   riskServiceResponseParserModule,
   riskSchemaResponseParserModule,
   ...parserFreeModules,
@@ -130,9 +136,9 @@ const boundaryGrandfathered: Readonly<Record<string, string>> = {
     'Phase 06.9 analyst assessment list: the assessment list bounds on the documentId, number, summary and generating actor; the contract bounds for the assessment family are a Phase 8 backlog item.',
   'getAssessment':
     'Phase 4 analyst assessment detail: min(1)/max on the documentId, number, request documentId, number and title and every actor documentId and display name, max on the summaries and rationales; the contract bounds for the assessment family are a Phase 8 backlog item.',
-  'getReleasedAssessment':
-    'Phase 4 released assessment detail: the assessment detail bounds on identifiers, actors, summaries and rationales; the contract bounds for the assessment family are a Phase 8 backlog item.',
-  'getReleasedAssessment (analyst actor)':
+  'getParticipantAssessment':
+    'Phase 4 released assessment detail, the participant branch since Phase 17: the assessment detail bounds on identifiers, actors, summaries and rationales; the contract bounds for the assessment family are a Phase 8 backlog item.',
+  'getParticipantAssessment (analyst actor)':
     'Phase 06.4 analyst view of a released assessment: the assessment detail bounds plus min(1)/max on every risk row field, owner label and release-readiness requirement key, label and destination; the contract bounds for the assessment family are a Phase 8 backlog item.',
   'listControlImplementations':
     'Phase 4 control implementation list: min(1)/max on the documentId, control, control owner documentId and display name and max on the evidence; the contract bounds for the assessment family are a Phase 8 backlog item.',
@@ -534,6 +540,8 @@ describe('contract-to-client-schema parity', () => {
       'features/assessments/assessment-service.ts',
       'features/attachments/attachments-service.ts',
       'features/home/requestor-home-service.ts',
+      'features/notifications/notifications-actions.ts',
+      'features/notifications/notifications-service.ts',
       'features/questionnaire-ai/questionnaire-ai-actions.ts',
       'features/questionnaire-ai/questionnaire-ai-service.ts',
       'features/questionnaires/questionnaire-actions.ts',
@@ -543,6 +551,8 @@ describe('contract-to-client-schema parity', () => {
       'features/request-notes/notes-service.ts',
       'features/requests/request-actions.ts',
       'features/requests/request-service.ts',
+      'features/responses/response-actions.ts',
+      'features/responses/responses-service.ts',
       'features/risk-curation/risk-curation-actions.ts',
       'features/risk-curation/risk-curation-service.ts',
       'features/risks/risk-actions.ts',
@@ -736,6 +746,7 @@ describe('contract-to-client-schema parity', () => {
       ['getRiskHistory', 'RiskHistoryResponse'],
       ['startRiskSuggestions', 'RiskProposalJobResponse'],
       ['startRiskRewrite', 'RiskProposalJobResponse'],
+      ['startResidualReassessment', 'RiskProposalJobResponse'],
       ['getRiskProposalJob', 'RiskProposalJobResponse'],
       ['retryRiskProposalJob', 'RiskProposalJobResponse'],
       ['listRiskAiProposals', 'RiskAiProposalsResponse'],
@@ -743,9 +754,28 @@ describe('contract-to-client-schema parity', () => {
     ]);
   });
 
+  it('serves and parses a residual rationale’s cited controls, optional and at most 100 (17-16, the execution amendment)', () => {
+    const item = specification.components.schemas.RiskAiProposalItem as { required: string[]; properties: Record<string, JsonObject> };
+    expect(item.required).not.toContain('citedControls');
+    const cited = item.properties.citedControls;
+    expect(cited, 'RiskAiProposalItem declares citedControls').toBeDefined();
+    expect(cited?.maxItems).toBe(100);
+    const entry = riskCurationResponseParserModule.parsers.find((parser) => parser.label === 'listRiskAiProposals');
+    expect(entry).toBeDefined();
+    for (const mode of ['minimal', 'maximal'] as const) {
+      const payload = instanceOf(schemaFor(entry!), mode) as { data: { items: Array<Record<string, unknown>> } };
+      expect(payload.data.items.some((candidate) => 'citedControls' in candidate), `${mode} carries citedControls`).toBe(mode === 'maximal');
+      expect(entry!.parser.safeParse(payload).success, `the ${mode} proposals read does not parse`).toBe(true);
+    }
+    const maximal = instanceOf(schemaFor(entry!), 'maximal') as { data: { items: Array<Record<string, unknown>> } };
+    const withStatus = (status: unknown) => ({ ...maximal, data: { ...maximal.data, items: [{ ...maximal.data.items[0], citedControls: [{ controlImplementationId: 'ci-1', label: 'CTL-001 · Firewall', status }] }] } });
+    for (const status of ['Existing', 'Planned', 'Implemented', 'Retired', null]) expect(entry!.parser.safeParse(withStatus(status)).success, String(status)).toBe(true);
+    expect(entry!.parser.safeParse(withStatus('Proposed')).success, 'a status outside the control implementation’s vocabulary').toBe(false);
+  });
+
   it('rejects missing populated assessment actor summaries', () => {
     const analystDetail = parsers.find((entry) => entry.label === 'getAssessment');
-    const releasedDetail = parsers.find((entry) => entry.label === 'getReleasedAssessment');
+    const releasedDetail = parsers.find((entry) => entry.label === 'getParticipantAssessment');
     expect(analystDetail).toBeDefined();
     expect(releasedDetail).toBeDefined();
 
@@ -753,7 +783,9 @@ describe('contract-to-client-schema parity', () => {
     delete missingGeneratedBy.data.generatedBy;
     expect(analystDetail!.parser.safeParse(missingGeneratedBy).success).toBe(false);
 
+    // Phase 17: a participant reads before release, so the release facts are required once the stage is released.
     const missingApprover = instanceOf(schemaFor(releasedDetail!), 'maximal', releasedDetail!.branch) as { data: Record<string, unknown> };
+    Object.assign(missingApprover.data, { stage: 'released', assessmentStatus: 'approved' });
     missingApprover.data.approvedBy = null;
     expect(releasedDetail!.parser.safeParse(missingApprover).success).toBe(false);
   });
@@ -997,7 +1029,9 @@ describe('contract-to-client-schema parity', () => {
     expect(detail.additionalProperties).toBe(false);
     expect(detail.required ?? []).toContain('withdrawal');
     expect(detail.properties?.withdrawal?.anyOf).toEqual([{ $ref: '#/components/schemas/RiskWithdrawal' }, { type: 'null' }]);
-    expect(Object.keys(analystRiskDetailSchema.shape).sort()).toEqual(Object.keys(detail.properties ?? {}).sort());
+    // Phase 17.1 (17.1-09): the served risk is the server-only read's, the Phase 16 detail and each risk's decision facts.
+    expect(Object.keys(analystRiskReadSchema.shape).sort()).toEqual(Object.keys(detail.properties ?? {}).sort());
+    expect(Object.keys(analystRiskDetailSchema.shape).every((key) => key in (detail.properties ?? {}))).toBe(true);
 
     const withdrawal = specification.components.schemas.RiskWithdrawal as { required?: string[]; properties?: Record<string, JsonObject>; additionalProperties?: unknown };
     expect(withdrawal, 'RiskWithdrawal is not published').toBeDefined();
@@ -1007,7 +1041,7 @@ describe('contract-to-client-schema parity', () => {
     expect(withdrawal.properties?.reason).toMatchObject({ type: 'string', minLength: 1, maxLength: 500 });
 
     // The analyst detail's registered parser; a released instance, so its released-only narrowings hold too.
-    const entry = parsers.find((candidate) => candidate.label === 'getReleasedAssessment (analyst actor)');
+    const entry = parsers.find((candidate) => candidate.label === 'getParticipantAssessment (analyst actor)');
     expect(entry, 'the analyst assessment detail is not registered').toBeDefined();
     const generated = instanceOf(schemaFor(entry!), 'maximal', entry!.branch) as { data: { risks: Array<Record<string, unknown>> } };
     const released = { assessmentStatus: 'approved', assessmentDate: '2026-10-15T01:02:03.000Z', approvalDate: '2026-10-15T01:02:03.000Z', approvedBy: { documentId: 'user-bob', displayName: 'Bob Doe' } };
@@ -1027,7 +1061,8 @@ describe('contract-to-client-schema parity', () => {
     const item = specification.components.schemas.MyRequestItem as { required?: string[]; properties?: Record<string, { enum?: string[] }>; additionalProperties?: unknown };
     expect(item, 'MyRequestItem is not published').toBeDefined();
     expect(item.additionalProperties).toBe(false);
-    expect(item.properties?.holder?.enum).toEqual(['requestor', 'analyst', 'none']);
+    // Phase 17 D-08: the participants holder, in requestHolders' order.
+    expect(item.properties?.holder?.enum).toEqual(['requestor', 'participants', 'analyst', 'none']);
     expect(Object.keys(item.properties ?? {}).filter((key) => /assessment/i.test(key))).toEqual([]);
 
     const entry = parsers.find((candidate) => candidate.label === 'request.listMyRequests');
@@ -1245,13 +1280,15 @@ describe('contract-to-client-schema parity', () => {
   it('parses the lifecycle next action with its holder, refusing a missing or unknown holder (D-02 item 5, D-27)', () => {
     const nextActionSchema = specification.components.schemas.AssessmentRequestLifecycleNextAction as { required?: string[]; properties?: Record<string, { enum?: string[] }>; additionalProperties?: unknown };
     expect(nextActionSchema.required ?? []).toEqual(expect.arrayContaining(['actor', 'holder', 'summary']));
-    expect(nextActionSchema.properties?.holder?.enum).toEqual(['requestor', 'analyst', 'none']);
+    expect(nextActionSchema.properties?.holder?.enum).toEqual(['requestor', 'participants', 'analyst', 'none']);
     expect(nextActionSchema.additionalProperties).toBe(false);
 
     const entry = parsers.find((candidate) => candidate.label === 'request.getRequest');
     expect(entry, 'request.getRequest is no longer registered').toBeDefined();
     const generated = instanceOf(schemaFor(entry!), 'maximal') as { data: Record<string, unknown> };
-    const stepKeys = ['draft', 'submitted', 'questionnaire-generated', 'questionnaire-released', 'questionnaire-submitted', 'assessment-drafted', 'assessment-reviewed', 'assessment-released'];
+    // Phase 17 D-07, Phase 17.1 D-49: the ten steps, the response and acceptance steps included.
+    const stepKeys = requestLifecycleStepKeys;
+    expect(stepKeys).toHaveLength(10);
     const withNextAction = (nextAction: Record<string, unknown>) => ({ ...generated, data: { ...generated.data, lifecycle: {
       currentKey: 'submitted', currentLabel: 'Submitted', terminal: false, nextAction,
       steps: stepKeys.map((key, index) => ({ key, label: key, state: index < 1 ? 'completed' : index === 1 ? 'current' : 'future' })),

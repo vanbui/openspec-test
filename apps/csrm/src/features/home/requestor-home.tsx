@@ -12,8 +12,11 @@ import { cn } from '@/lib/utils';
 import { E2eUiStateBoundary, resolveE2eRequestorHomePartial, resolveE2eUiState, type E2eUiState } from '@/lib/testing/e2e-ui-state';
 import { homeGridClassName, homeRowClassName, HomeSection, HomeSectionFooter, HomeSectionSkeleton } from './home-section';
 import {
+  awaitedResponseItemView,
   emptyRequestorHome,
   isFirstUse,
+  needsActionFooter,
+  requestsNotAwaited,
   needsActionItemView,
   newNotesRow,
   ratingChipLinks,
@@ -21,6 +24,9 @@ import {
   requestorHomeCopy,
   sectionFooter,
   withAnalystItemView,
+  withOthersFooter,
+  withOthersItems,
+  type AwaitedResponseItemView,
   type NeedsActionItemView,
   type RatingChip,
   type ReleasedItemView,
@@ -87,7 +93,7 @@ function UnreadMarkerLine({ marker }: { marker: UnreadMarker | null }) {
 }
 
 /** A section whose own read failed: its compact error and Try again, with no count and no record link. */
-function SectionError({ copy }: { copy: RequestorHomeSectionCopy }) {
+function SectionError({ copy }: { copy: Omit<RequestorHomeSectionCopy, 'list'> }) {
   return <HomeSection copy={copy}><RetryableErrorState density="compact" headingLevel="h3" noun={copy.errorNoun} /></HomeSection>;
 }
 
@@ -126,13 +132,33 @@ function NeedsActionRow({ item }: { item: NeedsActionItemView }) {
   );
 }
 
+/* 17-UI-SPEC §14.2: an awaited response, its number and request linking to the response, the round, and the next step. */
+function AwaitedResponseRow({ item }: { item: AwaitedResponseItemView }) {
+  return (
+    <li className={homeRowClassName}>
+      <RecordLink className={recordLinkClassName} href={item.href}>{item.title}</RecordLink>
+      <p className="mt-1 break-words text-xs tabular-nums text-foreground-secondary">
+        {item.caption}
+        {item.openedAt ? <>{' '}<LocalInstant style="date" value={item.openedAt} /></> : null}
+        {item.draftNote}
+      </p>
+      <p className="mt-2 break-words text-sm text-foreground">{item.nextStep}</p>
+    </li>
+  );
+}
+
 function NeedsActionSection({ home, canCreate }: { home: RequestorHomeData; canCreate: boolean }) {
   const copy = requestorHomeCopy.needsAction;
   const section = home.needsAction;
-  if (section.status === 'unavailable') return <SectionError copy={copy} />;
+  const responses = home.awaitedResponses;
+  if (section.status === 'unavailable' || responses.status === 'unavailable') return <SectionError copy={copy} />;
 
-  const items = section.data.items.slice(0, copy.bound).map(needsActionItemView);
-  if (items.length === 0) {
+  // 17-18 (D-28): the awaited responses lead, then the requests and questionnaires, up to the section's bound.
+  const awaitedAll = responses.data.records.flatMap((record) => awaitedResponseItemView(record) ?? []);
+  const awaited = awaitedAll.slice(0, copy.bound);
+  const requests = requestsNotAwaited(section.data.items, awaitedAll.map((item) => item.href));
+  const items = requests.items.slice(0, copy.bound - awaited.length).map(needsActionItemView);
+  if (awaited.length + items.length === 0) {
     return (
       <HomeSection copy={copy}>
         {isFirstUse(home)
@@ -142,14 +168,18 @@ function NeedsActionSection({ home, canCreate }: { home: RequestorHomeData; canC
     );
   }
 
+  const footer = needsActionFooter(awaited.length + items.length, { requests: section.data.pagination.total, responses: responses.data.total, repeated: requests.repeated });
   return (
-    <HomeSection copy={copy} footer={<SectionFooter copy={copy} shown={items.length} total={section.data.pagination.total} />}>
-      <ul role="list">{items.map((item) => <NeedsActionRow item={item} key={item.key} />)}</ul>
+    <HomeSection copy={copy} footer={<HomeSectionFooter links={footer.links} note={footer.note} />}>
+      <ul role="list">
+        {awaited.map((item) => <AwaitedResponseRow item={item} key={`response-${item.key}`} />)}
+        {items.map((item) => <NeedsActionRow item={item} key={item.key} />)}
+      </ul>
     </HomeSection>
   );
 }
 
-/* ------------------------------------------------------- With the Security Analyst */
+/* ------------------------------------------------------------------- With others */
 
 function WithAnalystRow({ item }: { item: WithAnalystItemView }) {
   return (
@@ -167,7 +197,7 @@ function WithAnalystSection({ home, failed }: { home: RequestorHomeData; failed:
   const section = home.withAnalyst;
   if (failed || section.status === 'unavailable') return <SectionError copy={copy} />;
 
-  const items = section.data.items.slice(0, copy.bound).map(withAnalystItemView);
+  const items = withOthersItems(section.data).map(withAnalystItemView);
   if (items.length === 0) {
     return (
       <HomeSection copy={copy}>
@@ -176,8 +206,10 @@ function WithAnalystSection({ home, failed }: { home: RequestorHomeData; failed:
     );
   }
 
+  // Phase 17 D-08: a link to each holder's list, whose total equals its figure (17-UI-SPEC §14.2).
+  const footer = withOthersFooter(items.length, { analyst: section.data.analyst.pagination.total, participants: section.data.participants.pagination.total });
   return (
-    <HomeSection copy={copy} footer={<SectionFooter copy={copy} shown={items.length} total={section.data.pagination.total} />}>
+    <HomeSection copy={copy} footer={<HomeSectionFooter links={footer.links} note={footer.note} />}>
       <ul role="list">{items.map((item) => <WithAnalystRow item={item} key={item.key} />)}</ul>
     </HomeSection>
   );

@@ -1,0 +1,122 @@
+import type { Core } from "@strapi/strapi";
+import { DEVELOPMENT_FIXTURE_SUBJECTS, developmentFixtureSubject } from "../keycloak/development-fixture-subjects";
+import { subjectLevelKey } from "../lms/model/reference";
+
+const USER = "api::idambox-user.idambox-user";
+const ROLE = "api::role.role";
+const LEVEL = "api::lms-level.lms-level";
+const SUBJECT = "api::lms-subject.lms-subject";
+const SUBJECT_LEVEL = "api::lms-subject-level.lms-subject-level";
+const PERIOD = "api::lms-academic-period.lms-academic-period";
+const CLASS = "api::lms-class.lms-class";
+
+type FixtureEmail = keyof typeof DEVELOPMENT_FIXTURE_SUBJECTS;
+type Person = { key: "studentOne" | "studentTwo" | "tutor" | "tutorAnalyst"; email: FixtureEmail; username: string; firstName: string; lastName: string };
+type Row = { id: number; documentId: string; [attribute: string]: unknown };
+
+// The D-27 people of the approved record (lms-domain-seeds-people, "Development people and realm fixture").
+export const LMS_DEVELOPMENT_PEOPLE: readonly Person[] = Object.freeze([
+  { key: "studentOne", email: "lms.student.one@idambox.com", username: "lms.student.one", firstName: "Student", lastName: "One" },
+  { key: "studentTwo", email: "lms.student.two@idambox.com", username: "lms.student.two", firstName: "Student", lastName: "Two" },
+  { key: "tutor", email: "lms.tutor@idambox.com", username: "lms.tutor", firstName: "Tutor", lastName: "One" },
+  { key: "tutorAnalyst", email: "lms.tutor.analyst@idambox.com", username: "lms.tutor.analyst", firstName: "Tutor", lastName: "Analyst" },
+] as const);
+
+export const LMS_DEVELOPMENT_CLASSES = Object.freeze([
+  { className: "LMS Development Class A", subject: "English", grade: 3, students: ["studentOne"], tutors: ["tutor"] },
+  { className: "LMS Development Class B", subject: "Maths", grade: 3, students: ["studentTwo"], tutors: ["tutorAnalyst"] },
+] as const);
+
+export const LMS_DEVELOPMENT_PERIOD = Object.freeze({ year: 2026, periodType: "TERM", sequence: 1 } as const);
+
+export const SECURITY_ANALYST_SKIPPED = "lms.dev_fixture: the CSRM Security Analyst Role is absent; the dual person's CSRM grant was skipped.";
+
+/**
+ * The example people and classes load with exactly IDAMBOX_SEED_LMS=true, whatever NODE_ENV says, as the CSRM example
+ * people do behind IDAMBOX_SEED_CSRM. The fixed Keycloak subjects stay development-only (developmentFixtureSubject).
+ */
+export function lmsDevelopmentFixturesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.IDAMBOX_SEED_LMS === "true";
+}
+
+function fail(code: string): never {
+  throw new Error(code);
+}
+
+const ids = (rows: unknown) => ((rows as Row[] | null | undefined) ?? []).map((row) => row.documentId);
+
+/**
+ * Seed the four D-27 development people and the two development classes (record 03-12). People are found by email,
+ * username and fixed subject and created through the Document Service so the identity-write invariants apply; Role
+ * links are merged, never replaced; class members are set exactly as the record lists. Runs after the catalogue and
+ * reference seeds.
+ */
+export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void> {
+  if (!lmsDevelopmentFixturesEnabled()) return;
+  const query = (uid: string) => strapi.db.query(uid as never) as unknown as {
+    findOne: (input: Record<string, unknown>) => Promise<Row | null>; findMany: (input: Record<string, unknown>) => Promise<Row[]>;
+  };
+  const docs = (uid: string) => strapi.documents(uid as never) as unknown as {
+    create: (input: { data: Record<string, unknown> }) => Promise<Row>; update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Row>;
+  };
+
+  const tutorRole = await query(ROLE).findOne({ where: { name: "Tutor", application: { slug: "lms" } } });
+  const pairs = new Map<string, Row>();
+  for (const entry of LMS_DEVELOPMENT_CLASSES) {
+    const [subject, level] = await Promise.all([query(SUBJECT).findOne({ where: { name: entry.subject } }), query(LEVEL).findOne({ where: { value: entry.grade } })]);
+    const pair = subject && level ? await query(SUBJECT_LEVEL).findOne({ where: { uniqueKey: subjectLevelKey(subject.documentId, level.documentId) } }) : null;
+    if (!pair) fail("LMS_DEV_FIXTURE_PREREQUISITE_MISSING");
+    pairs.set(entry.className, pair);
+  }
+  if (!tutorRole) fail("LMS_DEV_FIXTURE_PREREQUISITE_MISSING");
+  const analystRole = await query(ROLE).findOne({ where: { name: "Security Analyst", application: { slug: "csrm" } } });
+
+  const people = new Map<Person["key"], string>();
+  for (const person of LMS_DEVELOPMENT_PEOPLE) {
+    const matches = await query(USER).findMany({
+      where: { $or: [{ email: person.email }, { username: person.username }, { externalSubject: DEVELOPMENT_FIXTURE_SUBJECTS[person.email] }] },
+      populate: { roles: true },
+    });
+    if (new Set(matches.map((row) => row.documentId)).size > 1) fail("LMS_DEV_FIXTURE_IDENTITY_CONFLICT");
+    const wanted: string[] = [];
+    if (person.key === "tutor" || person.key === "tutorAnalyst") wanted.push(tutorRole.documentId);
+    if (person.key === "tutorAnalyst") {
+      if (analystRole) wanted.push(analystRole.documentId);
+      else strapi.log.info(SECURITY_ANALYST_SKIPPED);
+    }
+    const existing = matches[0];
+    if (!existing) {
+      const created = await docs(USER).create({ data: {
+        email: person.email, username: person.username, firstName: person.firstName, lastName: person.lastName,
+        displayName: `${person.firstName} ${person.lastName}`, accountStatus: "active", protected: false,
+        ...developmentFixtureSubject(person.email), ...(wanted.length ? { roles: wanted } : {}),
+      } });
+      people.set(person.key, created.documentId);
+      continue;
+    }
+    // Merge: connect only the Roles the person does not hold yet; every existing link stays.
+    const missing = wanted.filter((id) => !ids(existing.roles).includes(id));
+    if (missing.length) await docs(USER).update({ documentId: existing.documentId, data: { roles: { connect: missing } } });
+    people.set(person.key, existing.documentId);
+  }
+
+  const period = await query(PERIOD).findOne({ where: { ...LMS_DEVELOPMENT_PERIOD } })
+    ?? await docs(PERIOD).create({ data: { ...LMS_DEVELOPMENT_PERIOD } });
+  for (const entry of LMS_DEVELOPMENT_CLASSES) {
+    const members = { students: entry.students.map((key) => people.get(key)!), tutors: entry.tutors.map((key) => people.get(key)!) };
+    const found = await query(CLASS).findMany({ where: { className: entry.className, academicPeriod: { documentId: period.documentId } }, populate: { students: true, tutors: true } });
+    if (found.length > 1) fail("LMS_DEV_FIXTURE_IDENTITY_CONFLICT");
+    const current = found[0];
+    if (!current) {
+      await docs(CLASS).create({ data: { className: entry.className, subjectLevel: pairs.get(entry.className)!.documentId, academicPeriod: period.documentId, ...members } });
+      continue;
+    }
+    const same = (left: string[], right: string[]) => left.length === right.length && left.every((id) => right.includes(id));
+    if (!same(ids(current.students), members.students) || !same(ids(current.tutors), members.tutors)) {
+      await docs(CLASS).update({ documentId: current.documentId, data: members });
+    }
+  }
+  strapi.log.info(`IdamBox LMS development data seed complete: people ${LMS_DEVELOPMENT_PEOPLE.map((person) => person.username).join(", ")} and classes `
+    + `${LMS_DEVELOPMENT_CLASSES.map((entry) => `${entry.className} (${entry.subject} Grade ${entry.grade})`).join(", ")} `
+    + `for ${LMS_DEVELOPMENT_PERIOD.year} ${LMS_DEVELOPMENT_PERIOD.periodType} ${LMS_DEVELOPMENT_PERIOD.sequence} reconciled`);
+}

@@ -36,6 +36,12 @@
  * import record's Phase 19 execution amendment, 2026-10-17). Only an `IMPORT_` reason is served with the closed `found`
  * details beside it, and `found.line` only beside `IMPORT_CSV_MALFORMED`.
  *
+ * Phase 17's statuses (D-03 item 11): 403 `NOT_A_PARTICIPANT`, `RESPONSE_NOT_PERMITTED` and Phase 13's
+ * `NOT_ASSIGNED_ANALYST`; 409 for the other sixteen, Phase 13's `REQUEST_UNASSIGNED` among them.
+ *
+ * Phase 17.1's statuses (D-03 item 11): 403 `NOT_PEER_APPROVER` and `DECISION_NOT_PERMITTED`; 409 for the other
+ * twenty-two, the five assessment-side reasons among them.
+ *
  * The same list is declared in both conflict response schemas of `docs/references/specification.json`
  * and in the web's `apps/csrm/src/lib/api/conflict-reasons.ts`; `tests/conflict-reasons.unit.test.ts`
  * proves the three are one list. Adding, renaming or removing a code is a contract change in all three.
@@ -192,7 +198,82 @@ export const CONFLICT_REASONS = Object.freeze([
    * 422 served with `found.line`, the 1-based source line, when the parser reports one.
    */
   "IMPORT_CSV_MALFORMED",
+  /*
+   * Phase 17 (D-03 item 11; docs/contract-gaps/phase-17-response-rounds.md "Operations, Functions, Reasons and Bounds"):
+   * the response round, participant and residual reassessment refusals, in the approved record's order, added in one
+   * contract change ahead of the plans that throw them. All are 409s except the two identity-relative 403s,
+   * NOT_A_PARTICIPANT and RESPONSE_NOT_PERMITTED. RELEASE_FOR_RESPONSE_NOT_READY is served with its outstanding
+   * readiness keys and RESPONSE_INCOMPLETE with its closed issue list, each in its own error schema
+   * (ReleaseForResponseNotReadyErrorResponse, ResponseIncompleteErrorResponse).
+   */
+  "RESPONSE_ROUND_OPEN",
+  "RESPONSE_ROUND_NOT_OPEN",
+  "RELEASE_FOR_RESPONSE_NOT_READY",
+  "OWNER_NOT_ELIGIBLE",
+  "OWNER_IS_ASSIGNED_ANALYST",
+  "ACTOR_IS_RISK_OWNER",
+  "RESPONSE_ALREADY_SUBMITTED",
+  "CONTROL_ALREADY_ON_RISK",
+  "RESPONSES_UNDECIDED",
+  "RESPONSE_CHANGED",
+  "RESPONSE_INCOMPLETE",
+  "RESPONSE_ITEM_DECIDED",
+  "RESPONSE_DECISION_UNDO_UNAVAILABLE",
+  "RESPONSE_ROUND_LIMIT",
+  "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE",
+  "NOT_A_PARTICIPANT",
+  "RESPONSE_NOT_PERMITTED",
+  /*
+   * Phase 13's assigned-analyst refusals (D-10), published by Phase 17 because its release for response returns them
+   * first: 409 REQUEST_UNASSIGNED (nobody holds the request) and 403 NOT_ASSIGNED_ANALYST (someone else holds it).
+   */
+  "REQUEST_UNASSIGNED",
+  "NOT_ASSIGNED_ANALYST",
+  /*
+   * Phase 17.1 (D-03 item 11; the approved records docs/contract-gaps/phase-17.1-review-and-peer-approval.md,
+   * phase-17.1-acceptance-rounds-and-decisions.md and phase-17.1-release-and-close.md, "Operations, Functions, Reasons and
+   * Bounds"): the review, peer approval, acceptance round, executive approver, decision and release-and-close refusals,
+   * in 17.1-01's recorded order, added in one contract change ahead of the plans that throw them. All are 409s except the
+   * identity-relative 403s NOT_PEER_APPROVER (the pilot's G-6 ruling 1) and DECISION_NOT_PERMITTED. REVIEW_NOT_READY and
+   * SUBMISSION_NOT_READY are served with their outstanding readiness items (AcceptanceReadinessErrorResponse),
+   * EXECUTIVE_APPROVER_NOT_ELIGIBLE with the risk and the eligibility detail (ExecutiveApproverRefusalErrorResponse) and
+   * RELEASE_NOT_READY with the risks still waiting (ReleaseNotReadyErrorResponse).
+   */
+  "REVIEW_NOT_READY",
+  "SUBMISSION_NOT_READY",
+  "REVIEW_NOT_CURRENT",
+  "PEER_APPROVAL_REQUIRED",
+  "PEER_APPROVER_NOT_ELIGIBLE",
+  "NOT_PEER_APPROVER",
+  "ACCEPTANCE_ROUND_OPEN",
+  "ACCEPTANCE_ROUND_NOT_OPEN",
+  "ACCEPTANCE_ROUND_CHANGED",
+  "ACCEPTANCE_ROUND_LIMIT",
+  "EXECUTIVE_APPROVER_NOT_ELIGIBLE",
+  "EXECUTIVE_APPROVER_NOT_NEEDED",
+  "ACTOR_IS_EXECUTIVE_APPROVER",
+  "DECISION_NOT_AVAILABLE",
+  "DECISION_CHANGED",
+  "ACCEPT_NOT_AVAILABLE",
+  "DECISION_FIELD_NOT_WRITABLE",
+  "RELEASE_NOT_READY",
+  "DECISION_NOT_PERMITTED",
+  /*
+   * The assessment-side reasons (Phase 10's W-1 and Phase 16's BE2-11; 17.1-PLAN-CHECK decision 6 and new decision 15,
+   * approved at G-6), all 409s: every bare 409 of the assessment save, the Risk create and save and the AI decision
+   * carries one from 17.1-04, and release and close's unconfirmed re-read from 17.1-10. Registered here only.
+   */
+  "ASSESSMENT_CHANGED",
+  "ASSESSMENT_RECORD_UNAVAILABLE",
+  "AI_PROPOSAL_NOT_APPLICABLE",
+  "RISK_LIMIT_REACHED",
+  "RELEASE_NOT_CONFIRMED",
 ] as const);
+
+/** Phase 13 (D-10): nobody holds the request, a record-state refusal (409); request-assignment-policy.ts re-exports it. */
+export const REQUEST_UNASSIGNED = "REQUEST_UNASSIGNED" satisfies (typeof CONFLICT_REASONS)[number];
+/** Phase 13 (D-10): someone else holds the request, an identity-relative refusal (403); re-exported there too. */
+export const NOT_ASSIGNED_ANALYST = "NOT_ASSIGNED_ANALYST" satisfies (typeof CONFLICT_REASONS)[number];
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 

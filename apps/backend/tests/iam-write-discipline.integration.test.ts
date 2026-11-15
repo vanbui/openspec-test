@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { installIdamboxWriteDiscipline, assertIdamboxWriteDiscipline, type WriteDiscipline } from "./helpers/idambox-write-discipline";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const ROLE = "api::role.role";
@@ -16,8 +17,8 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(directory, "discipline.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(directory, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(directory, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -33,7 +34,7 @@ let intrusion: (() => Promise<unknown>) | undefined;
 let lifecycleIntrusion: (() => Promise<unknown>) | undefined;
 const dto = (name: string) => ({ username: name, email: `${name}@discipline.test`, displayName: name,
   accountStatus: "active" as const, sourceExternalId: name });
-const manual = (name: string) => strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false } });
+const manual = (name: string) => strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false } as never });
 function value<T>(outcome: { ok: true; value: T } | { ok: false; code: string }): T { assert.ok(outcome.ok, JSON.stringify(outcome)); return outcome.value; }
 const moduleAt = <T>(relative: string): T => require(path.join(compiledDir, "src", relative));
 
@@ -48,10 +49,10 @@ before(async () => {
     return next();
   });
   strapi.db.lifecycles.subscribe({ models: [USER], async beforeUpdate() { if (lifecycleIntrusion) await lifecycleIntrusion(); } });
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  await strapi.documents(ROLE).create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
-  role = (await strapi.documents(ROLE).create({ data: { name: "Human" } })).documentId;
+  await strapi.documents(ROLE).create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
+  role = (await strapi.documents(ROLE).create({ data: { ...roleOwnership(strapi, application.documentId), name: "Human" } })).documentId;
   const registration = moduleAt<typeof import("../src/iam/identity/source-registration")>("iam/identity/source-registration");
   const registered = await registration.registerIdentitySource(strapi, { name: "Discipline source", username: "discipline-service", email: "service@discipline.test", displayName: "Service" });
   const principal = await moduleAt<typeof import("../src/iam/identity/source-principal")>("iam/identity/source-principal").resolveSourcePrincipal(strapi, registered.documentId);
@@ -138,7 +139,7 @@ test("SELECT locks and outbox-only atomic coordination remain allowed", async ()
   await strapi.db.connection.raw("SELECT id FROM idambox_users WHERE id = ?", [victim.id]);
   await strapi.db.transaction(async ({ trx }) => {
     await trx("idambox_users").select("id").where({ id: victim.id });
-    await trx("keycloak_sync_outboxes").whereRaw("1=0").update({ attempts: 0 });
+    await trx("idambox_jobs").whereRaw("1=0").update({ attempts: 0 });
   });
 });
 
@@ -150,13 +151,13 @@ test("blocking provisioner nests exact linkage and clears passwords; leaver queu
     baseUrl: remote.baseUrl, realm: FAKE_KEYCLOAK_REALM, adminClientId: FAKE_KEYCLOAK_CLIENT_ID,
     adminClientSecret: FAKE_KEYCLOAK_CLIENT_SECRET, requestTimeoutMs: 2000,
   })));
-  const user = await strapi.documents(USER).create({ data: { ...dto("linked"), sourceExternalId: undefined, protected: false, password: "transient-password" } });
+  const user = await strapi.documents(USER).create({ data: { ...dto("linked"), sourceExternalId: undefined, protected: false, password: "transient-password" } as never });
   const persisted = await strapi.db.query(USER).findOne({ where: { id: user.id } });
   assert.ok(persisted?.externalSubject); assert.equal(persisted?.password, null);
   const calls = remote.requests.length;
   await strapi.documents(USER).update({ documentId: user.documentId, data: { accountStatus: "inactive" } });
   assert.equal(remote.requests.length, calls);
-  assert.ok(await strapi.documents("api::keycloak-sync-outbox.keycloak-sync-outbox").findFirst({ filters: { userDocumentId: user.documentId } }));
+  assert.ok(await strapi.documents("api::idambox-job.idambox-job").findFirst({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: user.documentId } }));
   assert.ok(discipline.ledger.some((entry) => entry.fields.includes("external_subject") && entry.fields.includes("password")));
   const sourced = value(await service.createFromSource(source, dto("enabled-source")));
   value(await service.readForSource(source, sourced.documentId)); value(await service.listForSource(source));

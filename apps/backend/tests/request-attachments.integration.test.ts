@@ -310,7 +310,7 @@ test("request attachments are served by their operations alone, with no core rou
     assert.ok(row, `ATTACHMENTS_OPERATION_NOT_SERVED_${url}`);
     assert.equal(row.apiName, "csrm-request-attachment", `ATTACHMENTS_OPERATION_API_${url}`);
     assert.equal(row.routerFile, "csrm-request-attachment/routes/request-attachments.ts", `ATTACHMENTS_OPERATION_ROUTER_${url}`);
-    assert.deepEqual(row.authStrategies, ["content-api-token"], `ATTACHMENTS_OPERATION_NOT_TOKEN_ONLY_${url}`);
+    assert.deepEqual(row.authStrategies, ["idambox-keycloak"], `ATTACHMENTS_OPERATION_NOT_TOKEN_ONLY_${url}`);
     assert.deepEqual(row.policyConfig, { operation: url }, `ATTACHMENTS_OPERATION_POLICY_${url}`);
     assert.deepEqual(row.functionApiIds.map((id) => id.replace(/\.api\.\d+$/, "")), ["function.risk_assessment_requests.attachments_api"], `ATTACHMENTS_OPERATION_FUNCTION_${url}`);
     assert.deepEqual([...row.roleIds].sort(), ["role.requestor", "role.security_analyst"], `ATTACHMENTS_OPERATION_ROLES_${url}`);

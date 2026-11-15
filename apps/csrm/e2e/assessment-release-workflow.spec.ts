@@ -282,6 +282,12 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
   await expect(metRequirements, 'ASSESS06_READINESS_BY_RISK the met requirements show on demand').toBeVisible();
   await expect(metRequirements, 'ASSESS-03 readiness state is explicit').toContainText('Met');
   await expect(page.getByRole('button', { name: 'Hide met requirements' })).toHaveAttribute('aria-expanded', 'true');
+  // 17-UI-SPEC §3.1 and §17 (D-14, D-41): release readiness's two Phase 17 items, met when no round has run, at both widths.
+  for (const width of [375, 1440] as const) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+    await expect(metRequirements, `ASSESS-11 No response round open is listed at ${width}px`).toContainText('No response round open');
+    await expect(metRequirements, `ASSESS-11 Responses decided is listed at ${width}px`).toContainText('Responses decided');
+  }
 
   await expect(page.getByText(deterministicRiskStatement, { exact: true }), 'ASSESS-02 deterministic semantic risk is present').toBeVisible();
   const prereleaseAssessmentUrl = page.url();
@@ -383,16 +389,17 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
   await expect(releasedAssessment, 'ASSESS-05 released identifier is the keyboard focus target').toBeFocused();
   await releasedAssessment.click();
 
-  await expect(page.getByRole('heading', { name: 'Released risk assessment' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Risk assessment', exact: true })).toBeVisible();
   // The released view at both widths, in the same pass (D-41): the record, its Risk and its mitigation controls.
   for (const width of [375, 1440] as const) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
-    await expect(page.getByRole('article', { name: /Released risk assessment ASM-/ }), `ASSESS-05 the released assessment is shown at ${width}px`).toBeVisible();
+    // 17-UI-SPEC §6.1 and §17 (17-17): the participant page's record is the `Risk assessment {number}` article.
+    await expect(page.getByRole('article', { name: /^Risk assessment ASM-/ }), `ASSESS-05 the released assessment is shown at ${width}px`).toBeVisible();
     await expect(page.getByText(deterministicRiskStatement, { exact: true }), `ASSESS-05 the released Risk is shown at ${width}px`).toBeVisible();
     await expect(page.getByRole('region', { name: 'Mitigation control implementations' }).first(), `ASSESS-05 the mitigation controls are shown at ${width}px`).toBeVisible();
     await expectNoHorizontalOverflow(page, `ASSESS-05 released assessment has no overflow at ${width}px`);
   }
-  await expect(page.getByRole('article', { name: /Released risk assessment ASM-/ })).toBeVisible();
+  await expect(page.getByRole('article', { name: /^Risk assessment ASM-/ })).toBeVisible();
   await expect(page.getByText(deterministicRiskStatement, { exact: true }), 'ASSESS-05 Jane sees the released risk').toBeVisible();
   // UAT-032 (12-UI-SPEC §10, D-23): Jane learns that AI assisted and an analyst reviewed, and sees no generator row.
   const overview = page.getByRole('heading', { level: 2, name: 'Assessment overview' }).locator('..');

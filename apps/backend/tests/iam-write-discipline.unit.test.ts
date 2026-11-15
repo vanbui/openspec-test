@@ -33,7 +33,7 @@ for (const [name, code, operation] of [
   ["unresolved SQL", 'declare const sql:string; trx.raw(sql, ["idambox_users"]);', "unresolved-raw"],
   ["inverse role", 'strapi.db.query("api::role.role").update({data:{idamboxUsers:{connect:[1]}}});', "update"],
   ["source binding", 'strapi.db.query("api::identity-source.identity-source").update({data:{serviceUser:1}});', "update"],
-  ["outbox binding", 'strapi.db.query("api::keycloak-sync-outbox.keycloak-sync-outbox").update({data:{idamboxUser:1}});', "update"],
+  ["outbox binding", 'strapi.db.query("api::idambox-job.idambox-job").update({data:{idamboxUser:1}});', "update"],
   ["generic", `function mutate(uid:string){return strapi.db.query(uid).update({data:{}})} mutate(${uid});`, "update"],
   ["returned repository", `function repository(uid:string){return strapi.db.query(uid)} repository(${uid}).createMany({data:[]});`, "createMany"],
   ["destructured mutation", `const {update:write}=strapi.db.query(${uid}); write({data:{}});`, "update"],
@@ -60,8 +60,8 @@ for (const [name, code] of [
   ["query reads", `strapi.db.query(${uid}).findOne({});`],
   ["SELECT lock", 'trx("idambox_users").select("id").where({id:1}).forUpdate();'],
   ["raw SELECT", 'trx.raw("SELECT * FROM idambox_users WHERE id = ? FOR UPDATE", [1]);'],
-  ["outbox", 'trx("keycloak_sync_outboxes").where({id:1}).update({attempts:1});'],
-  ["outbox expression", 'trx("keycloak_sync_outboxes").update({attempts:trx.raw("?? + 1", ["attempts"])});'],
+  ["outbox", 'trx("idambox_jobs").where({id:1}).update({attempts:1});'],
+  ["outbox expression", 'trx("idambox_jobs").update({attempts:trx.raw("?? + 1", ["attempts"])});'],
 ] as const) test(`semantic guard permits ${name}`, () => assert.deepEqual(inventory(code), []));
 
 for (const [name, target, forbidden] of [

@@ -13,8 +13,9 @@ import { foldItemStates } from "../src/csrm/ai/proposal-items";
 
 /*
  * Phase 16 D-39 to D-41 and the approved Phase 16 amendment to docs/contract-gaps/phase-12-ai-run-record-and-provenance.md,
- * "Risk proposal envelope v1": the two risk operations store this closed envelope once, and their decisions are
- * Phase 15's decision event v2 with Risk payloads. No item state is stored: state is the fold.
+ * "Risk proposal envelope v1", with its Phase 17 amendment (the residual-reassessment operation): the
+ * three risk operations store this closed envelope once, and their decisions are Phase 15's decision event v2 with Risk
+ * payloads. No item state is stored: state is the fold.
  */
 const STATEMENT_FIELDS = ["issueStatement", "riskStatement", "riskCause", "potentialImpact", "inherentRatingRationale", "residualRatingRationale", "treatmentPlan"] as const;
 
@@ -114,7 +115,7 @@ const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 test("the envelope's closed lists are the amendment's", () => {
   assert.equal(RISK_PROPOSAL_SCHEMA_VERSION, 1);
-  assert.deepEqual([...RISK_PROPOSAL_OPERATIONS], ["risk-suggestions", "risk-rewrite"]);
+  assert.deepEqual([...RISK_PROPOSAL_OPERATIONS], ["risk-suggestions", "risk-rewrite", "residual-reassessment"]);
   assert.equal(RISK_SUGGESTIONS_MAX, 8);
   assert.deepEqual([...RISK_PROPOSAL_ADJUSTMENT_CODES], [
     "near-duplicate-active",
@@ -130,8 +131,9 @@ test("the envelope's closed lists are the amendment's", () => {
     "suggestions-capped",
     "outside-focus",
     "no-change",
+    "residual-above-inherent-dropped",
   ]);
-  assert.equal(RISK_PROPOSAL_ADJUSTMENT_CODES.length, 13);
+  assert.equal(RISK_PROPOSAL_ADJUSTMENT_CODES.length, 14);
 });
 
 test("a suggestions envelope round-trips deep-equal, frozen", () => {
@@ -178,7 +180,7 @@ test("the parser returns null on anything else and never throws", () => {
   malformed.push(withItem(suggestions, 1, { similarTo: { kind: "sameRun", riskDocumentId: "risk-9", score: 0.62 } }));
   malformed.push(withItem(suggestions, 1, { similarTo: { kind: "withdrawn", runId: "run-1", itemKey: "s-1", score: 0.62 } }));
   malformed.push(withItem(suggestions, 1, { similarTo: { kind: "withdrawn", riskDocumentId: "risk-9", score: 1.5 } }));
-  malformed.push({ ...json(suggestions), adjustments: [{ code: "near-duplicate", detail: "Not one of the thirteen." }] });
+  malformed.push({ ...json(suggestions), adjustments: [{ code: "near-duplicate", detail: "Not one of the fourteen." }] });
   malformed.push({ ...json(suggestions), adjustments: Array.from({ length: 61 }, () => ({ code: "invalid-item", detail: "x" })) });
   malformed.push({ ...json(suggestions), items: [...json(suggestions).items, ...Array.from({ length: 7 }, (_, index) => ({ key: `s-${index + 3}`, kind: "risk", proposed: draftRisk(index + 3), similarTo: null }))] });
   malformed.push({ ...json(suggestions), schemaVersion: 2 });
@@ -216,6 +218,130 @@ test("with the context's allowed sets, every record a proposal names must be one
   const unknownSource = json(rewrite);
   unknownSource.items[0].sources = ["answer.not-offered"];
   assert.equal(parseRiskProposal(unknownSource, allowed), null);
+});
+
+/*
+ * Phase 17 D-49 and D-50 (the Phase 17 amendment, "The envelope's residual branch"): a `residual-reassessment` run holds
+ * unit items only, `u-residual-rating` and `u-residual-rating-rationale`, each at most once per Risk, on at most 50
+ * Risks, each a target of the run. One run may hold several Risks, and the fold and the decision target name an item by
+ * its key alone, so each residual item key carries its Risk's place in the run after the unit key (`-aa` the first Risk,
+ * `-ab` the second): `unitKey` keeps the unit. Only the rationale unit of this operation carries `plannedControlsCounted`.
+ */
+const residualRating = (riskDocumentId: string, suffix: string, proposed = { residualLikelihood: "Rare", highestResidualConsequence: "Minor", residualRating: "Low" }) => ({
+  key: `u-residual-rating-${suffix}`,
+  kind: "change",
+  riskDocumentId,
+  fields: ["residualLikelihood", "highestResidualConsequence", "residualRating"],
+  base: { residualLikelihood: "Unlikely", highestResidualConsequence: "Minor", residualRating: "Low" },
+  proposed,
+});
+const residualRationale = (riskDocumentId: string, suffix: string, extra: Record<string, unknown> = {}) => ({
+  key: `u-residual-rating-rationale-${suffix}`,
+  kind: "change",
+  riskDocumentId,
+  fields: ["residualRatingRationale"],
+  base: { residualRatingRationale: null },
+  proposed: { residualRatingRationale: "Counting the planned control P17-CTL-001 Payment files are signed before release as in place, the likelihood falls one step." },
+  ...extra,
+});
+const PLANNED = [{ controlImplementationId: "implementation-1", label: "P17-CTL-001 · Payment files are signed before release" }];
+/* 17-16 (the execution amendment of 2026-11-07): every control the rationale cites, with the stored status or null. */
+const CITED = [
+  { ...PLANNED[0], status: "Planned" },
+  { controlImplementationId: "implementation-2", label: "P17-CTL-002 · A second approver releases every payment file", status: "Existing" },
+  { controlImplementationId: "implementation-3", label: "P17-CTL-003", status: null },
+];
+const residual = {
+  schemaVersion: 1,
+  operation: "residual-reassessment",
+  outcome: "items",
+  items: [
+    residualRating("risk-1", "aa"),
+    residualRationale("risk-1", "aa", { plannedControlsCounted: PLANNED, citedControls: CITED }),
+    residualRating("risk-2", "ab", { residualLikelihood: "Unlikely", highestResidualConsequence: "Moderate", residualRating: "Moderate" }),
+    residualRationale("risk-2", "ab", { uncited: ["The likelihood stays as it is."] }),
+  ],
+  adjustments: [
+    { code: "residual-above-inherent-dropped", wireIndex: 2, detail: "A proposed residual rating scored above the risk's inherent rating and was left out." },
+    { code: "sources-dropped", count: 1, detail: "1 cited control was not one of the risk's mitigation controls and was left out." },
+  ],
+};
+
+test("a residual-reassessment envelope holds both residual units on each of its target risks, the rationale's planned controls with them, and round-trips deep-equal", () => {
+  const parsed = parseRiskProposal(json(residual));
+  assert.ok(parsed, "THE_RESIDUAL_ENVELOPE_DID_NOT_PARSE");
+  assert.deepEqual(parsed, residual);
+  assert.ok(Object.isFrozen(parsed.items[1]));
+  const targets = { riskDocumentIds: ["risk-1", "risk-2"] } as unknown as RiskProposalAllowedSets;
+  assert.ok(parseRiskProposal(json(residual), targets), "THE_RUN_TARGETS_BOTH_RISKS");
+  assert.equal(parseRiskProposal(json(residual), { riskDocumentIds: ["risk-1"] } as unknown as RiskProposalAllowedSets), null, "A_RISK_OUTSIDE_THE_RUN_TARGETS");
+  const one = { ...json(residual), items: json(residual).items.slice(0, 1) };
+  assert.ok(parseRiskProposal(one), "ONE_UNIT_ALONE_PARSES");
+  const fifty = { ...json(residual), adjustments: [], items: Array.from({ length: 50 }, (_, index) => residualRating(`risk-${index + 1}`, `${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))}`)) };
+  assert.ok(parseRiskProposal(fifty), "FIFTY_RISKS_PARSE");
+});
+
+test("a residual rationale stored before 17-16, without citedControls, still parses at schemaVersion 1 (17-16)", () => {
+  const earlier = json(residual) as { items: Record<string, unknown>[] };
+  const { citedControls: _cited, ...withoutCited } = earlier.items[1];
+  earlier.items[1] = withoutCited;
+  const parsed = parseRiskProposal(earlier);
+  assert.ok(parsed, "AN_EARLIER_RATIONALE_DID_NOT_PARSE");
+  assert.equal("citedControls" in (parsed.items[1] as Record<string, unknown>), false);
+  assert.deepEqual((parseRiskProposal(json(residual))?.items[1] as { citedControls?: unknown }).citedControls, CITED, "THE_CITED_CONTROLS_ROUND_TRIP");
+});
+
+test("a residual-reassessment envelope with any other unit, a unit twice on one risk, more than 50 risks or misplaced planned controls is refused", () => {
+  const malformed: unknown[] = [];
+  const withItems = (items: unknown[]) => ({ ...json(residual), items });
+  const [rating1, rationale1, rating2, rationale2] = json(residual).items as Record<string, unknown>[];
+  malformed.push(withItems([{ ...rating1, key: "u-risk-statement-aa", fields: ["riskStatement"], base: { riskStatement: "a" }, proposed: { riskStatement: "b" } }]));
+  malformed.push(withItems([{ ...rating1, key: "u-inherent-rating-aa", fields: ["inherentLikelihood", "highestInherentConsequence", "inherentRating"], base: { inherentLikelihood: "Likely", highestInherentConsequence: "Major", inherentRating: "High" }, proposed: { inherentLikelihood: "Possible", highestInherentConsequence: "Major", inherentRating: "High" } }]));
+  malformed.push(withItems([{ ...rating1, key: "u-residual-rating" }]));
+  malformed.push(withItems([rating1, rating1]));
+  malformed.push(withItems([rating1, { ...rating2, riskDocumentId: "risk-1" }]));
+  malformed.push(withItems([rating1, { ...rating1, key: "u-residual-rating-ab" }]));
+  malformed.push(withItems([rating2]));
+  malformed.push(withItems(Array.from({ length: 51 }, (_, index) => residualRating(`risk-${index + 1}`, `${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))}`))));
+  malformed.push(withItems([{ ...rating1, plannedControlsCounted: PLANNED }]));
+  malformed.push(withItems([rating1, { ...rationale1, plannedControlsCounted: [{ controlImplementationId: "implementation-1" }] }]));
+  malformed.push(withItems([rating1, { ...rationale1, plannedControlsCounted: [{ ...PLANNED[0], extra: true }] }]));
+  malformed.push(withItems([rating1, { ...rationale1, plannedControlsCounted: Array.from({ length: 101 }, () => PLANNED[0]) }]));
+  // 17-16: citedControls on the rationale unit only, closed entries, a closed status or null, at most 100.
+  malformed.push(withItems([{ ...rating1, citedControls: CITED }]));
+  malformed.push(withItems([rating1, { ...rationale1, citedControls: [{ controlImplementationId: "implementation-1", label: "P17-CTL-001" }] }]));
+  malformed.push(withItems([rating1, { ...rationale1, citedControls: [{ ...CITED[0], status: "Proposed" }] }]));
+  malformed.push(withItems([rating1, { ...rationale1, citedControls: [{ ...CITED[0], extra: true }] }]));
+  malformed.push(withItems([rating1, { ...rationale1, citedControls: Array.from({ length: 101 }, () => CITED[0]) }]));
+  malformed.push(withItems([rating1, { ...rationale1, sources: ["answer.privileged-access"] }]));
+  malformed.push(withItems([rating1, { ...rationale1, proposed: { residualRatingRationale: "x" }, key: "u-residual-rating-rationale-ab" }, rating2, rationale2]));
+  const rewriteWithPlanned = json(rewrite) as { items: Record<string, unknown>[] };
+  rewriteWithPlanned.items.push({ key: "u-residual-rating-rationale", kind: "change", riskDocumentId: "risk-1", fields: ["residualRatingRationale"], base: { residualRatingRationale: null }, proposed: { residualRatingRationale: "Lower." }, plannedControlsCounted: PLANNED });
+  malformed.push(rewriteWithPlanned);
+  const rewriteWithCited = json(rewrite) as { items: Record<string, unknown>[] };
+  rewriteWithCited.items.push({ key: "u-residual-rating-rationale", kind: "change", riskDocumentId: "risk-1", fields: ["residualRatingRationale"], base: { residualRatingRationale: null }, proposed: { residualRatingRationale: "Lower." }, citedControls: CITED });
+  malformed.push(rewriteWithCited);
+  const rewriteWithResidualKey = json(rewrite) as { items: Record<string, unknown>[] };
+  rewriteWithResidualKey.items[1] = { ...rewriteWithResidualKey.items[1], key: "u-residual-rating-aa" };
+  malformed.push(rewriteWithResidualKey);
+  for (const value of malformed) {
+    assert.doesNotThrow(() => parseRiskProposal(value));
+    assert.equal(parseRiskProposal(value), null, JSON.stringify(value)?.slice(0, 200));
+  }
+});
+
+test("residual item keys take decision events and fold by their own key", () => {
+  const events = parseRiskDecisionEvents([
+    { schemaVersion: 2, at: "2026-11-07T08:00:00.000Z", by: "analyst-1", item: "u-residual-rating-ab", action: "rejected" },
+    {
+      schemaVersion: 2, at: "2026-11-07T08:00:00.000Z", by: "analyst-1", item: "u-residual-rating-aa", action: "accepted",
+      before: { riskDocumentId: "risk-1", values: { residualLikelihood: "Unlikely", highestResidualConsequence: "Minor", residualRating: "Low" }, fieldFacts: { residualLikelihood: null, highestResidualConsequence: null, residualRating: null } },
+      applied: { riskDocumentId: "risk-1", values: { residualLikelihood: "Rare", highestResidualConsequence: "Minor", residualRating: "Low" } },
+    },
+  ]);
+  assert.ok(events, "RESIDUAL_DECISIONS_DID_NOT_PARSE");
+  const states = foldItemStates(["u-residual-rating-aa", "u-residual-rating-rationale-aa", "u-residual-rating-ab"], events);
+  assert.deepEqual(states && [...states], [["u-residual-rating-aa", "accepted"], ["u-residual-rating-rationale-aa", "open"], ["u-residual-rating-ab", "rejected"]]);
 });
 
 const AT = "2026-10-15T08:00:00.000Z";

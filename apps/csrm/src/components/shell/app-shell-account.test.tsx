@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AnchorHTMLAttributes } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,12 +47,12 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
       options: [{ id: 'private', href: '/app/requests/private', primary: 'Private request', secondary: 'Submitted' }],
     }] } });
     const full = new Set(['assessment-request:read', 'assessment:review', 'risk:manage'] as const);
-    const view = render(<AppShell account={{ displayName: 'Same display name' }} counts={Promise.resolve({})} granted={full} identityKey="first-viewer" timeZone={null}><p>content</p></AppShell>);
+    const view = render(<AppShell account={{ displayName: 'Same display name' }} counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={full} identityKey="first-viewer" timeZone={null}><p>content</p></AppShell>);
     await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.type(await screen.findByRole('combobox', { name: 'Search by number or title' }), 'RAR');
     expect(await screen.findByRole('option', { name: /^Private request/ })).toBeInTheDocument();
     await user.keyboard('{Escape}');
-    view.rerender(<AppShell account={{ displayName: 'Same display name' }} counts={Promise.resolve({})} granted={change === 'capabilities' ? new Set(['assessment-request:read', 'assessment:review'] as const) : full} identityKey={change === 'identity' ? 'second-viewer' : 'first-viewer'} timeZone={null}><p>content</p></AppShell>);
+    view.rerender(<AppShell account={{ displayName: 'Same display name' }} counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={change === 'capabilities' ? new Set(['assessment-request:read', 'assessment:review'] as const) : full} identityKey={change === 'identity' ? 'second-viewer' : 'first-viewer'} timeZone={null}><p>content</p></AppShell>);
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByRole('combobox', { name: 'Search by number or title' })).toHaveValue('');
     expect(screen.queryByRole('option', { name: /^Private request/ })).not.toBeInTheDocument();
@@ -60,7 +60,7 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
 
   it('shows an initials account button in the header and no sidebar footer', () => {
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -76,7 +76,7 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
   it('opens a menu with the name and a Sign out item that invokes the sign-out action', async () => {
     const user = userEvent.setup();
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -104,7 +104,7 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
 
   async function chooseSignOut(user: ReturnType<typeof userEvent.setup>) {
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -165,7 +165,7 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
   it('opens from the keyboard', async () => {
     const user = userEvent.setup();
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -179,7 +179,7 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
   it('shows the name and the email as two separate lines', async () => {
     const user = userEvent.setup();
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'Jane Doe', email: 'jane.doe@idambox.com' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'Jane Doe', email: 'jane.doe@idambox.com' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -194,7 +194,7 @@ describe('AppShell in OIDC mode (an account, no development role)', () => {
   it('does not repeat an email-only identity', async () => {
     const user = userEvent.setup();
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'jane.doe@idambox.com', email: 'jane.doe@idambox.com' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'jane.doe@idambox.com', email: 'jane.doe@idambox.com' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -213,13 +213,13 @@ describe('AppShell in development mode (a role, no account), unchanged', () => {
       kind: 'my-requests', label: 'My requests', total: 1, status: 'ok',
       options: [{ id: 'jane-private', href: '/app/requests/jane-private', primary: 'Jane private request', secondary: 'Submitted' }],
     }] } });
-    const view = render(<AppShell counts={Promise.resolve({})} granted={granted} role="Requestor" timeZone={null}><p>content</p></AppShell>);
+    const view = render(<AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={granted} role="Requestor" timeZone={null}><p>content</p></AppShell>);
     await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.type(await screen.findByRole('combobox', { name: 'Search by number or title' }), 'RAR');
     expect(await screen.findByRole('option', { name: /^Jane private request/ })).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
-    view.rerender(<AppShell counts={Promise.resolve({})} granted={granted} role="Secondary Requestor" timeZone={null}><p>content</p></AppShell>);
+    view.rerender(<AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={granted} role="Secondary Requestor" timeZone={null}><p>content</p></AppShell>);
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByRole('combobox', { name: 'Search by number or title' })).toHaveValue('');
     expect(screen.queryByText('Jane private request')).not.toBeInTheDocument();
@@ -228,7 +228,7 @@ describe('AppShell in development mode (a role, no account), unchanged', () => {
 
   it('shows the role switcher and no account menu or Sign out control', () => {
     render(
-      <AppShell counts={Promise.resolve({})} granted={granted} role="Requestor" timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={granted} role="Requestor" timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -242,7 +242,7 @@ describe('AppShell in development mode (a role, no account), unchanged', () => {
 describe('AppShell with neither a role nor an account, byte-identical to before', () => {
   it('renders no shell-footer and no account menu', () => {
     render(
-      <AppShell counts={Promise.resolve({})} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -257,7 +257,7 @@ describe('AppShell with neither a role nor an account, byte-identical to before'
 describe('AppShell header search control (D-15, D-47, UI-SPEC §3)', () => {
   it('sits in the header before the role tag, after Menu and the title, for a viewer who may read requests', () => {
     render(
-      <AppShell counts={Promise.resolve({})} granted={granted} role="Requestor" timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={granted} role="Requestor" timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -273,7 +273,7 @@ describe('AppShell header search control (D-15, D-47, UI-SPEC §3)', () => {
 
   it('sits before the account menu in OIDC mode', () => {
     render(
-      <AppShell counts={Promise.resolve({})} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} account={{ displayName: 'Jane Doe' }} granted={granted} timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
@@ -286,11 +286,108 @@ describe('AppShell header search control (D-15, D-47, UI-SPEC §3)', () => {
 
   it('is absent for a viewer who may not read requests', () => {
     render(
-      <AppShell counts={Promise.resolve({})} granted={new Set()} role="Requestor" timeZone={null}>
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={new Set()} role="Requestor" timeZone={null}>
         <p>content</p>
       </AppShell>,
     );
 
     expect(within(screen.getByRole('banner')).queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
+  });
+
+  /*
+   * The search and notification controls both remount for another person, each keyed by the viewer; switching the role
+   * in place leaves exactly one of each in the header (19.1-10's full gate found two Search controls after the switch).
+   */
+  it('keeps exactly one search and one notification control when the viewer changes in place', async () => {
+    const both = new Set(['assessment-request:read', 'notification:read'] as const);
+    const view = render(
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={both} role="Requestor" timeZone={null}>
+        <p>content</p>
+      </AppShell>,
+    );
+    view.rerender(
+      <AppShell counts={Promise.resolve({})} notificationSummary={Promise.resolve(null)} granted={both} role="Secondary Requestor" timeZone={null}>
+        <p>content</p>
+      </AppShell>,
+    );
+    await act(async () => {});
+
+    const banner = screen.getByRole('banner');
+    expect(within(banner).getByText('Secondary Requestor', { exact: true })).toBeInTheDocument();
+    expect(within(banner).getAllByRole('button', { name: 'Search' })).toHaveLength(1);
+    expect(within(banner).getAllByRole('button', { name: /^Notifications/ })).toHaveLength(1);
+  });
+});
+
+/*
+ * Phase 19.1 (D-24, D-25, D-37; UI-SPEC §1.1): the header's notification control renders only with notification:read,
+ * after the search control and before the role tag or the account menu, so the DOM order is Menu, the header title,
+ * Search, Notifications, then the role tag or account menu. Without the capability the header is Phase 11's. Only the
+ * count waits for the summary: the page content and the control itself render at once.
+ */
+describe('AppShell header notification control (D-24, D-25, UI-SPEC §1.1)', () => {
+  const withNotifications = new Set(['assessment-request:read', 'notification:read'] as const);
+  const following = (first: Node, second: Node) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('sits after Search and before the role tag, in the order Menu, title, Search, Notifications, role', async () => {
+    // The resolved summary is read inside the control's Suspense boundary, so it is flushed within act.
+    await act(async () => {
+      render(
+        <AppShell counts={Promise.resolve({})} granted={withNotifications} notificationSummary={Promise.resolve({ unread: 3, asOf: '2026-10-25T09:00:00.000Z' })} role="Requestor" timeZone={null}>
+          <p>content</p>
+        </AppShell>,
+      );
+    });
+
+    const banner = screen.getByRole('banner');
+    const menu = within(banner).getByRole('button', { name: 'Menu' });
+    const title = within(banner).getByText('Cyber Risk Manager');
+    const search = within(banner).getByRole('button', { name: 'Search' });
+    const notifications = await within(banner).findByRole('button', { name: 'Notifications, 3 unread' });
+    const role = within(banner).getByText('Requestor', { exact: true });
+    expect(following(menu, title)).toBe(true);
+    expect(following(title, search)).toBe(true);
+    expect(following(search, notifications)).toBe(true);
+    expect(following(notifications, role)).toBe(true);
+  });
+
+  it('sits before the account menu in OIDC mode', () => {
+    render(
+      <AppShell account={{ displayName: 'Jane Doe' }} counts={Promise.resolve({})} granted={withNotifications} notificationSummary={Promise.resolve(null)} timeZone={null}>
+        <p>content</p>
+      </AppShell>,
+    );
+
+    const banner = screen.getByRole('banner');
+    const search = within(banner).getByRole('button', { name: 'Search' });
+    const notifications = within(banner).getByRole('button', { name: /^Notifications/ });
+    const account = within(banner).getByRole('button', { name: 'JD, account menu for Jane Doe' });
+    expect(following(search, notifications)).toBe(true);
+    expect(following(notifications, account)).toBe(true);
+  });
+
+  it('is absent without notification:read, leaving the header as it was', () => {
+    render(
+      <AppShell counts={Promise.resolve({})} granted={granted} notificationSummary={Promise.resolve({ unread: 3, asOf: '2026-10-25T09:00:00.000Z' })} role="Requestor" timeZone={null}>
+        <p>content</p>
+      </AppShell>,
+    );
+
+    const banner = screen.getByRole('banner');
+    expect(within(banner).queryByRole('button', { name: /^Notifications/ })).not.toBeInTheDocument();
+    expect(banner.querySelector('.header-notifications')).toBeNull();
+    expect(within(banner).getByRole('button', { name: 'Search' })).toBeInTheDocument();
+  });
+
+  it('renders the page content and the control at once while the summary never settles: only the count waits', () => {
+    render(
+      <AppShell counts={Promise.resolve({})} granted={withNotifications} notificationSummary={new Promise(() => {})} role="Requestor" timeZone={null}>
+        <p>Page content</p>
+      </AppShell>,
+    );
+
+    expect(screen.getByText('Page content')).toBeInTheDocument();
+    const notifications = within(screen.getByRole('banner')).getByRole('button', { name: 'Notifications' });
+    expect(notifications.querySelector('.notification-count')).toBeNull();
   });
 });

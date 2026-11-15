@@ -309,6 +309,10 @@ const assessmentSummarySchema = z.object({
   requestTitle: z.string().min(1).max(255).nullable(),
   riskCount: z.number().int().nonnegative(),
   highestResidualRating: ratingSchema.nullable(),
+  // Phase 17 (D-06): /v1/risk_assessments serves each item's derived stage (AssessmentStage); Phase 17.1 adds awaiting-acceptance.
+  stage: z.enum(['not-shared', 'released-for-response', 'with-security-analyst', 'released', 'awaiting-acceptance']),
+  // Phase 17.1 (UI-D14): an open acceptance round with every risk decided.
+  readyToReleaseAndClose: z.boolean(),
 }).strict();
 
 const pickerSchemas = {

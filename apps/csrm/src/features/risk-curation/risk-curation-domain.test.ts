@@ -33,6 +33,7 @@ import {
   type RiskAiProposalItem,
   type RiskHistoryEvent,
 } from './risk-curation-domain';
+import { riskHistoryEventSchema } from './risk-curation-schema';
 import { historyPageFixture, proposalsFixture } from './test-fixtures';
 
 const withdrawal = { at: '2026-10-14T03:00:00.000Z', by: null, reason: 'Duplicate' };
@@ -338,6 +339,32 @@ describe('historyEntryPresentation (X-29; UI-SPEC §8.3)', () => {
     const malformed = historyEntryPresentation(historyPageFixture.data[2] as RiskHistoryEvent);
     expect(malformed).toMatchObject({ label: 'Mitigation control added', icon: 'Plus', lines: ['The details of this change couldn’t be read.'], comparison: null, malformed: true });
     expect(malformed.actorName).toBe('a Security Analyst');
+  });
+});
+
+/*
+ * Phase 17 (D-19; 17-05): the risk history's two new sources, the owner nomination batch and an accepted response item,
+ * parse and read as the analyst's change, in the copy that already exists.
+ */
+describe('the nomination and response history sources (Phase 17 D-19)', () => {
+  const ownerChange = [{ field: 'riskOwner', from: null, to: { documentId: 'user-jane', label: 'Jane Doe' } }];
+
+  it('parses a nomination and a response event', () => {
+    const nomination = event({ sourceKind: 'nomination', changes: { schemaVersion: 1, fields: ownerChange } });
+    const response = event({ kind: 'control-implementation-added', sourceKind: 'response', proposalItem: 'response-item-1',
+      changes: { schemaVersion: 1, fields: [{ field: 'controlStatus', from: null, to: 'Planned' }], control: { documentId: 'c1', controlNumber: 'ISM-1234', name: 'Sign payment files' } } });
+    expect(riskHistoryEventSchema.parse(nomination)).toEqual(nomination);
+    expect(riskHistoryEventSchema.parse(response)).toEqual(response);
+    expect(riskHistoryEventSchema.safeParse({ ...nomination, sourceKind: 'import' }).success).toBe(false);
+  });
+
+  it('reads a nominated owner as Risk changed and an accepted response control as Mitigation control added', () => {
+    expect(historyEntryPresentation(event({ sourceKind: 'nomination', changes: { schemaVersion: 1, fields: ownerChange } })))
+      .toMatchObject({ label: 'Risk changed', icon: 'FilePenLine', lines: [], comparison: ownerChange, comparisonKind: 'compare' });
+    const control = { documentId: 'c1', controlNumber: 'ISM-1234', name: 'ISM-1234 — Sign payment files' };
+    const fields = [{ field: 'controlStatus', from: null, to: 'Planned' }];
+    expect(historyEntryPresentation(event({ kind: 'control-implementation-added', sourceKind: 'response', proposalItem: 'response-item-1', changes: { schemaVersion: 1, fields, control } })))
+      .toMatchObject({ label: 'Mitigation control added', icon: 'Plus', lines: ['Control: ISM-1234 · Sign payment files'], comparison: fields, comparisonKind: 'compare' });
   });
 });
 

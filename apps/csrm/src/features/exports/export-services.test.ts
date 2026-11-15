@@ -144,6 +144,14 @@ const listExports: ListExportCase[] = [
   },
   {
     name: 'exportMyRiskAssessments',
+    // Plan 17-18 (Phase 19 D-05): the file holds the list's rows, so it sends the list's Part, Stage and Response filters.
+    run: () => assessmentService.exportMyRiskAssessments({ query: { q: '', sort: 'generatedDate:desc', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' }, format: 'xlsx' }),
+    path: '/v1/my_risk_assessments/export',
+    query: { sort: 'generatedDate:desc', 'filters[part]': 'risk-owner', 'filters[stage]': 'released-for-response', 'filters[awaiting]': 'me', format: 'xlsx' },
+  },
+  {
+    name: 'exportMyRiskAssessments (no stage chosen)',
+    // The page lists every stage, so a file with no stage chosen sends no stage filter (17-08's interim filter is gone).
     run: () => assessmentService.exportMyRiskAssessments({ query: { q: '', sort: 'generatedDate:desc' }, format: 'xlsx' }),
     path: '/v1/my_risk_assessments/export',
     query: { sort: 'generatedDate:desc', format: 'xlsx' },

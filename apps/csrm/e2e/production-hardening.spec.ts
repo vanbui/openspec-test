@@ -69,7 +69,6 @@ function unattestedEnvironment(nodeEnvironment: RuntimeNodeEnvironment): NodeJS.
     CSRM_ENVIRONMENT: 'development',
     CSRM_DEV_IDENTITY: 'true',
     CSRM_API_BASE_URL: `${requireRunValue('CSRM_E2E_STRAPI_ORIGIN')}/api`,
-    CSRM_API_TOKEN: requireRunValue('CSRM_E2E_DEVELOPMENT_API_TOKEN'),
   };
 }
 
@@ -513,7 +512,7 @@ const requestorSteps: readonly SweepStep[] = [
   ...personalSteps,
   firstOwnRequest,
   { firstRecordOf: '/app/questionnaires', link: /^\/app\/questionnaires\/[^/?#]+$/, title: 'Questionnaire | IdamBox CSRM' },
-  { firstRecordOf: '/app/assessments', link: /^\/app\/assessments\/[^/?#]+$/, title: 'Released Risk Assessment | IdamBox CSRM', heading: 'Released risk assessment' },
+  { firstRecordOf: '/app/assessments', link: /^\/app\/assessments\/[^/?#]+$/, title: 'Risk Assessment | IdamBox CSRM', heading: 'Risk assessment' },
   // Her read of a questionnaire id that is not hers, existing or not, is refused 403: the route keeps its title (WR-05).
   { route: `/app/questionnaires/${missingRecordId}`, title: 'Questionnaire | IdamBox CSRM', heading: 'Questionnaire unavailable' },
   ...refusalSteps,
@@ -589,7 +588,6 @@ test('a client-side navigation on the production build loads no development runt
  */
 const serverEnvironmentNames = [
   'CSRM_API_BASE_URL',
-  'CSRM_API_TOKEN',
   'CSRM_DEV_IDENTITY',
   'CSRM_E2E_UI_STATE_HARNESS',
   'CSRM_E2E_RUNTIME_NONCE',
@@ -598,7 +596,7 @@ const serverEnvironmentNames = [
   'CSRM_NEXT_DIST_DIR',
   'CSRM_ENVIRONMENT',
 ] as const;
-const fixtureEmails = ['jane.doe@idambox.com', 'maya.requestor@idambox.com', 'bob.doe@idambox.com'] as const;
+const fixtureEmails = ['jane.doe@idambox.com', 'maya.requestor@idambox.com', 'bob.doe@idambox.com', 'riley.chen@idambox.com'] as const;
 
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -616,7 +614,7 @@ test('the production client chunks carry no server-only name or value', () => {
   const needles: ReadonlyArray<{ name: string; value: string }> = [
     ...serverEnvironmentNames.map((name) => ({ name, value: name })),
     { name: 'the identity header x-csrm-dev-identity', value: 'x-csrm-dev-identity' },
-    { name: "the run's API token", value: requireRunValue('CSRM_E2E_DEVELOPMENT_API_TOKEN') },
+    { name: 'the static credential leakage sentinel', value: requireRunValue('CSRM_E2E_DEVELOPMENT_API_TOKEN') },
     { name: "the run's attestation nonce", value: requireRunValue('CSRM_E2E_ATTESTATION_NONCE_VALUE') },
     { name: "the run's Strapi API base URL", value: `${requireRunValue('CSRM_E2E_STRAPI_ORIGIN')}/api` },
     ...fixtureEmails.map((email) => ({ name: `the fixture email ${email}`, value: email })),

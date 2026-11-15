@@ -9,8 +9,8 @@ const idSchema = z.string().min(1);
 const timestampSchema = z.iso.datetime({ offset: true });
 const countSchema = z.number().int().nonnegative();
 // Phase 15 D-19: questionnaire proposals and the plain-language rewrite of one question join Phase 12's two.
-// Phase 16 D-25: "Suggest more risks" and "Rewrite this risk".
-const operationSchema = z.enum(['questionnaire-generation', 'assessment-draft', 'questionnaire-proposals', 'question-rewrite', 'risk-suggestions', 'risk-rewrite']);
+// Phase 16 D-25: "Suggest more risks" and "Rewrite this risk". Phase 17 D-47: "Reassess residual risk".
+const operationSchema = z.enum(['questionnaire-generation', 'assessment-draft', 'questionnaire-proposals', 'question-rewrite', 'risk-suggestions', 'risk-rewrite', 'residual-reassessment']);
 
 /*
  * Phase 13 D-28 (G-3): the request notes a run used, each by documentId, part, sequence, posting time and length, never

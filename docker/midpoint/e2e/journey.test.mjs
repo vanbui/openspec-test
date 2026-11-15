@@ -70,7 +70,7 @@ test('dedicated browser config and reporter suppress automatic artifacts and raw
 
 test('owned browser starts exact OIDC origin with isolated build and stops both processes', async () => {
   const calls = []; const stopped = [];
-  const browser = createJourneyBrowser({ env: { IAM_JOURNEY_RUN_DIR: `/private/${runId}`, AUTH_KEYCLOAK_ID: 'synthetic-client', AUTH_KEYCLOAK_SECRET: 'synthetic-private', AUTH_KEYCLOAK_ISSUER: 'http://localhost:8080/realms/idambox', CSRM_API_TOKEN: 'synthetic-api' },
+  const browser = createJourneyBrowser({ env: { IAM_JOURNEY_RUN_DIR: `/private/${runId}`, AUTH_KEYCLOAK_ID: 'synthetic-client', AUTH_KEYCLOAK_SECRET: 'synthetic-private', AUTH_KEYCLOAK_ISSUER: 'http://localhost:8080/realms/idambox' },
     start: (program, args, options) => { calls.push({ program, args, options }); return { alive: () => true, close: async () => stopped.push(program) }; },
     transport: async () => ({ ok: true }) });
   try {
@@ -78,7 +78,6 @@ test('owned browser starts exact OIDC origin with isolated build and stops both 
     assert.equal(calls.length, 2);
     assert.equal(calls[0].options.env.CSRM_DEV_IDENTITY, 'false'); assert.equal(calls[0].options.env.CSRM_AUTH_OIDC_ENABLED, 'true');
     assert.equal(calls[0].options.env.CSRM_API_BASE_URL, 'http://127.0.0.1:1337/api');
-    assert.equal(calls[0].options.env.CSRM_API_TOKEN, 'synthetic-api');
     assert.equal(calls[1].options.env.IAM_JOURNEY_LIVE, 'true');
     assert.equal(calls[1].options.env.AUTH_KEYCLOAK_SECRET, undefined);
     assert.ok(createSnapshots(runId).people.slice(0, 2).every(person => /^journey\.[a-f0-9]{12}\.[01]$/.test(person.username)));
@@ -418,7 +417,7 @@ async function runtimeFixture(options = {}) {
     KEYCLOAK_REALM: 'idambox', KC_BOOTSTRAP_ADMIN_PASSWORD: 'ambient-ignored', MIDPOINT_SCIM_TOKEN: 'ambient-ignored' };
   await writeFile(env.ENV_PATH, 'APP_KEYS=synthetic-only\n', { mode: 0o600 });
   await writeFile(env.IAM_JOURNEY_COMPOSE_ENV_FILE, composeInput, { mode: 0o600 });
-  await writeFile(path.join(runDir, '.journey-owner'), `${runId}\nidp\n`, { mode: 0o600 });
+  await writeFile(path.join(runDir, '.journey-owner'), `${runId}\niam\n`, { mode: 0o600 });
   const calls = []; const accesses = [];
   const io = new Proxy(runtimeFs, { get(target, key) {
     if (typeof target[key] !== 'function') return target[key];
@@ -535,7 +534,7 @@ test('administration and listener environments force seeds off, exact private SQ
     assert.equal(isolated.CSRM_DEV_IDENTITY, 'false'); assert.equal(isolated.IDAMBOX_KEYCLOAK_PROVISIONING, String(enabled));
     assert.equal(isolated.IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION, String(enabled)); assert.equal(isolated.DATABASE_URL, undefined);
     assert.equal(isolated.pnpm_config_verify_deps_before_run, 'false');
-    assert.equal(isolated.KEYCLOAK_TOKEN_CLIENT_ID, 'csrm-web'); assert.equal(isolated.csrmAppIsEnabled, String(enabled));
+    assert.equal(isolated.KEYCLOAK_TOKEN_CLIENT_ID, 'csrm-web'); assert.equal(isolated.IDAMBOX_APP_CSRM_ENABLED, String(enabled));
   }
 });
 
@@ -556,7 +555,7 @@ test('disposable startup completes administration and token child destruction be
     assert.ok(events.indexOf(`closed-${process.execPath}`) < events.indexOf('token-cli'));
     assert.ok((await runtimeFs.readFile(fixture.env.IAM_JOURNEY_COMPOSE_ENV_FILE, 'utf8')).includes(tokenLine.trim()));
     for (const call of fixture.calls.filter(call => call.program === 'docker' && call.args?.[0] === 'compose')) {
-      assert.deepEqual(call.args.slice(0, 10), ['compose', '--project-name', 'idp', '--env-file', fixture.env.IAM_JOURNEY_COMPOSE_ENV_FILE,
+      assert.deepEqual(call.args.slice(0, 10), ['compose', '--project-name', 'iam', '--env-file', fixture.env.IAM_JOURNEY_COMPOSE_ENV_FILE,
         '--project-directory', 'docker', '-f', 'docker/docker-compose.yaml', call.args[9]]);
       for (const key of ['KC_BOOTSTRAP_ADMIN_PASSWORD', 'MIDPOINT_SCIM_TOKEN', 'COMPOSE_PROJECT_NAME']) assert.equal(call.settings.env[key], undefined);
     }
@@ -775,7 +774,7 @@ test('loopback handshake requires bearer authentication, current named stage and
   } finally { await control.close(); }
 });
 
-for (const [key, name] of [['namedVolume', 'clamav-db'], ['namedContainer', 'scim_stub'], ['namedNetwork', 'idp_default']]) {
+for (const [key, name] of [['namedVolume', 'clamav-db'], ['namedVolume', 'iam_keycloak_data'], ['namedContainer', 'scim_stub'], ['namedNetwork', 'iam_default']]) {
   test(`runtime refuses foreign fixed ${name} before reset`, async () => {
     const fixture = await runtimeFixture({ [key]: name });
     try {

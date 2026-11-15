@@ -1,0 +1,16 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_knowledge_points",
+  "info": { "singularName": "lms-knowledge-point", "pluralName": "lms-knowledge-points", "displayName": "LMS Knowledge Point", "description": "Curriculum knowledge point with a canonical code" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "description": { "type": "text" },
+    "code": { "type": "string", "required": true, "maxLength": 40, "column": { "notNullable": true } },
+    "subjectLevel": { "type": "relation", "relation": "manyToOne", "target": "api::lms-subject-level.lms-subject-level", "required": true },
+    "strand": { "type": "relation", "relation": "manyToOne", "target": "api::lms-strand.lms-strand", "required": true },
+    "questions": { "type": "relation", "relation": "manyToMany", "target": "api::lms-online-test-question.lms-online-test-question", "mappedBy": "knowledgePoints" },
+    "answers": { "type": "relation", "relation": "manyToMany", "target": "api::lms-online-test-answer.lms-online-test-answer", "mappedBy": "knowledgePoints" }
+  }
+}

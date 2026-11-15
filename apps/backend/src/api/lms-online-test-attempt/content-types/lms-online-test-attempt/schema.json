@@ -1,0 +1,20 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_online_test_attempts",
+  "info": { "singularName": "lms-online-test-attempt", "pluralName": "lms-online-test-attempts", "displayName": "LMS Online Test Attempt", "description": "One Student's attempt at one online test" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "attemptStatus": { "type": "enumeration", "enum": ["IN_PROGRESS", "SUBMITTED"], "default": "IN_PROGRESS", "required": true },
+    "studentTestKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "attemptSource": { "type": "enumeration", "enum": ["ONLINE", "OMR"], "default": "ONLINE", "required": true, "column": { "notNullable": true } },
+    "score": { "type": "decimal" },
+    "startedAt": { "type": "datetime" },
+    "elapsedSeconds": { "type": "integer", "default": 0, "min": 0 },
+    "lastResumedAt": { "type": "datetime" },
+    "submittedAt": { "type": "datetime" },
+    "student": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true },
+    "onlineTest": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test.lms-online-test", "inversedBy": "attempts", "required": true },
+    "answers": { "type": "relation", "relation": "oneToMany", "target": "api::lms-online-test-answer.lms-online-test-answer", "mappedBy": "attempt" }
+  }
+}

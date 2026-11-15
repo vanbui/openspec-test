@@ -202,10 +202,18 @@ function isShown(element: HTMLElement): boolean {
   return element.isConnected && element.getClientRects().length > 0;
 }
 
+/*
+ * The layout the browser shows decides, not the one the list last measured: a page read can give the table its chance
+ * again a frame before the list measures it, and focus sent to the hidden layout's control is dropped to the page. With
+ * no layout engine (a unit test) nothing shows, and the measured layout decides.
+ */
 function fileFocusTarget(root: HTMLElement | null, id: string, wide: boolean): HTMLElement | null {
-  const actions = root?.querySelector<HTMLElement>(`[data-file-actions="${CSS.escape(id)}"][data-layout="${wide ? 'table' : 'card'}"]`);
-  if (!actions) return null;
-  return actions.querySelector<HTMLElement>('button') ?? actions.closest('tr')?.querySelector<HTMLElement>('button, [role="switch"]') ?? null;
+  const targets = ['table', 'card'].map((layout) => {
+    const actions = root?.querySelector<HTMLElement>(`[data-file-actions="${CSS.escape(id)}"][data-layout="${layout}"]`);
+    if (!actions) return null;
+    return actions.querySelector<HTMLElement>('button') ?? actions.closest('tr')?.querySelector<HTMLElement>('button, [role="switch"]') ?? null;
+  });
+  return targets.find((target) => target !== null && isShown(target)) ?? targets[wide ? 0 : 1] ?? null;
 }
 
 /** §5 Motion: the pending opacity applies at once; leaving it eases back at --duration-base, as a rollback does. */

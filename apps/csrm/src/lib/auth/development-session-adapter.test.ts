@@ -206,7 +206,7 @@ describe('the development session cookie under next dev', () => {
  */
 describe('the Second Security Analyst development role (D-31)', () => {
   it('is the fourth development role, after Security Analyst', () => {
-    expect(developmentRoles).toEqual(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst']);
+    expect(developmentRoles.slice(0, 4)).toEqual(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst']);
     expect(parseDevelopmentRole('Second Security Analyst')).toBe('Second Security Analyst');
   });
 
@@ -235,5 +235,43 @@ describe('the Second Security Analyst development role (D-31)', () => {
 
     await getSessionAdapter().setDevelopmentRole('Second Security Analyst');
     expect(mocks.cookieStore.set).toHaveBeenCalledWith(cookieName, 'Second Security Analyst', expect.objectContaining({ httpOnly: true }));
+  });
+});
+
+/*
+ * Phase 17 (D-67, D-68): a first-line risk owner who is not the Requestor, Riley Chen, for development and E2E only.
+ * The development sign-in offers the persona as `Payroll Manager`, a label that does not read as an IdamBox Role, and
+ * the persona holds exactly the Requestor's capabilities: no explicit role, the Requestor birthright only.
+ */
+describe('the Payroll Manager development role (D-67)', () => {
+  it('is the fifth and last development role', () => {
+    expect(developmentRoles).toEqual(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager']);
+    expect(parseDevelopmentRole('Payroll Manager')).toBe('Payroll Manager');
+  });
+
+  it('names Riley Chen as the development identity', () => {
+    expect(developmentFixtureIdentityForRole('Payroll Manager')).toBe('riley.chen@idambox.com');
+  });
+
+  it('is granted exactly the Requestor capabilities', async () => {
+    const riskOwner = await new DevelopmentCapabilityAdapter('Payroll Manager').granted();
+    const requestor = await new DevelopmentCapabilityAdapter('Requestor').granted();
+
+    expect(riskOwner).toEqual(requestor);
+    expect(riskOwner.has('notification:read')).toBe(true);
+    expect(riskOwner.has('assessment:review')).toBe(false);
+  });
+
+  it('reads and mints the session cookie for the persona under next dev', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    mocks.cookieStore.get.mockReturnValue({ name: cookieName, value: 'Payroll Manager' });
+
+    await expect(getSessionAdapter().current()).resolves.toEqual({
+      displayName: 'Development user',
+      developmentRole: 'Payroll Manager',
+    });
+
+    await getSessionAdapter().setDevelopmentRole('Payroll Manager');
+    expect(mocks.cookieStore.set).toHaveBeenCalledWith(cookieName, 'Payroll Manager', expect.objectContaining({ httpOnly: true }));
   });
 });

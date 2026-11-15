@@ -3,6 +3,8 @@ import { resolveSourcePrincipal, validateSourcePrincipal, type SourcePrincipal }
 import { ERROR_URN, SCIM_MEDIA_TYPE, scimFailure, type ScimFailure, type ScimOutcome } from "./errors";
 import { recordSourceActivity } from "./source-activity";
 import { parseSourceToken, verifySourceTokenDigest } from "./token-service";
+import { APPLICATION_SLUGS } from "../../platform/application-slugs";
+import { serviceRoleOwnedByIam, serviceRolePopulate } from "../../platform/register-role-invariants";
 
 export type SourceRequest = { request: { header?: Record<string, unknown> } };
 // Koa and its policy wrapper share the request object. No caller-controlled state carries authority.
@@ -50,7 +52,7 @@ export async function authenticateSourceRequest(strapi: Core.Strapi, context: So
   }
 }
 
-type OperationUser = { roles?: Array<{ name?: string; functions?: Array<{
+type OperationUser = { roles?: Array<{ name?: string; application?: { slug?: string } | null; birthright?: unknown; functions?: Array<{
   name?: string; application?: { slug?: string; applicationStatus?: string };
   functionApis?: Array<{ url?: string }>;
 }> }> };
@@ -69,10 +71,10 @@ export async function requireSourceOperation(strapi: Core.Strapi, context: Sourc
       || !await validateSourcePrincipal(strapi, issued.principal)) return sourceAuthenticationFailure();
     if (typeof operation !== "string" || !/^(GET|POST|PUT|PATCH|DELETE):\/scim\/v2\//.test(operation)) return scimFailure("forbidden");
     const user = await strapi.documents(USER).findOne({ documentId: issued.principal.serviceUserDocumentId,
-      populate: { roles: { populate: { functions: { populate: { application: true, functionApis: true } } } } },
+      populate: { roles: { populate: serviceRolePopulate(strapi, { application: true, functionApis: true }) } },
     }) as OperationUser | null;
-    const granted = user?.roles?.some(role => role.name === "Identity Provisioning"
-      && role.functions?.some(fn => fn.name === "Identity Provisioning" && fn.application?.slug === "idambox-iam"
+    const granted = user?.roles?.some(role => role.name === "Identity Provisioning" && serviceRoleOwnedByIam(strapi, role)
+      && role.functions?.some(fn => fn.name === "Identity Provisioning" && fn.application?.slug === APPLICATION_SLUGS.IAM
         && fn.application.applicationStatus === "active" && fn.functionApis?.some(api => api.url === operation)));
     return granted ? { ok: true, value: issued.principal } : scimFailure("forbidden");
   } catch {

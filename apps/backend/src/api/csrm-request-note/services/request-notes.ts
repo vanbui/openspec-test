@@ -1,6 +1,12 @@
+import type { Knex } from "knex";
+
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
+import { requestAssessmentOwnership } from "../../csrm-assessment-request/services/request-assignment";
+import { namedParticipantDocumentIds, type AssignmentAssessmentFacts } from "../../csrm-assessment-request/services/request-assignment-policy";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
 import { PERSON_FIELDS, projectPerson, type Person } from "../../csrm-assessment-request/services/request-people";
+import { readNoteNotificationsThrough } from "../../csrm-notification/services/notification-repository";
+import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { NOTE_AI_INPUT_LOG_SCHEMA_VERSION, NoteAiInputLogError, appendNoteAiInputEvent } from "./note-ai-input-log";
 import {
   NOTES_PAGE_DEFAULT,
@@ -26,6 +32,13 @@ import {
  *
  * Neither notes content type is in the generated Strapi types until they are regenerated, so the Document Service is
  * reached through the csrm-ai-run cast pattern (`strapi.documents as unknown as (uid: string) => …`).
+ *
+ * Phase 19.1 (D-05, D-08, D-11, D-22; docs/contract-gaps/phase-13-request-notes.md "Phase 19.1 amendment"): posting a
+ * note tells the other part `note-added` through the one notification writer, in the posting transaction: the
+ * Requestor for an analyst's note, the assigned analyst for a Requestor-part note and nobody while unassigned, never
+ * the author. Marking the thread read through note N reads the reader's `note-added` notifications for the request
+ * through N, in the mark-read transaction. Reading a notification never moves the note read state. The answers,
+ * refusals and read-state rule are unchanged.
  */
 
 const REQUEST_UID = "api::csrm-assessment-request.csrm-assessment-request";
@@ -251,6 +264,11 @@ export async function listRequestNotes(input: {
     limit: limit + 1,
   });
   const accepting = acceptsNotes(request.requestStatus);
+  // WR-101, WR-102: offered exactly where the mark is taken, on the mark's own grant and eligibility; never to a named
+  // risk owner of the request's assessment (Phase 17 G-11, D-18) or named executive approver of it (Phase 17.1 D-56),
+  // whom both mark paths refuse.
+  const canMarkAiInputs = viewer.humanAnalyst && caller.canMarkAiInputs === true && viewer.part === "security-analyst" && accepting
+    && !namedParticipantDocumentIds(await requestAssessmentOwnership(strapi, request.documentId)).has(caller.documentId);
   return {
     notes: page.slice(0, limit).reverse().map((note) => projectNote(note, viewer)),
     meta: {
@@ -261,8 +279,7 @@ export async function listRequestNotes(input: {
       accepting,
       closedReason: notesClosedReason(request),
       viewerPart: viewer.part,
-      // WR-101, WR-102: offered exactly where the mark is taken, on the mark's own grant and eligibility.
-      canMarkAiInputs: viewer.humanAnalyst && caller.canMarkAiInputs === true && viewer.part === "security-analyst" && accepting,
+      canMarkAiInputs,
     },
   };
 }
@@ -302,12 +319,29 @@ async function lockedRequest(strapi: NotesStrapi, requestDocumentId: string, cal
  *   the AI-input mark from anyone without the mark's own
  *     grant or who is not an eligible person (WR-101, -102)  403
  *   the request takes no new note (acceptsNotes)            409 NOTES_CLOSED
+ *   the AI-input mark set by a named risk owner of the
+ *     request's assessment (Phase 17 G-11, D-18)            409 ACTOR_IS_RISK_OWNER
+ *   ... or by a named executive approver of it (17.1 D-56)  409 ACTOR_IS_EXECUTIVE_APPROVER
  *   the request already holds 500 notes                     409 NOTES_LIMIT_REACHED
  *
  * The count and the highest sequence are read after the lock, so the cap is exact and concurrent posts get 1, 2, 3 …
  * with no gap or duplicate. `postedAt` is the server's clock and `authorPart` is fixed by authorPartFor. A note
  * posted with the mark records it as its first AI-input event, in the same create.
  */
+/*
+ * G-11 (Phase 17 D-18; Phase 17.1 D-56): choosing what the AI reads about a risk one owns or approves is the conflict. A
+ * named risk owner is refused as Phase 17 refuses them (ACTOR_IS_RISK_OWNER), and a named executive approver who owns no
+ * risk of it with ACTOR_IS_EXECUTIVE_APPROVER.
+ */
+function assertMarkNotByParticipant(facts: AssignmentAssessmentFacts, callerDocumentId: string): void {
+  if (facts.namedOwnerDocumentIds.has(callerDocumentId)) {
+    throw new RequestNotesError("CSRM request note AI-input mark is denied to an owner of one of its risks.", 409, "ACTOR_IS_RISK_OWNER");
+  }
+  if (facts.namedExecutiveApproverDocumentIds.has(callerDocumentId)) {
+    throw new RequestNotesError("CSRM request note AI-input mark is denied to an executive approver of one of its risks.", 409, "ACTOR_IS_EXECUTIVE_APPROVER");
+  }
+}
+
 export async function addRequestNote(input: {
   strapi: NotesStrapi;
   requestDocumentId: string;
@@ -329,6 +363,8 @@ export async function addRequestNote(input: {
       throw new RequestNotesError("CSRM request note AI-input mark is denied.", 403);
     }
     if (!acceptsNotes(request.requestStatus)) throw new RequestNotesError("CSRM request notes are closed.", 409, "NOTES_CLOSED");
+    // G-11 (D-18; Phase 17.1 D-56): the owner's and the approver's unmarked notes still post.
+    if (create.changesAiInputs === true) assertMarkNotByParticipant(await requestAssessmentOwnership(strapi, requestDocumentId), caller.documentId);
     const notes = documents(strapi, NOTE_UID);
     if (await notes.count({ filters: onRequest(requestDocumentId) }) >= NOTES_PER_REQUEST_MAX) {
       throw new RequestNotesError("CSRM request notes have reached their limit.", 409, "NOTES_LIMIT_REACHED");
@@ -350,6 +386,14 @@ export async function addRequestNote(input: {
         author: caller.documentId,
       },
       ...NOTE_READ,
+    });
+    // D-11: the other part is told in this transaction, so the note and its notification commit or fail together.
+    await notify(strapi as unknown as NotifyStrapi, {
+      kind: "note-added",
+      actorDocumentId: caller.documentId,
+      requestDocumentId,
+      note: { documentId: String(created.documentId), sequence: integer(created.sequence), authorPart: part },
+      at: new Date(postedAt),
     });
     return projectNote(created, { part, documentId: caller.documentId, lastReadSequence: 0, humanAnalyst: caller.humanAnalyst === true });
   });
@@ -379,7 +423,7 @@ export async function markRequestNotesRead(input: {
 }): Promise<RequestNotesReadState> {
   const { strapi, requestDocumentId, caller } = input;
   const { throughNoteId } = parseNotesRead(input.body);
-  return withRequestLock(strapi, requestDocumentId, async () => {
+  return withRequestLock(strapi, requestDocumentId, async (trx) => {
     const request = await lockedRequest(strapi, requestDocumentId, caller);
     const note = await documents(strapi, NOTE_UID).findFirst({
       filters: { ...onRequest(requestDocumentId), documentId: { $eq: throughNoteId } },
@@ -389,7 +433,8 @@ export async function markRequestNotesRead(input: {
     const through = integer(note.sequence);
     const states = documents(strapi, READ_STATE_UID);
     const state = await readStateOf(strapi, requestDocumentId, caller.documentId);
-    const at = (input.now ?? new Date()).toISOString();
+    const now = input.now ?? new Date();
+    const at = now.toISOString();
     let lastReadSequence = state ? integer(state.lastReadSequence) : 0;
     if (!state) {
       await states.create({ data: { lastReadSequence: through, lastReadAt: at, reader: caller.documentId, assessmentRequest: requestDocumentId } });
@@ -398,6 +443,14 @@ export async function markRequestNotesRead(input: {
       await states.update({ documentId: String(state.documentId), data: { lastReadSequence: through, lastReadAt: at } });
       lastReadSequence = through;
     }
+    // D-22: the reader's note notifications through N, on the lock's own trx; also when the state was already past N,
+    // so a notification written for an earlier note is still read.
+    await readNoteNotificationsThrough(trx as Knex.Transaction, {
+      readerDocumentId: caller.documentId,
+      requestDocumentId,
+      throughSequence: through,
+      now,
+    });
     const viewer: Viewer = { part: authorPartFor(request, caller), documentId: caller.documentId, lastReadSequence, humanAnalyst: caller.humanAnalyst === true };
     return { lastReadSequence, unread: await countUnread(strapi, requestDocumentId, viewer) };
   });
@@ -421,6 +474,8 @@ export function parseNoteAiInput(body: unknown): { changesAiInputs: boolean } {
  *   the caller raised the request (G-1)                                              403 OWN_REQUEST
  *   the caller is not an eligible human Security Analyst holding the mark (WR-101)   403
  *   the request takes no new note (acceptsNotes), so the mark is frozen              409 NOTES_CLOSED
+ *   the caller is a named risk owner of the request's assessment (Phase 17 G-11)     409 ACTOR_IS_RISK_OWNER
+ *   the caller is a named executive approver of it (Phase 17.1 G-11, D-56)          409 ACTOR_IS_EXECUTIVE_APPROVER
  *   the mark already has the value                                                   200, nothing written
  *   the log is full (200 events) or cannot be read                                   409 HISTORY_UNAVAILABLE
  *
@@ -452,6 +507,8 @@ export async function setNoteAiInput(input: {
     if (part === "requestor") throw new RequestNotesError("CSRM request note AI-input mark is denied.", 403, "OWN_REQUEST");
     if (caller.humanAnalyst !== true || caller.canMarkAiInputs !== true) throw new RequestNotesError("CSRM request note AI-input mark is denied.", 403);
     if (!acceptsNotes(request.requestStatus)) throw new RequestNotesError("CSRM request notes are closed.", 409, "NOTES_CLOSED");
+    // G-11 (D-18; Phase 17.1 D-56): a named owner or executive approver neither sets nor clears the mark, whatever its value now.
+    assertMarkNotByParticipant(await requestAssessmentOwnership(strapi, requestDocumentId), caller.documentId);
 
     const state = await readStateOf(strapi, requestDocumentId, caller.documentId);
     const viewer: Viewer = { part, documentId: caller.documentId, lastReadSequence: state ? integer(state.lastReadSequence) : 0, humanAnalyst: true };

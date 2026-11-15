@@ -65,7 +65,7 @@ describe('the sign-in page when the development session is available', () => {
     vi.stubEnv('NODE_ENV', 'development');
   });
 
-  it('offers the four fixture identities, Second Security Analyst after Security Analyst (D-31, UI-D26)', async () => {
+  it('offers the five fixture identities, Second Security Analyst after Security Analyst (D-31, UI-D26) and Payroll Manager last (D-67)', async () => {
     await renderSignIn({ returnTo: '/app/requests' });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Development sign-in' })).toBeInTheDocument();
@@ -74,7 +74,12 @@ describe('the sign-in page when the development session is available', () => {
       'Continue as Secondary Requestor',
       'Continue as Security Analyst',
       'Continue as Second Security Analyst',
+      'Continue as Payroll Manager',
     ]);
+    const riskOwner = screen.getByRole('button', { name: 'Continue as Payroll Manager' });
+    expect(riskOwner).toHaveAttribute('name', 'role');
+    expect(riskOwner).toHaveAttribute('value', 'Payroll Manager');
+    expect(riskOwner.className).toBe(screen.getByRole('button', { name: 'Continue as Secondary Requestor' }).className);
     const second = screen.getByRole('button', { name: 'Continue as Second Security Analyst' });
     expect(second).toHaveAttribute('name', 'role');
     expect(second).toHaveAttribute('value', 'Second Security Analyst');

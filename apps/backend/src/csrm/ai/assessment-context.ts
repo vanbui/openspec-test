@@ -10,8 +10,9 @@ import type { FocusPart } from "./risk-proposals/field-units";
 /*
  * Phase 15 D-19 (the approved amendment): questionnaire proposals and the plain-language rewrite of one question.
  * Phase 16 D-25 (the approved Phase 16 amendment): "Suggest more risks" and "Rewrite this risk".
+ * Phase 17 D-47 (the Phase 17 amendment): "Reassess residual risk".
  */
-export type AiRunOperation = "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite";
+export type AiRunOperation = "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
 type Row = Record<string, unknown>;
 export type SubmittedQuestionAnswer = { questionKey: string; sectionTitle: string; questionText: string; helpText: string; answerType: string; value: string | boolean | string[] | null; answerLabel: string };
 /*
@@ -113,9 +114,12 @@ export const CONTEXT_BOUNDS = { riskTypes: 60, riskTypeDescriptionCharacters: 50
  * Phase 14 D-33: the characters of included file text one run may send, about 30% of the operation's prompt budget. The
  * run summary records the bound it was built under.
  */
-export const ATTACHMENT_CONTEXT_BOUNDS = { "questionnaire-generation": 30_000, "assessment-draft": 60_000, "questionnaire-proposals": 30_000, "question-rewrite": 30_000, "risk-suggestions": 60_000, "risk-rewrite": 60_000 } as const satisfies Record<AiRunOperation, number>;
-/* Phase 16 D-25: the two risk proposal operations use the assessment draft's settings, its prompt budget among them. */
-export const RISK_PROPOSAL_CONTEXT_OPERATIONS: readonly AiRunOperation[] = ["risk-suggestions", "risk-rewrite"];
+export const ATTACHMENT_CONTEXT_BOUNDS = { "questionnaire-generation": 30_000, "assessment-draft": 60_000, "questionnaire-proposals": 30_000, "question-rewrite": 30_000, "risk-suggestions": 60_000, "risk-rewrite": 60_000, "residual-reassessment": 60_000 } as const satisfies Record<AiRunOperation, number>;
+/*
+ * Phase 16 D-25: the two risk proposal operations use the assessment draft's settings, its prompt budget among them.
+ * Phase 17 D-47: so does the residual reassessment, whose part enters through the same risk proposal slot.
+ */
+export const RISK_PROPOSAL_CONTEXT_OPERATIONS: readonly AiRunOperation[] = ["risk-suggestions", "risk-rewrite", "residual-reassessment"];
 const usesDraftBudget = (operation: AiRunOperation): boolean => operation === "assessment-draft" || RISK_PROPOSAL_CONTEXT_OPERATIONS.includes(operation);
 /*
  * Phase 15 D-14 (the approved amendment, "Bounds"): what one questionnaire proposal or rewrite context may list. More
@@ -325,7 +329,7 @@ export function buildAssessmentContext(records: AssessmentContextRecords, input:
   const { operation } = input;
   const part = input.questionnaire;
   if (QUESTIONNAIRE_PROPOSAL_OPERATIONS.includes(operation) !== (part !== undefined)) throw new Error("CSRM questionnaire part is required for a questionnaire proposal context, and only there.");
-  // Phase 16 D-25: the risk part is the two risk proposal operations' own, and they build on everything else unchanged.
+  // Phase 16 D-25: the risk part is the risk proposal operations' own (Phase 17 adds the residual reassessment's), and they build on everything else unchanged.
   const riskPart = input.riskProposals;
   if (RISK_PROPOSAL_CONTEXT_OPERATIONS.includes(operation) !== (riskPart !== undefined) || (riskPart !== undefined && riskPart.allowed.operation !== operation)) throw new Error("CSRM risk proposal part is required for a risk proposal context, and only there.");
   const { instruction, source: instructionSource } = resolveInstructionSteering(operation, input.instruction ?? null, input.instructionSource ?? null);
@@ -336,7 +340,7 @@ export function buildAssessmentContext(records: AssessmentContextRecords, input:
   const markedSequences = notes.map(({ sequence }) => sequence);
   if (notes.length > CONTEXT_BOUNDS.markedNotes) throw new AssessmentContextTooLargeError(markedSequences);
   const requestFields = fields(records.request, REQUEST_FIELDS, "request.");
-  // Phase 16 D-25: both risk proposal operations send the submitted answers, as the draft does.
+  // Phase 16 D-25: the risk proposal operations send the submitted answers, as the draft does.
   const answers = usesDraftBudget(operation) ? records.answers ?? [] : [];
   const answerValues: PromptValue[] = answers.flatMap((answer) => [
     { label: "answer.questionKey", value: answer.questionKey }, { label: "answer.section", value: answer.sectionTitle },

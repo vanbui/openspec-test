@@ -1,7 +1,7 @@
 import type { Core } from "@strapi/strapi";
 
 import { addUtcDays, utcToday } from "../csrm/insights/utc-date";
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { csrmUatFixturesEnabled } from "./seed-plan";
 import { seedRequestDetails } from "./seed-request-details";
 
 /*
@@ -238,8 +238,10 @@ async function reconcileAnalystInsights(strapi: Core.Strapi, options: SeedAnalys
     targetDate: facts.targetDate,
     identifiedDate: facts.identifiedDate,
     closureDate: facts.closureDate,
-    riskOwner: analyst.documentId,
-    treatmentOwner: analyst.documentId,
+    // Phase 17 G-11 (research Pitfall 1): Jane, the first line, owns and treats every seeded risk, never the analyst who
+    // assesses it; reconcile rewrites the row, so an existing development risk is repaired to her too.
+    riskOwner: owner.documentId,
+    treatmentOwner: owner.documentId,
     informationSystemImpacted: facts.exposed ? system.documentId : null,
     assessment: facts.assessment.documentId,
   });
@@ -340,12 +342,12 @@ async function reconcileAnalystInsights(strapi: Core.Strapi, options: SeedAnalys
 let reconciliationQueue: Promise<void> = Promise.resolve();
 
 /**
- * Reconciles the Phase 7 fixture in development only: the seed flag and every
- * development identity gate must be set. Runs are serialised, so concurrent
+ * Reconciles the Phase 7 fixture behind csrmUatFixturesEnabled: the seed flag and
+ * either every development identity gate or the CSRM UAT flag must be set. Runs are serialised, so concurrent
  * boots never create a record twice.
  */
 export function seedAnalystInsights(strapi: Core.Strapi, options: SeedAnalystInsightsOptions = {}): Promise<void> {
-  if (process.env.IDAMBOX_SEED_CSRM !== "true" || !developmentIdentityEnabled()) {
+  if (!csrmUatFixturesEnabled()) {
     return Promise.resolve();
   }
 

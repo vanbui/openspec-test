@@ -9,7 +9,7 @@ import { StatusBadge } from '@/components/csrm/status-badge';
 import { landOn, useHashLanding } from '@/components/csrm/use-hash-landing';
 import { Button } from '@/components/ui/button';
 import { AiRunSheetTrigger } from '@/features/ai-assistance/ai-run-sheet-trigger';
-import { FieldComparison, type ComparisonGroup } from '@/features/ai-assistance/field-comparison';
+import { FieldComparison, ResidualRationaleCitations, type ComparisonGroup } from '@/features/ai-assistance/field-comparison';
 import { compareFields, type ComparedRow } from '@/features/ai-assistance/field-comparison-domain';
 import type { AssessmentRating } from '@/features/assessments/assessment-schema';
 import { cn } from '@/lib/utils';
@@ -76,6 +76,11 @@ export type RiskRewriteSectionProps = {
   focusJob?: string | null;
   /** The status line of `focusJob` took focus. */
   onJobFocused?: () => void;
+  /**
+   * 17-UI-SPEC §10.2 (D-49, D-50; UI-D18): `residual` shows a residual reassessment's two changes on the same section,
+   * headed `Residual reassessment` at `risk-{id}-residual`; `rewrite` (the default) is 16 §4.2's `AI rewrite`.
+   */
+  kind?: 'rewrite' | 'residual';
 };
 
 const PART_NAMES: Readonly<Record<RiskRewriteFocus, string>> = { statement: 'Statement and cause', ratings: 'Ratings', treatment: 'Treatment' };
@@ -90,6 +95,13 @@ const isRating = (value: string): value is AssessmentRating => (RISK_RATINGS as 
 export function rewriteRunHeading(run: Pick<RiskAiRunFacts, 'initiatedBy' | 'instruction'>, riskNumber: string): string {
   const name = run.initiatedBy?.displayName ?? 'A Security Analyst';
   return run.instruction ? `${name} asked the AI to rewrite ${riskNumber}: “${run.instruction}”` : `${name} asked the AI to rewrite ${riskNumber}`;
+}
+
+/** 17-UI-SPEC §10.2: a residual reassessment's group header h4. */
+export function residualRunHeading(run: Pick<RiskAiRunFacts, 'initiatedBy' | 'instruction'>, riskNumber: string): string {
+  const name = run.initiatedBy?.displayName ?? 'A Security Analyst';
+  const heading = `${name} asked the AI to reassess residual risk on ${riskNumber}`;
+  return run.instruction ? `${heading}: “${run.instruction}”` : heading;
 }
 
 /** §4.2: `Focus: {parts}` when not all three parts were asked for. */
@@ -132,7 +144,7 @@ function DecidedCell({ item, onUndo, undoName }: { item: RiskAiProposalItem; onU
   );
 }
 
-export function RiskRewriteSection({ assessmentId, decide = true, focusFirstField, focusJob = null, formHasUnsavedChanges, items: served, job: seededJob, onJobChange, onJobFocused, onJobGone, ownerKey, requestId, risk, run, timing = DEFAULT_JOB_TIMING, viewer = null }: RiskRewriteSectionProps) {
+export function RiskRewriteSection({ assessmentId, decide = true, kind = 'rewrite', focusFirstField, focusJob = null, formHasUnsavedChanges, items: served, job: seededJob, onJobChange, onJobFocused, onJobGone, ownerKey, requestId, risk, run, timing = DEFAULT_JOB_TIMING, viewer = null }: RiskRewriteSectionProps) {
   const router = useRouter();
   const instant = useInstant();
   const sectionRef = useRef<HTMLElement>(null);
@@ -145,6 +157,8 @@ export function RiskRewriteSection({ assessmentId, decide = true, focusFirstFiel
   const [focusSection, setFocusSection] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState<ReadonlySet<string>>(new Set());
   const number = risk.riskNumber;
+  const residualKind = kind === 'residual';
+  const suffix = residualKind ? '-residual' : '-rewrite';
   const seedKey = seededJob ? `${seededJob.jobId}:${seededJob.status}:${seededJob.attempt}` : null;
 
   useEffect(() => {
@@ -153,7 +167,7 @@ export function RiskRewriteSection({ assessmentId, decide = true, focusFirstFiel
   }, [seedKey]);
 
   useHashLanding((id) => {
-    if (id !== riskCardId(risk.id, '-rewrite')) return;
+    if (id !== riskCardId(risk.id, suffix)) return;
     if (sectionRef.current) landOn(sectionRef.current);
   });
 
@@ -300,6 +314,9 @@ export function RiskRewriteSection({ assessmentId, decide = true, focusFirstFiel
       const note = treatmentNoteFor(item, item.proposed.residualRating ?? risk.values?.residualRating ?? null);
       return note && item.acceptBlocked === null && item.aiAccept ? <p className="text-xs text-foreground-secondary">{note}</p> : null;
     }
+    if (field === 'residualRatingRationale' && residualKind) {
+      return <ResidualRationaleCitations citedControls={item.citedControls ?? []} plannedControlsCounted={item.plannedControlsCounted ?? []} subject={`${row.label} on ${number}`} />;
+    }
     if (!STATEMENT_FIELDS.has(field)) return null;
     const sources = <ProposalSources requestId={requestId} sources={item.sources} subject={`${row.label} on ${number}`} />;
     if (density !== 'compact') return sources;
@@ -320,8 +337,8 @@ export function RiskRewriteSection({ assessmentId, decide = true, focusFirstFiel
   const announcement = finished ? (nothing ? `The AI proposed no changes to ${number}.` : `AI changes to ${number} are ready to review.`) : '';
 
   return (
-    <section aria-labelledby={riskCardId(risk.id, '-rewrite-heading')} className="grid gap-4 rounded-lg border border-border bg-surface p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" id={riskCardId(risk.id, '-rewrite')} ref={sectionRef} tabIndex={-1}>
-      <h3 className="text-heading-sm text-foreground" id={riskCardId(risk.id, '-rewrite-heading')}>AI rewrite</h3>
+    <section aria-labelledby={riskCardId(risk.id, `${suffix}-heading`)} className="grid gap-4 rounded-lg border border-border bg-surface p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" id={riskCardId(risk.id, suffix)} ref={sectionRef} tabIndex={-1}>
+      <h3 className="text-heading-sm text-foreground" id={riskCardId(risk.id, `${suffix}-heading`)}>{residualKind ? 'Residual reassessment' : 'AI rewrite'}</h3>
       {job && (running || failed) ? (
         <RiskProposalJob assessmentId={assessmentId} job={job} key={`${job.jobId}:${job.attempt}`} onCompleted={completed} onFailed={failedWhileFollowed} onGone={gone} onRetried={followed} riskNumber={number} statusAttribute="data-risk-rewrite-status" timing={timing} />
       ) : null}
@@ -330,8 +347,10 @@ export function RiskRewriteSection({ assessmentId, decide = true, focusFirstFiel
       {run && open.length > 0 ? (
         <div className="grid gap-3">
           <div className="grid gap-1">
-            <h4 className="line-clamp-3 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{rewriteRunHeading(run, number)}</h4>
+            <h4 className="line-clamp-3 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{residualKind ? residualRunHeading(run, number) : rewriteRunHeading(run, number)}</h4>
             <p className="text-xs tabular-nums text-foreground-secondary">{facts}</p>
+            {/* §10.2: a residual run's `{a} left out`, with the dropped above-inherent line (X-24). */}
+            {residualKind ? <LeftOutList adjustments={run.adjustments} /> : null}
           </div>
           {formHasUnsavedChanges ? <p className="text-xs text-foreground-secondary">{UNSAVED_LINE}</p> : null}
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center" data-print="hidden">

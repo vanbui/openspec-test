@@ -126,7 +126,7 @@ describe('Risk Register generated-client boundary', () => {
 
   it('uses existing generated inventory paths and fails closed on cap overflow', async () => {
     get
-      .mockResolvedValueOnce(response({ data: [{ documentId: 'assessment-1', assessmentNumber: 'ASM-0001', assessmentStatus: 'draft', summary: null, overallRating: null, generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: null, riskCount: 0, highestResidualRating: null }] }))
+      .mockResolvedValueOnce(response({ data: [{ documentId: 'assessment-1', assessmentNumber: 'ASM-0001', assessmentStatus: 'draft', summary: null, overallRating: null, generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: null, riskCount: 0, highestResidualRating: null, stage: 'not-shared', readyToReleaseAndClose: false }] }))
       .mockResolvedValueOnce(response({ data: [{ documentId: 'type-1', name: 'Access', description: null }] }))
       .mockResolvedValueOnce(response({ data: [{ documentId: 'control-1', controlNumber: 'AC-1', name: 'Access control', description: null }] }))
       .mockResolvedValueOnce(response({ data: [{ documentId: 'user-1', displayName: 'Alex Analyst' }] }))
@@ -181,7 +181,7 @@ describe('the Related assessment picker search', () => {
   const assessment = (overrides: Record<string, unknown> = {}) => ({
     documentId: 'assessment-1', assessmentNumber: 'ASM-2026-2XX26G', assessmentStatus: 'approved', summary: null,
     overallRating: 'High', generatedDate: null, generatedBy: null, approvalDate: '2026-09-27T00:30:00.000Z',
-    requestTitle: 'UAT-A: Brightwage People cloud HR and payroll platform', riskCount: 4, highestResidualRating: 'Critical',
+    requestTitle: 'UAT-A: Brightwage People cloud HR and payroll platform', riskCount: 4, highestResidualRating: 'Critical', stage: 'released', readyToReleaseAndClose: false,
     ...overrides,
   });
   const page = (data: unknown[]) => ({ data, meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: data.length } } });

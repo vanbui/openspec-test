@@ -1,5 +1,6 @@
 import { attachmentAnalystCounts, type AttachmentAnalystCounts } from "../../csrm-request-attachment/services/attachment-ai-signal";
 import { loadNotesRequest, summarizeRequestNotes, type NotesStrapi } from "../../csrm-request-note/services/request-notes";
+import { requestAssessmentOwnership } from "./request-assignment";
 import { pickUpState, type PickUpState } from "./request-assignment-policy";
 import { PERSON_FIELDS, projectPerson, type Person } from "./request-people";
 
@@ -57,7 +58,11 @@ export async function loadAnalystRequestSummaryFacts(
   if (!request) return NO_REQUEST_SUMMARY_FACTS;
   const assignee = projectPerson(request.assignedAnalyst);
   const pickUp = pickUpState(
-    { requestStatus: request.requestStatus, requestorDocumentId: relationId(request.requestor), assigneeDocumentId: assignee?.documentId ?? null },
+    {
+      requestStatus: request.requestStatus, requestorDocumentId: relationId(request.requestor), assigneeDocumentId: assignee?.documentId ?? null,
+      // 17-REVIEW open item 1: the facts the assignment operation checks (a named owner, the gate).
+      assessment: await requestAssessmentOwnership(strapi, requestDocumentId),
+    },
     { documentId: viewer.documentId, humanAnalyst: viewer.eligibleHumanAnalyst },
   );
   const notesRequest = await loadNotesRequest(strapi, requestDocumentId);

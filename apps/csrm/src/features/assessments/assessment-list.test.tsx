@@ -54,6 +54,8 @@ const assessment: AssessmentSummary = {
   requestTitle: 'Customer portal assessment',
   riskCount: 0,
   highestResidualRating: null,
+  stage: 'not-shared',
+  readyToReleaseAndClose: false,
 };
 
 /* W-3: a refused list is the page header (the route's) and the permission state alone, as the Risk Register's is. */
@@ -423,7 +425,7 @@ describe('the request queue views and phone cards', () => {
 
     expect([...queue.querySelectorAll('option')].map((option) => [option.textContent, option.value])).toEqual([
       ['Requires attention', 'requires-attention'],
-      ['Awaiting Requestor', 'awaiting-requestor'],
+      ['Awaiting the business', 'awaiting-requestor'],
       ['Generation in progress', 'generation-in-progress'],
       ['All open', 'open'],
       ['Released', 'released'],
@@ -587,7 +589,7 @@ describe('the Requests queue filters, unread line and labels (13-12)', () => {
     expect(screen.getByText('Queue:')).toHaveTextContent('Queue: Requires attention');
     expect([...screen.getByRole('combobox', { name: 'Filter by queue' }).querySelectorAll('option')].map((option) => [option.textContent, option.value])).toEqual([
       ['Requires attention', 'requires-attention'],
-      ['Awaiting Requestor', 'awaiting-requestor'],
+      ['Awaiting the business', 'awaiting-requestor'],
       ['Generation in progress', 'generation-in-progress'],
       ['All open', 'open'],
       ['Released', 'released'],
@@ -691,6 +693,8 @@ describe('the risk assessment list columns', () => {
     requestTitle: 'UAT-A: Brightwage People cloud HR and payroll platform',
     riskCount: 4,
     highestResidualRating: 'Critical',
+    stage: 'released',
+    readyToReleaseAndClose: false,
   };
   const bare: AssessmentSummary = {
     ...rated,
@@ -702,6 +706,7 @@ describe('the risk assessment list columns', () => {
     requestTitle: null,
     riskCount: 0,
     highestResidualRating: null,
+    stage: 'not-shared',
   };
 
   function desktopRows(container: HTMLElement) {
@@ -792,6 +797,35 @@ describe('the risk assessment list columns', () => {
     expect(empty[1]).toHaveTextContent(/^Not recorded$/);
     expect(empty[2]).toHaveTextContent(/^No Risks yet$/);
     expect(empty[3]).toHaveTextContent(/^Draft initiated by Not recorded$/);
+  });
+});
+
+/*
+ * Plan 17-18 (D-06; 17-UI-SPEC §14.3; UI-D17): while the business responds or the analyst decides the responses, the
+ * Status cell and the card add the stage badge on a second line; no new column or filter.
+ */
+describe('the risk assessment list’s stage line (17-18)', () => {
+  const shared = (stage: AssessmentSummary['stage']): AssessmentSummary => ({ ...assessment, documentId: `id-${stage}`, assessmentNumber: `ASM-${stage}`, assessmentStatus: 'in-review', stage });
+
+  it.each(['released-for-response', 'with-security-analyst'] as const)('adds the %s stage badge under the status in the cell and on the card', (stage) => {
+    const { container } = render(<AssessmentList assessments={[shared(stage)]} />);
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
+    const status = within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[2];
+    const label = stage === 'released-for-response' ? 'Released for response' : 'With the Security Analyst';
+
+    expect(status).toHaveTextContent(`In review${label}`);
+    const badges = [...status.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent);
+    expect(badges).toEqual(['In review', label]);
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"] article') as HTMLElement;
+    expect([...(card.children[0] as HTMLElement).querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(['In review', label]);
+  });
+
+  it.each(['not-shared', 'released'] as const)('shows the status alone at %s', (stage) => {
+    const { container } = render(<AssessmentList assessments={[shared(stage)]} />);
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
+    const status = within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[2];
+
+    expect([...status.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(['In review']);
   });
 });
 

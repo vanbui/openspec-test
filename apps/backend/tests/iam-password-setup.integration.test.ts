@@ -8,6 +8,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { CORE_USER_URN } from "../src/iam/scim/wire";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 let backend: Core.Strapi;
@@ -105,11 +106,11 @@ before(async () => {
   compiledDir = compiled.distDir;
   backend = await createStrapi(compiled).load();
   backend.cron.destroy();
-  await backend.documents("api::application.application").create({ data: { name: "IAM", slug: "idambox-iam", applicationStatus: "active" } });
-  const app = await backend.documents("api::application.application").findFirst({ filters: { slug: "idambox-iam" } }); assert.ok(app);
+  await backend.documents("api::application.application").create({ data: { name: "IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
+  const app = await backend.documents("api::application.application").findFirst({ filters: { slug: FIXTURE_APPLICATION_SLUGS.iam } }); assert.ok(app);
   const api = await backend.documents("api::function-api.function-api").create({ data: { name: "Create sourced user", url: "POST:/scim/v2/Users" } });
   const fn = await backend.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: app.documentId, functionApis: [api.documentId] } });
-  await backend.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
+  await backend.documents("api::role.role").create({ data: { ...roleOwnership(backend, app.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
   const registration = backendModule<typeof import("../src/iam/identity/source-registration")>("iam/identity/source-registration");
   const source = await registration.registerIdentitySource(backend, { name: "HR", username: "hr-service", email: "hr@example.test", displayName: "HR" });
   sourceDocumentId = source.documentId;
@@ -242,7 +243,7 @@ test("failed linkage, duplicate, manual create, claim, updates and reactivation 
     assert.equal(await backend.documents(USER).findFirst({ filters: { username: failed.username } }), null);
     const data = input();
     const { sourceExternalId: _externalId, ...manualData } = data;
-    const manual = await backend.documents(USER).create({ data: { ...manualData, protected: false, roles: [] } });
+    const manual = await backend.documents(USER).create({ data: { ...manualData, protected: false, roles: [] } as never });
     assert.ok((await service.replaceFromSource(principal, manual.documentId, data)).ok);
     assert.ok((await service.patchFromSource(principal, manual.documentId, { department: "new" })).ok);
     assert.ok((await service.patchFromSource(principal, manual.documentId, { accountStatus: "inactive" })).ok);
@@ -461,7 +462,7 @@ test("operator recovery refuses missing, manual, registered service, inactive an
   const { resendPasswordSetupEmail } = backendModule<typeof import("../src/iam/password-setup/service")>("iam/password-setup/service");
   const manualData = input();
   const { sourceExternalId: _externalId, ...manual } = manualData;
-  const manualUser = await backend.documents(USER).create({ data: { ...manual, protected: false, roles: [] } });
+  const manualUser = await backend.documents(USER).create({ data: { ...manual, protected: false, roles: [] } as never });
   const registration = await backend.documents("api::identity-source.identity-source").findOne({ documentId: sourceDocumentId, populate: { serviceUser: true } });
   assert.ok(registration?.serviceUser);
   const inactive = await service.createFromSource(principal, { ...input(), accountStatus: "inactive" }); assert.ok(inactive.ok);

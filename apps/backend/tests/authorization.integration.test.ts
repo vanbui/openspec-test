@@ -311,7 +311,7 @@ test("Administration route inventory is token-only, exact-grant, human-only, and
     }
     if (!authorization || ![authorization.config?.operation, authorization.config?.administrationListOperation]
       .some((operation) => operation && administrationOperations.has(operation as never))) continue;
-    assert.deepEqual(route.config?.auth, { strategies: ["content-api-token"] });
+    assert.deepEqual(route.config?.auth, { strategies: ["idambox-keycloak"] });
     assert.equal(policies[0], "global::csrm-app-enabled");
     if (!authorization.config?.administrationListOperation) {
       assert.equal(authorization.config?.requireAnalystAdministrationScope, true);

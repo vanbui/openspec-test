@@ -225,6 +225,8 @@ export type SheetRow = { label: string; value: string; quoted?: boolean };
 const RISK_DEFAULT_TASKS: Partial<Record<AiRun['operation'], string>> = {
   'risk-suggestions': 'None: the AI looked for the risks it judged missing',
   'risk-rewrite': 'None: the AI rewrote the parts asked for',
+  /* Phase 17 (17-PLAN-CHECK decision 16, approved by the pilot on 2026-11-06). */
+  'residual-reassessment': 'None: the AI reassessed residual risk from the mitigation controls',
 };
 const REWRITE_PARTS: Readonly<Record<string, string>> = { statement: 'Statement and cause', ratings: 'Ratings', treatment: 'Treatment' };
 

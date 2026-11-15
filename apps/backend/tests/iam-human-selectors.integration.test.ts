@@ -34,7 +34,7 @@ before(async () => {
     protectedId = (await backend.documents(USER).create({ data: {
       username: "selector-protected", email: "selector-protected@idambox.test", displayName: "Selector 01 Protected",
       accountStatus: "active", protected: false, roles: [roles[0]!.documentId],
-    } })).documentId;
+    } as never })).documentId;
     await runManualProtection(backend, protectedId, true);
   });
   ordinaryId = await h.createUserFixture({ username: "selector-ordinary", email: "selector-ordinary@idambox.test", displayName: "Selector 02 Ordinary", accountStatus: "active" });
@@ -115,6 +115,19 @@ test("registered services cannot consume the 200-candidate analyst search window
 
 test("risk and treatment owner creates and updates reject services and keep persisted owners unchanged", async () => {
   const h = await harnessPromise;
+  // CSRM Phase 17 (D-20; 17-PLAN-CHECK decision 14): protectedId is the request's assigned analyst since the assignment
+  // test, who can never own its risks, so the protected-human riskOwner acceptance names a second protected human.
+  let protectedOwnerId = "";
+  await h.withBackendFixture(async (backend) => {
+    const root = path.resolve(__dirname, "../../..");
+    const { runManualProtection } = require(path.join(root, "dist/src/iam/identity/write-context")) as typeof import("../src/iam/identity/write-context");
+    const roles = await backend.documents("api::role.role").findMany({ filters: { name: "Security Analyst" } });
+    protectedOwnerId = (await backend.documents(USER).create({ data: {
+      username: "selector-protected-owner", email: "selector-protected-owner@idambox.test", displayName: "Selector 22 Protected Owner",
+      accountStatus: "active", protected: false, roles: [roles[0]!.documentId],
+    } as never })).documentId;
+    await runManualProtection(backend, protectedOwnerId, true);
+  });
   for (const field of ["riskOwner", "treatmentOwner"]) {
     const count = await h.countRisksForAssessment(assessmentId);
     await assertOwnerRefused(await request(`/api/v1/risk_assessments/${assessmentId}/risks`, "POST", { riskStatement: "Refused owner", [field]: serviceId }), "CSRM Risk reference is invalid.");
@@ -122,7 +135,13 @@ test("risk and treatment owner creates and updates reject services and keep pers
     const before = await h.getRisk(riskId);
     await assertOwnerRefused(await request(`/api/v1/risks/${riskId}`, "PATCH", { [field]: serviceId }), "CSRM Risk reference is invalid.");
     assert.deepEqual(await h.getRisk(riskId), before);
-    assert.equal((await request(`/api/v1/risks/${riskId}`, "PATCH", { [field]: protectedId })).status, 200);
+    if (field === "riskOwner") {
+      const assigned = await request(`/api/v1/risks/${riskId}`, "PATCH", { riskOwner: protectedId });
+      assert.equal(assigned.status, 409, await assigned.clone().text());
+      assert.equal((await assigned.json() as { error: { details: { reason: string } } }).error.details.reason, "OWNER_IS_ASSIGNED_ANALYST");
+      assert.deepEqual(await h.getRisk(riskId), before);
+    }
+    assert.equal((await request(`/api/v1/risks/${riskId}`, "PATCH", { [field]: field === "riskOwner" ? protectedOwnerId : protectedId })).status, 200);
     assert.equal((await request(`/api/v1/risks/${riskId}`, "PATCH", { [field]: ordinaryId })).status, 200);
   }
 });

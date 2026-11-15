@@ -1,0 +1,760 @@
+{
+  "metadata": {
+    "name": "IdamBox LMS Role, Function and FunctionApi Catalogue (DRAFT)",
+    "version": "0.1-draft",
+    "application": {
+      "name": "IdamBox LMS",
+      "slug": "lms"
+    },
+    "generatedFrom": [
+      "docs/migration/lms/SOURCE-INVENTORY.md",
+      "docs/migration/lms/lms-datamodel.draft.jdl"
+    ],
+    "apiBasePath": "/api/v1",
+    "relationshipModel": {
+      "RoleToFunction": "many-to-many",
+      "FunctionToFunctionApi": "one-to-many",
+      "RoleToApplication": "many-to-one (proposed, D-03)"
+    },
+    "status": "Draft. Phase 4 fixes the operation list against docs/references/specification.json."
+  },
+  "designNotes": [
+    "Student is the LMS birthright role (birthright: true, application: lms): every active IdamBox User holds it implicitly, as Requestor is for CSRM.",
+    "Tutor is explicit and is scoped server-side to the classes the Tutor is linked to (lms-record-scope). Holding a FunctionAPI never widens record scope.",
+    "Tutors also hold the Student birthright; record scope yields no Student records for them unless they are enrolled. Student menus show only with an enrolment (D-25, UX only).",
+    "Publish Writing Mark is an API-only Function held by Tutor only. AI feedback jobs produce advisory drafts and can never release a mark (D-14).",
+    "The public enrolment and public campus/class reads are unauthenticated, rate-limited routes and are deliberately not FunctionAPIs.",
+    "Strapi-admin authoring (online tests, DOCX/OMR import, test assignments) is governed by Strapi admin RBAC, not by this catalogue (D-18)."
+  ],
+  "roles": [
+    {
+      "id": "role.student",
+      "name": "Student",
+      "birthright": true,
+      "application": "lms",
+      "description": "Birthright LMS role: own classes, homework, online tests, practice and progress.",
+      "functionIds": [
+        "function.dashboard.dashboard",
+        "function.profile.profile",
+        "function.classes.classes",
+        "function.classes.announcements",
+        "function.classes.materials",
+        "function.homework.homework",
+        "function.homework.submission",
+        "function.submissions.read",
+        "function.tests.tests",
+        "function.practice.practice",
+        "function.progress.progress"
+      ]
+    },
+    {
+      "id": "role.tutor",
+      "name": "Tutor",
+      "birthright": false,
+      "application": "lms",
+      "description": "Explicit LMS role: marks and publishes writing submissions and reviews test insights for the Tutor's own classes.",
+      "functionIds": [
+        "function.dashboard.dashboard",
+        "function.profile.profile",
+        "function.classes.classes",
+        "function.classes.announcements",
+        "function.classes.materials",
+        "function.submissions.read",
+        "function.marking.queue",
+        "function.marking.workspace",
+        "function.marking.publish_api",
+        "function.tests.tutor_insights"
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "id": "function.dashboard.dashboard",
+      "name": "Dashboard",
+      "description": "Dashboard (LMS).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.dashboard.dashboard.api.01"
+      ],
+      "sourceEntities": [
+        "LmsClass",
+        "LmsAnnouncement"
+      ],
+      "menuPath": "Dashboard:Dashboard"
+    },
+    {
+      "id": "function.profile.profile",
+      "name": "Profile",
+      "description": "Profile (LMS).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.profile.profile.api.01",
+        "function.profile.profile.api.02"
+      ],
+      "sourceEntities": [
+        "IdamBoxUser",
+        "LmsLearnerProfile"
+      ],
+      "menuPath": "Profile:Profile"
+    },
+    {
+      "id": "function.classes.classes",
+      "name": "My Classes",
+      "description": "My Classes (LMS).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.classes.classes.api.01",
+        "function.classes.classes.api.02"
+      ],
+      "sourceEntities": [
+        "LmsClass",
+        "LmsModule"
+      ],
+      "menuPath": "Classes:My Classes"
+    },
+    {
+      "id": "function.classes.announcements",
+      "name": "Announcements",
+      "description": "Announcements (LMS).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.classes.announcements.api.01",
+        "function.classes.announcements.api.02"
+      ],
+      "sourceEntities": [
+        "LmsAnnouncement"
+      ],
+      "menuPath": "Classes:Announcements"
+    },
+    {
+      "id": "function.classes.materials",
+      "name": "Materials",
+      "description": "Materials (LMS).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.classes.materials.api.01",
+        "function.classes.materials.api.02",
+        "function.classes.materials.api.03"
+      ],
+      "sourceEntities": [
+        "LmsMaterial",
+        "LmsClassRecording",
+        "LmsHomeworkVideo"
+      ],
+      "menuPath": "Classes:Materials"
+    },
+    {
+      "id": "function.homework.homework",
+      "name": "Homework",
+      "description": "Homework (LMS).",
+      "roleIds": [
+        "role.student"
+      ],
+      "functionApiIds": [
+        "function.homework.homework.api.01",
+        "function.homework.homework.api.02",
+        "function.homework.homework.api.03"
+      ],
+      "sourceEntities": [
+        "LmsWritingHomework",
+        "LmsWritingSubmission"
+      ],
+      "menuPath": "Homework:Homework"
+    },
+    {
+      "id": "function.homework.submission",
+      "name": "Writing Submission",
+      "description": "Writing Submission (LMS).",
+      "roleIds": [
+        "role.student"
+      ],
+      "functionApiIds": [
+        "function.homework.submission.api.01",
+        "function.homework.submission.api.02",
+        "function.homework.submission.api.03"
+      ],
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ],
+      "menuPath": "Homework:Submission"
+    },
+    {
+      "id": "function.submissions.read",
+      "name": "Submission Details",
+      "description": "Submission Details (LMS).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.submissions.read.api.01",
+        "function.submissions.read.api.02"
+      ],
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ],
+      "menuPath": "Submissions:Submission Details"
+    },
+    {
+      "id": "function.tests.tests",
+      "name": "Online Tests",
+      "description": "Online Tests (LMS).",
+      "roleIds": [
+        "role.student"
+      ],
+      "functionApiIds": [
+        "function.tests.tests.api.01",
+        "function.tests.tests.api.02",
+        "function.tests.tests.api.03",
+        "function.tests.tests.api.04",
+        "function.tests.tests.api.05"
+      ],
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAttempt",
+        "LmsOnlineTestAnswer"
+      ],
+      "menuPath": "Tests:Online Tests"
+    },
+    {
+      "id": "function.practice.practice",
+      "name": "Practice",
+      "description": "Practice (LMS).",
+      "roleIds": [
+        "role.student"
+      ],
+      "functionApiIds": [
+        "function.practice.practice.api.01",
+        "function.practice.practice.api.02",
+        "function.practice.practice.api.03"
+      ],
+      "sourceEntities": [
+        "LmsQuestionSet",
+        "LmsQuestionSetItem",
+        "LmsQuestionAttempt"
+      ],
+      "menuPath": "Practice:Practice"
+    },
+    {
+      "id": "function.progress.progress",
+      "name": "Progress",
+      "description": "Progress (LMS).",
+      "roleIds": [
+        "role.student"
+      ],
+      "functionApiIds": [
+        "function.progress.progress.api.01",
+        "function.progress.progress.api.02",
+        "function.progress.progress.api.03"
+      ],
+      "sourceEntities": [
+        "LmsOnlineTestAnswer",
+        "LmsKnowledgePoint"
+      ],
+      "menuPath": "Progress:Progress"
+    },
+    {
+      "id": "function.marking.queue",
+      "name": "Marking",
+      "description": "Marking (LMS).",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.marking.queue.api.01"
+      ],
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ],
+      "menuPath": "Marking:Marking"
+    },
+    {
+      "id": "function.marking.workspace",
+      "name": "Marking Workspace",
+      "description": "Marking Workspace (LMS).",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.marking.workspace.api.01",
+        "function.marking.workspace.api.02",
+        "function.marking.workspace.api.03",
+        "function.marking.workspace.api.04"
+      ],
+      "sourceEntities": [
+        "LmsWritingSubmission",
+        "IdamBoxJob"
+      ],
+      "menuPath": "Marking:Marking Workspace"
+    },
+    {
+      "id": "function.marking.publish_api",
+      "name": "Publish Mark API",
+      "description": "Publish Mark API. API-only Function; intentionally has no menuPath.",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.marking.publish_api.api.01"
+      ],
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.tests.tutor_insights",
+      "name": "Test Insights",
+      "description": "Test Insights (LMS).",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "function.tests.tutor_insights.api.01",
+        "function.tests.tutor_insights.api.02",
+        "function.tests.tutor_insights.api.03"
+      ],
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAnswer"
+      ],
+      "menuPath": "Tests:Test Insights"
+    }
+  ],
+  "functionApis": [
+    {
+      "id": "function.dashboard.dashboard.api.01",
+      "name": "Read LMS Effective Access",
+      "description": "The caller's own LMS menus and operations (application=lms).",
+      "url": "GET:/api/v1/current_user/effective_access",
+      "functionId": "function.dashboard.dashboard",
+      "sourceEntities": [
+        "LmsClass",
+        "LmsAnnouncement"
+      ]
+    },
+    {
+      "id": "function.profile.profile.api.01",
+      "name": "Read Own Learner Profile",
+      "description": "Own profile only.",
+      "url": "GET:/api/v1/lms/me/profile",
+      "functionId": "function.profile.profile",
+      "sourceEntities": [
+        "IdamBoxUser",
+        "LmsLearnerProfile"
+      ]
+    },
+    {
+      "id": "function.profile.profile.api.02",
+      "name": "Update Own Learner Profile",
+      "description": "Learner-owned fields only; identity fields are Keycloak-owned.",
+      "url": "PUT:/api/v1/lms/me/profile",
+      "functionId": "function.profile.profile",
+      "sourceEntities": [
+        "IdamBoxUser",
+        "LmsLearnerProfile"
+      ]
+    },
+    {
+      "id": "function.classes.classes.api.01",
+      "name": "List Member Classes",
+      "description": "Classes the caller is enrolled in (Student) or linked to (Tutor).",
+      "url": "GET:/api/v1/lms/classes",
+      "functionId": "function.classes.classes",
+      "sourceEntities": [
+        "LmsClass",
+        "LmsModule"
+      ]
+    },
+    {
+      "id": "function.classes.classes.api.02",
+      "name": "Read Member Class",
+      "description": "Member classes only.",
+      "url": "GET:/api/v1/lms/classes/{classId}",
+      "functionId": "function.classes.classes",
+      "sourceEntities": [
+        "LmsClass",
+        "LmsModule"
+      ]
+    },
+    {
+      "id": "function.classes.announcements.api.01",
+      "name": "List Announcements",
+      "description": "Targeted at the caller's classes.",
+      "url": "GET:/api/v1/lms/announcements",
+      "functionId": "function.classes.announcements",
+      "sourceEntities": [
+        "LmsAnnouncement"
+      ]
+    },
+    {
+      "id": "function.classes.announcements.api.02",
+      "name": "Read Announcement",
+      "description": "Read Announcement.",
+      "url": "GET:/api/v1/lms/announcements/{announcementId}",
+      "functionId": "function.classes.announcements",
+      "sourceEntities": [
+        "LmsAnnouncement"
+      ]
+    },
+    {
+      "id": "function.classes.materials.api.01",
+      "name": "List Materials",
+      "description": "List Materials.",
+      "url": "GET:/api/v1/lms/materials",
+      "functionId": "function.classes.materials",
+      "sourceEntities": [
+        "LmsMaterial",
+        "LmsClassRecording",
+        "LmsHomeworkVideo"
+      ]
+    },
+    {
+      "id": "function.classes.materials.api.02",
+      "name": "Read Material",
+      "description": "Read Material.",
+      "url": "GET:/api/v1/lms/materials/{materialId}",
+      "functionId": "function.classes.materials",
+      "sourceEntities": [
+        "LmsMaterial",
+        "LmsClassRecording",
+        "LmsHomeworkVideo"
+      ]
+    },
+    {
+      "id": "function.classes.materials.api.03",
+      "name": "Download Private File",
+      "description": "Private delivery; membership of the owning class is checked per file.",
+      "url": "GET:/api/v1/lms/files/{fileId}",
+      "functionId": "function.classes.materials",
+      "sourceEntities": [
+        "LmsMaterial",
+        "LmsClassRecording",
+        "LmsHomeworkVideo"
+      ]
+    },
+    {
+      "id": "function.homework.homework.api.01",
+      "name": "List Writing Homework",
+      "description": "List Writing Homework.",
+      "url": "GET:/api/v1/lms/writing_homeworks",
+      "functionId": "function.homework.homework",
+      "sourceEntities": [
+        "LmsWritingHomework",
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.homework.homework.api.02",
+      "name": "Read Writing Homework",
+      "description": "Read Writing Homework.",
+      "url": "GET:/api/v1/lms/writing_homeworks/{homeworkId}",
+      "functionId": "function.homework.homework",
+      "sourceEntities": [
+        "LmsWritingHomework",
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.homework.homework.api.03",
+      "name": "Read Writing Homework Feed",
+      "description": "Read Writing Homework Feed.",
+      "url": "GET:/api/v1/lms/writing_homeworks/feed",
+      "functionId": "function.homework.homework",
+      "sourceEntities": [
+        "LmsWritingHomework",
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.homework.submission.api.01",
+      "name": "Create Own Writing Submission",
+      "description": "Owner is server-assigned.",
+      "url": "POST:/api/v1/lms/writing_submissions",
+      "functionId": "function.homework.submission",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.homework.submission.api.02",
+      "name": "Update Own Draft Submission",
+      "description": "Draft only; Student-owned fields only.",
+      "url": "PUT:/api/v1/lms/writing_submissions/{submissionId}",
+      "functionId": "function.homework.submission",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.homework.submission.api.03",
+      "name": "Submit Own Writing Submission",
+      "description": "Submit Own Writing Submission.",
+      "url": "POST:/api/v1/lms/writing_submissions/{submissionId}/submit",
+      "functionId": "function.homework.submission",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.submissions.read.api.01",
+      "name": "List Visible Writing Submissions",
+      "description": "Student: own, released fields only. Tutor: their classes.",
+      "url": "GET:/api/v1/lms/writing_submissions",
+      "functionId": "function.submissions.read",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.submissions.read.api.02",
+      "name": "Read Visible Writing Submission",
+      "description": "Release gate applied server-side (D-14).",
+      "url": "GET:/api/v1/lms/writing_submissions/{submissionId}",
+      "functionId": "function.submissions.read",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.tests.tests.api.01",
+      "name": "List Assigned Online Tests",
+      "description": "List Assigned Online Tests.",
+      "url": "GET:/api/v1/lms/online_tests",
+      "functionId": "function.tests.tests",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAttempt",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.tests.tests.api.02",
+      "name": "Start Online Test Attempt",
+      "description": "Start Online Test Attempt.",
+      "url": "POST:/api/v1/lms/online_tests/{testId}/attempts",
+      "functionId": "function.tests.tests",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAttempt",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.tests.tests.api.03",
+      "name": "Save Online Test Attempt",
+      "description": "Own in-progress attempt only.",
+      "url": "PUT:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}",
+      "functionId": "function.tests.tests",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAttempt",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.tests.tests.api.04",
+      "name": "Submit Online Test Attempt",
+      "description": "Submit Online Test Attempt.",
+      "url": "POST:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit",
+      "functionId": "function.tests.tests",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAttempt",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.tests.tests.api.05",
+      "name": "Read Own Online Test Result",
+      "description": "Read Own Online Test Result.",
+      "url": "GET:/api/v1/lms/online_tests/{testId}/result",
+      "functionId": "function.tests.tests",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAttempt",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.practice.practice.api.01",
+      "name": "List Own Question Sets",
+      "description": "List Own Question Sets.",
+      "url": "GET:/api/v1/lms/question_sets",
+      "functionId": "function.practice.practice",
+      "sourceEntities": [
+        "LmsQuestionSet",
+        "LmsQuestionSetItem",
+        "LmsQuestionAttempt"
+      ]
+    },
+    {
+      "id": "function.practice.practice.api.02",
+      "name": "Read Practice Session",
+      "description": "Materialises due items for the caller.",
+      "url": "GET:/api/v1/lms/practice/{subjectId}",
+      "functionId": "function.practice.practice",
+      "sourceEntities": [
+        "LmsQuestionSet",
+        "LmsQuestionSetItem",
+        "LmsQuestionAttempt"
+      ]
+    },
+    {
+      "id": "function.practice.practice.api.03",
+      "name": "Record Practice Attempt",
+      "description": "Record Practice Attempt.",
+      "url": "POST:/api/v1/lms/practice/{subjectId}/attempts",
+      "functionId": "function.practice.practice",
+      "sourceEntities": [
+        "LmsQuestionSet",
+        "LmsQuestionSetItem",
+        "LmsQuestionAttempt"
+      ]
+    },
+    {
+      "id": "function.progress.progress.api.01",
+      "name": "Read Own Mastery",
+      "description": "Read Own Mastery.",
+      "url": "GET:/api/v1/lms/progress/mastery",
+      "functionId": "function.progress.progress",
+      "sourceEntities": [
+        "LmsOnlineTestAnswer",
+        "LmsKnowledgePoint"
+      ]
+    },
+    {
+      "id": "function.progress.progress.api.02",
+      "name": "Read Own Score Trend",
+      "description": "Read Own Score Trend.",
+      "url": "GET:/api/v1/lms/progress/score_trend",
+      "functionId": "function.progress.progress",
+      "sourceEntities": [
+        "LmsOnlineTestAnswer",
+        "LmsKnowledgePoint"
+      ]
+    },
+    {
+      "id": "function.progress.progress.api.03",
+      "name": "Read Own Subject Level Stats",
+      "description": "Read Own Subject Level Stats.",
+      "url": "GET:/api/v1/lms/progress/subject_level_stats",
+      "functionId": "function.progress.progress",
+      "sourceEntities": [
+        "LmsOnlineTestAnswer",
+        "LmsKnowledgePoint"
+      ]
+    },
+    {
+      "id": "function.marking.queue.api.01",
+      "name": "Count Submissions To Mark",
+      "description": "Tutor's classes only.",
+      "url": "GET:/api/v1/lms/writing_submissions/counts",
+      "functionId": "function.marking.queue",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.marking.workspace.api.01",
+      "name": "Update Tutor Marking",
+      "description": "Tutor-owned fields only.",
+      "url": "PUT:/api/v1/lms/writing_submissions/{submissionId}/marking",
+      "functionId": "function.marking.workspace",
+      "sourceEntities": [
+        "LmsWritingSubmission",
+        "IdamBoxJob"
+      ]
+    },
+    {
+      "id": "function.marking.workspace.api.02",
+      "name": "Request AI Feedback",
+      "description": "Enqueues a platform job; output is an advisory draft.",
+      "url": "POST:/api/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs",
+      "functionId": "function.marking.workspace",
+      "sourceEntities": [
+        "LmsWritingSubmission",
+        "IdamBoxJob"
+      ]
+    },
+    {
+      "id": "function.marking.workspace.api.03",
+      "name": "Read AI Feedback Job",
+      "description": "Read AI Feedback Job.",
+      "url": "GET:/api/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs/latest",
+      "functionId": "function.marking.workspace",
+      "sourceEntities": [
+        "LmsWritingSubmission",
+        "IdamBoxJob"
+      ]
+    },
+    {
+      "id": "function.marking.workspace.api.04",
+      "name": "Reset Writing Submission",
+      "description": "Reset Writing Submission.",
+      "url": "POST:/api/v1/lms/writing_submissions/{submissionId}/reset",
+      "functionId": "function.marking.workspace",
+      "sourceEntities": [
+        "LmsWritingSubmission",
+        "IdamBoxJob"
+      ]
+    },
+    {
+      "id": "function.marking.publish_api.api.01",
+      "name": "Publish Writing Mark",
+      "description": "The only operation that releases a mark to the Student. Never invoked by AI.",
+      "url": "POST:/api/v1/lms/writing_submissions/{submissionId}/publish",
+      "functionId": "function.marking.publish_api",
+      "sourceEntities": [
+        "LmsWritingSubmission"
+      ]
+    },
+    {
+      "id": "function.tests.tutor_insights.api.01",
+      "name": "Preview Online Test",
+      "description": "Includes answers; Tutor only.",
+      "url": "GET:/api/v1/lms/online_tests/{testId}/preview",
+      "functionId": "function.tests.tutor_insights",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.tests.tutor_insights.api.02",
+      "name": "Read Online Test Score Stats",
+      "description": "Read Online Test Score Stats.",
+      "url": "GET:/api/v1/lms/online_tests/{testId}/score_stats",
+      "functionId": "function.tests.tutor_insights",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAnswer"
+      ]
+    },
+    {
+      "id": "function.tests.tutor_insights.api.03",
+      "name": "Read Online Test KP Cohort",
+      "description": "Read Online Test KP Cohort.",
+      "url": "GET:/api/v1/lms/online_tests/{testId}/kp_cohort",
+      "functionId": "function.tests.tutor_insights",
+      "sourceEntities": [
+        "LmsOnlineTest",
+        "LmsOnlineTestAnswer"
+      ]
+    }
+  ]
+}

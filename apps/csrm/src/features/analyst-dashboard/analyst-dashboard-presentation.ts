@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  BellIcon,
+  AlarmClockIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
   CalendarX2Icon,
@@ -233,7 +233,8 @@ export function dashboardWidgetCopy(dueSoonWindowDays: number): Record<Dashboard
     topAlerts: {
       heading: 'Top alerts',
       headingId: 'analyst-dashboard-top-alerts-heading',
-      icon: BellIcon,
+      // Phase 19.1 (UI-D1; pilot ruling 2026-10-18): the Alerts item's clock; the bell only ever means notifications.
+      icon: AlarmClockIcon,
       description: 'The most urgent alerts across your scope, including Risks under assessment.',
       errorNoun: 'alerts',
       empty: { noun: 'alerts', description: alertsClearedDescription(dueSoonWindowDays) },
@@ -299,7 +300,7 @@ export function reviewQueueGroups(queue: DashboardReviewQueue): ReviewQueueGroup
       rows: [
         queueRow('needs-your-action', 'Needs your action', queue.mine.requiresAttention, '/app/review/assigned?queue=requires-attention', requestNoun),
         queueRow('with-new-notes', 'With new notes', queue.mine.withUnreadNotes, '/app/review/assigned?notes=unread', assignedRequestNoun),
-        queueRow('awaiting-requestor', 'Awaiting Requestor', queue.mine.awaitingRequestor, '/app/review/assigned?queue=awaiting-requestor', requestNoun),
+        queueRow('awaiting-requestor', 'Awaiting the business', queue.mine.awaitingRequestor, '/app/review/assigned?queue=awaiting-requestor', requestNoun),
         queueRow('generation-in-progress', 'Generation in progress', queue.mine.generationInProgress, '/app/review/assigned?queue=generation-in-progress', requestNoun),
       ],
     },
@@ -309,7 +310,7 @@ export function reviewQueueGroups(queue: DashboardReviewQueue): ReviewQueueGroup
       rows: [
         queueRow('waiting-for-pick-up', 'Waiting for pick-up', queue.unassigned, '/app/review/requests?assignee=unassigned', requestNoun),
         queueRow('requires-attention', 'Requires attention', queue.requiresAttention, '/app/review/requests', requestNoun),
-        queueRow('awaiting-requestor', 'Awaiting Requestor', queue.awaitingRequestor, '/app/review/requests?queue=awaiting-requestor', requestNoun),
+        queueRow('awaiting-requestor', 'Awaiting the business', queue.awaitingRequestor, '/app/review/requests?queue=awaiting-requestor', requestNoun),
         queueRow('generation-in-progress', 'Generation in progress', queue.generationInProgress, '/app/review/requests?queue=generation-in-progress', requestNoun),
       ],
     },

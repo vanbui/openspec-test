@@ -5,10 +5,11 @@
  *
  * Authorization path:
  *   IdamBoxUser -> Role -> Function -> Application
+ *   Role -> Application (owner)
  *
  * Product users are represented by IdamBoxUser, separate from Strapi admin users.
  * CSRM records are application-specific backend collections guarded by the
- * csrmAppIsEnabled route policy in Strapi.
+ * IDAMBOX_APP_CSRM_ENABLED route policy in Strapi.
  */
 
 /**
@@ -22,7 +23,12 @@ entity IdamBoxUser {
   displayName String required,
   accountStatus IdamBoxUserStatus required,
   externalSubject String unique,
-  password String // Strapi password, private, minLength 6
+  password String, // Strapi password, private, minLength 6
+  /**
+   * Server-owned and private. Incremented atomically on every active-to-inactive
+   * transition. Lets every node refuse grants cached before a disable.
+   */
+  grantsGeneration Integer required min(0)
 }
 
 enum IdamBoxUserStatus {
@@ -30,9 +36,41 @@ enum IdamBoxUserStatus {
   INACTIVE
 }
 
+/**
+ * Internal durable jobs. Field privacy, defaults, JSON size and state/ownership
+ * invariants are defined in docs/contract-gaps/lms-platform-jobs.md.
+ * Enum storage: PENDING -> pending, PROCESSING -> processing,
+ * COMPLETED -> completed, CANCELLED -> cancelled, DEAD_LETTER -> dead-letter.
+ */
+enum IdamboxJobStatus { PENDING, PROCESSING, COMPLETED, CANCELLED, DEAD_LETTER }
+entity IdamboxJob {
+  application String required maxlength(32)
+  type String required maxlength(120)
+  dedupeKey String required maxlength(255)
+  scopedDedupeKey String required unique maxlength(64)
+  payload AnyBlob
+  payloadVersion Integer required min(1)
+  status IdamboxJobStatus required
+  attempts Integer required min(0)
+  maxAttempts Integer required min(1) max(100)
+  generation Integer required min(1)
+  nextAttemptAt Instant required
+  leaseOwner String maxlength(36)
+  leaseExpiresAt Instant
+  completedAt Instant
+  lastErrorCode String maxlength(120)
+  userDocumentId String maxlength(24)
+}
+relationship ManyToOne { IdamboxJob{idamboxUser} to IdamBoxUser }
+
 entity Role {
   name String required unique,
-  description TextBlob
+  description TextBlob,
+  /**
+   * Implicit role granted to every eligible active person for the owning
+   * Application; at most one per Application; default false.
+   */
+  birthright Boolean required
 }
 
 entity Application {
@@ -335,6 +373,8 @@ relationship OneToOne {
 }
 
 relationship ManyToOne {
+  Role{application required} to Application
+
   CsrmAssessmentRequest{requestor} to IdamBoxUser
   CsrmAssessmentRequest{sponsor} to IdamBoxUser
 
@@ -357,3 +397,372 @@ relationship ManyToOne {
 
 paginate IdamBoxUser, Role, Application, Function, FunctionApi with pagination
 paginate CsrmAssessmentRequest, CsrmInformationAsset, CsrmInformationSystem, CsrmQuestionnaire, CsrmQuestion, CsrmAssessment, CsrmRiskType, CsrmRisk, CsrmControl, CsrmControlImplementation with pagination
+
+/* ===== BEGIN LMS SECTION (approved record docs/contract-gaps/lms-domain-jdl.md) ===== */
+
+/**
+ * IdamBox LMS backend model (workstream lms).
+ * Every entity maps to the Strapi content type api::lms-<kebab-name>.lms-<kebab-name> with an
+ * lms_ collectionName and draftAndPublish false, registered whatever IDAMBOX_APP_LMS_ENABLED says.
+ * Enum values are stored exactly as written here (uppercase).
+ * People are IdamBoxUser. Every LMS relationship to IdamBoxUser or IdamboxJob is one-way from the
+ * LMS side; IdamBoxUser gains no relationship end.
+ * Fields named *Key and tokenHash are private and server-derived; they are never client input.
+ * Strapi components, not JDL entities:
+ *   lms.rubric-tier { points Integer required, description TextBlob required } on LmsCriterion.tiers (repeatable)
+ *   lms.test-option { text TextBlob (global::math-markdown-inline), image Media, isCorrect Boolean }
+ *     on LmsOnlineTestQuestion.options (repeatable)
+ * Private media (shared private upload provider): LmsClass.coverImage, LmsAnnouncement.image,
+ *   LmsMaterial.pdf (required), LmsClassRecording.videoFile, LmsHomeworkVideo.videoFile,
+ *   LmsWritingHomework.promptImage, LmsOnlineTestQuestion.images (multiple),
+ *   LmsOnlineTestPassage.images (multiple), lms.test-option.image.
+ * Text custom fields (global::math-markdown): LmsOnlineTestPassage.body, LmsOnlineTestQuestion.body,
+ *   LmsOnlineTestQuestion.explanation.
+ */
+
+entity LmsLevel {
+  name String required unique,
+  value Integer required unique
+}
+
+entity LmsSubject {
+  name String required unique,
+  displayOrder Integer
+}
+
+entity LmsSubjectLevel {
+  displayName String,
+  /** <subject documentId>:<level documentId> */
+  uniqueKey String required unique maxlength(255)
+}
+
+entity LmsAcademicPeriod {
+  /** Server-derived: "<year> Term <sequence>" or "<year> Holiday <sequence>". */
+  name String,
+  year Integer required,
+  periodType LmsAcademicPeriodType required,
+  sequence Integer required,
+  startDate Instant,
+  endDate Instant
+}
+
+entity LmsStrand {
+  name String required maxlength(200),
+  /** <subject documentId>:<normalised name> */
+  uniqueKey String required unique maxlength(255)
+}
+
+entity LmsKnowledgePoint {
+  title String required,
+  description TextBlob,
+  code String required unique maxlength(40)
+}
+
+entity LmsCampus {
+  name String required,
+  code String unique maxlength(32)
+}
+
+entity LmsClass {
+  className String required,
+  description String,
+  startDate Instant,
+  endDate Instant,
+  zoomLink String,
+  classDayTime String
+}
+
+entity LmsModule {
+  title String required,
+  description String,
+  moduleType LmsModuleType required,
+  assessmentType LmsAssessmentType,
+  orderIndex Integer required,
+  startDate Instant,
+  endDate Instant
+}
+
+entity LmsAnnouncement {
+  title String required,
+  body TextBlob,
+  startDate Instant,
+  endDate Instant,
+  targetAudience LmsAnnouncementAudience required
+}
+
+entity LmsMaterial {
+  title String required,
+  description String
+}
+
+entity LmsClassRecording {
+  title String required,
+  description TextBlob,
+  videoProviderId String,
+  videoEmbedUrl String,
+  videoThumbnailUrl String,
+  videoDuration Integer,
+  uploadDate Instant,
+  uploadStatus LmsVideoUploadStatus
+}
+
+entity LmsHomeworkVideo {
+  title String required,
+  description TextBlob,
+  videoProviderId String,
+  videoEmbedUrl String,
+  videoThumbnailUrl String,
+  videoDuration Integer,
+  uploadDate Instant,
+  uploadStatus LmsVideoUploadStatus
+}
+
+entity LmsWritingHomework {
+  title String required,
+  writingType String,
+  promptText TextBlob required,
+  startDate Instant,
+  endDate Instant,
+  dueDate Instant
+}
+
+entity LmsCriterion {
+  name String required,
+  description TextBlob
+}
+
+entity LmsWritingSubmission {
+  submissionText TextBlob required,
+  submissionStatus LmsWritingSubmissionStatus required,
+  submittedAt Instant,
+  aiDraftFeedback TextBlob,
+  aiDraftCorrection TextBlob,
+  aiDraftRubric TextBlob,
+  aiRequestedAt Instant,
+  tutorFeedback TextBlob,
+  tutorCorrection TextBlob,
+  tutorRubric TextBlob,
+  finalScore Integer min(0),
+  markedAt Instant,
+  published Boolean required,
+  /** Business release timestamp. Distinct from the framework publishedAt, which is never release state. */
+  releasedAt Instant
+}
+
+/** Single type: writing feedback prompt templates. Model and temperature come from configuration. */
+entity LmsWritingAiSettings {
+  feedbackPrompt TextBlob,
+  rubricPrompt TextBlob,
+  correctionPrompt TextBlob
+}
+
+entity LmsOnlineTest {
+  title String,
+  testType LmsOnlineTestType required,
+  deliveryMode LmsDeliveryMode required,
+  answerKeyConfirmedAt Instant,
+  /** Null means untimed; otherwise a positive multiple of 60. */
+  durationSeconds Integer min(60),
+  startDate Instant,
+  endDate Instant,
+  dueDate Instant
+}
+
+entity LmsOnlineTestPassage {
+  body TextBlob
+}
+
+entity LmsOnlineTestQuestion {
+  body TextBlob,
+  explanation TextBlob,
+  points Integer,
+  answerMode LmsAnswerMode required,
+  difficulty Integer min(1) max(5),
+  order Integer
+}
+
+entity LmsOnlineTestAttempt {
+  attemptStatus LmsAttemptStatus required,
+  /** <student documentId>:<online test documentId> */
+  studentTestKey String required unique maxlength(255),
+  attemptSource LmsAttemptSource required,
+  score BigDecimal,
+  startedAt Instant,
+  elapsedSeconds Integer min(0),
+  lastResumedAt Instant,
+  submittedAt Instant
+}
+
+entity LmsOnlineTestAnswer {
+  /** <attempt documentId>:<question documentId> */
+  answerKey String required unique maxlength(255),
+  selectedOptionIndices AnyBlob,
+  selectedOptionTexts AnyBlob,
+  correctOptionIndices AnyBlob,
+  correctOptionTexts AnyBlob,
+  isCorrect Boolean,
+  pointsAwarded Integer
+}
+
+entity LmsOnlineTestAssignment {
+  /** <student documentId>:<online test documentId> */
+  studentTestKey String required unique maxlength(255),
+  assignedAt Instant required,
+  sentAt Instant,
+  sendCount Integer min(0),
+  lastSentBy Integer,
+  revokedAt Instant,
+  revokedBy Integer
+}
+
+/** Hashed, single test, expiring; never a login session. No issue or redemption path exists yet. */
+entity LmsExamAttemptToken {
+  tokenHash String required unique minlength(64) maxlength(64),
+  expiresAt Instant required,
+  usedAt Instant
+}
+
+entity LmsQuestionSet {
+  /** <owner documentId>:<subject-level documentId> */
+  setKey String required unique maxlength(255),
+  name String
+}
+
+entity LmsQuestionSetItem {
+  /** <question set documentId>:<question documentId> */
+  itemKey String required unique maxlength(255),
+  order Integer,
+  addedAt Instant,
+  resolvedAt Instant,
+  masteryStreak Integer min(0),
+  nextReviewAt Instant
+}
+
+entity LmsQuestionAttempt {
+  selectedOptionIndices AnyBlob,
+  selectedOptionTexts AnyBlob,
+  isCorrect Boolean,
+  attemptedAt Instant required,
+  /** Server-owned: set once, in the transaction that applies this attempt to its set item. */
+  masteryAppliedAt Instant
+  requestKey String required maxlength(255)
+}
+
+entity LmsLearnerProfile {
+  contactPhone String,
+  guardianName String,
+  guardianEmail String,
+  guardianPhone String,
+  gender LmsGender,
+  dateOfBirth LocalDate,
+  homeAddress TextBlob,
+  daySchool String,
+  daySchoolLevel LmsDaySchoolLevel,
+  points Integer min(0),
+  enrolmentSource LmsEnrolmentSource
+}
+
+entity LmsEnrolment {
+  firstName String required,
+  lastName String required,
+  contactEmail String required,
+  contactPhone String,
+  guardianName String,
+  guardianEmail String,
+  guardianPhone String,
+  enrolmentStatus LmsEnrolmentStatus required
+}
+
+/** Append-only audit stream. */
+entity LmsEventLog {
+  eventType String required,
+  occurredAt Instant required,
+  userId Integer required,
+  userDocumentId String required,
+  actorRole String,
+  sourceType String required,
+  sourceId Integer,
+  sourceDocumentId String,
+  dedupeKey String required unique maxlength(255),
+  payload AnyBlob required,
+  schemaVersion Integer min(1)
+}
+
+enum LmsAcademicPeriodType { TERM, HOLIDAY }
+enum LmsModuleType { LESSON, TEST }
+enum LmsAssessmentType { PRACTICE, TERM, MOCK }
+enum LmsAnnouncementAudience { STUDENTS, TUTORS, ALL }
+enum LmsVideoUploadStatus { PENDING, UPLOADING, READY, FAILED }
+enum LmsWritingSubmissionStatus { DRAFT, SUBMITTED }
+enum LmsOnlineTestType { MODULE, ENTRANCE }
+enum LmsDeliveryMode { ONLINE, OFFLINE }
+enum LmsAnswerMode { SINGLE, MULTIPLE }
+enum LmsAttemptStatus { IN_PROGRESS, SUBMITTED }
+enum LmsAttemptSource { ONLINE, OMR }
+enum LmsGender { MALE, FEMALE, NON_BINARY, PREFER_NOT_TO_SAY }
+enum LmsDaySchoolLevel { Y1, Y2, Y3, Y4, Y5, Y6, Y7, Y8, Y9, Y10, Y11, Y12 }
+enum LmsEnrolmentSource { ENROL, MANUAL }
+enum LmsEnrolmentStatus { PENDING, APPROVED, REJECTED }
+
+relationship OneToOne {
+  LmsLearnerProfile{idamboxUser required} to IdamBoxUser
+}
+
+relationship OneToMany {
+  LmsLevel{subjectLevels} to LmsSubjectLevel{level required}
+  LmsSubject{subjectLevels} to LmsSubjectLevel{subject required}
+  LmsSubjectLevel{classes} to LmsClass{subjectLevel required}
+  LmsAcademicPeriod{classes} to LmsClass{academicPeriod required}
+  LmsCampus{learnerProfiles} to LmsLearnerProfile{campus}
+  LmsClass{modules} to LmsModule{lmsClass required}
+  LmsModule{materials} to LmsMaterial{module required}
+  LmsModule{classRecordings} to LmsClassRecording{module required}
+  LmsModule{homeworkVideos} to LmsHomeworkVideo{module required}
+  LmsModule{writingHomeworks} to LmsWritingHomework{module required}
+  LmsModule{onlineTests} to LmsOnlineTest{module}
+  LmsWritingHomework{submissions} to LmsWritingSubmission{writingHomework required}
+  LmsOnlineTest{passages} to LmsOnlineTestPassage{onlineTest required}
+  LmsOnlineTest{questions} to LmsOnlineTestQuestion{onlineTest required}
+  LmsOnlineTest{attempts} to LmsOnlineTestAttempt{onlineTest required}
+  LmsOnlineTestAttempt{answers} to LmsOnlineTestAnswer{attempt required}
+  LmsQuestionSet{items} to LmsQuestionSetItem{questionSet required}
+}
+
+relationship ManyToOne {
+  LmsStrand{subject required} to LmsSubject
+  LmsKnowledgePoint{subjectLevel required} to LmsSubjectLevel
+  LmsKnowledgePoint{strand required} to LmsStrand
+  LmsOnlineTest{subjectLevel} to LmsSubjectLevel
+  LmsWritingSubmission{student required} to IdamBoxUser
+  LmsWritingSubmission{publishedBy} to IdamBoxUser
+  LmsWritingSubmission{aiDraftJob} to IdamboxJob
+  LmsOnlineTestQuestion{passage} to LmsOnlineTestPassage
+  LmsOnlineTestAttempt{student required} to IdamBoxUser
+  LmsOnlineTestAnswer{question required} to LmsOnlineTestQuestion
+  LmsOnlineTestAssignment{student required} to IdamBoxUser
+  LmsOnlineTestAssignment{onlineTest required} to LmsOnlineTest
+  LmsExamAttemptToken{assignment required} to LmsOnlineTestAssignment
+  LmsQuestionSet{owner required} to IdamBoxUser
+  LmsQuestionSet{subjectLevel required} to LmsSubjectLevel
+  LmsQuestionSetItem{question required} to LmsOnlineTestQuestion
+  LmsQuestionSetItem{sourceAnswer} to LmsOnlineTestAnswer
+  LmsQuestionAttempt{student required} to IdamBoxUser
+  LmsQuestionAttempt{question required} to LmsOnlineTestQuestion
+  LmsQuestionAttempt{questionSet} to LmsQuestionSet
+  LmsQuestionAttempt{questionSetItem} to LmsQuestionSetItem
+  LmsEnrolment{campus} to LmsCampus
+  LmsEnrolment{provisionedUser} to IdamBoxUser
+  LmsEventLog{actor} to IdamBoxUser
+}
+
+relationship ManyToMany {
+  LmsClass{students} to IdamBoxUser
+  LmsClass{tutors} to IdamBoxUser
+  LmsAnnouncement{classes} to LmsClass{announcements}
+  LmsWritingHomework{criteria} to LmsCriterion{writingHomeworks}
+  LmsOnlineTestQuestion{knowledgePoints} to LmsKnowledgePoint{questions}
+  LmsOnlineTestAnswer{knowledgePoints} to LmsKnowledgePoint{answers}
+  LmsQuestionAttempt{knowledgePoints} to LmsKnowledgePoint
+}
+
+/* ===== END LMS SECTION ===== */

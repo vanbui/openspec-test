@@ -175,7 +175,7 @@ describe('request service contract', () => {
           approved: 6,
           closed: 7,
           total: 28,
-          byHolder: { requestor: 5, analyst: 10, none: 13 },
+          byHolder: { requestor: 5, participants: 2, analyst: 8, none: 13 },
           withUnreadNotes: 3,
         },
       },
@@ -196,7 +196,8 @@ describe('request service contract', () => {
           { status: 'approved', count: 6 },
           { status: 'closed', count: 7 },
         ],
-        byHolder: { requestor: 5, analyst: 10, none: 13 },
+        // Phase 17 D-08: all four holders, the participants included.
+        byHolder: { requestor: 5, participants: 2, analyst: 8, none: 13 },
         // D-24: the Requestor Home's new-notes row reads this count.
         withUnreadNotes: 3,
       },
@@ -210,7 +211,7 @@ describe('request service contract', () => {
     const service = await loadService();
     const forbidden = { data: null, error: { message: 'You do not have permission to view these requests.', status: 403 } };
     const unavailable = { data: null, error: { message: 'The CSRM service is unavailable. Please try again later.', status: 503 } };
-    const byHolder = { requestor: 0, analyst: 0, none: 0 };
+    const byHolder = { requestor: 0, participants: 0, analyst: 0, none: 0 };
     const counts = {
       draft: 0, submitted: 0, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 0, closed: 0, total: 0, byHolder, withUnreadNotes: 0,
     };
@@ -230,6 +231,8 @@ describe('request service contract', () => {
       { data: missingByHolder },
       { data: { ...counts, byHolder: { ...byHolder, unassigned: 0 } } },
       { data: { ...counts, byHolder: { requestor: 0, analyst: 0 } } },
+      // Phase 17 D-08: the participants count is required.
+      { data: { ...counts, byHolder: { requestor: 0, analyst: 0, none: 0 } } },
       { data: { ...counts, byHolder: { ...byHolder, none: -1 } } },
       // The count of requests with new notes is required and a whole count (D-24).
       { data: missingUnread },
@@ -281,6 +284,47 @@ describe('request service contract', () => {
     get.mockResolvedValueOnce({ data: { data: [], meta: { pagination: { page: 1, pageSize: 10, pageCount: 0, total: 0 } } }, error: undefined, response: { status: 200 } });
     await service.listMyRequests({ q: '', status: undefined, holder: undefined, notes: undefined, sort: 'updatedAt:desc', page: 1, pageSize: 10 });
     expect(get).toHaveBeenLastCalledWith('/v1/my_requests', { params: { query: { sort: 'updatedAt:desc', page: 1, pageSize: 10 } } });
+  });
+
+  /*
+   * Phase 17 D-07, D-08 (RB-B3): a request whose round is open is at the response step, held by the participants once
+   * the Requestor has responded. My requests and the request's lifecycle parse it; an unknown stage key is still refused.
+   */
+  it('parses an item and a lifecycle at the response step, held by the participants (RB-B3)', async () => {
+    const service = await loadService();
+    const query = { q: '', status: undefined, holder: undefined, notes: undefined, sort: 'updatedAt:desc' as const, page: 1, pageSize: 10 as const };
+    const atResponse = {
+      ...myRequestItem, requestStatus: 'under-review', holder: 'participants', questionnaire: null,
+      stage: { key: 'released-for-response', label: 'Released for response' },
+      nextAction: { summary: 'Waiting for Riley Chen to respond to round 1.' },
+    };
+    get.mockResolvedValueOnce({ data: { data: [atResponse], meta: { pagination } }, error: undefined, response: { status: 200 } });
+    await expect(service.listMyRequests(query)).resolves.toEqual({ data: { items: [atResponse], pagination }, error: null });
+    const unavailable = { data: null, error: { message: 'The CSRM service is unavailable. Please try again later.', status: 503 } };
+    normalizeTransportError.mockImplementation(() => unavailable);
+    get.mockResolvedValueOnce({ data: { data: [{ ...atResponse, stage: { key: 'with-the-business', label: 'With the business' } }], meta: { pagination } }, error: undefined, response: { status: 200 } });
+    await expect(service.listMyRequests(query)).resolves.toEqual(unavailable);
+
+    const keys = ['draft', 'submitted', 'questionnaire-generated', 'questionnaire-released', 'questionnaire-submitted', 'assessment-drafted', 'released-for-response', 'assessment-reviewed', 'awaiting-acceptance', 'assessment-released'];
+    const lifecycle = {
+      currentKey: 'released-for-response', currentLabel: 'Released for response', terminal: false,
+      nextAction: { actor: 'requestor', holder: 'participants', summary: 'Waiting for Riley Chen to respond to round 1.' },
+      steps: keys.map((key, index) => ({ key, label: key, state: index < 6 ? 'completed' : index === 6 ? 'current' : 'future' })),
+    };
+    get.mockResolvedValueOnce({ data: { data: { ...requestPayload, lifecycle } }, error: undefined, response: { status: 200 } });
+    await expect(service.getRequest('request-1')).resolves.toMatchObject({ data: { lifecycle: { currentKey: 'released-for-response', steps: lifecycle.steps } }, error: null });
+
+    // A released request that never ran a round reads the response and acceptance steps as skipped (X-41).
+    const released = {
+      currentKey: 'assessment-released', currentLabel: 'Assessment released', terminal: false,
+      nextAction: { actor: 'requestor', holder: 'none', summary: 'No action is required.' },
+      steps: keys.map((key, index) => ({ key, label: key, state: index === 6 || index === 8 ? 'skipped' : index < 9 ? 'completed' : 'current' })),
+    };
+    get.mockResolvedValueOnce({ data: { data: { ...requestPayload, requestStatus: 'approved', lifecycle: released } }, error: undefined, response: { status: 200 } });
+    await expect(service.getRequest('request-1')).resolves.toMatchObject({ data: { lifecycle: { steps: released.steps } }, error: null });
+    // Nine steps are no longer a lifecycle.
+    get.mockResolvedValueOnce({ data: { data: { ...requestPayload, lifecycle: { ...released, steps: released.steps.filter((step) => step.key !== 'released-for-response') } } }, error: undefined, response: { status: 200 } });
+    await expect(service.getRequest('request-1')).resolves.toEqual(unavailable);
   });
 
   it('refuses a my requests payload with an extra key or an unknown holder, and maps a refusal to the forbidden result', async () => {

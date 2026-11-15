@@ -1,13 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { deriveRequestLifecycle, holderFor, projectRequestLifecycle, REQUEST_LIFECYCLE_STEPS, type LifecycleKey, type RequestLifecycleFacts } from "../src/api/csrm-assessment-request/services/request-lifecycle";
+import { reviewProgressOf } from "../src/csrm/acceptance/review-currency";
+import {
+  deriveRequestLifecycle,
+  holderFor,
+  LEGACY_RELEASED_STEP,
+  NO_ACCEPTANCE_ROUND,
+  NO_RESPONSE_ROUNDS,
+  projectRequestLifecycle,
+  REQUEST_LIFECYCLE_STEPS,
+  servedRequestLifecycle,
+  type LifecycleRoundFacts,
+  type RequestLifecycleFacts,
+} from "../src/api/csrm-assessment-request/services/request-lifecycle";
 
 const statuses = ["draft", "submitted", "questionnaire-in-progress", "risk-assessment-drafted", "under-review", "approved", "closed"] as const;
 
+/*
+ * Phase 17 D-07 (X-41): "Released for response" is step 7. Phase 17.1 (D-49, D-53; 17.1-UI-SPEC §11.4): "Awaiting
+ * acceptance" is step 9, and the tenth is the terminal "Closed", or "Assessment released" for a request released before
+ * this flow, so a request reads ten steps.
+ */
+const RESPONSE_STEP = 6;
+const ACCEPTANCE_STEP = 8;
+const LAST_STEP = 9;
+
 function expectedIndex(facts: RequestLifecycleFacts): number {
-  if (facts.requestStatus === "closed" || facts.assessmentReleased) return 7;
-  if (facts.assessmentReviewedAndReady) return 6;
+  if (facts.requestStatus === "closed" || facts.assessmentReleased) return LAST_STEP;
+  if (facts.reviewCurrent) return 7;
   if (facts.assessmentExists) return 5;
   if (facts.questionnaireSubmitted) return 4;
   if (facts.questionnaireReleased) return 3;
@@ -20,51 +41,65 @@ test("every lifecycle fact combination derives exactly one highest matching step
     const facts: RequestLifecycleFacts = {
       requestStatus,
       questionnaireExists: Boolean(mask & 1), questionnaireReleased: Boolean(mask & 2), questionnaireSubmitted: Boolean(mask & 4),
-      assessmentExists: Boolean(mask & 8), assessmentReviewedAndReady: Boolean(mask & 16), assessmentReleased: Boolean(mask & 32),
+      assessmentExists: Boolean(mask & 8), reviewCurrent: Boolean(mask & 16), assessmentReleased: Boolean(mask & 32),
     };
     const lifecycle = deriveRequestLifecycle(facts);
+    assert.equal(lifecycle.steps.length, 10, `TEN_STEPS_${requestStatus}_${mask}`);
     if (requestStatus === "closed") {
       assert.equal(lifecycle.terminal, true, `CLOSED_TERMINAL_${mask}`);
-      assert.ok(lifecycle.steps.every((step) => step.state === "completed"), `CLOSED_COMPLETE_${mask}`);
+      assert.equal(lifecycle.currentKey, "closed", `CLOSED_TERMINAL_KEY_${mask}`);
+      assert.equal(lifecycle.currentLabel, "Closed", `CLOSED_TERMINAL_LABEL_${mask}`);
+      // A closed request that never ran a round of either kind did not use those steps (X-41).
+      lifecycle.steps.forEach((step, stepIndex) => assert.equal(step.state, stepIndex === RESPONSE_STEP || stepIndex === ACCEPTANCE_STEP ? "skipped" : "completed", `CLOSED_COMPLETE_${mask}_${stepIndex}`));
       continue;
     }
     const index = expectedIndex(facts);
-    assert.equal(lifecycle.currentKey, REQUEST_LIFECYCLE_STEPS[index].key, `HIGHEST_MATCH_${requestStatus}_${mask}`);
+    const legacy = facts.assessmentReleased;
+    assert.equal(lifecycle.currentKey, index === LAST_STEP && legacy ? "assessment-released" : REQUEST_LIFECYCLE_STEPS[index].key, `HIGHEST_MATCH_${requestStatus}_${mask}`);
+    assert.equal(lifecycle.steps[LAST_STEP].key, legacy ? "assessment-released" : "closed", `LAST_STEP_KEY_${requestStatus}_${mask}`);
     assert.equal(lifecycle.steps.filter((step) => step.state === "current").length, 1, `ONE_CURRENT_${requestStatus}_${mask}`);
-    lifecycle.steps.forEach((step, stepIndex) => assert.equal(step.state, stepIndex < index ? "completed" : stepIndex === index ? "current" : "future", `PARTITION_${requestStatus}_${mask}_${stepIndex}`));
+    lifecycle.steps.forEach((step, stepIndex) => {
+      // With no round, the response and acceptance steps are never current: Not used once the request moved past them, else future.
+      const expected = stepIndex === RESPONSE_STEP || stepIndex === ACCEPTANCE_STEP ? (index > stepIndex ? "skipped" : "future")
+        : stepIndex < index ? "completed" : stepIndex === index ? "current" : "future";
+      assert.equal(step.state, expected, `PARTITION_${requestStatus}_${mask}_${stepIndex}`);
+    });
   }
 });
 
 test("named scenarios and backward movement do not latch forward", () => {
   const scenarios: Array<[string, RequestLifecycleFacts, string]> = [
-    ["fresh draft", { requestStatus: "draft", questionnaireExists: false, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, assessmentReviewedAndReady: false, assessmentReleased: false }, "draft"],
-    ["submitted without questionnaire", { requestStatus: "submitted", questionnaireExists: false, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, assessmentReviewedAndReady: false, assessmentReleased: false }, "submitted"],
-    ["generated questionnaire", { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, assessmentReviewedAndReady: false, assessmentReleased: false }, "questionnaire-generated"],
-    ["released questionnaire", { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: false, assessmentExists: false, assessmentReviewedAndReady: false, assessmentReleased: false }, "questionnaire-released"],
-    ["submitted questionnaire", { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: false, assessmentReviewedAndReady: false, assessmentReleased: false }, "questionnaire-submitted"],
-    ["draft assessment", { requestStatus: "risk-assessment-drafted", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: true, assessmentReviewedAndReady: false, assessmentReleased: false }, "assessment-drafted"],
-    ["reviewed assessment", { requestStatus: "under-review", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: true, assessmentReviewedAndReady: true, assessmentReleased: false }, "assessment-reviewed"],
-    ["released assessment", { requestStatus: "approved", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: true, assessmentReviewedAndReady: true, assessmentReleased: true }, "assessment-released"],
+    ["fresh draft", { requestStatus: "draft", questionnaireExists: false, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, reviewCurrent: false, assessmentReleased: false }, "draft"],
+    ["submitted without questionnaire", { requestStatus: "submitted", questionnaireExists: false, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, reviewCurrent: false, assessmentReleased: false }, "submitted"],
+    ["generated questionnaire", { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, reviewCurrent: false, assessmentReleased: false }, "questionnaire-generated"],
+    ["released questionnaire", { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: false, assessmentExists: false, reviewCurrent: false, assessmentReleased: false }, "questionnaire-released"],
+    ["submitted questionnaire", { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: false, reviewCurrent: false, assessmentReleased: false }, "questionnaire-submitted"],
+    ["draft assessment", { requestStatus: "risk-assessment-drafted", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: true, reviewCurrent: false, assessmentReleased: false }, "assessment-drafted"],
+    ["reviewed assessment", { requestStatus: "under-review", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: true, reviewCurrent: true, assessmentReleased: false }, "assessment-reviewed"],
+    ["released assessment", { requestStatus: "approved", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true, assessmentExists: true, reviewCurrent: true, assessmentReleased: true }, "assessment-released"],
   ];
   for (const [name, facts, key] of scenarios) assert.equal(deriveRequestLifecycle(facts).currentKey, key, name);
   const reverted = deriveRequestLifecycle({ ...scenarios[1][1], requestStatus: "draft" });
   assert.equal(reverted.currentKey, "draft"); assert.ok(reverted.steps.every((step) => step.state !== "completed"));
   assert.equal(deriveRequestLifecycle({ ...scenarios[3][1], questionnaireReleased: false }).currentKey, "questionnaire-generated");
   assert.equal(deriveRequestLifecycle({ ...scenarios[4][1], questionnaireReleased: false, questionnaireSubmitted: false }).currentKey, "questionnaire-generated");
-  assert.equal(deriveRequestLifecycle({ ...scenarios[6][1], assessmentReviewedAndReady: false }).currentKey, "assessment-drafted");
+  assert.equal(deriveRequestLifecycle({ ...scenarios[6][1], reviewCurrent: false }).currentKey, "assessment-drafted");
 });
+
+/* Every served lifecycle is told its round facts (17-10, "Who supplies the facts"): none here. */
+const noRounds = { responseRounds: NO_RESPONSE_ROUNDS };
 
 test("projection supplies actor-specific actions and only authorised relation links", () => {
   const base = { documentId: "request-1", requestStatus: "questionnaire-in-progress", questionnaire: { documentId: "questionnaire-1", releasedAt: "2026-01-01T00:00:00.000Z", questions: [] } };
-  const requestor = projectRequestLifecycle(base, { csrmAuthorization: { assessmentRequestActor: "requestor" } });
-  const analyst = projectRequestLifecycle(base, { csrmAuthorization: { assessmentRequestActor: "analyst" } });
+  const requestor = projectRequestLifecycle(base, { csrmAuthorization: { assessmentRequestActor: "requestor" } }, noRounds);
+  const analyst = projectRequestLifecycle(base, { csrmAuthorization: { assessmentRequestActor: "analyst" } }, noRounds);
   assert.equal(requestor.currentKey, analyst.currentKey);
   assert.notEqual(requestor.nextAction?.summary, analyst.nextAction?.summary);
   assert.equal(requestor.nextAction?.href, "/app/questionnaires/questionnaire-1");
   assert.equal(analyst.nextAction?.href, undefined);
-  const unreleased = projectRequestLifecycle({ ...base, questionnaire: { ...base.questionnaire, releasedAt: null } }, { csrmAuthorization: { assessmentRequestActor: "requestor" } });
+  const unreleased = projectRequestLifecycle({ ...base, questionnaire: { ...base.questionnaire, releasedAt: null } }, { csrmAuthorization: { assessmentRequestActor: "requestor" } }, noRounds);
   assert.equal(unreleased.nextAction?.href, undefined, "REQUESTOR_CANNOT_OPEN_UNRELEASED_QUESTIONNAIRE");
-  const assessment = projectRequestLifecycle({ documentId: "request-1", requestStatus: "risk-assessment-drafted", assessment: { documentId: "assessment-1", assessmentStatus: "draft", risks: [] } }, { csrmAuthorization: { assessmentRequestActor: "requestor" } });
+  const assessment = projectRequestLifecycle({ documentId: "request-1", requestStatus: "risk-assessment-drafted", assessment: { documentId: "assessment-1", assessmentStatus: "draft", risks: [] } }, { csrmAuthorization: { assessmentRequestActor: "requestor" } }, noRounds);
   assert.equal(assessment.nextAction?.href, undefined, "REQUESTOR_CANNOT_OPEN_UNRELEASED_ASSESSMENT");
 });
 
@@ -89,13 +124,24 @@ const readyRisk = {
 };
 const draftAssessment = { documentId: "assessment-1", assessmentNumber: "ASM-0001", assessmentStatus: "draft", risks: [] };
 const reviewedAssessment = {
-  ...draftAssessment, assessmentStatus: "in-review", reviewedBy: { documentId: "analyst-1" },
+  // Phase 17.1 (D-10): reviewed means an explicit review, recorded at reviewedAt and not withdrawn.
+  ...draftAssessment, assessmentStatus: "in-review", reviewedBy: { documentId: "analyst-1" }, reviewedAt: "2026-11-07T09:00:00.000Z",
   summary: "Summary", overallRating: "High", overallRiskRationale: "Rationale", risks: [readyRisk],
 };
 const releasedAssessment = { ...reviewedAssessment, assessmentStatus: "approved", approvedBy: { documentId: "analyst-1" }, approvalDate: at };
 
+/* Phase 17.1 (D-09 to D-14): the review facts loadLifecycleRoundFacts reads for each request's assessment. */
+const reviewedFacts = { recorded: true, peerApproval: "not-required", peerApproverName: null } as const;
+const reviewedRounds = (facts: Partial<LifecycleRoundFacts> = {}): LifecycleRoundFacts => ({ ...NO_RESPONSE_ROUNDS, review: reviewedFacts, ...facts });
+/* An open acceptance round (D-22 to D-30): Jane Doe, the Requestor, and Riley Chen, a risk owner, each with acts to take. */
+const acceptanceOpen = (facts: Partial<LifecycleRoundFacts["acceptance"]> = {}): LifecycleRoundFacts => reviewedRounds({
+  acceptance: { ...NO_ACCEPTANCE_ROUND, openNumber: 1, requestorDecideCount: 2, pendingNames: ["Jane Doe", "Riley Chen"], allRisksDecided: false, ...facts },
+});
+
 type HolderRow = {
-  key: string; document: Record<string, unknown>; holder: "requestor" | "analyst" | "none";
+  key: string; document: Record<string, unknown>; holder: "requestor" | "participants" | "analyst" | "none";
+  /** The request's response rounds; none unless the row says otherwise. */
+  rounds?: LifecycleRoundFacts;
   requestor: string; requestorHref?: string; analyst: string; analystHref?: string;
   /** 13-UI-SPEC §12.1: the Requestor's sentence when a Security Analyst holds the request; absent where no analyst holds the step. */
   requestorNamed?: string;
@@ -123,29 +169,46 @@ const holderTable: HolderRow[] = [
   { key: "assessment-drafted", document: request({ requestStatus: "risk-assessment-drafted", questionnaire: submittedQuestionnaire, assessment: draftAssessment }), holder: "analyst",
     requestor: "A Security Analyst is preparing your risk assessment.",
     requestorNamed: "Bob Doe is preparing your risk assessment.",
-    analyst: "Complete the assessment review.", analystHref: "/app/review/assessments/assessment-1" },
+    analyst: "Mark the assessment reviewed.", analystHref: "/app/review/assessments/assessment-1#review-and-submit" },
+  // Phase 17 D-07, D-08: a round is open and every response is in, so the assigned analyst closes it (17-UI-SPEC §14.4).
+  { key: "released-for-response", document: request({ requestStatus: "under-review", questionnaire: submittedQuestionnaire, assessment: reviewedAssessment }), holder: "analyst",
+    rounds: { ...NO_RESPONSE_ROUNDS, openNumber: 1, requestorSubmitted: true },
+    requestor: "A Security Analyst is reviewing the responses to round 1.",
+    requestorNamed: "Bob Doe is reviewing the responses to round 1.",
+    analyst: "Close round 1 and decide the responses.", analystHref: "/app/review/assessments/assessment-1#response-round" },
+  // Phase 17.1 (D-49; 17.1-UI-SPEC §11.4): reviewed, with no peer approval needed, so the analyst submits it.
   { key: "assessment-reviewed", document: request({ requestStatus: "under-review", questionnaire: submittedQuestionnaire, assessment: reviewedAssessment }), holder: "analyst",
-    requestor: "A Security Analyst is finalising your risk assessment before releasing it to you.",
-    requestorNamed: "Bob Doe is finalising your risk assessment before releasing it to you.",
-    analyst: "Release the assessment.", analystHref: "/app/review/assessments/assessment-1" },
+    rounds: reviewedRounds(),
+    requestor: "A Security Analyst is finishing your risk assessment before asking for decisions.",
+    requestorNamed: "Bob Doe is finishing your risk assessment before asking for decisions.",
+    analyst: "Submit the final assessment.", analystHref: "/app/review/assessments/assessment-1#review-and-submit" },
+  // An acceptance round is open and the Requestor has two risks to decide.
+  { key: "awaiting-acceptance", document: request({ requestStatus: "under-review", questionnaire: submittedQuestionnaire, assessment: reviewedAssessment }), holder: "requestor",
+    rounds: acceptanceOpen(),
+    requestor: "Decide 2 risks.", requestorHref: "/app/assessments/assessment-1#your-decisions",
+    analyst: "Waiting for Jane Doe and Riley Chen to decide." },
   { key: "assessment-released", document: request({ requestStatus: "approved", questionnaire: submittedQuestionnaire, assessment: releasedAssessment }), holder: "none",
     requestor: "No action is required.", analyst: "No action is required." },
 ];
 const viewer = (actor: "requestor" | "analyst") => ({ csrmAuthorization: { assessmentRequestActor: actor } });
+const roundsOf = (row: HolderRow) => ({ responseRounds: row.rounds ?? NO_RESPONSE_ROUNDS });
 
 test("holderFor gives the D-20 holder of every lifecycle step", () => {
   const expected: Record<string, string> = {
     draft: "requestor", submitted: "analyst", "questionnaire-generated": "analyst", "questionnaire-released": "requestor",
-    "questionnaire-submitted": "analyst", "assessment-drafted": "analyst", "assessment-reviewed": "analyst", "assessment-released": "none",
+    "questionnaire-submitted": "analyst", "assessment-drafted": "analyst", "released-for-response": "analyst", "assessment-reviewed": "analyst",
+    "awaiting-acceptance": "requestor", "assessment-released": "none",
   };
-  assert.deepEqual(REQUEST_LIFECYCLE_STEPS.map(({ key }) => [key, holderFor(key)]), Object.entries(expected), "UNEXPECTED_HOLDER_MAP");
+  const holders = holderTable.map((row) => [row.key, holderFor(projectRequestLifecycle(row.document, viewer("analyst"), roundsOf(row)))]);
+  assert.deepEqual(holders, Object.entries(expected), "UNEXPECTED_HOLDER_MAP");
 });
 
 test("each step's next action names its holder in the UI-SPEC §6.1 sentence for both viewers, linking only the holder's own step", () => {
-  assert.deepEqual(holderTable.map(({ key }) => key), REQUEST_LIFECYCLE_STEPS.map(({ key }) => key), "TABLE_COVERS_EVERY_STEP");
+  // Every step a request can stand at with a next action: the terminal Closed has none, and a legacy release ends at Assessment released.
+  assert.deepEqual(holderTable.map(({ key }) => key), [...REQUEST_LIFECYCLE_STEPS.slice(0, -1).map(({ key }) => key), LEGACY_RELEASED_STEP.key], "TABLE_COVERS_EVERY_STEP");
   for (const row of holderTable) {
     for (const actor of ["requestor", "analyst"] as const) {
-      const lifecycle = projectRequestLifecycle(row.document, viewer(actor));
+      const lifecycle = projectRequestLifecycle(row.document, viewer(actor), roundsOf(row));
       assert.equal(lifecycle.currentKey, row.key, `FIXTURE_STEP_${row.key}_${actor}`);
       const expectedHref = actor === "requestor" ? row.requestorHref : row.analystHref;
       assert.deepEqual(lifecycle.nextAction, {
@@ -168,7 +231,7 @@ test("the Requestor's sentences name the assigned Security Analyst, or say nobod
   for (const row of holderTable) {
     for (const assigneeName of ["Bob Doe", null, undefined, "", "   "] as const) {
       const named = typeof assigneeName === "string" && assigneeName.trim().length > 0;
-      const options = assigneeName === undefined ? undefined : { assigneeName };
+      const options = assigneeName === undefined ? roundsOf(row) : { ...roundsOf(row), assigneeName };
       const requestor = projectRequestLifecycle(row.document, viewer("requestor"), options);
       const analyst = projectRequestLifecycle(row.document, viewer("analyst"), options);
       const label = `${row.key}_${String(assigneeName)}`;
@@ -180,13 +243,13 @@ test("the Requestor's sentences name the assigned Security Analyst, or say nobod
       assert.deepEqual(analyst.nextAction, {
         actor: "analyst", holder: row.holder, summary: row.analyst, ...(row.analystHref ? { href: row.analystHref } : {}),
       }, `ANALYST_NEXT_ACTION_UNCHANGED_${label}`);
-      assert.equal(requestor.nextAction?.holder, holderFor(row.key as LifecycleKey), `HOLDER_UNCHANGED_${label}`);
+      assert.equal(requestor.nextAction?.holder, holderFor(requestor), `HOLDER_UNCHANGED_${label}`);
       assert.doesNotMatch(requestor.nextAction?.summary ?? "", /^The Security Analyst is/, `OLD_HOLDER_SENTENCE_${label}`);
     }
   }
   // The name is served as given: the display name, never more (D-04, D-17).
   assert.equal(
-    projectRequestLifecycle(holderTable[1].document, viewer("requestor"), { assigneeName: "Dr Ana O’Neil-Smith" }).nextAction?.summary,
+    projectRequestLifecycle(holderTable[1].document, viewer("requestor"), { ...noRounds, assigneeName: "Dr Ana O’Neil-Smith" }).nextAction?.summary,
     "Dr Ana O’Neil-Smith is reviewing your request and will send you a questionnaire to answer.",
     "NAME_NOT_SERVED_AS_GIVEN",
   );
@@ -195,8 +258,262 @@ test("the Requestor's sentences name the assigned Security Analyst, or say nobod
 test("a closed request has no next action and no holder", () => {
   const closed = request({ requestStatus: "closed", questionnaire: submittedQuestionnaire, assessment: releasedAssessment });
   for (const actor of ["requestor", "analyst"] as const) {
-    const lifecycle = projectRequestLifecycle(closed, viewer(actor));
+    const lifecycle = projectRequestLifecycle(closed, viewer(actor), noRounds);
     assert.equal(lifecycle.terminal, true, `CLOSED_TERMINAL_${actor}`);
     assert.equal(lifecycle.nextAction, null, `CLOSED_HAS_NO_NEXT_ACTION_${actor}`);
   }
+});
+
+/*
+ * Phase 17 D-07, D-08 (17-UI-SPEC §14.4, §14.5): the response step and whose turn it is, from the request's round facts.
+ * Jane Doe is the Requestor and Riley Chen a nominated risk owner; Bob Doe is the assigned Security Analyst.
+ */
+const sharedRequest = request({ requestStatus: "under-review", questionnaire: submittedQuestionnaire, assessment: { ...reviewedAssessment, sharedWithParticipantsAt: at } });
+const draftedRequest = request({ requestStatus: "risk-assessment-drafted", questionnaire: submittedQuestionnaire, assessment: draftAssessment });
+const releasedRequest = request({ requestStatus: "approved", questionnaire: submittedQuestionnaire, assessment: releasedAssessment });
+const openRound = (facts: Partial<LifecycleRoundFacts>): LifecycleRoundFacts => ({ ...NO_RESPONSE_ROUNDS, openNumber: 1, ...facts });
+type RoundCase = {
+  name: string; document: Record<string, unknown>; rounds: LifecycleRoundFacts; key: string; holder: string; responseState: string;
+  requestor: string | null; requestorHref?: string; analyst: string | null; analystHref?: string;
+};
+const roundCases: RoundCase[] = [
+  { name: "round open, the Requestor's response requested", document: sharedRequest, key: "released-for-response", holder: "requestor", responseState: "current",
+    rounds: openRound({ requestorSubmitted: false, outstandingNames: ["Jane Doe", "Riley Chen"] }),
+    requestor: "Respond to round 1.", requestorHref: "/app/assessments/assessment-1#your-response",
+    analyst: "Waiting for Jane Doe and Riley Chen to respond to round 1." },
+  { name: "round open, the Requestor submitted and the owner not", document: sharedRequest, key: "released-for-response", holder: "participants", responseState: "current",
+    rounds: openRound({ requestorSubmitted: true, outstandingNames: ["Riley Chen"] }),
+    requestor: "Waiting for Riley Chen to respond to round 1.", analyst: "Waiting for Riley Chen to respond to round 1." },
+  { name: "round open, three still to respond", document: sharedRequest, key: "released-for-response", holder: "participants", responseState: "current",
+    rounds: openRound({ openNumber: 2, closedCount: 1, requestorSubmitted: true, outstandingNames: ["Ana Li", "Riley Chen", "Sam Roe"] }),
+    requestor: "Waiting for 3 participants to respond to round 2.", analyst: "Waiting for 3 participants to respond to round 2." },
+  { name: "round open, every response submitted", document: sharedRequest, key: "released-for-response", holder: "analyst", responseState: "current",
+    rounds: openRound({ requestorSubmitted: true }),
+    requestor: "Bob Doe is reviewing the responses to round 1.",
+    analyst: "Close round 1 and decide the responses.", analystHref: "/app/review/assessments/assessment-1#response-round" },
+  { name: "round closed, three proposals undecided", document: request({ ...draftedRequest, requestStatus: "under-review", assessment: { ...draftAssessment, sharedWithParticipantsAt: at } }),
+    key: "assessment-reviewed", holder: "analyst", responseState: "completed",
+    rounds: { ...NO_RESPONSE_ROUNDS, closedCount: 1, requestorSubmitted: true, undecidedCount: 3, firstUndecidedRiskId: "risk-9" },
+    requestor: "Bob Doe is deciding the responses and updating your risk assessment.",
+    analyst: "Decide 3 proposals from round 1.", analystHref: "/app/review/assessments/assessment-1#risk-risk-9-responses" },
+  { name: "round closed, one proposal undecided", document: sharedRequest, key: "assessment-reviewed", holder: "analyst", responseState: "completed",
+    rounds: { ...NO_RESPONSE_ROUNDS, closedCount: 2, requestorSubmitted: true, undecidedCount: 1, firstUndecidedRiskId: "risk-9" },
+    requestor: "Bob Doe is deciding the responses and updating your risk assessment.",
+    analyst: "Decide 1 proposal from round 2.", analystHref: "/app/review/assessments/assessment-1#risk-risk-9-responses" },
+  { name: "round closed, every proposal decided, the review recorded", document: sharedRequest, key: "assessment-reviewed", holder: "analyst", responseState: "completed",
+    rounds: reviewedRounds({ closedCount: 1, requestorSubmitted: true }),
+    requestor: "Bob Doe is finishing your risk assessment before asking for decisions.",
+    analyst: "Submit the final assessment.", analystHref: "/app/review/assessments/assessment-1#review-and-submit" },
+  // A closed round and its decisions withdraw nothing on their own; with no review recorded the analyst marks it reviewed.
+  { name: "round closed, every proposal decided, not reviewed", document: sharedRequest, key: "assessment-reviewed", holder: "analyst", responseState: "completed",
+    rounds: { ...NO_RESPONSE_ROUNDS, closedCount: 1, requestorSubmitted: true },
+    requestor: "Bob Doe is preparing your risk assessment.",
+    analyst: "Mark the assessment reviewed.", analystHref: "/app/review/assessments/assessment-1#review-and-submit" },
+  { name: "released after a round", document: releasedRequest, key: "assessment-released", holder: "none", responseState: "completed",
+    rounds: { ...NO_RESPONSE_ROUNDS, closedCount: 1, requestorSubmitted: true },
+    requestor: "No action is required.", analyst: "No action is required." },
+  { name: "released with no round", document: releasedRequest, key: "assessment-released", holder: "none", responseState: "skipped",
+    rounds: NO_RESPONSE_ROUNDS, requestor: "No action is required.", analyst: "No action is required." },
+  { name: "drafted with no round", document: draftedRequest, key: "assessment-drafted", holder: "analyst", responseState: "future",
+    rounds: NO_RESPONSE_ROUNDS, requestor: "Bob Doe is preparing your risk assessment.",
+    analyst: "Mark the assessment reviewed.", analystHref: "/app/review/assessments/assessment-1#review-and-submit" },
+];
+
+test("the response step and whose turn it is follow the round facts, with exactly one current step (D-07, D-08)", () => {
+  assert.deepEqual(REQUEST_LIFECYCLE_STEPS.map(({ key }) => key), [
+    "draft", "submitted", "questionnaire-generated", "questionnaire-released", "questionnaire-submitted", "assessment-drafted",
+    "released-for-response", "assessment-reviewed", "awaiting-acceptance", "closed",
+  ], "TEN_STEPS_IN_ORDER");
+  assert.deepEqual(LEGACY_RELEASED_STEP, { key: "assessment-released", label: "Assessment released" }, "LEGACY_TERMINAL_STEP");
+  assert.deepEqual(REQUEST_LIFECYCLE_STEPS[RESPONSE_STEP], { key: "released-for-response", label: "Released for response" }, "RESPONSE_STEP_LABEL");
+  for (const row of roundCases) {
+    for (const actor of ["requestor", "analyst"] as const) {
+      const lifecycle = projectRequestLifecycle(row.document, viewer(actor), { assigneeName: "Bob Doe", responseRounds: row.rounds });
+      const label = `${row.name}_${actor}`;
+      assert.equal(lifecycle.currentKey, row.key, `ROUND_STEP_${label}`);
+      assert.equal(lifecycle.steps.length, 10, `ROUND_TEN_STEPS_${label}`);
+      assert.equal(lifecycle.steps.filter((step) => step.state === "current").length, 1, `ROUND_ONE_CURRENT_${label}`);
+      assert.equal(lifecycle.steps[RESPONSE_STEP].state, row.responseState, `ROUND_RESPONSE_STATE_${label}`);
+      assert.equal(holderFor(lifecycle), row.holder, `ROUND_HOLDER_${label}`);
+      const expectedHref = actor === "requestor" ? row.requestorHref : row.analystHref;
+      assert.deepEqual(lifecycle.nextAction, {
+        actor, holder: row.holder, summary: row[actor], ...(expectedHref ? { href: expectedHref } : {}),
+      }, `ROUND_NEXT_ACTION_${label}`);
+      // A participants holder is never the viewer, so its sentence is never linked (RB-I1).
+      if (row.holder === "participants") assert.equal(lifecycle.nextAction?.href, undefined, `ROUND_PARTICIPANTS_UNLINKED_${label}`);
+    }
+  }
+});
+
+test("an unpicked request's Requestor reads A Security Analyst in the round sentences (13 §12.1)", () => {
+  const read = (rounds: LifecycleRoundFacts) => projectRequestLifecycle(sharedRequest, viewer("requestor"), { assigneeName: null, responseRounds: rounds }).nextAction?.summary;
+  assert.equal(read(openRound({ requestorSubmitted: true })), "A Security Analyst is reviewing the responses to round 1.", "UNPICKED_REVIEWING");
+  assert.equal(
+    read({ ...NO_RESPONSE_ROUNDS, closedCount: 1, requestorSubmitted: true, undecidedCount: 2, firstUndecidedRiskId: "risk-9" }),
+    "A Security Analyst is deciding the responses and updating your risk assessment.",
+    "UNPICKED_DECIDING",
+  );
+  assert.equal(read(openRound({ requestorSubmitted: true, outstandingNames: ["Riley Chen", "Sam Roe"] })), "Waiting for Riley Chen and Sam Roe to respond to round 1.", "TWO_NAMES");
+});
+
+test("the pure derivation reads the round facts, and their absence means no round ever opened", () => {
+  const facts: RequestLifecycleFacts = {
+    requestStatus: "under-review", questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true,
+    assessmentExists: true, reviewCurrent: true, assessmentReleased: false,
+  };
+  assert.equal(deriveRequestLifecycle(facts).steps[RESPONSE_STEP].state, "skipped", "NO_FACTS_SKIPPED_PAST_THE_STEP");
+  assert.equal(holderFor(deriveRequestLifecycle(facts)), "analyst", "NO_FACTS_HOLDER");
+  const open = deriveRequestLifecycle({ ...facts, responseRounds: openRound({ requestorSubmitted: false, outstandingNames: ["Jane Doe"] }) });
+  assert.equal(open.currentKey, "released-for-response", "OPEN_CURRENT");
+  assert.equal(open.currentLabel, "Released for response", "OPEN_LABEL");
+  assert.equal(holderFor(open), "requestor", "OPEN_REQUESTOR_HOLDER");
+  assert.equal(holderFor(deriveRequestLifecycle({ ...facts, responseRounds: openRound({ requestorSubmitted: true, outstandingNames: ["Riley Chen"] }) })), "participants", "OPEN_PARTICIPANTS_HOLDER");
+  assert.equal(holderFor(deriveRequestLifecycle({ ...facts, responseRounds: openRound({ requestorSubmitted: true }) })), "analyst", "OPEN_ANALYST_HOLDER");
+  // A closed request that ran a response round and an acceptance round has every step completed and no holder.
+  const closed = deriveRequestLifecycle({ ...facts, requestStatus: "closed", assessmentReleased: true, responseRounds: { ...NO_RESPONSE_ROUNDS, closedCount: 1, acceptance: { ...NO_ACCEPTANCE_ROUND, closedCount: 1 } } });
+  assert.ok(closed.steps.every((step) => step.state === "completed"), "CLOSED_AFTER_A_ROUND_COMPLETE");
+  assert.equal(holderFor(closed), "none", "CLOSED_HOLDER");
+});
+
+test("the served lifecycle carries exactly the published keys, never the holder or a round fact (T-17-27)", () => {
+  const lifecycle = projectRequestLifecycle(sharedRequest, viewer("analyst"), { assigneeName: "Bob Doe", responseRounds: openRound({ outstandingNames: ["Jane Doe"] }) });
+  const served = servedRequestLifecycle(lifecycle);
+  assert.deepEqual(Object.keys(served).sort(), ["currentKey", "currentLabel", "nextAction", "steps", "terminal"], "SERVED_LIFECYCLE_KEYS");
+  assert.doesNotMatch(JSON.stringify({ ...served, nextAction: null }), /Jane Doe/u, "SERVED_LIFECYCLE_CARRIES_A_NAME_OUTSIDE_THE_SENTENCE");
+});
+
+/*
+ * Phase 17.1 (D-49, D-53; UI-D15; 17.1-UI-SPEC §11.4; 17.1-PLAN-CHECK iteration 2, W10): review, peer approval, the
+ * acceptance round and the closed end. Jane Doe is the Requestor, Riley Chen a risk owner, Bob Doe the assigned
+ * Security Analyst and Sam Roe the second Security Analyst asked to approve.
+ */
+const assigned = (rounds: LifecycleRoundFacts) => ({ assigneeName: "Bob Doe", responseRounds: rounds });
+const read = (document: Record<string, unknown>, actor: "requestor" | "analyst", rounds: LifecycleRoundFacts) => projectRequestLifecycle(document, viewer(actor), assigned(rounds));
+const stateOf = (lifecycle: ReturnType<typeof read>, key: string) => lifecycle.steps.find((step) => step.key === key)?.state;
+/* The review facts of a reviewed assessment with one Critical active risk, by the rule loadLifecycleRoundFacts applies. */
+const criticalReview = (peer: Partial<Parameters<typeof reviewProgressOf>[0]> = {}) => {
+  const progress = reviewProgressOf({
+    reviewedAt: "2026-11-07T09:00:00.000Z", reviewedById: "analyst-1", reviewWithdrawnAt: null, assigneeId: "analyst-1", latestAcceptanceRoundClosedAt: null,
+    activeRisks: [{ riskNumber: "RSK-0001", residualRating: "Critical" }],
+    peerApproverId: null, peerApprovalRequestedAt: null, peerApprovedById: null, peerApprovedAt: null, approverEligible: false,
+    ...peer,
+  });
+  return { ...NO_RESPONSE_ROUNDS, review: { recorded: progress.recorded, peerApproval: progress.peerApproval, peerApproverName: "Sam Roe" } };
+};
+
+test("a drafted assessment not yet reviewed waits on the analyst to mark it reviewed (D-49)", () => {
+  for (const rounds of [NO_RESPONSE_ROUNDS, { ...NO_RESPONSE_ROUNDS, review: { recorded: false, peerApproval: "not-required", peerApproverName: null } } as LifecycleRoundFacts]) {
+    const analyst = read(sharedRequest, "analyst", rounds);
+    assert.equal(analyst.currentKey, "assessment-drafted", "UNREVIEWED_CURRENT");
+    assert.equal(stateOf(analyst, "assessment-reviewed"), "future", "UNREVIEWED_STEP_NOT_COMPLETE");
+    assert.equal(holderFor(analyst), "analyst", "UNREVIEWED_HOLDER");
+    assert.deepEqual(analyst.nextAction, { actor: "analyst", holder: "analyst", summary: "Mark the assessment reviewed.", href: "/app/review/assessments/assessment-1#review-and-submit" }, "UNREVIEWED_ANALYST");
+    assert.equal(read(sharedRequest, "requestor", rounds).nextAction?.summary, "Bob Doe is preparing your risk assessment.", "UNREVIEWED_REQUESTOR");
+  }
+});
+
+test("a reviewed assessment that needs a peer approval asks for one, then is submitted once approved (D-11 to D-14)", () => {
+  const notAsked = criticalReview();
+  assert.equal(notAsked.review.peerApproval, "not-asked", "CRITICAL_NEEDS_PEER_APPROVAL");
+  const analyst = read(sharedRequest, "analyst", notAsked);
+  assert.equal(analyst.currentKey, "assessment-drafted", "PEER_OUTSTANDING_NOT_YET_REVIEWED_STEP");
+  assert.deepEqual(analyst.nextAction, { actor: "analyst", holder: "analyst", summary: "Ask a second Security Analyst to approve.", href: "/app/review/assessments/assessment-1#review-and-submit" }, "ASK_PEER");
+  assert.deepEqual(read(sharedRequest, "requestor", notAsked).nextAction, { actor: "requestor", holder: "analyst", summary: "Bob Doe is finishing your risk assessment before asking for decisions." }, "PEER_OUTSTANDING_REQUESTOR");
+
+  const asked = criticalReview({ peerApproverId: "analyst-2", peerApprovalRequestedAt: "2026-11-07T10:00:00.000Z", approverEligible: true });
+  assert.equal(asked.review.peerApproval, "asked", "PEER_ASKED");
+  assert.deepEqual(read(sharedRequest, "analyst", asked).nextAction, { actor: "analyst", holder: "analyst", summary: "Waiting for Sam Roe to approve." }, "WAITING_FOR_PEER");
+
+  const approved = criticalReview({
+    peerApproverId: "analyst-2", peerApprovalRequestedAt: "2026-11-07T10:00:00.000Z", peerApprovedById: "analyst-2", peerApprovedAt: "2026-11-07T11:00:00.000Z", approverEligible: true,
+  });
+  assert.equal(approved.review.peerApproval, "approved", "PEER_APPROVED");
+  const ready = read(sharedRequest, "analyst", approved);
+  assert.equal(ready.currentKey, "assessment-reviewed", "APPROVED_REVIEWED_CURRENT");
+  assert.equal(stateOf(ready, "assessment-drafted"), "completed", "APPROVED_DRAFTED_COMPLETE");
+  assert.deepEqual(ready.nextAction, { actor: "analyst", holder: "analyst", summary: "Submit the final assessment.", href: "/app/review/assessments/assessment-1#review-and-submit" }, "SUBMIT_FINAL");
+  assert.equal(read(sharedRequest, "requestor", approved).nextAction?.summary, "Bob Doe is finishing your risk assessment before asking for decisions.", "READY_REQUESTOR");
+});
+
+test("an open acceptance round is held by whoever still has to decide, then by the analyst (D-49)", () => {
+  const janePending = acceptanceOpen();
+  for (const actor of ["requestor", "analyst"] as const) {
+    const lifecycle = read(sharedRequest, actor, janePending);
+    assert.equal(lifecycle.currentKey, "awaiting-acceptance", `ACCEPTANCE_CURRENT_${actor}`);
+    assert.equal(lifecycle.currentLabel, "Awaiting acceptance", `ACCEPTANCE_LABEL_${actor}`);
+    assert.equal(lifecycle.steps.length, 10, `ACCEPTANCE_TEN_STEPS_${actor}`);
+    assert.equal(stateOf(lifecycle, "assessment-reviewed"), "completed", `ACCEPTANCE_REVIEWED_COMPLETE_${actor}`);
+    assert.equal(stateOf(lifecycle, "released-for-response"), "skipped", `ACCEPTANCE_NO_RESPONSE_ROUND_${actor}`);
+    assert.equal(stateOf(lifecycle, "closed"), "future", `ACCEPTANCE_CLOSED_FUTURE_${actor}`);
+    assert.equal(holderFor(lifecycle), "requestor", `ACCEPTANCE_REQUESTOR_HOLDER_${actor}`);
+  }
+  assert.deepEqual(read(sharedRequest, "requestor", janePending).nextAction, { actor: "requestor", holder: "requestor", summary: "Decide 2 risks.", href: "/app/assessments/assessment-1#your-decisions" }, "JANE_DECIDES");
+  assert.deepEqual(read(sharedRequest, "analyst", janePending).nextAction, { actor: "analyst", holder: "requestor", summary: "Waiting for Jane Doe and Riley Chen to decide." }, "ANALYST_WAITS_ON_BOTH");
+
+  // 17.1-UI-SPEC §11.2: one risk reads singular; an approval reads Approve; both join with "and".
+  assert.equal(read(sharedRequest, "requestor", acceptanceOpen({ requestorDecideCount: 1 })).nextAction?.summary, "Decide 1 risk.", "ONE_RISK");
+  assert.equal(read(sharedRequest, "requestor", acceptanceOpen({ requestorDecideCount: 0, requestorApproveCount: 1 })).nextAction?.summary, "Approve 1 decision.", "ONE_APPROVAL");
+  assert.equal(read(sharedRequest, "requestor", acceptanceOpen({ requestorDecideCount: 1, requestorApproveCount: 2 })).nextAction?.summary, "Decide 1 risk and approve 2 decisions.", "BOTH_ACTS");
+
+  const ownerPending = acceptanceOpen({ requestorDecideCount: 0, pendingNames: ["Riley Chen"] });
+  for (const actor of ["requestor", "analyst"] as const) {
+    const lifecycle = read(sharedRequest, actor, ownerPending);
+    assert.equal(holderFor(lifecycle), "participants", `OWNER_PENDING_HOLDER_${actor}`);
+    assert.deepEqual(lifecycle.nextAction, { actor, holder: "participants", summary: "Waiting for Riley Chen to decide." }, `OWNER_PENDING_${actor}`);
+  }
+  assert.equal(read(sharedRequest, "analyst", acceptanceOpen({ requestorDecideCount: 0, pendingNames: ["Ana Li", "Riley Chen", "Sam Roe"] })).nextAction?.summary,
+    "Waiting for 3 participants to decide.", "THREE_DECIDERS");
+
+  const decided = acceptanceOpen({ requestorDecideCount: 0, pendingNames: [], allRisksDecided: true });
+  const analyst = read(sharedRequest, "analyst", decided);
+  assert.equal(analyst.currentKey, "awaiting-acceptance", "DECIDED_STILL_AWAITING_ACCEPTANCE");
+  assert.equal(holderFor(analyst), "analyst", "DECIDED_HOLDER");
+  assert.deepEqual(analyst.nextAction, { actor: "analyst", holder: "analyst", summary: "Release and close.", href: "/app/review/assessments/assessment-1#acceptance-round" }, "RELEASE_AND_CLOSE");
+  assert.deepEqual(read(sharedRequest, "requestor", decided).nextAction, { actor: "requestor", holder: "analyst", summary: "Bob Doe will release the assessment and close the request." }, "REQUESTOR_WAITS_ON_RELEASE");
+  assert.equal(projectRequestLifecycle(sharedRequest, viewer("requestor"), { assigneeName: null, responseRounds: decided }).nextAction?.summary,
+    "A Security Analyst will release the assessment and close the request.", "UNPICKED_RELEASE");
+});
+
+test("a request closed under this flow ends at Closed, and one released before it at Assessment released (D-45, D-53; W10)", () => {
+  const closedRequest = request({ requestStatus: "closed", questionnaire: submittedQuestionnaire, assessment: releasedAssessment });
+  const ranAcceptance = { ...NO_RESPONSE_ROUNDS, review: reviewedFacts, acceptance: { ...NO_ACCEPTANCE_ROUND, closedCount: 1 } };
+  for (const actor of ["requestor", "analyst"] as const) {
+    const closed = read(closedRequest, actor, ranAcceptance);
+    assert.equal(closed.terminal, true, `CLOSED_TERMINAL_${actor}`);
+    assert.equal(closed.currentKey, "closed", `CLOSED_KEY_${actor}`);
+    assert.equal(closed.currentLabel, "Closed", `CLOSED_LABEL_${actor}`);
+    assert.equal(closed.steps.length, 10, `CLOSED_TEN_STEPS_${actor}`);
+    assert.deepEqual(closed.steps.at(-1), { key: "closed", label: "Closed", state: "completed" }, `CLOSED_LAST_STEP_${actor}`);
+    assert.equal(stateOf(closed, "awaiting-acceptance"), "completed", `CLOSED_ACCEPTANCE_COMPLETE_${actor}`);
+    assert.equal(stateOf(closed, "released-for-response"), "skipped", `CLOSED_NO_RESPONSE_ROUND_${actor}`);
+    assert.equal(holderFor(closed), "none", `CLOSED_HOLDER_${actor}`);
+    // The stepper's terminal line stands for "No action is required." on a closed request: no next action is served.
+    assert.equal(closed.nextAction, null, `CLOSED_NO_NEXT_ACTION_${actor}`);
+    assert.ok(!closed.steps.some((step) => step.key === "assessment-released"), `CLOSED_NOT_ASSESSMENT_RELEASED_${actor}`);
+
+    const legacy = read(releasedRequest, actor, NO_RESPONSE_ROUNDS);
+    assert.equal(legacy.currentKey, "assessment-released", `LEGACY_KEY_${actor}`);
+    assert.equal(legacy.steps.length, 10, `LEGACY_TEN_STEPS_${actor}`);
+    assert.deepEqual(legacy.steps.at(-1), { key: "assessment-released", label: "Assessment released", state: "current" }, `LEGACY_LAST_STEP_${actor}`);
+    assert.equal(stateOf(legacy, "released-for-response"), "skipped", `LEGACY_RESPONSE_NOT_USED_${actor}`);
+    assert.equal(stateOf(legacy, "awaiting-acceptance"), "skipped", `LEGACY_ACCEPTANCE_NOT_USED_${actor}`);
+    assert.ok(!legacy.steps.some((step) => step.key === "closed"), `LEGACY_NOT_CLOSED_${actor}`);
+    assert.equal(holderFor(legacy), "none", `LEGACY_HOLDER_${actor}`);
+    assert.deepEqual(legacy.nextAction, { actor, holder: "none", summary: "No action is required." }, `LEGACY_NEXT_ACTION_${actor}`);
+
+    // W10: a request that ran a Phase 17 response round and was then released through v1 used the response step.
+    const respondedLegacy = read(releasedRequest, actor, { ...NO_RESPONSE_ROUNDS, closedCount: 1, requestorSubmitted: true });
+    assert.equal(stateOf(respondedLegacy, "released-for-response"), "completed", `LEGACY_RESPONSE_COMPLETED_${actor}`);
+    assert.equal(stateOf(respondedLegacy, "awaiting-acceptance"), "skipped", `LEGACY_RESPONSE_ACCEPTANCE_NOT_USED_${actor}`);
+    assert.equal(respondedLegacy.currentKey, "assessment-released", `LEGACY_RESPONSE_KEY_${actor}`);
+  }
+});
+
+test("a recalled acceptance round leaves the acceptance step to come and the review to be recorded again (D-24)", () => {
+  // reviewCurrency reads a review recorded before the recall as reviewed-before-recall, so it is not recorded.
+  const recalled = { ...NO_RESPONSE_ROUNDS, acceptance: { ...NO_ACCEPTANCE_ROUND, closedCount: 1 } };
+  const analyst = read(sharedRequest, "analyst", recalled);
+  assert.equal(analyst.currentKey, "assessment-drafted", "RECALLED_CURRENT");
+  assert.equal(stateOf(analyst, "awaiting-acceptance"), "future", "RECALLED_ACCEPTANCE_FUTURE");
+  assert.equal(analyst.nextAction?.summary, "Mark the assessment reviewed.", "RECALLED_MARK_REVIEWED");
 });

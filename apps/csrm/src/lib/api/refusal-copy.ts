@@ -280,12 +280,62 @@ function aiReviewHistoryUnavailable(outcome: string): string {
   return `The review history of this assessment’s AI proposals can’t record more changes, so ${outcome}. Contact your administrator.`;
 }
 
+/*
+ * Phase 17.1 (carried W-1; docs/contract-gaps/phase-17.1-review-and-peer-approval.md "The assessment-side reasons" and
+ * "The sentences the existing reasons read on the save paths", approved): each closed reason the assessment save, Risk
+ * create and Risk save serve reads its own sentence, verbatim. None holds a placeholder: the save passes the status and
+ * the reason only. A later plan that first serves another save-path reason adds its sentence here.
+ */
+const assessmentEditReasons: Readonly<Partial<Record<ConflictReason, string>>> = {
+  ASSESSMENT_CHANGED: 'This assessment changed. Reload and try again.',
+  ASSESSMENT_RECORD_UNAVAILABLE: 'This assessment’s record can’t take changes, so your change wasn’t saved. An administrator needs to repair it.',
+  ASSESSMENT_NOT_MUTABLE: 'This assessment can no longer be changed, so your change wasn’t saved. Refresh the page to see its current state.',
+  RESPONSE_ROUND_OPEN: 'A response round is open, so the assessment can’t change until it’s closed.',
+  /*
+   * 17.1-07 (record 1's save-path sentence; new decision 18): the acceptance-round lock, first served on every content
+   * save. The save carries no round number, so this is 17.1-UI-SPEC §12 V6's sentence without it.
+   */
+  ACCEPTANCE_ROUND_OPEN: 'An acceptance round is open, so the assessment can’t change until you recall it.',
+  ACTOR_IS_RISK_OWNER: 'You’re a risk owner on this assessment, so another Security Analyst makes this change.',
+  /* 17.1-06 (17.1-UI-SPEC §12 V2; decision 15): the guard's executive approver rule, first served on every content save. */
+  ACTOR_IS_EXECUTIVE_APPROVER: 'You’re an executive approver on this assessment, so another Security Analyst makes this change.',
+  OWNER_NOT_ELIGIBLE: 'That person can’t be named here. Choose someone else.',
+  OWNER_IS_ASSIGNED_ANALYST: 'That person is the Security Analyst assigned to this request, so they can’t own its risks. Choose someone else.',
+  /* WR-103: the AI review history can't take the edit's record. */
+  AI_RUN_RECORD_UNAVAILABLE: aiReviewHistoryUnavailable('your changes weren’t saved'),
+  /*
+   * 17.1-10 (17.1-UI-SPEC §12 V6; record 3, "The exception fields are the executive's"; new decision 18): the Risk
+   * save's refusal of the exemption fields, which only release and close writes from the executive approver's decision.
+   */
+  DECISION_FIELD_NOT_WRITABLE: 'The exemption is recorded from the executive approver’s decision at release, so it can’t be set here.',
+};
+
 /**
- * The sentence for a refused assessment or Risk save, when the served reason has one of its own (WR-103); otherwise
- * undefined, and the save keeps its own conflict sentence.
+ * The sentence for a refused assessment or Risk save, when the served reason has one of its own (WR-103; Phase 17.1
+ * W-1); otherwise undefined, and the save keeps its own conflict sentence, which only a conflict naming no reason reads.
  */
 export function assessmentEditRefusalMessage(reason?: ConflictReason): string | undefined {
-  return reason === 'AI_RUN_RECORD_UNAVAILABLE' ? aiReviewHistoryUnavailable('your changes weren’t saved') : undefined;
+  return reason === undefined ? undefined : assessmentEditReasons[reason];
+}
+
+/*
+ * Phase 17.1 (17.1-10; carried W-1's release share; record 3's table; the pilot's ruling (g)): the release and close
+ * refusals that read a sentence of their own, verbatim. RELEASE_NOT_CONFIRMED is record 3's approved new copy; the
+ * request changed or lost reads record 1's save-path sentences; an assessment that can no longer change reads Phase
+ * 10's locked-assessment sentence (10-UI-SPEC, the editor's read-only alert), not the save path's "your change wasn't
+ * saved", which does not fit a release. RELEASE_NOT_READY, ACCEPTANCE_ROUND_CHANGED and DECISION_CHANGED read their V5
+ * sentences once 17.1-14's round panel adds them; until then, as a conflict naming no reason, the release's own one.
+ */
+const releaseAndCloseReasons: Readonly<Partial<Record<ConflictReason, string>>> = {
+  RELEASE_NOT_CONFIRMED: 'We couldn’t confirm the release and close. Refresh the page to see where the request stands.',
+  ASSESSMENT_CHANGED: assessmentEditReasons.ASSESSMENT_CHANGED,
+  ASSESSMENT_RECORD_UNAVAILABLE: assessmentEditReasons.ASSESSMENT_RECORD_UNAVAILABLE,
+  ASSESSMENT_NOT_MUTABLE: 'This assessment can no longer be changed in its current state.',
+};
+
+/** The sentence for a refused release and close, when the served reason has one of its own; otherwise undefined. */
+export function releaseAndCloseRefusalMessage(reason?: ConflictReason): string | undefined {
+  return reason === undefined ? undefined : releaseAndCloseReasons[reason];
 }
 
 /** 12-UI-SPEC §6.3, family J: a refused decision on AI proposals (confirm, restore, add or dismiss a suggestion). */
@@ -299,6 +349,9 @@ const aiDecisionReasons: Readonly<Partial<Record<ConflictReason, string>>> = {
   AI_ACCEPT_WITH_PLANNED_CONTROL: 'This Risk has a planned control, so the AI’s proposed Accept can’t be confirmed. Change the treatment action to Treat, or remove the planned control.',
   /* WR-103 addition: the review history can't take the decision, so it was refused; only an administrator can repair it. */
   AI_RUN_RECORD_UNAVAILABLE: aiReviewHistoryUnavailable('your review wasn’t recorded'),
+  /* Phase 17.1 (carried BE2-11; record 1 "The assessment-side reasons", approved): values the risk can't take, and a limit. */
+  AI_PROPOSAL_NOT_APPLICABLE: 'This AI proposal’s values can’t be applied to the risk as they are, so nothing was recorded. Change the risk yourself instead.',
+  RISK_LIMIT_REACHED: 'This assessment holds as many risks as it can, so nothing was added.',
 };
 
 /** The sentence and kind of a refused review decision, from its status and served reason (family J). */
@@ -331,6 +384,10 @@ export type AssignmentRefusalNames = {
   holderName?: string | null;
   /** The analyst the refused change named, by display name. */
   targetName?: string | null;
+  /** Phase 17 (U6; D-15): the request's assessment has been released for response and is not yet released. */
+  assessmentShared?: boolean;
+  /** Phase 17 (U6; D-20): the analyst the refused change named owns a risk of the request's assessment. */
+  targetOwnsRisk?: boolean;
 };
 
 const assignmentFallback = refusalCopy.requestAssignment.fallback;
@@ -345,8 +402,14 @@ export function assignmentRefusal(reason: ConflictReason | undefined, names: Ass
   }
   if (reason === 'ASSIGNEE_NOT_ELIGIBLE') {
     const name = typeof names.targetName === 'string' && names.targetName.length > 0 ? names.targetName : 'This Security Analyst';
+    /* 17-UI-SPEC §13 U6 (D-20): a named risk owner can't hold the request. */
+    if (names.targetOwnsRisk) return blocked(`${name} owns a risk on this assessment, so they can’t be assigned this request. Choose another Security Analyst.`);
     return blocked(`${name} can’t be assigned this request. Choose another Security Analyst.`);
   }
+  /* U6 (D-15): once released for response, the request keeps an assigned analyst; a released request keeps K's sentence. */
+  if (reason === 'ASSIGNMENT_REQUIRED' && names.assessmentShared) return blocked('Participants are reading this assessment, so the request keeps an assigned Security Analyst. Reassign it instead.');
+  /* U6: an analyst who owns a risk of the assessment reads U1's sentence. */
+  if (reason === 'ACTOR_IS_RISK_OWNER') return blocked(ACTOR_IS_RISK_OWNER_COPY);
   const listed = reason === undefined ? undefined : refusalCopy.requestAssignment.reasons[reason];
   if (listed) return blocked(listed);
   if (status === 403) return blocked('You can’t change who this request is assigned to.');
@@ -623,3 +686,10 @@ export function attachmentAiRefusal(failure: AttachmentAiFailure): AttachmentFil
   /* A malformed call (400), or a 409 the family does not list: the page is out of date, so a refresh comes first. */
   return blocked('We couldn’t change whether this file is included. Refresh the page, then try again.');
 }
+
+/*
+ * Phase 17 (17-UI-SPEC §13 U6; D-18, D-20): U1's sentence for an analyst who owns a risk of the assessment, which family K
+ * reads for ACTOR_IS_RISK_OWNER. Families U1 and U2 live in the response stage feature's own refusal copy, which only the
+ * response stage's Server Actions load, so the Requestor's request page, which loads this module, does not grow (B-1).
+ */
+export const ACTOR_IS_RISK_OWNER_COPY = 'You’re a risk owner on this assessment, so another Security Analyst makes this change.';

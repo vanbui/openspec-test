@@ -1,0 +1,12 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_levels",
+  "info": { "singularName": "lms-level", "pluralName": "lms-levels", "displayName": "LMS Level", "description": "School grade level, for example Grade 3" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "name": { "type": "string", "required": true, "unique": true },
+    "value": { "type": "integer", "required": true, "unique": true },
+    "subjectLevels": { "type": "relation", "relation": "oneToMany", "target": "api::lms-subject-level.lms-subject-level", "mappedBy": "level" }
+  }
+}

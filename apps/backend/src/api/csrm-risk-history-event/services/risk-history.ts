@@ -37,6 +37,10 @@ export const RISK_HISTORY_PAGE_SIZE_MAX = 100;
 export const RISK_HISTORY_REASON_MAX_LENGTH = 500;
 
 const PROPOSAL_ITEM_MAX_LENGTH = 64;
+/* Phase 17 (D-19): the sources whose row may name an item, the AI run's proposal item or the accepted response item. */
+const PROPOSAL_ITEM_SOURCES: ReadonlySet<RiskHistorySource> = new Set(["ai-run", "response"]);
+/* A nomination batch id: a lowercase canonical UUID, as `randomUUID()` writes it. */
+const BATCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DOCUMENT_ID_MAX_LENGTH = 255;
 const REASON_KINDS: ReadonlySet<RiskHistoryKind> = new Set(["withdrawn", "reinstated"]);
 const CONTROL_KINDS: ReadonlySet<RiskHistoryKind> = new Set(["control-implementation-added", "control-implementation-updated", "control-implementation-removed"]);
@@ -69,8 +73,13 @@ export type RiskHistoryEntry = {
   sourceKind: RiskHistorySource;
   /** Required exactly when `sourceKind` is `ai-run`. */
   aiRunDocumentId?: string | null;
-  /** The run's proposal item key; only with an `ai-run` source. */
+  /**
+   * The run's proposal item key with an `ai-run` source (optional), or (Phase 17) the accepted response item's
+   * documentId with a `response` source (required); refused on every other source.
+   */
   proposalItem?: string | null;
+  /** Phase 17 (D-19): the nomination batch's id, a UUID; required exactly when `sourceKind` is `nomination`. */
+  batchId?: string | null;
   /** Required for `withdrawn` and `reinstated` (1 to 500 characters after trimming); refused on every other kind. */
   reason?: string | null;
   /**
@@ -132,8 +141,13 @@ function validEntry(entry: RiskHistoryEntry): Row {
 
   const aiRun = entry.aiRunDocumentId ?? null;
   if (entry.sourceKind === "ai-run" ? !isDocumentId(aiRun) : aiRun !== null) invalid("aiRun");
+  // Phase 17 (D-19): `ai-run` keeps its optional item, `response` requires its item, and no other source carries one.
   const proposalItem = entry.proposalItem ?? null;
-  if (proposalItem !== null && (entry.sourceKind !== "ai-run" || typeof proposalItem !== "string" || proposalItem.length < 1 || proposalItem.length > PROPOSAL_ITEM_MAX_LENGTH)) invalid("proposalItem");
+  if (entry.sourceKind === "response" && proposalItem === null) invalid("proposalItem");
+  if (proposalItem !== null && (!PROPOSAL_ITEM_SOURCES.has(entry.sourceKind) || typeof proposalItem !== "string" || proposalItem.length < 1 || proposalItem.length > PROPOSAL_ITEM_MAX_LENGTH)) invalid("proposalItem");
+  // A nomination row carries its batch's id, a UUID; no other source carries one.
+  const batchId = entry.batchId ?? null;
+  if (entry.sourceKind === "nomination" ? typeof batchId !== "string" || !BATCH_ID.test(batchId) : batchId !== null) invalid("batchId");
 
   let reason: string | null = null;
   if (REASON_KINDS.has(entry.kind)) {
@@ -170,6 +184,7 @@ function validEntry(entry: RiskHistoryEntry): Row {
     sourceKind: entry.sourceKind,
     aiRun,
     proposalItem,
+    batchId,
     reason,
     undo,
     changes,

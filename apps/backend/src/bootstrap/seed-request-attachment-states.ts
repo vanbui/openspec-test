@@ -6,7 +6,7 @@ import { appendAttachmentEvent, ATTACHMENT_EVENT_LOG_SCHEMA_VERSION, type Attach
 import { attachmentConfigOf } from "../csrm/files/attachment-config";
 import type { AttachmentType } from "../csrm/files/attachment-policy";
 import { createAttachmentStorage, type AttachmentStorageStrapi } from "../csrm/files/storage-port";
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { csrmUatFixturesEnabled } from "./seed-plan";
 import { seedRequestDetails } from "./seed-request-details";
 
 /*
@@ -27,7 +27,8 @@ import { seedRequestDetails } from "./seed-request-details";
  *   storage, so the closed (read-only) Files section lists a file that can still be downloaded.
  *
  * Both are read-only fixtures: no journey may change them, so both browser projects read the same states. Like every
- * development fixture they are seeded only behind IDAMBOX_SEED_CSRM and the development identity, and only when
+ * development fixture they are seeded only behind IDAMBOX_SEED_CSRM and the development identity or IDAMBOX_SEED_CSRM_UAT
+ * (csrmUatFixturesEnabled), and only when
  * attachments are configured (local storage and the development double in the browser suite's run). Each start
  * reconciles them to these states; a stored file is kept rather than stored again.
  */
@@ -123,7 +124,7 @@ async function existingFile(attachments: SeedDocumentService, requestId: string,
 }
 
 export async function seedRequestAttachmentStates(strapi: Core.Strapi): Promise<void> {
-  if (process.env.IDAMBOX_SEED_CSRM !== "true" || !developmentIdentityEnabled()) return;
+  if (!csrmUatFixturesEnabled()) return;
   if (!attachmentConfigOf(strapi).available) {
     strapi.log.info("CSRM request attachment state fixtures skipped: attachments are not configured.");
     return;

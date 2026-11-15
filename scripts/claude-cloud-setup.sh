@@ -63,8 +63,8 @@ if [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/pnpm-workspace.yaml" ]; then
         -e "s|^ENCRYPTION_KEY=.*|ENCRYPTION_KEY=$(rand)|" \
         apps/backend/.env.example > apps/backend/.env
   fi
-  if [ ! -f apps/csrm/.env.local ] && [ -f apps/csrm/.env.local.example ]; then
-    cp apps/csrm/.env.local.example apps/csrm/.env.local
+  if [ ! -f apps/csrm/.env.local ] && [ -f apps/csrm/.env.example ]; then
+    cp apps/csrm/.env.example apps/csrm/.env.local
   fi
 fi
 

@@ -114,7 +114,27 @@ export interface ImportSecurityEvent {
   readonly outcome: "committed";
 }
 
-export type SecurityEvent = AttachmentSecurityEvent | ExportSecurityEvent | ImportSecurityEvent;
+/** Phase 17's people-search event (D-54; 17-PLAN-CHECK decision 6): one line per search the controller handles. */
+export const PEOPLE_SEARCH_SECURITY_EVENT_NAMES = ["people.search"] as const;
+
+/** The closed reasons a refused people search logs (the parser's, assessment-scope.ts parsePeopleSearchQuery). */
+export type PeopleSearchSecurityEventReason = "UNKNOWN_PARAMETER" | "TERM_MISSING" | "TERM_TOO_SHORT" | "TERM_TOO_LONG";
+
+/**
+ * One people search (docs/contract-gaps/phase-17-participant-read.md, "The People Search"): the actor, the term (null
+ * when it is over-long, missing or malformed), the result count and the outcome. No field holds a result. `reason` is
+ * absent, never null, on `searched`.
+ */
+export interface PeopleSearchSecurityEvent {
+  readonly name: (typeof PEOPLE_SEARCH_SECURITY_EVENT_NAMES)[number];
+  readonly actor: { readonly documentId: string; readonly displayName: string };
+  readonly term: string | null;
+  readonly resultCount: number;
+  readonly outcome: "searched" | "refused";
+  readonly reason?: PeopleSearchSecurityEventReason;
+}
+
+export type SecurityEvent = AttachmentSecurityEvent | ExportSecurityEvent | ImportSecurityEvent | PeopleSearchSecurityEvent;
 
 export type SecurityEventName = SecurityEvent["name"];
 
@@ -136,6 +156,7 @@ export const SECURITY_EVENT_LEVELS: Readonly<Record<SecurityEventName, SecurityE
   "export.completed": "info",
   "export.refused": "info",
   "import.committed": "info",
+  "people.search": "info",
 });
 
 /**
@@ -204,6 +225,10 @@ function isImportEvent(event: SecurityEvent): event is ImportSecurityEvent {
   return (IMPORT_SECURITY_EVENT_NAMES as readonly string[]).includes(event.name);
 }
 
+function isPeopleSearchEvent(event: SecurityEvent): event is PeopleSearchSecurityEvent {
+  return (PEOPLE_SEARCH_SECURITY_EVENT_NAMES as readonly string[]).includes(event.name);
+}
+
 /** The parsed filters: each key closed to the identifier rule, each value free text (a list stays a list). */
 function exportFilters(filters: unknown): Record<string, string | string[]> {
   const result: Record<string, string | string[]> = {};
@@ -252,6 +277,14 @@ function importFields(line: Record<string, unknown>, event: ImportSecurityEvent)
   line.outcome = closed(String(event.outcome), OUTCOME, "invalid");
 }
 
+/** The people-search fields, after the common head: the term cut as an export's search, never a result (17-04). */
+function peopleSearchFields(line: Record<string, unknown>, event: PeopleSearchSecurityEvent): void {
+  line.term = event.term === null || event.term === undefined ? null : freeText(event.term);
+  line.resultCount = countOrNull(event.resultCount);
+  line.outcome = closed(String(event.outcome), OUTCOME, "invalid");
+  if (event.reason !== undefined) line.reason = closed(String(event.reason), REASON, "INVALID_REASON");
+}
+
 function actorOf(actor: SecurityEventActor): SecurityEventActor {
   // BE1-04: a display name is free text, so it loses control and bidi characters like every other (log injection).
   return "system" in actor ? { system: "rescan" } : { documentId: String(actor.documentId), displayName: freeText(actor.displayName) };
@@ -281,6 +314,10 @@ export function formatSecurityEventLine(event: SecurityEvent, at: Date): string 
     importFields(line, event);
     return `${SECURITY_EVENT_PREFIX} ${JSON.stringify(line)}`;
   }
+  if (isPeopleSearchEvent(event)) {
+    peopleSearchFields(line, event);
+    return `${SECURITY_EVENT_PREFIX} ${JSON.stringify(line)}`;
+  }
   if (event.requestId !== undefined) line.requestId = closed(String(event.requestId), IDENTIFIER, "INVALID_ID");
   if (event.attachmentId !== undefined) line.attachmentId = closed(String(event.attachmentId), IDENTIFIER, "INVALID_ID");
   if (event.fileType !== undefined) line.fileType = closed(String(event.fileType), /^[a-z]{2,8}$/, "invalid");
@@ -299,4 +336,20 @@ export function logSecurityEvent(logger: SecurityEventLogger, event: SecurityEve
   const line = formatSecurityEventLine(event, at);
   if (securityEventLevel(event) === "warn") logger.warn(line);
   else logger.info(line);
+}
+
+/** Writes one people.search line (D-54): `searched` with the count, or `refused` with its closed reason. */
+export function recordPeopleSearch(
+  logger: SecurityEventLogger,
+  input: Omit<PeopleSearchSecurityEvent, "name">,
+  at: Date = new Date(),
+): void {
+  logSecurityEvent(logger, {
+    name: "people.search",
+    actor: input.actor,
+    term: input.term,
+    resultCount: input.resultCount,
+    outcome: input.outcome,
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+  }, at);
 }

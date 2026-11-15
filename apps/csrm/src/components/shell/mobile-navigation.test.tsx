@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BellIcon, FileTextIcon, HouseIcon, LayersIcon } from 'lucide-react';
+import { AlarmClockIcon, FileTextIcon, HouseIcon, LayersIcon } from 'lucide-react';
 import type { AnchorHTMLAttributes, ReactElement } from 'react';
 import ts from 'typescript';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,7 +48,7 @@ const localItems: readonly NavigationItem[] = [
   { href: '/app/requests', label: 'My requests', capability: 'assessment-request:read', icon: FileTextIcon },
   { href: '/app/requests/new', label: 'New request', capability: 'assessment-request:create', icon: FileTextIcon },
   { href: '/app/review/requests', label: 'Requests', capability: 'assessment:review', icon: FileTextIcon },
-  { href: '/app/alerts', label: 'Alerts', capability: 'assessment:review', icon: BellIcon },
+  { href: '/app/alerts', label: 'Alerts', capability: 'assessment:review', icon: AlarmClockIcon },
   { href: '/app/reports', label: 'Reports', capability: 'assessment:review', icon: FileTextIcon },
   { href: '/app/admin/controls', label: 'Controls', capability: 'administration:manage', icon: LayersIcon },
 ];
@@ -846,6 +846,30 @@ describe('capability navigation', () => {
     await user.click(screen.getByRole('link', { name: 'Requests' }));
     expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  /*
+   * Phase 19.1 (X-33, UI-D4; UI-SPEC §1.3): below 768px the Menu trigger is an icon-only circle at the touch-target
+   * size, so the phone header holds Menu, Search, Notifications and the role tag. Its label stays its name, visually
+   * hidden below 768px only (Tailwind's max-md:sr-only), so existing locators hold and 768 to 1023px still shows it.
+   */
+  it('is an icon-only circle below 768px whose label stays its name, visually hidden', () => {
+    usePathname.mockReturnValue('/app');
+
+    render(<MobileNavigation granted={granted} />);
+
+    const trigger = screen.getByRole('button', { name: 'Menu' });
+    expect(trigger).not.toHaveAttribute('aria-label');
+    expect(trigger.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    const label = trigger.querySelector('span');
+    expect(label).toHaveTextContent(/^Menu$/);
+    expect(label).toHaveClass('max-md:sr-only');
+
+    const globals = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+    const phoneTrigger = [...globals.matchAll(/@media \(max-width: 767px\) \{[^@]*?\n {2}\.mobile-trigger \{([^}]*)\}/g)].map((match) => match[1]).join('\n');
+    expect(phoneTrigger).toMatch(/width:\s*44px;/);
+    expect(phoneTrigger).toMatch(/height:\s*44px;/);
+    expect(phoneTrigger).toMatch(/padding:\s*0;/);
   });
 
   it('keeps the mobile menu trigger first in tab order for Administration users', async () => {

@@ -6,7 +6,7 @@ import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REA
 
 // Authored fictitious conformance inputs; these are not connector captures.
 const USER = "api::idambox-user.idambox-user";
-const OUTBOX = "api::keycloak-sync-outbox.keycloak-sync-outbox";
+const JOB = "api::idambox-job.idambox-job";
 let h: Awaited<ReturnType<typeof startScimHttpHarness>>;
 let remote: Awaited<ReturnType<typeof startFakeKeycloakServer>>;
 let sequence = 0;
@@ -37,7 +37,7 @@ const read = (id: string) => h.backend(async backend => {
   const row = await backend.documents(USER).findOne({ documentId: id, populate: { roles: true, identitySource: true } });
   return row ? { ...row, identitySource: row.identitySource ? { documentId: row.identitySource.documentId } : null } : null;
 });
-const work = (id: string) => h.backend(backend => backend.documents(OUTBOX).findFirst({ filters: { userDocumentId: id } }));
+const work = (id: string) => h.backend(backend => backend.documents(JOB).findFirst({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: id } }));
 async function query(filter: string, rest: Record<string, string> = {}, token?: string) {
   return json(await h.request(`/scim/v2/Users?${new URLSearchParams({ filter, ...rest })}`, "GET", undefined, { token }));
 }
@@ -59,6 +59,9 @@ test("fixed mapping, implicit Requestor and private read/write boundaries persis
   h.http.registerTestIdentity("conformance-birthright", id);
   const response = await h.http.request({ path: "/api/csrm-assessment-requests", identity: "conformance-birthright" });
   assert.equal(response.status, 200);
+  // The harness binds the bearer subject the way provisioning writes it back (ADR 0002); nothing else moves.
+  const bound = await read(id); assert.ok(bound);
+  assert.deepEqual({ ...bound, externalSubject: row.externalSubject, updatedAt: row.updatedAt }, row);
   for (const field of ["roles", "protected", "password", "externalSubject", "identitySource", "sourceIdentityKey", "lastSyncedAt"]) {
     assert.equal(body[field], undefined);
     await json(await h.request("/scim/v2/Users", "POST", input({ [field]: "forbidden" })), 400);
@@ -66,7 +69,7 @@ test("fixed mapping, implicit Requestor and private read/write boundaries persis
     await json(await h.request(url(id), "PATCH", patch({ op: "replace", path: field, value: "forbidden" })), 400);
     await json(await h.request(`${url(id)}?attributes=${field}`), 400);
   }
-  assert.deepEqual(await read(id), row);
+  assert.deepEqual(await read(id), bound);
 });
 
 test("source visibility precedes counts; manual claims require keyed PUT and preserve roles", async () => {
@@ -240,7 +243,7 @@ test("real fake-Keycloak HTTP proves blocking rollback, inactive outbox commits 
       realm: FAKE_KEYCLOAK_REALM, adminClientId: FAKE_KEYCLOAK_CLIENT_ID, adminClientSecret: FAKE_KEYCLOAK_CLIENT_SECRET, requestTimeoutMs: 2000 }));
     backend.documents.use((context, next) => enabled ? middleware(context, next) : next());
     backend.documents.use(async (context, next) => {
-      if (failQueue && context.uid === OUTBOX && ["create", "update"].includes(context.action)) throw new Error("conformance queue fault");
+      if (failQueue && context.uid === JOB && ["create", "update"].includes(context.action)) throw new Error("conformance queue fault");
       return next();
     });
   });
@@ -285,14 +288,14 @@ test("real fake-Keycloak HTTP proves blocking rollback, inactive outbox commits 
         : patch({ op: "replace", value: { active: false, displayName: "Inactive HR" } });
       await json(await h.request(url(person.id), method, data));
       assert.equal(remote.requests.length, count); assert.equal((await read(person.id))?.accountStatus, "inactive");
-      assert.equal((await read(person.id))?.displayName, "Inactive HR"); assert.equal((await work(person.id))?.syncStatus, "pending");
+      assert.equal((await read(person.id))?.displayName, "Inactive HR"); assert.equal((await work(person.id))?.status, "pending");
     }
     const before = await read(active.id); const queue = await work(active.id);
     remote.failNext("PUT /admin", { status: 503 });
     await json(await h.request(url(active.id), "PATCH", patch({ op: "replace", path: "active", value: true })), 503);
     assert.deepEqual(await read(active.id), before); assert.deepEqual(await work(active.id), queue);
     await json(await h.request(url(active.id), "PATCH", patch({ op: "replace", path: "active", value: true })));
-    assert.equal((await work(active.id))?.syncStatus, "cancelled");
+    assert.equal((await work(active.id))?.status, "cancelled");
     failQueue = true;
     try { await json(await h.request(url(active.id), "DELETE"), 500); }
     finally { failQueue = false; }

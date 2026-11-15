@@ -14,15 +14,29 @@ export const requestStatuses = [
 
 export type RequestStatus = (typeof requestStatuses)[number];
 
-export const requestLifecycleStepKeys = [
+/**
+ * The ten steps (Phase 17 D-07: Released for response follows Assessment drafted; Phase 17.1 D-49, D-53: Awaiting
+ * acceptance follows Assessment reviewed, and the terminal Closed ends the lifecycle).
+ */
+const lifecycleSteps = [
   'draft', 'submitted', 'questionnaire-generated', 'questionnaire-released',
-  'questionnaire-submitted', 'assessment-drafted', 'assessment-reviewed', 'assessment-released',
+  'questionnaire-submitted', 'assessment-drafted', 'released-for-response', 'assessment-reviewed', 'awaiting-acceptance', 'closed',
 ] as const;
-export type RequestLifecycleStepKey = (typeof requestLifecycleStepKeys)[number];
-export type RequestLifecycleStepState = 'completed' | 'current' | 'future';
+/** Phase 17.1 D-53: a request released before acceptance rounds reads its tenth step as Assessment released, not Closed. */
+export const legacyReleasedStepKey = 'assessment-released';
+/** Every step key the server publishes (MyRequestItem.stage.key): the ten steps and the legacy tenth. */
+export const requestLifecycleKeys = [...lifecycleSteps, legacyReleasedStepKey] as const;
+export type RequestLifecycleStepKey = (typeof requestLifecycleKeys)[number];
+/** The ten steps in order, typed as every served key so a step list reads against any of them, the legacy tenth included. */
+export const requestLifecycleStepKeys: readonly RequestLifecycleStepKey[] = lifecycleSteps;
+/** `skipped` (Phase 17 X-41): the response or acceptance step of a request that moved past it with no round, shown as Not used. */
+export type RequestLifecycleStepState = 'completed' | 'current' | 'future' | 'skipped';
 export type RequestLifecycleStep = { key: RequestLifecycleStepKey; label: string; state: RequestLifecycleStepState };
-/** Who holds the work at a lifecycle step (D-20), served beside the viewer (actor); the hub links only the holder's own step (D-27). */
-export const requestHolders = ['requestor', 'analyst', 'none'] as const;
+/**
+ * Who holds the work at a lifecycle step (D-20), served beside the viewer (actor); the hub links only the holder's own step
+ * (D-27). Phase 17 D-08: `participants` while an open response round waits on someone other than the Requestor.
+ */
+export const requestHolders = ['requestor', 'participants', 'analyst', 'none'] as const;
 export type RequestHolder = (typeof requestHolders)[number];
 export type RequestLifecycleNextAction = { actor: 'requestor' | 'analyst' | 'none'; holder: RequestHolder; summary: string; href?: string };
 export type RequestLifecycle = { currentKey: RequestLifecycleStepKey; currentLabel: string; terminal: boolean; nextAction: RequestLifecycleNextAction | null; steps: readonly RequestLifecycleStep[] };
@@ -297,6 +311,7 @@ export function nextActionPresentation(nextAction: RequestLifecycleNextAction | 
  */
 export const requestHolderPresentation = {
   requestor: { label: 'Needs your action' },
+  participants: { label: 'With other participants' },
   analyst: { label: 'With the Security Analyst' },
   none: { label: 'No action needed' },
 } satisfies Record<RequestHolder, { label: string }>;

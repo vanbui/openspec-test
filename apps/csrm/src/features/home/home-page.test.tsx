@@ -178,6 +178,21 @@ describe('Home at /app', () => {
     expect(mocks.resolveE2eRequestorHomePartial).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Requestor', ['assessment-request:read', 'assessment-request:create', 'notification:read']],
+    ['Security Analyst', ['assessment-request:read', 'assessment-request:create', 'assessment:review', 'risk:manage', 'notification:read']],
+  ] as const)('gives the %s Home no notification widget, even with notification:read (Phase 19.1 D-28)', async (_actor, capabilities) => {
+    mocks.current.mockResolvedValue({ displayName: 'Jane Doe' });
+    mocks.granted.mockResolvedValue(new Set(capabilities));
+
+    const { container } = render(await resolveServerTree(await HomePage({ searchParams: Promise.resolve({}) })));
+
+    expect(screen.getAllByRole('heading', { level: 1, name: 'Home' })).toHaveLength(1);
+    expect(container).not.toHaveTextContent(/notification/i);
+    expect(container.querySelector('a[href^="/app/notifications"]')).toBeNull();
+    expect(screen.queryByRole('region', { name: /notification/i })).not.toBeInTheDocument();
+  });
+
   it('streams each Home behind its own skeleton, chosen before the boundary', async () => {
     signInAsSecurityAnalyst();
     const analyst = render(<>{suspenseFallback(await HomePage({ searchParams: Promise.resolve({}) }))}</>);

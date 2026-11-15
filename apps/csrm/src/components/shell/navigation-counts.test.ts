@@ -7,14 +7,16 @@ const mocks = vi.hoisted(() => ({
   getMyQuestionnaireSummary: vi.fn(),
   getAlertSummary: vi.fn(),
   countReviewQueue: vi.fn(),
+  countMyRiskAssessments: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/features/requests/request-service', () => ({ getMyRequestStatusSummary: mocks.getMyRequestStatusSummary }));
 vi.mock('@/features/questionnaires/questionnaire-service', () => ({ getMyQuestionnaireSummary: mocks.getMyQuestionnaireSummary }));
 vi.mock('@/features/alerts/alert-service', () => ({ getAlertSummary: mocks.getAlertSummary }));
-vi.mock('@/features/assessments/assessment-service', () => ({ countReviewQueue: mocks.countReviewQueue }));
+vi.mock('@/features/assessments/assessment-service', () => ({ countReviewQueue: mocks.countReviewQueue, countMyRiskAssessments: mocks.countMyRiskAssessments }));
 
+import { navigationCountMeaning, requestorNavigationProfile } from '@/config/navigation/navigation';
 import { loadNavigationCounts } from './navigation-counts';
 
 const requestorGranted = new Set<Capability>(['assessment-request:create', 'assessment-request:read']);
@@ -29,7 +31,8 @@ const analystGranted = new Set<Capability>([
 const failure = (status?: number) => ({ data: null, error: { message: 'The CSRM service is unavailable. Please try again later.', ...(status ? { status } : {}) } });
 
 function statusSummary(byHolder: { requestor: number; analyst: number; none: number }) {
-  return { data: { statuses: [], byHolder }, error: null };
+  // Phase 17 D-08: the parsed summary carries the participants count; the sidebar reads byHolder.requestor alone.
+  return { data: { statuses: [], byHolder: { ...byHolder, participants: 0 } }, error: null };
 }
 
 function questionnaireSummary(counts: { notStarted: number; draft: number; submitted: number }) {
@@ -165,5 +168,47 @@ describe('loadNavigationCounts for a Security Analyst (D-10, D-11)', () => {
     mocks.getAlertSummary.mockResolvedValue(alertSummary(0));
     await expect(loadNavigationCounts(new Set<Capability>(['assessment:review']))).resolves.toEqual({ assignedToMeNeedingAction: 1, requestsWaitingForPickUp: 4, overdueAlerts: 0 });
     expect(mocks.getMyRequestStatusSummary).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * Plan 17-18 (D-28; 17-UI-SPEC §14.2; X-10): My risk assessments carries the count of responses awaited from the viewer,
+ * the total of the My list with awaiting=me, so the list it opens holds exactly that many. Zero and a failed read show
+ * nothing (11 D-10, D-11); the analyst's navigation has no My risk assessments item, so it issues no such read.
+ */
+describe('the awaited responses count on My risk assessments (17-18)', () => {
+  it('reads the My list’s awaiting=me total for a Requestor and keeps it beside the other counts', async () => {
+    mocks.getMyRequestStatusSummary.mockResolvedValue(statusSummary({ requestor: 3, analyst: 0, none: 0 }));
+    mocks.getMyQuestionnaireSummary.mockResolvedValue(questionnaireSummary({ notStarted: 0, draft: 0, submitted: 0 }));
+    mocks.countMyRiskAssessments.mockResolvedValue({ data: 2, error: null });
+
+    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 3, questionnairesToAnswer: 0, myRiskAssessmentsAwaitingResponse: 2 });
+    expect(mocks.countMyRiskAssessments).toHaveBeenCalledTimes(1);
+    expect(mocks.countMyRiskAssessments).toHaveBeenCalledWith({ awaiting: 'me' });
+  });
+
+  it('keeps a zero as zero and leaves a refused or failed read undefined', async () => {
+    mocks.getMyRequestStatusSummary.mockResolvedValue(statusSummary({ requestor: 1, analyst: 0, none: 0 }));
+    mocks.getMyQuestionnaireSummary.mockResolvedValue(questionnaireSummary({ notStarted: 0, draft: 0, submitted: 0 }));
+    mocks.countMyRiskAssessments.mockResolvedValueOnce({ data: 0, error: null });
+    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0, myRiskAssessmentsAwaitingResponse: 0 });
+
+    mocks.countMyRiskAssessments.mockResolvedValueOnce(failure(403));
+    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0 });
+    mocks.countMyRiskAssessments.mockRejectedValueOnce(new Error('network'));
+    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0 });
+  });
+
+  it('issues no awaited-responses read for an analyst', async () => {
+    mocks.countReviewQueue.mockResolvedValue({ data: 0, error: null });
+    await loadNavigationCounts(analystGranted);
+    expect(mocks.countMyRiskAssessments).not.toHaveBeenCalled();
+  });
+
+  it('puts the count on the Requestor’s My risk assessments item, named needs or need your response', () => {
+    const item = requestorNavigationProfile.sections.flatMap((section) => section.items).find((entry) => entry.href === '/app/assessments');
+    expect(item?.count).toBe('myRiskAssessmentsAwaitingResponse');
+    expect(navigationCountMeaning('myRiskAssessmentsAwaitingResponse', 1)).toBe('needs your response');
+    expect(navigationCountMeaning('myRiskAssessmentsAwaitingResponse', 2)).toBe('need your response');
   });
 });

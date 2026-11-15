@@ -28,7 +28,8 @@ function readLoopbackHttpOrigin(name: 'CSRM_E2E_STRAPI_ORIGIN' | 'CSRM_E2E_WEB_O
   return url.origin;
 }
 
-const strapiOrigin = readLoopbackHttpOrigin('CSRM_E2E_STRAPI_ORIGIN');
+/** The validated `CSRM_E2E_STRAPI_ORIGIN`; `helpers/strapi-api.ts` proves refusals against it (Phase 17, plan 17-19). */
+export const strapiOrigin = readLoopbackHttpOrigin('CSRM_E2E_STRAPI_ORIGIN');
 
 export const strapiHealthUrl = `${strapiOrigin}/_health`;
 export const webOrigin = readLoopbackHttpOrigin('CSRM_E2E_WEB_ORIGIN');

@@ -1,0 +1,84 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
+import { beforeEach, expect, it, vi } from 'vitest';
+vi.mock('@/features/media/private-file-actions', () => ({ loadPrivateFile: vi.fn() }));
+vi.mock('./practice-actions', () => ({ recordPracticeAnswer: vi.fn() }));
+import { recordPracticeAnswer } from './practice-actions';
+import { SafeMath } from '@/features/content/safe-math';
+import { renderMathMarkdown } from '@idambox/math-markdown/render-math-markdown';
+import { PracticeSession } from './practice-session';
+import { acknowledgement, scope, set, subjectId } from './practice-test-data';
+import { dueItems } from './practice-schema';
+import type { PracticeOutcome } from './practice-service';
+const props = { scope, subjectId, optionContent: set.items.map(item => item.question.options.map((option, index) => <SafeMath key={index} label={option.text} html={renderMathMarkdown(option.text)} />)), items: dueItems([set]), content: [<p key="one">First safe question</p>, <p key="two">Second safe question</p>], more: false };
+const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+beforeEach(() => vi.resetAllMocks());
+it('server-rendered controls are disabled until interactive and mounting never writes', () => {
+  const html = renderToString(<PracticeSession {...props} />);
+  expect(html).toMatch(/<fieldset disabled=""/);
+  expect(html).toMatch(/<button[^>]*disabled=""/);
+  expect(recordPracticeAnswer).not.toHaveBeenCalled();
+  render(<PracticeSession {...props} />);
+  expect(screen.getByRole('radio', { name: '2' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Check answer' })).toBeDisabled();
+});
+it('double click records once, reveals only acknowledgment, then focuses the next question', async () => {
+  let finish!: (value: PracticeOutcome) => void;
+  vi.mocked(recordPracticeAnswer).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  render(<PracticeSession {...props} />);
+  fireEvent.click(screen.getByRole('radio', { name: '2' }));
+  const button = screen.getByRole('button', { name: 'Check answer' });
+  fireEvent.click(button); fireEvent.click(button);
+  expect(recordPracticeAnswer).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('status')).toHaveTextContent('Checking answer');
+  expect(screen.queryByRole('button', { name: 'Next question' })).toBeNull();
+  expect(screen.getByRole('radio', { name: '2' })).toBeDisabled();
+  await act(async () => finish({ status: 'available', data: acknowledgement }));
+  expect(screen.getByRole('status')).toHaveTextContent('Correct');
+  fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+  expect(screen.getByRole('heading')).toHaveFocus();
+  expect(screen.getByRole('heading')).toHaveTextContent('Question 2');
+  expect(screen.getByRole('radio', { name: '2' })).not.toBeChecked();
+});
+it('retains selection and identical body after rejected transport, then completes with acknowledged count', async () => {
+  vi.mocked(recordPracticeAnswer).mockRejectedValueOnce(Error('lost')).mockResolvedValue({ status: 'available', data: acknowledgement });
+  render(<PracticeSession {...props} items={[props.items[0]]} content={[props.content[0]]} />);
+  fireEvent.click(screen.getByRole('radio', { name: '2' })); check();
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry answer' }));
+  await screen.findByRole('button', { name: 'Next question' });
+  expect(vi.mocked(recordPracticeAnswer).mock.calls[1][0]).toEqual(vi.mocked(recordPracticeAnswer).mock.calls[0][0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+  expect(screen.getByRole('heading')).toHaveTextContent('Practice complete — 1 answers recorded.');
+});
+it('clears visible content after refusal and resets after session replacement', async () => {
+  vi.mocked(recordPracticeAnswer).mockResolvedValue({ status: 'refused' });
+  const view = render(<PracticeSession {...props} />);
+  fireEvent.click(screen.getByRole('radio', { name: '2' })); check();
+  await screen.findByRole('alert');
+  expect(screen.queryByText('First safe question')).toBeNull();
+  view.rerender(<PracticeSession {...props} scope={'b'.repeat(64)} />);
+  expect(screen.getByRole('radio', { name: '2' })).not.toBeChecked();
+});
+it('supports accessible multiple choice and never reveals a result on failure', async () => {
+  vi.mocked(recordPracticeAnswer).mockResolvedValue({ status: 'unavailable', reason: 'service' });
+  render(<PracticeSession {...props} items={[{ ...props.items[0], item: { ...props.items[0].item, question: { ...props.items[0].item.question, answerMode: 'MULTIPLE' } } }]} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: '2' })); fireEvent.click(screen.getByRole('checkbox', { name: '3' })); check();
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Your answer was not recorded'));
+  expect(screen.getByRole('checkbox', { name: '2' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '3' })).toBeChecked();
+  expect(screen.queryByRole('button', { name: 'Next question' })).toBeNull();
+});
+
+import { loadPrivateFile } from '@/features/media/private-file-actions';
+it('keeps required question and choice controls locked until decode, while failed-image retries stay usable', async () => {
+  const create = vi.fn(() => 'blob:practice');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  vi.mocked(loadPrivateFile).mockResolvedValueOnce({ status: 'unavailable', reason: 'network' }).mockResolvedValue({ status: 'available', data: { bytes: new Uint8Array([1]), mime: 'image/png' } });
+  const due = { ...props.items[0], item: { ...props.items[0].item, question: { ...props.items[0].item.question, options: [{ text: '2', image: { documentId: 'f'.repeat(24) } }, { text: '3' }] } } };
+  render(<PracticeSession {...props} items={[due]} />);
+  expect(screen.getByRole('radio', { name: '2' })).toBeDisabled();
+  const retry = await screen.findByRole('button', { name: 'Retry image' }); expect(retry).toBeEnabled(); fireEvent.click(retry);
+  const image = await screen.findByRole('img'); expect(screen.getByRole('radio', { name: '2' })).toBeDisabled();
+  fireEvent.load(image); expect(screen.getByRole('radio', { name: '2' })).toBeEnabled();
+});

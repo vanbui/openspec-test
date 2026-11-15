@@ -27,11 +27,11 @@ CSRM business requests pass through Next.js server code. The NextAuth callback i
 
 1. A route or Server Action resolves the session and checks capabilities. Navigation visibility is not authorisation.
 2. A feature service validates input and calls `createStrapiClient()` in `apps/csrm/src/lib/api/transport/server-client.ts`.
-3. The transport supplies the server-only Strapi API token and actor identity. Strapi resolves the IdamBox User, checks FunctionAPI and record scope, and passes the authorised context to the workflow.
+3. The server-only transport supplies the user's Keycloak access token or the guarded development identity. Strapi resolves the IdamBox User, checks FunctionAPI and record scope, and passes the authorised context to the workflow.
 4. Services validate mutable state and perform transactional writes. Web feature schemas validate responses before rendering.
 5. A human analyst explicitly releases a ready assessment; assessment and owning-request release facts commit atomically.
 
-OIDC forwards the caller's Keycloak token in `x-csrm-identity-token`, verified by Strapi against the issuer and user `externalSubject`. Development uses `x-csrm-dev-identity` behind runtime gates.
+OIDC forwards the caller's Keycloak token as `Authorization: Bearer <token>`. The `idambox-keycloak` route strategy verifies issuer, audience and authorized party, then resolves exactly one active user by `externalSubject` and binds the client application. Development uses `x-csrm-dev-identity` behind runtime gates.
 
 ## Key abstractions
 

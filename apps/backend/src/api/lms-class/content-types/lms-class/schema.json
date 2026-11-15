@@ -1,0 +1,22 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_classes",
+  "info": { "singularName": "lms-class", "pluralName": "lms-classes", "displayName": "LMS Class", "description": "A class of one subject-level in one academic period" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "className": { "type": "string", "required": true },
+    "description": { "type": "string" },
+    "startDate": { "type": "datetime" },
+    "endDate": { "type": "datetime" },
+    "zoomLink": { "type": "string", "private": true },
+    "classDayTime": { "type": "string" },
+    "coverImage": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["images", "files"], "private": true },
+    "subjectLevel": { "type": "relation", "relation": "manyToOne", "target": "api::lms-subject-level.lms-subject-level", "inversedBy": "classes", "required": true },
+    "academicPeriod": { "type": "relation", "relation": "manyToOne", "target": "api::lms-academic-period.lms-academic-period", "inversedBy": "classes", "required": true },
+    "students": { "type": "relation", "relation": "manyToMany", "target": "api::idambox-user.idambox-user" },
+    "tutors": { "type": "relation", "relation": "manyToMany", "target": "api::idambox-user.idambox-user" },
+    "modules": { "type": "relation", "relation": "oneToMany", "target": "api::lms-module.lms-module", "mappedBy": "lmsClass" },
+    "announcements": { "type": "relation", "relation": "manyToMany", "target": "api::lms-announcement.lms-announcement", "mappedBy": "classes" }
+  }
+}

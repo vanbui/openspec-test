@@ -15,7 +15,7 @@ const config: Core.RouterConfig = {
       path: "/v1/information_systems/selected",
       handler: "api::csrm-information-system.csrm-information-system.selected",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           {

@@ -11,7 +11,7 @@ export function parseGateArgs(args: string[]): number {
 
 type Mutation = { ok: boolean; value?: { documentId: string } };
 type User = { documentId: string; accountStatus: string; externalSubject: string | null; fingerprint: string };
-type Work = { documentId: string; syncStatus: string; generation: number; attempts: number; nextAttemptAt: string; lastErrorCode: string | null; leaseOwnerPresent: boolean; count: number };
+type Work = { documentId: string; status: string; generation: number; attempts: number; nextAttemptAt: string; lastErrorCode: string | null; leaseOwnerPresent: boolean; count: number };
 type Claim = { claimed: boolean; generation?: number; attempts?: number; userDocumentId?: string };
 
 /** Standalone entry only: ordinary backend unit-test discovery never invokes this gate. */
@@ -64,7 +64,7 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         emit(evidenceLine("reused-two-process-identity", { pids: identities.map((i) => i.pid), database: h.database, passed: true }));
       }
       await stage(schema, "physical-indexes", async () => {
-        const indexes = await a.request<string[]>({ op: "indexes" }); assert.equal(indexes.length, 4);
+        const indexes = await a.request<string[]>({ op: "indexes" }); assert.equal(indexes.length, 3);
         emit(evidenceLine("physical-indexes", { indexes, schema }));
       });
       await stage(schema, "tuple-race", async () => {
@@ -77,18 +77,22 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         assert.equal(results.filter((r) => r.rejected).length, 1);
         await Promise.all([a.request({ op: "restore-bindings" }), b.request({ op: "restore-bindings" })]);
       });
-      await stage(schema, "outbox-target-race", async () => {
+      await stage(schema, "job-singleton-link-race", async () => {
         const ids = await Promise.all([create(`${schema}-outbox-a`, true, true), create(`${schema}-outbox-b`, true, true)]);
         const target = await create(`${schema}-outbox-target`, true, true);
         for (const id of ids) await mutate({ op: "mutate", id, kind: "manual", active: false });
-        const results = await Promise.all([a, b].map((child, index) => child.request<{ rejected: boolean }>({ op: "bind-outbox", id: ids[index], target })));
+        // Many jobs may share a user, but concurrent inserts cannot attach two users to one job.
+        await a.request({ op: "bind-job", id: ids[0], target: ids[0], mode: "clear" });
+        const results = await Promise.all([a, b].map((child, index) => child.request<{ rejected: boolean }>({
+          op: "bind-job", id: ids[0], target: index === 0 ? ids[0] : target, mode: "insert",
+        })));
         assert.equal(results.filter((r) => r.rejected).length, 1);
         for (let index = 0; index < 2; index++) {
-          assert.equal((await [a, b][index].request<{ rejected: boolean }>({ op: "bind-outbox", id: ids[index], target: ids[index] })).rejected, false);
+          assert.equal((await [a, b][index].request<{ rejected: boolean }>({ op: "bind-job", id: ids[index], target: ids[index], mode: "restore" })).rejected, false);
         }
         await a.request({ op: "indexes" });
         await a.request({ op: "worker" }); await b.request({ op: "worker" });
-        for (const id of ids) assert.equal((await work(id)).syncStatus, "completed");
+        for (const id of ids) assert.equal((await work(id)).status, "completed");
       });
       await stage(schema, "one-claim-and-execution", async () => {
         const user = await leaver(`${schema}-one-claim`);
@@ -104,7 +108,7 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         await b.request({ op: "expire", id: user.id });
         const before = h.remote.adminRequests().length;
         await Promise.all([a.request({ op: "worker" }), b.request({ op: "worker" })]);
-        assert.equal((await work(user.id)).syncStatus, "completed");
+        assert.equal((await work(user.id)).status, "completed");
         assert.deepEqual(h.remote.adminRequests().slice(before).map((r) => r.method), ["PUT", "POST"]);
       });
       await stage(schema, "outbox-key-race", async () => {
@@ -112,14 +116,14 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         const results = await Promise.all([a, b].map((child) => child.request<Mutation>({ op: "mutate", id, kind: "deactivate" })));
         assert.ok(results.every((r) => r.ok));
         const row = await work(id); assert.equal(row.count, 1); assert.equal(row.generation, 1);
-        await b.request({ op: "worker" }); assert.equal((await work(id)).syncStatus, "completed");
+        await b.request({ op: "worker" }); assert.equal((await work(id)).status, "completed");
       });
       await stage(schema, "partial-pair-replay-and-backoff", async () => {
         const user = await leaver(`${schema}-partial`);
         h.remote.failNext(`POST /admin/realms/idambox/users/${user.subject}/logout`, { status: 503, body: "private-remote-body" });
         await a.request({ op: "worker" });
         const pending = await work(user.id);
-        assert.equal(pending.syncStatus, "pending"); assert.equal(pending.attempts, 1);
+        assert.equal(pending.status, "pending"); assert.equal(pending.attempts, 1);
         assert.equal(h.remote.users.get(user.subject)?.enabled, false);
         const calls = h.remote.requests.length;
         await mutate({ op: "mutate", id: user.id, kind: "deactivate" });
@@ -129,7 +133,7 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         const before = h.remote.adminRequests().length;
         await b.request({ op: "worker" });
         assert.deepEqual(h.remote.adminRequests().slice(before).map((r) => r.method), ["PUT", "POST"]);
-        assert.equal(h.remote.sessions.has(user.subject), false); assert.equal((await work(user.id)).syncStatus, "completed");
+        assert.equal(h.remote.sessions.has(user.subject), false); assert.equal((await work(user.id)).status, "completed");
       });
       await stage(schema, "dead-process-crash-before-ack", async () => {
         const user = await leaver(`${schema}-crash`);
@@ -138,12 +142,12 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         await a.barrier("acknowledgement");
         assert.equal(h.remote.users.get(user.subject)?.enabled, false); assert.equal(h.remote.sessions.has(user.subject), false);
         await a.kill(); await assert.rejects(execution);
-        assert.equal((await work(user.id)).syncStatus, "processing");
+        assert.equal((await work(user.id)).status, "processing");
         await b.request({ op: "expire", id: user.id });
         const before = h.remote.adminRequests().length;
         await b.request({ op: "worker" });
         assert.deepEqual(h.remote.adminRequests().slice(before).map((r) => r.method), ["PUT", "POST"]);
-        assert.equal((await work(user.id)).syncStatus, "completed");
+        assert.equal((await work(user.id)).status, "completed");
         a = await h.launch();
         assertGateProcesses(await Promise.all([a.request<GateIdentity>({ op: "identity" }), b.request<GateIdentity>({ op: "identity" })]), h.database, [a.pid, b.pid]);
       });
@@ -155,11 +159,11 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         await mutate({ op: "mutate", id: user.id, kind: "patch", active: true }, b);
         const before = h.remote.requests.length;
         await a.request({ op: "release", barrier: "claim" }); await execution;
-        assert.equal(h.remote.requests.length, before); assert.equal((await work(user.id)).syncStatus, "cancelled");
+        assert.equal(h.remote.requests.length, before); assert.equal((await work(user.id)).status, "cancelled");
         await mutate({ op: "mutate", id: user.id, kind: "deactivate" }, b);
-        assert.equal((await work(user.id)).generation, 2);
+        assert.equal((await work(user.id)).generation, 3);
         assert.deepEqual(await a.request({ op: "fence", slot: "worker" }), [false, false, false, false]);
-        await b.request({ op: "worker" }); assert.equal((await work(user.id)).syncStatus, "completed");
+        await b.request({ op: "worker" }); assert.equal((await work(user.id)).status, "completed");
       });
       await stage(schema, "expired-owner-before-user-lock", async () => {
         const user = await leaver(`${schema}-expired-owner`);
@@ -171,7 +175,7 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
         await a.request({ op: "release", barrier: "claim" }); await execution;
         assert.equal(h.remote.requests.length, before);
         assert.deepEqual(await a.request({ op: "fence", slot: "worker" }), [false, false, false, false]);
-        await b.request({ op: "worker" }); assert.equal((await work(user.id)).syncStatus, "completed");
+        await b.request({ op: "worker" }); assert.equal((await work(user.id)).status, "completed");
       });
       await stage(schema, "reactivation-after-lock", async () => {
         const user = await leaver(`${schema}-after-lock`);
@@ -201,21 +205,21 @@ export async function runIamPostgresGate(args = process.argv.slice(2), env = pro
           assert.equal(await a.request<boolean>({ op: "blocked", pid: b.pid }), false, "worker transaction must leave the lock wait before teardown completes");
           assert.equal(h.remote.requests.length, before);
           const retained = await work(user.id);
-          assert.equal(retained.syncStatus, "processing"); assert.equal(retained.leaseOwnerPresent, true);
+          assert.equal(retained.status, "processing"); assert.equal(retained.leaseOwnerPresent, true);
         } finally {
           await b.request({ op: "stop-worker" });
           await a.request({ op: "release", barrier: "user-lock" }); await held;
         }
         await b.request({ op: "expire", id: user.id });
         await b.request({ op: "worker" });
-        assert.equal((await work(user.id)).syncStatus, "completed");
+        assert.equal((await work(user.id)).status, "completed");
       });
       await stage(schema, "subjectless-completion", async () => {
         const id = await create(`${schema}-subjectless`, true, true);
         await mutate({ op: "mutate", id, kind: "manual", active: false });
         const before = h.remote.requests.length;
         await b.request({ op: "worker" });
-        assert.equal(h.remote.requests.length, before); assert.equal((await work(id)).syncStatus, "completed");
+        assert.equal(h.remote.requests.length, before); assert.equal((await work(id)).status, "completed");
       });
       await stage(schema, "enqueue-and-blocking-rollback", async () => {
         const id = await create(`${schema}-queue-fault`); const original = await read(id);

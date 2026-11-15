@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_class_recordings",
+  "info": { "singularName": "lms-class-recording", "pluralName": "lms-class-recordings", "displayName": "LMS Class Recording", "description": "Recorded class video of a module" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "description": { "type": "text" },
+    "videoFile": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["videos"], "private": true },
+    "videoProviderId": { "type": "string" },
+    "videoEmbedUrl": { "type": "string" },
+    "videoThumbnailUrl": { "type": "string" },
+    "videoDuration": { "type": "integer" },
+    "uploadDate": { "type": "datetime" },
+    "uploadStatus": { "type": "enumeration", "enum": ["PENDING", "UPLOADING", "READY", "FAILED"] },
+    "module": { "type": "relation", "relation": "manyToOne", "target": "api::lms-module.lms-module", "inversedBy": "classRecordings", "required": true }
+  }
+}

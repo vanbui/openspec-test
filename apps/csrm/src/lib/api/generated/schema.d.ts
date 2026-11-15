@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/v1/lms/online_tests/{testId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an assigned Student test definition
+         * @description Private, no-store Student definition read for a currently assigned test. Accepts no query or body; returns only the pre-answer Student projection and never creates an attempt.
+         */
+        get: operations["lms/get-online-test"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scim/v2/Users": {
         parameters: {
             query?: never;
@@ -1808,7 +1828,7 @@ export interface paths {
         };
         /**
          * Export a released risk assessment as an XLSX workbook or one of its tables as a CSV file
-         * @description Phase 19 (D-03 group 2, D-13 to D-16, D-18, D-21; UI-D5). The released risk assessment exactly as its released reads disclose it, read through the one released-assessment record-read check: XLSX holds a Summary sheet (the assessment and request numbers, the request title, the Released date and who released it, the overall rating and control effectiveness, the summary, the overall rationale, the recommendations and the next review date), a Risks sheet (one row per Risk the released risks read returns, so no withdrawn Risk) and a Mitigation controls sheet (one row per control implementation of those Risks, keyed by risk number), then an About this export sheet that carries the AI assistance notice when AI assisted; CSV holds the Risks or the Mitigation controls table the table parameter names. The export takes no columns parameter (UI-D5). A Requestor exports only a released assessment of a request they raised: another person's, or their own unreleased one, is the missing record's 404. A Security Analyst exports any released assessment, with the same tables a Requestor gets; an unreleased one is 409 ASSESSMENT_NOT_RELEASED. It needs GET /api/v1/risk_assessments/{assessmentId} as well, and the service identity is refused whatever it holds. Each admitted attempt is recorded as one security event naming the exporter, the view (released-assessment), the assessment, the format, the table and the row count, never a cell value.
+         * @description Phase 19 (D-03 group 2, D-13 to D-16, D-18, D-21; UI-D5). The released risk assessment exactly as its released reads disclose it, read through the one released-assessment record-read check: XLSX holds a Summary sheet (the assessment and request numbers, the request title, the Released date and who released it, the overall rating and control effectiveness, the summary, the overall rationale, the recommendations and the next review date), a Risks sheet (one row per Risk the released risks read returns, so no withdrawn Risk) and a Mitigation controls sheet (one row per control implementation of those Risks, keyed by risk number), then an About this export sheet that carries the AI assistance notice when AI assisted; CSV holds the Risks or the Mitigation controls table the table parameter names. The export takes no columns parameter (UI-D5). A participant exports a released assessment they may read, with the same tables for every reader: its Requestor and each current owner of one of its active risks from its first release for response (Phase 17 D-22, D-29), or the Requestor alone for an assessment never released for response. One they may read that is not released yet is 409 ASSESSMENT_NOT_RELEASED; one they may not read is the missing record's 404. A Security Analyst exports any released assessment; an unreleased one is 409 ASSESSMENT_NOT_RELEASED. It needs GET /api/v1/risk_assessments/{assessmentId} as well, and the service identity is refused whatever it holds. Each admitted attempt is recorded as one security event naming the exporter, the view (released-assessment), the assessment, the format, the table and the row count, never a cell value.
          */
         get: operations["assessment-workflow/export-released-risk-assessment"];
         put?: never;
@@ -2025,7 +2045,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Atomically release a ready assessment to its Requestor */
+        /**
+         * Release the assessment and close its request in one step
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17.1 D-41 to D-44, D-46, D-54; release and close, the existing release operation in place). The body names the acceptance round and the newest decision the analyst saw (a compare-and-set, so a decision revised while the analyst confirms is never released unseen); any other body is 400. In one transaction under the request's lock then the assessment's serialisation and row lock, never its editable guard because the acceptance round is open by design, it checks, in order: an analyst who raised the request is 403 OWN_REQUEST, a request nobody holds 409 REQUEST_UNASSIGNED and another analyst 403 NOT_ASSIGNED_ANALYST; a released assessment is 409 ASSESSMENT_NOT_MUTABLE, an assessment without its request 409 ASSESSMENT_RECORD_UNAVAILABLE and a request no longer under review 409 ASSESSMENT_CHANGED; an analyst who owns or is the executive approver of one of its Risks is 409 ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER; no open acceptance round is 409 RELEASE_NOT_READY with acceptanceRoundOpen outstanding; a roundNumber that is not the open round is 409 ACCEPTANCE_ROUND_CHANGED and a lastDecisionId that is not the round's newest decision 409 DECISION_CHANGED; and an active risk without a valid decision under the authority its residual rating needs, its acts matching the risk as it stands, is 409 RELEASE_NOT_READY with each such risk and who it waits on. It then sets the assessment approved with who released it, the approval and assessment dates and the next review date (the earliest decision review date unless the analyst set an earlier one), closes the request, completes the round, writes each active risk's treatment fields from its valid decision (Accept clears the treatment owner, resolve date and status; Treat starts Not Started; an exception rating sets isExempted and the exemption review date at the review date's UTC midnight) with one risk history event of source decision, reads the analyst's recorded-decision notifications and tells every participant (assessment-released). A refusal writes nothing. It then re-reads the record and answers 409 RELEASE_NOT_CONFIRMED when it cannot confirm the release. The service identity and every caller without the grant are 403.
+         */
         post: operations["assessment-workflow/release-risk-assessment"];
         delete?: never;
         options?: never;
@@ -2041,8 +2064,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the signed-in actor's own released risk assessments as a CSV or XLSX file
-         * @description Phase 19 (D-03, D-04, D-06, D-07, D-13, D-14, D-16 to D-18). The caller's own released assessments, whole: My risk assessments' own query parameters without page and pageSize, parsed by its own closed parser, in its own owner scope and order. Every person exports only the released assessments of requests they raised, as the released-assessment record-read check decides, a Security Analyst included, each projected as the Requestor's list projects it (who generated a draft is never named); it needs GET /api/v1/my_risk_assessments as well, both held through the Requestor birthright, and the service identity is refused whatever it holds. More than 10,000 matching assessments is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
+         * Export the risk assessments the signed-in person takes part in as a CSV or XLSX file
+         * @description Phase 19 (D-03, D-04, D-06, D-07, D-13, D-14, D-16 to D-18). The assessments the caller takes part in, whole: My risk assessments' own query parameters without page and pageSize, parsed by its own closed parser, in its own participant scope and order (Phase 17 D-28). Every person, a Security Analyst included, exports exactly the rows of their own My risk assessments list: each assessment they take part in and may read now, as its Requestor or a current owner of one of its active risks from its first release for response, or, for an assessment never released for response, as its Requestor once it is released (Phase 17 D-22, D-23, D-29), each projected as the list projects it (who generated a draft is never named); it needs GET /api/v1/my_risk_assessments as well, both held through the Requestor birthright, and the service identity is refused whatever it holds. More than 10,000 matching assessments is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
          */
         get: operations["assessment-workflow/export-my-released-risk-assessments"];
         put?: never;
@@ -2060,7 +2083,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List owner-scoped completely released assessments */
+        /** List the risk assessments the signed-in person takes part in, with their part and stage */
         get: operations["assessment-workflow/get-my-released-risk-assessments"];
         put?: never;
         post?: never;
@@ -2614,9 +2637,69 @@ export interface paths {
         };
         /**
          * Read the signed-in IdamBox User's own effective access
-         * @description Resolves the caller's IdamBox User (the Keycloak access token in x-csrm-identity-token, or the development identity header where that bridge is on) and returns its display name, the menu Functions it holds and the FunctionApi operations it is granted through Role -> Function -> FunctionApi, including the Requestor birthright. A human-analyst-only operation is listed only when the human Security Analyst Role grants it. Route-level scope checks still apply on every call, so the list is never wider than the authorization policy. Every Role holds this operation. The operation takes no query parameters: any query key is rejected with 400.
+         * @description Resolves the caller's IdamBox User (the Keycloak user access token in Authorization: Bearer) and returns its display name, the menu Functions it holds and the FunctionApi operations it is granted through Role -> Function -> FunctionApi, including the Requestor birthright. A human-analyst-only operation is listed only when the human Security Analyst Role grants it. Route-level scope checks still apply on every call, so the list is never wider than the authorization policy. Every Role holds this operation. The only accepted query parameter is `application` (default `csrm`). Any other key, a repeated or malformed value is rejected with 400. An unknown, disabled, non-human or client-mismatched application is refused with 403. The response lists only the selected application's Functions and operations.
          */
         get: operations["current-user/get-access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the signed-in person's own in-app notifications, newest first
+         * @description Phase 19.1 (D-03, D-13 to D-17, D-23, D-36). One page of the caller's own notifications that they may read now, notified at or before asOf, the server's time of the read, newest first. Each is worded for the caller by the server, with its record's number and title and the in-app page it opens. The recipient is always the resolved IdamBox User, never a query value: the only accepted query parameters are view, page and pageSize, and any other key, a repeated or malformed value, or a value outside its closed set is rejected with 400. In the unread view the total is the unread count. The read never marks anything. Every human user holds it; the service identity is refused whatever it holds.
+         */
+        get: operations["notifications/list-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the signed-in person's own notifications read or unread, all of them read, or undo that
+         * @description Phase 19.1 (D-03, D-15, D-18, D-19). Exactly one body form under data: ids (1 to 50 unique notification documentIds) with read, to mark those read (keeping the first read time) or unread; all with asOf, the time of the view the caller saw, to mark read exactly the caller's unread notifications notified at or before it, all with one read time returned as markedAt; or undo with that markedAt, to clear exactly the caller's notifications whose read time it is. Any other key, a key that names a recipient, two forms at once, malformed or duplicate ids, or an asOf or markedAt later than the server's time is rejected with 400 and nothing written. Any id that is not the caller's, or that they cannot read now, refuses the whole call with 404 and nothing changed. The response counts the rows changed and gives the caller's unread count at the server's time after the write. Every human user holds it; the service identity is refused whatever it holds.
+         */
+        post: operations["notifications/mark-notifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the signed-in person's own unread in-app notifications
+         * @description Phase 19.1 (D-03, D-13, D-23, D-36). The exact number of the caller's own notifications that are unread and readable now, notified at or before asOf, the server's time of the read. The recipient is always the resolved IdamBox User, never a query value: the operation takes no query parameters, and any query key is rejected with 400. The read never marks anything. Every human user holds it; the service identity is refused whatever it holds.
+         */
+        get: operations["notifications/get-notification-summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2756,7 +2839,7 @@ export interface paths {
         put?: never;
         /**
          * Reinstate withdrawn Risks of an unreleased risk assessment
-         * @description Human Security Analyst only (Phase 16 D-10, D-11, D-43). Reinstates the named withdrawn Risks of one unreleased assessment in one transaction under the assessment's editable guard: each withdrawn Risk has withdrawnAt, withdrawnBy and withdrawalReason cleared and gets one `reinstated` history row. An active Risk in a mixed batch is reported in `unchanged`; a batch whose Risks are all active is 409 RISK_NOT_WITHDRAWN and changes nothing. `{ riskIds, reason }` records the typed reason; `{ riskIds, undo: true }` is the withdrawal's Undo and records the fixed reason `Withdrawal undone` with the history row marked as an Undo. An Undo applies only while each withdrawn Risk's current withdrawal is the acting analyst's (withdrawnBy) and its most recent history row is that `withdrawn` row; otherwise the whole batch is 409 RISK_CURATION_UNDO_UNAVAILABLE and nothing is written. A Risk that does not exist or belongs to another assessment refuses the whole batch with 404. A batch that reinstates something takes the accepted-edit transition. A released or otherwise not editable assessment is 409 ASSESSMENT_NOT_MUTABLE.
+         * @description Human Security Analyst only (Phase 16 D-10, D-11, D-43). Reinstates the named withdrawn Risks of one unreleased assessment in one transaction under the assessment's editable guard: each withdrawn Risk has withdrawnAt, withdrawnBy and withdrawalReason cleared and gets one `reinstated` history row. An active Risk in a mixed batch is reported in `unchanged`; a batch whose Risks are all active is 409 RISK_NOT_WITHDRAWN and changes nothing. `{ riskIds, reason }` records the typed reason; `{ riskIds, undo: true }` is the withdrawal's Undo and records the fixed reason `Withdrawal undone` with the history row marked as an Undo. An Undo applies only while each withdrawn Risk's current withdrawal is the acting analyst's (withdrawnBy) and its most recent history row is that `withdrawn` row; otherwise the whole batch is 409 RISK_CURATION_UNDO_UNAVAILABLE and nothing is written. A Risk that does not exist or belongs to another assessment refuses the whole batch with 404. A batch that would make the request's assigned Security Analyst the owner of an active Risk is 409 OWNER_IS_ASSIGNED_ANALYST and changes nothing; the operation takes the request's lock first, as risk owner nomination does. A batch that reinstates something takes the accepted-edit transition. A released or otherwise not editable assessment is 409 ASSESSMENT_NOT_MUTABLE.
          */
         post: operations["risk-curation/reinstate-risks"];
         delete?: never;
@@ -2785,6 +2868,318 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk_assessments/{assessmentId}/risk_owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Name the risk owners of an assessment's Risks
+         * @description Human Security Analyst only (Phase 17 D-16, D-17, D-19, D-20, D-64). Names, or with `ownerId: null` clears, the owner of 1 to 200 Risks of one editable assessment in one transaction, taking the request's lock before the assessment's serialisation and its editable guard. Every pair is checked before anything is written: a Risk that does not exist or belongs to another assessment refuses the whole batch with 404; a withdrawn Risk is 409 RISK_WITHDRAWN; an owner that is a registered source service or no user is 400; an owner who is not an eligible person (inactive, or holding the Security Analyst Agent role) is 409 OWNER_NOT_ELIGIBLE; the request's current assigned analyst is 409 OWNER_IS_ASSIGNED_ANALYST. A pair whose Risk already has that owner is reported in `unchanged` with no history row; each other pair is reported in `applied` with the owner it replaced and records one `nomination` history row, every row of one call sharing one batch id. Sending the returned previous owners back as pairs undoes it. A call that applies a pair takes the accepted-edit transition; one that applies none changes nothing. A released or otherwise not editable assessment is 409 ASSESSMENT_NOT_MUTABLE.
+         */
+        put: operations["risk-owners/nominate-risk-owners"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a risk assessment's open response round
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17 D-12, D-64). Closes the open round in one transaction under the request's lock then the assessment's serialisation: records who closed it and when, and ends the turn of every participant who has not submitted, whose response becomes not-submitted with its draft kept. Editing resumes, and the gate stays. The body is empty or {}; any other body or a round number that is not a whole number of at least 1 is 400. An unknown assessment is 404. A request nobody holds is 409 REQUEST_UNASSIGNED and another analyst is 403 NOT_ASSIGNED_ANALYST. A released assessment is 409 ASSESSMENT_NOT_MUTABLE and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. A round number that is not the open round's is 409 RESPONSE_ROUND_NOT_OPEN. A refusal writes nothing.
+         */
+        post: operations["response-rounds/close-response-round"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/response_rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a risk assessment's response rounds with the submitted responses
+         * @description For human Security Analysts and the participants of the assessment (Phase 17 D-36, D-64). Every response round, newest first, with who opened and closed it, its counts and the responses its participants submitted: each attributed with the responder's name, their parts when the round opened and whether they no longer take part (former), with its items in order, the owners they name by name and each item's decision once made. A draft is never listed. A participant reads the rounds once the assessment is shared with them and never receives an item on a withdrawn Risk; a human Security Analyst reads every assessment's rounds. Anyone else is 404, and the service identity is 403 whatever it holds.
+         */
+        get: operations["response-rounds/list-response-rounds"];
+        put?: never;
+        /**
+         * Release a risk assessment for response
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17 D-09 to D-11, D-13, D-64). Opens the assessment's next numbered response round in one transaction, taking the request's lock before the assessment's serialisation and its editable guard: asks the Requestor and each current owner of an active Risk for a response, with the parts each holds at opening, and on the first round shares the assessment with them (the gate, which is never cleared). Editing pauses until the round closes. The optional message is plain text of at most 2,000 characters after trimming; any other body is 400. An unknown assessment is 404. A request nobody holds is 409 REQUEST_UNASSIGNED and another analyst is 403 NOT_ASSIGNED_ANALYST. A released assessment is 409 ASSESSMENT_NOT_MUTABLE, an open round 409 RESPONSE_ROUND_OPEN and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. An assessment that is not ready is 409 RELEASE_FOR_RESPONSE_NOT_READY with the outstanding readiness keys, and a 21st round is 409 RESPONSE_ROUND_LIMIT. A refusal writes nothing.
+         */
+        post: operations["response-rounds/open-response-round"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/my_response/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit your own response
+         * @description For the participants of the assessment, through the Requestor birthright (Phase 17 D-31, D-32, D-35, D-37, D-64). Submits the caller's saved draft in the open round once, under the request's lock then the assessment's serialisation, with the save's checks and then completeness: a control needs a title and an owner, a Planned control a due date from today (UTC) to five years ahead, an Existing control evidence and a proposed risk owner a reason, and a response with no item needs Nothing to add; otherwise it is 409 RESPONSE_INCOMPLETE with the closed issue list. On success each proposal becomes one response item, created only now, and the response is submitted and cannot change in that round. expectedSavedAt must be the savedAt the caller last read, else 409 RESPONSE_CHANGED. With no round open it is 409 RESPONSE_ROUND_NOT_OPEN, and a second submission 409 RESPONSE_ALREADY_SUBMITTED. A human Security Analyst who takes no part is 403 NOT_A_PARTICIPANT; anyone else who takes no part is 404, and the service identity is 403 whatever it holds. A refusal writes nothing.
+         */
+        post: operations["response-rounds/submit-my-response"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/my_response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read your own response to a risk assessment
+         * @description For the participants of the assessment, through the Requestor birthright (Phase 17 D-31, D-32, D-37, D-64). The caller's own response in the open response round, or else in the latest round: its status, when it was last saved and submitted, its draft and the risks the caller may respond on (the Requestor every active risk, a risk owner their own, a person in both parts the union). With no response of the caller's in that round, round is null. A human Security Analyst who takes no part is 403 NOT_A_PARTICIPANT; anyone else who takes no part is 404, and the service identity is 403 whatever it holds.
+         */
+        get: operations["response-rounds/get-my-response"];
+        /**
+         * Save your own draft response
+         * @description For the participants of the assessment, through the Requestor birthright (Phase 17 D-31 to D-33, D-37, D-64). Saves the caller's whole draft in the open round under the request's lock then the assessment's serialisation, and never fails because the draft is incomplete. expectedSavedAt must be the savedAt the caller last read (null before the first save), else 409 RESPONSE_CHANGED. A body outside MyResponseSaveRequest or beyond its bounds is 400. A risk that is not an active risk of the assessment is 404 for the whole save, and a risk the caller may not respond on 403 RESPONSE_NOT_PERMITTED. A control owner who is not an eligible person, or a proposed risk owner who is not or is the request's assigned analyst, is 409 OWNER_NOT_ELIGIBLE or OWNER_IS_ASSIGNED_ANALYST. With no round open it is 409 RESPONSE_ROUND_NOT_OPEN, and once submitted 409 RESPONSE_ALREADY_SUBMITTED. A caller not asked in the round is 404. A human Security Analyst who takes no part is 403 NOT_A_PARTICIPANT; anyone else who takes no part is 404, and the service identity is 403 whatever it holds. A refusal writes nothing, and a save never creates an item.
+         */
+        put: operations["response-rounds/save-my-response"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/response_decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide the proposals of the submitted responses
+         * @description Human Security Analyst only (Phase 17 D-38 to D-43, D-64). Decides 1 to 200 items of the submitted responses of one assessment in one transaction, once its response round is closed, taking the request's lock before the assessment's serialisation and its editable guard. Any human Security Analyst who is not a named owner of an active risk of the assessment decides; a named owner is 409 ACTOR_IS_RISK_OWNER, an open round 409 RESPONSE_ROUND_OPEN and a released or otherwise not editable assessment 409 ASSESSMENT_NOT_MUTABLE. Every item must be an item of a submitted response on the path's assessment, else the whole batch is 404. Then, item by item in the request's order: a comment takes no decision (400); an item on a withdrawn risk is 409 RISK_WITHDRAWN; repeating an applied decision changes nothing and is reported in `unchanged`; a different decision on a decided or lapsed item is 409 RESPONSE_ITEM_DECIDED. `accept` on a proposed control needs a library control (`accept.controlId`, else 400) and creates its control implementation through the existing creation path, with the proposal's status, owner, due date (Planned) and evidence unless `accept` changes them, and effectiveness Not Assessed unless set; a changed value needs a reason (400) and is recorded in the decision's `changed`; a library control already implemented on the risk is 409 CONTROL_ALREADY_ON_RISK, and an owner who is not an eligible person 409 OWNER_NOT_ELIGIBLE. `accept` on a proposed owner takes no `accept` values and makes that person the risk owner under the nomination rules (409 OWNER_NOT_ELIGIBLE, 409 OWNER_IS_ASSIGNED_ANALYST). `reject` needs a reason of 1 to 500 characters, which the participants read. `restore` (Undo) returns a rejection to undecided, an accepted control only while its control implementation is unchanged, by removing it, and an accepted owner only while the risk's owner is still that person, by restoring the previous owner; otherwise it is 409 RESPONSE_DECISION_UNDO_UNAVAILABLE. Every change is recorded on the item and in the risk's history with the item as its source. A call that creates, changes or removes content takes the accepted-edit transition once; rejections and their restores change no content. Any refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["response-rounds/decide-response-items"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/review/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo marking a risk assessment reviewed
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17.1 D-05; G-4). Withdraws the review the caller just recorded, in one transaction under the request's lock then the assessment's serialisation and its editable guard: records who withdrew it and when, and appends an `undone` entry to the review log. The body names the review by its reviewedAt; when that is not the current review's time, or the review is already withdrawn, it is 409 REVIEW_NOT_CURRENT, so an older Undo never withdraws a newer review. A colleague asked to approve the review has their request read. An analyst who raised the request is 403 OWN_REQUEST, a request nobody holds 409 REQUEST_UNASSIGNED and another analyst 403 NOT_ASSIGNED_ANALYST; a released assessment is 409 ASSESSMENT_NOT_MUTABLE, an open round 409 RESPONSE_ROUND_OPEN and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. A review log that cannot take the entry is 409 HISTORY_UNAVAILABLE. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/undo-risk-assessment-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a risk assessment reviewed
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17.1 D-05, D-08, D-09). Records the explicit review in one transaction under the request's lock then the assessment's serialisation and its editable guard: the caller as reviewer, the server time, the withdrawal facts cleared and a `reviewed` entry in the review log with the fingerprints of the assessment's own fields and of each active Risk with its control implementations. It is not a content edit and changes no assessment or request status; any later content edit withdraws it. The body is empty or {}; any other body is 400. An analyst who raised the request is 403 OWN_REQUEST, a request nobody holds 409 REQUEST_UNASSIGNED and another analyst 403 NOT_ASSIGNED_ANALYST; a released assessment is 409 ASSESSMENT_NOT_MUTABLE, an open round 409 RESPONSE_ROUND_OPEN and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. Until every submission requirement but the review and the peer approval is met it is 409 REVIEW_NOT_READY with the outstanding requirements. A review log that cannot take the entry is 409 HISTORY_UNAVAILABLE. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/mark-risk-assessment-reviewed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/peer_approvers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the colleagues who may approve a risk assessment's review (human Security Analyst only)
+         * @description Human Security Analyst only (Phase 17.1 D-13). Exactly the people the ask would accept as the peer approver: active human Security Analysts holding the analyst grant, never the request's assigned analyst, the reviewer of record, the request's requestor, a current risk owner or executive approver of the assessment, an inactive user or the service identity. People are a documentId and a display name only, ordered by display name, at most 50, searchable by name with q. A Security Analyst who raised the request is 403 OWN_REQUEST. A read, so it takes no lock. The service identity and every caller without the grant are 403.
+         */
+        get: operations["assessment-workflow/get-risk-assessment-peer-approvers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/peer_approver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ask a named colleague to approve a risk assessment's review, or nobody
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17.1 D-11 to D-13, D-54, D-55). In one transaction under the request's lock then the assessment's serialisation and its editable guard. expectedApproverId must be the colleague the caller last saw asked (null for nobody), else 409 REVIEW_NOT_CURRENT and nothing is written. Naming a colleague needs a current review (409 REVIEW_NOT_READY with the reviewCurrent key) and a review policy that needs approval (409 REVIEW_NOT_READY with the peerApproval key) and an eligible colleague (409 PEER_APPROVER_NOT_ELIGIBLE); it records the ask and appends a peer-approval-requested entry to the review log, and the colleague is told peer-approval-requested. approverId null (the Undo) asks nobody. A colleague the call replaces, or no longer asks, has their unread request read. An analyst who raised the request is 403 OWN_REQUEST, a request nobody holds 409 REQUEST_UNASSIGNED and another analyst 403 NOT_ASSIGNED_ANALYST; a released assessment is 409 ASSESSMENT_NOT_MUTABLE, an open round 409 RESPONSE_ROUND_OPEN and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. A review log that cannot take the entry is 409 HISTORY_UNAVAILABLE. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        put: operations["assessment-workflow/set-risk-assessment-peer-approver"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/peer_approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a risk assessment's current review as the colleague asked
+         * @description Human Security Analyst only, and only the colleague the assigned analyst asked (Phase 17.1 D-13, D-14, D-54, D-55). In one transaction under the request's lock then the assessment's serialisation: a Security Analyst who raised the request is 403 OWN_REQUEST, anyone who is not the named colleague, the assigned analyst included, 403 NOT_PEER_APPROVER, and a named colleague who is no longer eligible (a risk owner or executive approver of the assessment since, for example) 409 PEER_APPROVER_NOT_ELIGIBLE; a released assessment is 409 ASSESSMENT_NOT_MUTABLE and an open round 409 RESPONSE_ROUND_OPEN. The body names the review the approval attests by its reviewedAt; when that is not the current review's, the review is not current, or the ask was made for an earlier review, it is 409 REVIEW_NOT_CURRENT. It records the approval, appends a peer-approval-given entry to the review log, tells the assigned analyst peer-approval-given and reads the colleague's own request. An approval counts only for the review it approved. A review log that cannot take the entry is 409 HISTORY_UNAVAILABLE. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/approve-risk-assessment-as-peer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/executive_approvers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Name the executive approvers of an assessment's High and Critical Risks
+         * @description Human Security Analyst only (Phase 17.1 D-15 to D-17, D-59, D-68). Names, or with `approverId: null` clears, the executive approver of 1 to 200 Risks of one editable assessment in one transaction, taking the request's lock before the assessment's serialisation and its editable guard; any human Security Analyst may name them, except one named on the assessment as a risk owner (409 ACTOR_IS_RISK_OWNER) or an executive approver (409 ACTOR_IS_EXECUTIVE_APPROVER). Every item is checked before anything is written: a Risk that does not exist or belongs to another assessment refuses the whole batch with 404; a withdrawn Risk is 409 RISK_WITHDRAWN; a Risk whose residual rating does not need an executive approver (below High) is 409 EXECUTIVE_APPROVER_NOT_NEEDED; a person who is the risk's owner, the request's assigned analyst, the reviewer of record, the named peer approver, an inactive user, the service identity or no user is 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why. An item whose Risk already has that approver is reported in `unchanged` with no history row; each other item is reported in `applied` with the approver it replaced and records one `nomination` history row, every row of one call sharing one batch id. Sending the returned previous approvers back undoes it. A call that applies an item takes the accepted-edit transition, which withdraws a current review; one that applies none changes nothing. A released or otherwise not editable assessment is 409 ASSESSMENT_NOT_MUTABLE.
+         */
+        put: operations["assessment-workflow/set-risk-executive-approvers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/acceptance_rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a risk assessment's acceptance rounds with every risk decision
+         * @description For human Security Analysts and the participants of the assessment (Phase 17.1 D-22, D-47 as amended, D-59). Every acceptance round, newest first, with who opened and closed it, its message, its outcome and the recall reason, and every risk decision recorded on the assessment, oldest first, with its act, part, decider, choice, rationale, treatment, review date, authority, residual rating and its revision and void trail by decision id. No reader is given a decision's fingerprint or snapshot. A participant reads the rounds once the assessment is shared with them and never receives a decision on a withdrawn Risk or a void a withdrawal caused; a human Security Analyst reads every assessment's. Anyone else is 404, and the service identity is 403 whatever it holds.
+         */
+        get: operations["assessment-workflow/get-acceptance-rounds"];
+        put?: never;
+        /**
+         * Submit the final risk assessment for acceptance
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17.1 D-19 to D-22, D-33, D-38, D-54). In one transaction under the request's lock then the assessment's serialisation and its editable guard it re-checks submission readiness and opens the assessment's next numbered acceptance round: it writes the round with who opened it, when and the optional message; on the first round of either kind it shares the assessment with its participants (the gate, which is never cleared); it voids, in one void row per risk, every recorded decision whose risk's decision-scope content changed since it was made (cause risk-changed, with the new round's number); it sets each active risk's decision state; and it tells each risk owner whose decision is needed (acceptance-requested, or decision-voided when a decision of theirs was voided) and each executive approver whose approval waits (executive-approval-requested). Every analyst content change by any route is then refused with 409 ACCEPTANCE_ROUND_OPEN until the round is recalled or the assessment is released and closed. The optional message is plain text of at most 2,000 characters after trimming, never sent to the AI; any other body is 400. An unknown assessment is 404. An analyst who raised the request is 403 OWN_REQUEST, a request nobody holds 409 REQUEST_UNASSIGNED and another analyst 403 NOT_ASSIGNED_ANALYST; a released assessment is 409 ASSESSMENT_NOT_MUTABLE, an open round 409 RESPONSE_ROUND_OPEN or ACCEPTANCE_ROUND_OPEN, and an analyst who owns or is the executive approver of one of its Risks 409 ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER. An assessment that is not ready is 409 SUBMISSION_NOT_READY with the outstanding requirements, or 409 PEER_APPROVAL_REQUIRED when the peer approval is the only one; a 21st round is 409 ACCEPTANCE_ROUND_LIMIT. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/submit-final-risk-assessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recall an open acceptance round
+         * @description Human Security Analyst only, and only the request's assigned analyst (Phase 17.1 D-25, D-55). In one transaction under the request's lock then the assessment's serialisation and the guard's recall form (every rule of the editable guard but the open acceptance round), it closes the open acceptance round as recalled with the reason, who recalled it and when. No decision and no risk's decision state changes: a recorded decision stands at the next submission only while its risk is unchanged. Every participant's unread request to decide in the round is read and every participant is told the round was recalled, with its reason. Editing reopens, and the next submission needs a fresh review. The reason is plain text of 1 to 500 characters after trimming, which participants see; any other body, or a round number that is not a whole number from 1, is 400. An unknown assessment is 404. An analyst who raised the request is 403 OWN_REQUEST, a request nobody holds 409 REQUEST_UNASSIGNED and another analyst 403 NOT_ASSIGNED_ANALYST; a released assessment is 409 ASSESSMENT_NOT_MUTABLE, and an analyst who owns or is the executive approver of one of its Risks 409 ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER. A round number that is not the open acceptance round is 409 ACCEPTANCE_ROUND_NOT_OPEN. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/recall-acceptance-round"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/risk_decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record risk decisions in the open acceptance round
+         * @description For the person named on each risk, through the Requestor birthright (Phase 17.1 D-26 to D-36, D-54, D-55, D-59). Records 1 to 200 decisions of one risk assessment in its open acceptance round, one per Risk, all or nothing, in one transaction under the request's lock then the assessment's serialisation, each by the person named on its Risk, within the authority its residual rating needs: for Low and Moderate the risk owner decides; for High the risk owner decides, then the executive approver approves that exact decision (approvesDecisionId), with no other choice; for Critical the risk owner proposes, then only the executive approver decides as a time-limited exception, with a rationale. Accept needs a rationale and is not available while a control implementation is planned; Treat needs a plan, an eligible treatment owner and a resolve date after today's UTC date and no later than five years from it. Each item carries the acceptance round number the decider saw, and an item revising the decider's standing act names it (revisesDecisionId). Each act is a new decision record with the authority, residual rating, review date (on the act that completes the authority) and the content it was made on; nothing recorded is changed or deleted, a revision adds a record and an item that restates the decider's standing act is unchanged. The risk's decision state is written with its records. The assigned analyst is told once per call, the executive approver when a decision waits for them, and the decider's own requests in the round are read. Any other body is 400. A reader who may not read the assessment as a participant, or an item naming a Risk the assessment does not hold, is 404 for the whole call. A human Security Analyst who takes no part in the assessment is 403 NOT_A_PARTICIPANT, and anyone deciding a Risk they are not named on 403 DECISION_NOT_PERMITTED. A released assessment is 409 ASSESSMENT_NOT_MUTABLE. Each refused item is 409 naming its Risk (RiskDecisionRefusalErrorResponse): ACCEPTANCE_ROUND_NOT_OPEN, ACCEPTANCE_ROUND_CHANGED, RISK_WITHDRAWN, DECISION_NOT_AVAILABLE with why, DECISION_CHANGED, ACCEPT_NOT_AVAILABLE or OWNER_NOT_ELIGIBLE. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/record-risk-decisions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk_assessments/{assessmentId}/risk_suggestions": {
         parameters: {
             query?: never;
@@ -2799,6 +3194,26 @@ export interface paths {
          * @description Phase 16 D-24 to D-27, D-30, D-43. Starts a job that records one AI run (operation risk-suggestions) naming the analyst, the instruction, the time, the provider and the context summary, and writes at most 8 proposed risks into the run; nothing reaches the assessment until an analyst confirms an item. One job per assessment while it is queued or running: a second start returns that job. Refused with 403 OWN_REQUEST to an analyst who raised the request, 409 ASSESSMENT_NOT_MUTABLE on an assessment that cannot change (released, for example), 400 with the instruction's reason, 409 AI_PROPOSAL_RUN_LIMIT at 100 completed risk proposal runs and 409 with the AI data policy's reason; nothing is queued when refused.
          */
         post: operations["risk-ai-proposals/start-risk-suggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/residual_reassessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the AI to reassess residual risk from the recorded mitigation controls (human Security Analyst only)
+         * @description Phase 17 D-46 to D-50, D-64. Starts a job in the risk AI proposal family that records one AI run (operation residual-reassessment) naming the analyst, the instruction, the time, the provider and the context summary, and proposes, for each target risk, two changes: the residual likelihood and highest residual consequence with the rating CSRM derives from them, and the residual rating rationale citing the mitigation controls it relies on, planned controls counted as in place. With riskIds, the named risks of the assessment (1 to 50, distinct; one named risk is the run's risk); without, every eligible risk (more than 50 fail the job with CONTEXT_TOO_LARGE). A risk is eligible when it is active, has an inherent likelihood and consequence and has at least one control implementation. A residual score above the inherent score is left out and recorded. Nothing changes until an analyst confirms a change through the AI proposal decisions. One reassessment job per assessment while it is queued or running: a second start returns that job. Refused with 403 OWN_REQUEST to an analyst who raised the request, 404 for a named risk that is not the assessment's, 409 ASSESSMENT_NOT_MUTABLE on an assessment that cannot change (released, for example), 409 RESPONSE_ROUND_OPEN while a response round is open, 409 ACTOR_IS_RISK_OWNER to a named owner of an active risk of the assessment, 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE when a named risk is not eligible (the message names the first) or no risk is, 400 with the instruction's reason, 409 AI_PROPOSAL_RUN_LIMIT at 100 completed risk proposal runs and 409 with the AI data policy's reason; nothing is queued when refused. The service identity and every caller without the grant are 403.
+         */
+        post: operations["risk-ai-proposals/start-residual-reassessment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2925,10 +3340,795 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/lms/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own profile; no writable identity fields. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-03. */
+        get: operations["lms/get-profile"];
+        /** @description Own learner fields only. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-03. */
+        put: operations["lms/update-profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Enrolled/tutored classes; nested safe summaries. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-03. */
+        get: operations["lms/list-classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/classes/{classId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Complete class membership; private links only members. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-03. */
+        get: operations["lms/get-class"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Target class and audience, scoped list. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-04. */
+        get: operations["lms/list-announcements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/announcements/{announcementId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Target class and audience; projected media references. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-04. */
+        get: operations["lms/get-announcement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/materials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Module → class scope; safe file links. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-04. */
+        get: operations["lms/list-materials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/materials/{materialId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Material → module → class. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-04. */
+        get: operations["lms/get-material"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Upload owner chain and resource scope before bytes. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-05. */
+        get: operations["lms/get-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_homeworks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Enrolled classes; own nested submissions only. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        get: operations["lms/list-writing-homeworks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_homeworks/{homeworkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Homework → module → class; release projection. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        get: operations["lms/get-writing-homework"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_homeworks/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own eligible open homework. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        get: operations["lms/get-writing-homework-feed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own or linked-class records; owner-first projection. Without queue, the Student/Tutor union and default list behavior are unchanged. queue=awaiting-marking requires an admitted explicit LMS Tutor grant and fresh tutored-class membership; only SUBMITTED unreleased non-own work is counted and paged. Unreleased means published is false or null, or releasedAt is null. Collections use scoped pagination and documentId ascending ordering; unlinked class filters return an empty page. Responses and the separate counts operation are unchanged. */
+        get: operations["lms/list-writing-submissions"];
+        put?: never;
+        /** @description Derive Student and admitted homework; draft projection. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        post: operations["lms/create-writing-submission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own Student view even if Tutor; reviewed released fields only. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        get: operations["lms/get-writing-submission"];
+        /** @description Own draft; text only. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        put: operations["lms/update-writing-submission"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Own valid parent; service handles draft or completed retry. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
+        post: operations["lms/submit-writing-submission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own class/valid entrance assignment; no answer hints. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-09. */
+        get: operations["lms/list-online-tests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Derive owner; resume unique attempt; safe player response. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-09. */
+        post: operations["lms/start-online-test-attempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Owned same-test in-progress; answers only. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-09. */
+        put: operations["lms/save-online-test-attempt"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Owned same-test; grading transaction or completed retry. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-10. */
+        post: operations["lms/submit-online-test-attempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own submitted attempt; result includes authorized analysis. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-10. */
+        get: operations["lms/get-online-test-result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/question_sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own sets/subject chain. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-11. */
+        get: operations["lms/list-question-sets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/practice/{subjectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own due items, deterministic order. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-11. */
+        get: operations["lms/get-practice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/practice/{subjectId}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Owned set/item/question; server correctness. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-11. */
+        post: operations["lms/create-practice-attempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/progress/mastery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own eligible submitted work; aggregate only. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-12. */
+        get: operations["lms/get-mastery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/progress/score_trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own eligible scores; only approved cohort aggregate summaries. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-12. */
+        get: operations["lms/get-score-trend"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/progress/subject_level_stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Own eligible submitted work. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-12. */
+        get: operations["lms/get-subject-level-stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Linked-class submitted work. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-07. */
+        get: operations["lms/get-writing-submission-counts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/marking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Linked class, submitted and unreleased; reviewed field allowlist. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-07. */
+        put: operations["lms/update-writing-marking"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Admission/scope first: explicit LMS Tutor grant, fresh tutored class, non-own SUBMITTED unreleased submission. An empty body requests feedback; retryOfJobId explicitly retries the linked cancelled or dead-letter job. 202 after a new intent, job and link commit together; 200 reconciles the current intent without new work. 409 for terminal work without explicit retry, a stale or mismatched retry, or changed input; 503 while writing feedback is unavailable, with manual marking unaffected. No payload, generation, lease, attempt, error or provider detail is returned. */
+        post: operations["lms/request-writing-feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Linked class; safe existing status or explicit no-job. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-07. */
+        get: operations["lms/get-latest-writing-feedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Linked class; clear marking/release/draft; keep submitted text. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-07. */
+        post: operations["lms/reset-writing-submission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Human Tutor, submitted, valid reviewed rubric/score; sole release. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-07. */
+        post: operations["lms/publish-writing-mark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Linked module-test class. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-10. */
+        get: operations["lms/preview-online-test"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/score_stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Eligible records only in linked class. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-12. */
+        get: operations["lms/get-test-score-stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/kp_cohort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Eligible records only in linked class. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-12. */
+        get: operations["lms/get-test-kp-cohort"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Module → enrolled/tutored class. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-03. */
+        get: operations["lms/list-modules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/modules/{moduleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Complete module/class chain. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-03. */
+        get: operations["lms/get-module"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/class_recordings/{recordingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Class membership before provider. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-05. */
+        get: operations["lms/get-class-recording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/homework_videos/{videoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Class membership before provider. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-05. */
+        get: operations["lms/get-homework-video"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/question_sets/materialize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Owned submitted attempt; derive subject-level; server wrong answers. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-11. */
+        post: operations["lms/materialize-question-set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/public/campuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Enabled app; selection labels/ids only; rate limited. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-13. */
+        get: operations["lms/list-public-campuses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/public/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Enabled app; selectable class/campus summaries only; rate limited. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-13. */
+        get: operations["lms/list-public-classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/enrolments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Bounded pending lead; supported stored fields; shared limiter. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-14. */
+        post: operations["lms/create-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/me/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read only the admitted caller’s Student enrolment boolean. No query, body or identity selector is accepted. */
+        get: operations["getLmsMeMembership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/exam/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/get-exam-session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/exam/attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["lms/save-exam-attempt"];
+        post: operations["lms/start-exam-attempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/exam/attempt/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/submit-exam-attempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LmsGetOnlineTestResponse: {
+            data: components["schemas"]["LmsOnlineTestSafe"];
+        };
         /** @description A related record as it was named when the change was recorded. */
         RiskHistoryRelationValue: {
             documentId: string;
@@ -2962,7 +4162,7 @@ export interface components {
             occurredAt: string | null;
             actor: components["schemas"]["ActiveUserSummary"] | null;
             /** @enum {string} */
-            sourceKind: "analyst" | "ai-run";
+            sourceKind: "analyst" | "ai-run" | "nomination" | "response" | "decision";
             aiRunId: string | null;
             proposalItem: string | null;
             reason: string | null;
@@ -2994,14 +4194,19 @@ export interface components {
             instruction?: string | null;
             focus?: ("statement" | "ratings" | "treatment")[] | null;
         };
+        /** @description The risks to reassess (Phase 17 D-46): 1 to 50 distinct risks of the assessment, each eligible; absent or null for every eligible risk. An optional instruction to the AI (Phase 15's bounds): at most 500 characters, no control or bidirectional characters, and not a repeat of the Requestor's text. */
+        ResidualReassessmentRequest: {
+            riskIds?: string[] | null;
+            instruction?: string | null;
+        };
         RiskProposalJobResponse: {
             data: components["schemas"]["RiskProposalJob"];
         };
-        /** @description A risk AI proposal job (Phase 16 D-26), as a human Security Analyst reads it. Jobs are process-local. riskId is the rewritten Risk, null for Suggest more risks. initiatedBy names who started the job or its latest retry; canRetry is whether this viewer may retry it now. */
+        /** @description A risk AI proposal job (Phase 16 D-26), as a human Security Analyst reads it. Jobs are process-local. riskId is the rewritten Risk, null for Suggest more risks; for Reassess residual risk (Phase 17), the one risk a one-risk reassessment names, null for every other reassessment. initiatedBy names who started the job or its latest retry; canRetry is whether this viewer may retry it now. */
         RiskProposalJob: {
             jobId: string;
             /** @enum {string} */
-            operation: "risk-suggestions" | "risk-rewrite";
+            operation: "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
             assessmentId: string;
             riskId: string | null;
             /** @enum {string} */
@@ -3046,7 +4251,7 @@ export interface components {
         /** @description Whether the viewer may take a risk AI action now. Asking (suggest, rewrite) needs the editable guard, the run cap and the AI data policy; deciding needs only the guard. */
         RiskAiAction: {
             allowed: boolean;
-            /** @description Why the act is not allowed now: ASSESSMENT_NOT_MUTABLE, AI_PROPOSAL_RUN_LIMIT or an AI data policy reason, or null when it is allowed. */
+            /** @description Why the act is not allowed now, or null when it is allowed: ASSESSMENT_NOT_MUTABLE for every case the editable guard refuses (a released or closed assessment, an open response round, or a viewer who owns a risk of the assessment), AI_PROPOSAL_RUN_LIMIT, or an AI data policy reason. The act itself, when attempted, answers the guard's own reason (for example RESPONSE_ROUND_OPEN or ACTOR_IS_RISK_OWNER); this read refuses nothing. */
             reason: string | null;
         };
         /** @description How many open proposed changes one Risk has. */
@@ -3054,11 +4259,11 @@ export interface components {
             riskId: string;
             count: number;
         };
-        /** @description One completed risk proposal run: who asked, when, with which provider and instruction (and a rewrite's focus and Risk), its outcome, its item counts and its adjustments by code. */
+        /** @description One completed risk proposal run: who asked, when, with which provider and instruction (and a rewrite's focus and Risk), its outcome, its item counts and its adjustments by code. Phase 17 adds residual-reassessment runs, whose riskId is the one risk a one-risk reassessment names, and the adjustment residual-above-inherent-dropped (a residual score above the inherent score left out). */
         RiskAiRunFacts: {
             runId: string;
             /** @enum {string} */
-            operation: "risk-suggestions" | "risk-rewrite";
+            operation: "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
             initiatedBy: components["schemas"]["ActiveUserSummary"] | null;
             /** Format: date-time */
             startedAt: string | null;
@@ -3077,7 +4282,7 @@ export interface components {
             };
             adjustments: {
                 /** @enum {string} */
-                code: "near-duplicate-active" | "near-duplicate-withdrawn" | "near-duplicate-rejected" | "near-duplicate-proposed" | "invalid-item" | "over-limit" | "accept-not-permitted" | "accept-with-planned-control" | "sources-dropped" | "suggestions-dropped" | "suggestions-capped" | "outside-focus" | "no-change";
+                code: "near-duplicate-active" | "near-duplicate-withdrawn" | "near-duplicate-rejected" | "near-duplicate-proposed" | "invalid-item" | "over-limit" | "accept-not-permitted" | "accept-with-planned-control" | "sources-dropped" | "suggestions-dropped" | "suggestions-capped" | "outside-focus" | "no-change" | "residual-above-inherent-dropped";
                 count: number;
             }[];
         };
@@ -3106,7 +4311,7 @@ export interface components {
                 riskId: string | null;
             } | null;
         };
-        /** @description One proposed item: a suggested risk (kind risk, keyed s-1 to s-8) or one unit of a rewrite (kind change, keyed by its unit). state is folded from the item's decision events. stale is set for an open change only: whether the Risk no longer holds the values the change was proposed against (or is withdrawn). acceptBlocked says whether a proposed Accept would be refused now (Phase 16 D-38). */
+        /** @description One proposed item: a suggested risk (kind risk, keyed s-1 to s-8) or one unit of a rewrite (kind change, keyed by its unit). state is folded from the item's decision events. stale is set for an open change only: whether the Risk no longer holds the values the change was proposed against (or is withdrawn). acceptBlocked says whether a proposed Accept would be refused now (Phase 16 D-38). A residual reassessment's unit (Phase 17 D-49) is keyed by its unit and its risk's place in the run (u-residual-rating-aa, u-residual-rating-rationale-aa for the first risk, -ab for the second), unitKey naming the unit; its rationale item alone carries plannedControlsCounted and citedControls (17-16). */
         RiskAiProposalItem: {
             runId: string;
             itemKey: string;
@@ -3142,6 +4347,18 @@ export interface components {
                 riskNumber: string | null;
             } | null;
             canUndo: boolean;
+            /** @description A residual reassessment's rationale item only (Phase 17 D-49, G-14): the cited control implementations whose status is Planned, which the proposal counts as in place, each with its control's number and name. Absent on every other item. */
+            plannedControlsCounted?: {
+                controlImplementationId: string;
+                label: string;
+            }[];
+            /** @description A residual reassessment's rationale item only (Phase 17 D-49; 17-16's execution amendment): every control implementation the rationale cites, resolved by the server from the run's own control keys against the Risk's control implementations, never taken from the provider's text, in citation order, each once, with its control's number and name and its stored status (null when the implementation records none). Present when the rationale cites at least one of the Risk's controls; absent otherwise, when uncited flags the rationale, and on every other item. plannedControlsCounted is the subset the residual rating counts as in place. */
+            citedControls?: {
+                controlImplementationId: string;
+                label: string;
+                /** @enum {string|null} */
+                status: "Existing" | "Planned" | "Implemented" | "Retired" | null;
+            }[];
         };
         /** @description A withdrawal or reinstatement with a typed reason. A typed reason never marks an Undo, whatever its words. */
         RiskCurationReasonRequest: {
@@ -3167,6 +4384,282 @@ export interface components {
         };
         RiskCurationResponse: {
             data: components["schemas"]["RiskCurationResult"];
+        };
+        /** @description 1 to 200 pairs, each a Risk of the path's assessment, named once, and its new owner, or null to clear the owner. */
+        RiskOwnerNominationRequest: {
+            owners: {
+                riskId: string;
+                ownerId: string | null;
+            }[];
+        };
+        RiskOwnerNominationResult: {
+            /** @description The pairs the call applied, each with the owner it replaced (null when the Risk had none) and its new owner, each with one history row. */
+            applied: {
+                riskId: string;
+                previousOwnerId: string | null;
+                ownerId: string | null;
+            }[];
+            /** @description The pairs whose Risk already had that owner, left as they were with no history row. */
+            unchanged: {
+                riskId: string;
+            }[];
+        };
+        RiskOwnerNominationResponse: {
+            data: components["schemas"]["RiskOwnerNominationResult"];
+        };
+        /** @description Phase 17 (D-09): releasing an assessment for response, with an optional message to its participants: plain text of at most 2,000 characters after trimming, shown with the round and never sent to the AI. */
+        ResponseRoundOpenRequest: {
+            message?: string;
+        };
+        /** @description Phase 17 (D-09, D-12): one numbered response round of an assessment, with who opened and closed it, its message and how many participants were asked and have submitted. */
+        ResponseRound: {
+            number: number;
+            /** Format: date-time */
+            openedAt: string;
+            openedBy: components["schemas"]["ActiveUserSummary"] | null;
+            message: string | null;
+            /** Format: date-time */
+            closedAt: string | null;
+            closedBy: components["schemas"]["ActiveUserSummary"] | null;
+            askedCount: number;
+            submittedCount: number;
+        };
+        ResponseRoundResponse: {
+            data: components["schemas"]["ResponseRound"];
+        };
+        /** @description Phase 17 (D-31, D-33, D-35): the draft envelope v1 of a participant's response, rewritten whole on each save: per risk, proposed mitigation controls, one proposed different risk owner and a comment, and Nothing to add. Every text is plain text and never rendered as HTML or Markdown. At most 500 items in all (controls, proposed owners and comments) and 262,144 bytes. Completeness is checked only at submission. */
+        ResponseDraft: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @description The responder's explicit Nothing to add; a response with no item submits only with it chosen. */
+            nothingToAdd: boolean;
+            /** @description One entry per risk, each risk at most once. */
+            risks: components["schemas"]["ResponseDraftRisk"][];
+        };
+        /** @description Phase 17 (D-33): what a participant proposes on one risk they may respond on. */
+        ResponseDraftRisk: {
+            /** @description The documentId of an active risk of the assessment the caller may respond on. */
+            riskId: string;
+            /** @description Proposed mitigation controls, each key at most once. */
+            controls: components["schemas"]["ResponseDraftControl"][];
+            /** @description One proposed different risk owner, found by name, with the reason (required at submission). */
+            proposedOwner?: {
+                /** @description The documentId of an eligible person who is not the request's assigned analyst. */
+                ownerId: string;
+                /** @description Plain text: trimmed, with no control character but a tab, line feed or carriage return. */
+                reason?: string;
+            };
+            /** @description A comment for the Security Analyst. Plain text: trimmed, with no control character but a tab, line feed or carriage return. */
+            comment?: string;
+        };
+        /** @description Phase 17 (D-33): one proposed mitigation control in the participant's own words. Saved however incomplete; at submission it needs a title and an owner, a due date when Planned and evidence when Existing. */
+        ResponseDraftControl: {
+            /** @description The client's key for the control, unique within its risk. */
+            key: string;
+            /** @description A short title on one line. Plain text: trimmed, with no control character but a tab, line feed or carriage return. */
+            title?: string;
+            /** @description Plain text: trimmed, with no control character but a tab, line feed or carriage return. */
+            description?: string;
+            /** @enum {string} */
+            status: "Existing" | "Planned";
+            /** @description The documentId of the control owner, an eligible person found by name. */
+            ownerId?: string;
+            /**
+             * Format: date
+             * @description Required at submission when Planned: from the server's UTC date to five years ahead.
+             */
+            dueDate?: string;
+            /** @description Required at submission when Existing. Plain text: trimmed, with no control character but a tab, line feed or carriage return. */
+            evidence?: string;
+        };
+        /** @description Phase 17 (D-31, D-34): the caller's own response in the open round, or else in the latest round, with the risks they may respond on. */
+        MyResponse: {
+            /** @description The round the response belongs to; null when the caller has no response there. */
+            round: {
+                number: number;
+                /** Format: date-time */
+                openedAt: string;
+                /** Format: date-time */
+                closedAt: string | null;
+            } | null;
+            /** @enum {string|null} */
+            status: "requested" | "draft" | "submitted" | "not-submitted" | null;
+            /**
+             * Format: date-time
+             * @description The last save's server time, the compare-and-set token of the next save or submission.
+             */
+            savedAt: string | null;
+            /** Format: date-time */
+            submittedAt: string | null;
+            nothingToAdd: boolean;
+            /** @description The earlier round whose unsubmitted draft seeded this response. */
+            carriedFromRound: number | null;
+            draft: components["schemas"]["ResponseDraft"];
+            /** @description The active risks the caller may respond on, in the assessment's order. */
+            permittedRiskIds: string[];
+            /** @description Each distinct person the draft names (a control owner or a proposed risk owner) who is still an eligible person, in the order the draft first mentions them; empty when it names nobody. Resolved at each read and never stored, it is not part of the draft: a person no longer eligible is left out, and the next save refuses them. */
+            people: components["schemas"]["ActiveUserSummary"][];
+            /** @description The documentId of the request's assigned Security Analyst, who may never be proposed as a risk owner; null when nobody holds the request. */
+            assignedAnalystId: string | null;
+        };
+        MyResponseResponse: {
+            data: components["schemas"]["MyResponse"];
+        };
+        /** @description Phase 17 (D-31): the whole draft, with the savedAt the caller last read. */
+        MyResponseSaveRequest: {
+            /**
+             * Format: date-time
+             * @description The savedAt the caller last read; null before the first save.
+             */
+            expectedSavedAt: string | null;
+            draft: components["schemas"]["ResponseDraft"];
+            /** @description The round the caller's page shows. When present and not the open round's number, the request is refused with 409 RESPONSE_ROUND_NOT_OPEN before the savedAt check, and nothing is written; when absent, the open round is used. */
+            roundNumber?: number;
+        };
+        /** @description Phase 17 (D-31): the savedAt of the draft the caller submits. */
+        MyResponseSubmitRequest: {
+            /**
+             * Format: date-time
+             * @description The savedAt the caller last read; null before the first save.
+             */
+            expectedSavedAt: string | null;
+            /** @description The round the caller's page shows. When present and not the open round's number, the request is refused with 409 RESPONSE_ROUND_NOT_OPEN before the savedAt check, and nothing is written; when absent, the open round is used. */
+            roundNumber?: number;
+        };
+        /** @description Phase 17 (D-36): every response round of an assessment, newest first, with its submitted responses. */
+        ResponseRoundsView: {
+            rounds: components["schemas"]["ResponseRoundView"][];
+        };
+        /** @description Phase 17 (D-36): one round with the responses submitted in it, in the order they were submitted. */
+        ResponseRoundView: {
+            round: components["schemas"]["ResponseRound"];
+            responses: components["schemas"]["SubmittedResponse"][];
+        };
+        /** @description Phase 17 (D-36): one submitted response, attributed. A former participant's response stays, marked former. */
+        SubmittedResponse: {
+            documentId: string;
+            responder: components["schemas"]["ActiveUserSummary"];
+            /** @description The responder's parts when the round opened. */
+            parts: components["schemas"]["ParticipantPart"][];
+            /** @description The responder no longer takes part in the assessment. */
+            former: boolean;
+            /** Format: date-time */
+            submittedAt: string;
+            nothingToAdd: boolean;
+            /** @description In position order. A participant never receives an item on a withdrawn risk. */
+            items: components["schemas"]["ResponseItemView"][];
+        };
+        /** @description Phase 17 (D-31, D-33, D-36): one item of a submitted response, as proposed. A proposed control carries controlKey, title, description, controlStatus, owner, dueDate and evidence; a proposed owner carries owner and reason; a comment carries text. Every other field is null. */
+        ResponseItemView: {
+            documentId: string;
+            riskId: string;
+            position: number;
+            /** @enum {string} */
+            kind: "proposed-control" | "proposed-owner" | "comment";
+            controlKey: string | null;
+            title: string | null;
+            description: string | null;
+            /** @enum {string|null} */
+            controlStatus: "Existing" | "Planned" | null;
+            /** @description The control owner or the proposed risk owner, by name. */
+            owner: components["schemas"]["ActiveUserSummary"] | null;
+            /** Format: date */
+            dueDate: string | null;
+            evidence: string | null;
+            reason: string | null;
+            text: string | null;
+            decision: components["schemas"]["ResponseItemDecisionView"] | null;
+        };
+        /** @description Phase 17 (D-38 to D-40): the Security Analyst's decision on an item, with its reason and who made it, shown to the participants; null on the item until made. `changed` lists the proposed values the analyst changed while accepting a control; an accepted control names the control implementation it created and the library control's number and name. A lapsed item, closed when its risk was withdrawn, is shown only to Security Analysts. */
+        ResponseItemDecisionView: {
+            /** @enum {string} */
+            decision: "accepted" | "rejected" | "lapsed";
+            reason: string | null;
+            decidedBy: components["schemas"]["ActiveUserSummary"] | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            changed: ("controlStatus" | "ownerId" | "dueDate" | "evidence")[];
+            controlImplementationId: string | null;
+            controlLabel: string | null;
+            /** @description For an accepted proposed risk owner, the owner that acceptance replaced, resolved at read time. Null for every other decision, when the risk had no owner, or when that person is no longer an active user. */
+            previousOwner: components["schemas"]["ActiveUserSummary"] | null;
+        };
+        /** @description 1 to 200 decisions, each on one item of a submitted response of the path's assessment, named once. */
+        ResponseDecisionRequest: {
+            decisions: components["schemas"]["ResponseDecision"][];
+        };
+        /** @description One decision on one item. `accept` is allowed only with action accept; reason is required for reject and for an accept that changes a proposed value, and is trimmed. */
+        ResponseDecision: {
+            itemId: string;
+            /** @enum {string} */
+            action: "accept" | "reject" | "restore";
+            accept?: components["schemas"]["ResponseDecisionAccept"];
+            reason?: string;
+        };
+        /** @description The Security Analyst's values for an accepted proposed control: the library control (required for a proposed control) and any proposed value the analyst changes; an absent value keeps the proposal's. A proposed owner takes none. */
+        ResponseDecisionAccept: {
+            controlId?: string;
+            /** @enum {string} */
+            controlStatus?: "Existing" | "Planned";
+            ownerId?: string | null;
+            /** Format: date */
+            dueDate?: string | null;
+            evidence?: string | null;
+            /** @enum {string} */
+            effectivenessRating?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed";
+        };
+        ResponseDecisionResult: {
+            /** @description The decisions the call applied, in the request's order; an accepted control names the control implementation it created. */
+            applied: {
+                itemId: string;
+                /** @enum {string} */
+                action: "accept" | "reject" | "restore";
+                controlImplementationId?: string;
+            }[];
+            /** @description The decisions that repeated the item's state and changed nothing. */
+            unchanged: {
+                itemId: string;
+            }[];
+        };
+        ResponseDecisionResponse: {
+            data: components["schemas"]["ResponseDecisionResult"];
+        };
+        /** @description Phase 17 (D-06, D-22): one current participant of an assessment as the analyst reads it: the Requestor or the current owner of an active Risk, with the parts they hold, how many active Risks they own, and their response status and submission time in the open round, or else the latest one (null when they were not asked in it). */
+        AssessmentParticipant: {
+            documentId: string;
+            displayName: string;
+            parts: components["schemas"]["ParticipantPart"][];
+            ownedRiskCount: number;
+            /** @enum {string|null} */
+            responseStatus: "requested" | "draft" | "submitted" | "not-submitted" | null;
+            /** Format: date-time */
+            submittedAt: string | null;
+        };
+        /** @description Phase 17 (D-12, D-13): the assessment's response rounds as the analyst reads them: the open round (current), the newest round open or closed (latest), every round before the latest, newest first (earlier), and how many items of submitted responses in closed rounds still await a decision. */
+        ResponseRoundsSummary: {
+            current: components["schemas"]["ResponseRound"] | null;
+            latest: components["schemas"]["ResponseRound"] | null;
+            earlier: components["schemas"]["ResponseRound"][];
+            undecidedCount: number;
+        };
+        /** @description Phase 17 (D-10, D-13): release-for-response readiness, in the shape of release readiness: each requirement with its label, state and destination anchor, a per-risk requirement repeated for each active Risk with its riskId; ready when every requirement is met. undecidedFromEarlierRounds counts the items of earlier rounds still awaiting a decision, which blocks nothing. */
+        ReleaseForResponseReadiness: {
+            ready: boolean;
+            requirements: {
+                key: components["schemas"]["ReleaseForResponseRequirementKey"];
+                label: string;
+                /** @enum {string} */
+                state: "met" | "outstanding";
+                destination: string;
+                riskId?: string;
+            }[];
+            undecidedFromEarlierRounds: number;
+        };
+        /** @description Phase 17 (D-18, D-37): the viewing analyst's own participation in the assessment: the parts they hold, the active Risks they own, and whether they are a named risk owner (who then assesses none of it). */
+        ViewerParticipation: {
+            parts: components["schemas"]["ParticipantPart"][];
+            ownRiskIds: string[];
+            namedOwner: boolean;
         };
         /** @description Create a source-owned user. externalId or Enterprise employeeNumber is required. active defaults true; blank displayName derives from name parts then userName. No source may assign Roles or private identity fields. Bodies are limited to 1 MiB. */
         ScimCreateUser: {
@@ -3882,8 +5375,11 @@ export interface components {
         AssessmentRequestLifecycleStep: {
             key: string;
             label: string;
-            /** @enum {string} */
-            state: "completed" | "current" | "future";
+            /**
+             * @description Where the request stands against this step: completed, current (exactly one step unless the request is closed), future, or skipped (shown as Not used): the response step (released-for-response) of a request that moved past it without a response round, or the acceptance step (awaiting-acceptance) of a request released before acceptance rounds or closed without one. The tenth step is closed for a request closed under acceptance, or assessment-released for one released before it.
+             * @enum {string}
+             */
+            state: "completed" | "current" | "future" | "skipped";
         };
         AssessmentRequestLifecycleNextAction: {
             /**
@@ -3892,10 +5388,10 @@ export interface components {
              */
             actor: "requestor" | "analyst" | "none";
             /**
-             * @description Who holds the work at this lifecycle step, the same for every viewer: the Requestor at draft and questionnaire-released, nobody once the assessment is released, otherwise the Security Analyst. A client links the summary only when holder equals actor and href is present.
+             * @description Who holds the work at this lifecycle step, the same for every viewer: the Requestor at draft and questionnaire-released, nobody once the assessment is released or the request is closed, otherwise the Security Analyst. While a response round is open, the Requestor until their response is submitted, then participants while another participant's response is not, then the Security Analyst. While an acceptance round is open, the Requestor while they have a risk to decide or a decision to approve, then participants while a risk owner or executive approver still has one, then the Security Analyst once every active risk is decided. A client links the summary only when holder equals actor and href is present, so a participants holder is never linked.
              * @enum {string}
              */
-            holder: "requestor" | "analyst" | "none";
+            holder: "requestor" | "participants" | "analyst" | "none";
             summary: string;
             href?: string;
         };
@@ -3955,7 +5451,7 @@ export interface components {
         AiProposalDecisionRequest: {
             decisions: (components["schemas"]["AiProposalDecision"] | components["schemas"]["AiProposalRunDecision"])[];
         };
-        /** @description Phase 16 D-39: one human decision on a risk AI proposal item of a completed `risk-suggestions` or `risk-rewrite` run of this assessment. `accept` adds a suggested risk ("Add to assessment") or confirms one change; `reject` records the decision with an optional reason and changes nothing; `restore` undoes a rejection, or a confirmed change while the risk still holds what it confirmed (otherwise 409 AI_PROPOSAL_UNDO_UNAVAILABLE). An added risk has no undo. A run of another assessment refuses the whole batch with 404, and an item the run does not hold is a 400. `reject` and `reason` belong to this entry alone, and `dismiss` only to a suggested control. */
+        /** @description Phase 16 D-39: one human decision on a risk AI proposal item of a completed `risk-suggestions`, `risk-rewrite` or `residual-reassessment` run of this assessment (Phase 17 D-50). `accept` adds a suggested risk ("Add to assessment") or confirms one change, a residual reassessment's included (its residual likelihood and consequence with the derived rating, or its residual rationale); `reject` records the decision with an optional reason and changes nothing; `restore` undoes a rejection, or a confirmed change while the risk still holds what it confirmed (otherwise 409 AI_PROPOSAL_UNDO_UNAVAILABLE). An added risk has no undo. A run of another assessment refuses the whole batch with 404, and an item the run does not hold is a 400. `reject` and `reason` belong to this entry alone, and `dismiss` only to a suggested control. */
         AiProposalRunDecision: {
             target: {
                 /** @constant */
@@ -3981,10 +5477,10 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED";
                     /** @description The scanner's name for the malware it found. Served only beside ATTACHMENT_MALWARE_FOUND (422), and shown to the person as data. */
                     detection?: string;
                     /** @description The number of rows the refused export would hold. Served only beside EXPORT_ROW_LIMIT (422). */
@@ -4018,6 +5514,423 @@ export interface components {
                     };
                 };
             };
+        };
+        /**
+         * @description A release-for-response readiness requirement (Phase 17, docs/contract-gaps/phase-17-response-rounds.md, "Release-for-Response Readiness and the Editable Guard"): activeRisk, at least one non-withdrawn risk; per non-withdrawn risk riskStatement, inherentRating, residualRating and eligibleOwner (an eligible person who is not the request's assigned analyst); aiValuesConfirmed, aiProposalsDecided and noAiJobRunning, nothing the AI wrote awaiting review and no AI job running; noRoundOpen, assessmentEditable and requestAssigned; and, from Phase 17.1 (D-22), noAcceptanceRoundOpen after noRoundOpen, so at most one round of either kind is open. Closed list.
+         * @enum {string}
+         */
+        ReleaseForResponseRequirementKey: "activeRisk" | "riskStatement" | "inherentRating" | "residualRating" | "eligibleOwner" | "aiValuesConfirmed" | "aiProposalsDecided" | "noAiJobRunning" | "noRoundOpen" | "noAcceptanceRoundOpen" | "assessmentEditable" | "requestAssigned";
+        /** @description 409 RELEASE_FOR_RESPONSE_NOT_READY: the assessment cannot be released for response yet, with the readiness requirements still outstanding (Phase 17). */
+        ReleaseForResponseNotReadyErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "RELEASE_FOR_RESPONSE_NOT_READY";
+                    /** @description The release-for-response readiness requirements not yet met, each named once. */
+                    outstanding: components["schemas"]["ReleaseForResponseRequirementKey"][];
+                };
+            };
+        };
+        /** @description 409 RESPONSE_INCOMPLETE: the response cannot be submitted yet, with the closed list of what is missing (Phase 17). Completeness is checked only at submission; a save never fails for being incomplete. */
+        ResponseIncompleteErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "RESPONSE_INCOMPLETE";
+                    /** @description What the response still needs: a control without a title or an owner, a planned control without a due date, an existing control without evidence, a proposed owner without a reason, or an empty response without Nothing to add. */
+                    issues: {
+                        /** @description The documentId of the risk the issue is on; null only for the response-wide nothingToAdd issue. */
+                        riskId: string | null;
+                        /** @description The draft's key of the proposed control the issue is on, when it is on a control. */
+                        key?: string;
+                        /**
+                         * @description The missing value: a control's title, ownerId, dueDate or evidence; a proposed owner's reason; or nothingToAdd for an empty response.
+                         * @enum {string}
+                         */
+                        field: "title" | "ownerId" | "dueDate" | "evidence" | "reason" | "nothingToAdd";
+                    }[];
+                };
+            };
+        };
+        /** @description 409 REVIEW_NOT_READY or SUBMISSION_NOT_READY: the assessment cannot be marked reviewed, or submitted for acceptance, yet, with the submission readiness requirements still outstanding (Phase 17.1). */
+        AcceptanceReadinessErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @enum {string} */
+                    reason: "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY";
+                    /** @description The submission readiness requirements not yet met, each named once: 14 assessment keys and 6 per risk at most, under the assessment's 1,000-risk limit. */
+                    outstanding: components["schemas"]["AcceptanceReadinessOutstandingItem"][];
+                };
+            };
+        };
+        /** @description One outstanding submission readiness requirement (Phase 17.1): its scope and key, and on a risk item the risk's number. */
+        AcceptanceReadinessOutstandingItem: {
+            /** @enum {string} */
+            scope: "assessment" | "risk";
+            /** @enum {string} */
+            key: "assignedAnalyst" | "assessmentEditable" | "noResponseRoundOpen" | "noAcceptanceRoundOpen" | "noAiJobRunning" | "summary" | "overallRating" | "overallRiskRationale" | "risks" | "aiProposalsReviewed" | "aiProposalsDecided" | "responsesDecided" | "reviewCurrent" | "peerApproval" | "riskStatement" | "inherentRating" | "residualRating" | "riskOwner" | "recommendation" | "executiveApprover";
+            /** @description Present exactly when scope is risk. */
+            riskNumber?: string;
+        };
+        /** @description 409 RELEASE_NOT_READY: the assessment cannot be released and its request closed yet, with the assessment requirements still outstanding and the risks whose valid decision is still awaited (Phase 17.1). */
+        ReleaseNotReadyErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "RELEASE_NOT_READY";
+                    /** @description The release-and-close assessment requirements not yet met, each named once; empty when only risks wait. */
+                    outstanding: ("acceptanceRoundOpen" | "noResponseRoundOpen" | "responsesDecided")[];
+                    /** @description Each active risk without a valid decision, at most the assessment's 1,000 risks; empty when only an assessment requirement is outstanding. */
+                    risks: {
+                        riskId: string;
+                        riskNumber: string;
+                        /** @description Who the risk's decision waits on, by display name: its risk owner or its executive approver; empty when nobody named can act. */
+                        waitingOn: string[];
+                    }[];
+                };
+            };
+        };
+        /** @description 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE: the person named cannot be the risk's executive approver, with the risk and why (Phase 17.1). */
+        ExecutiveApproverRefusalErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "EXECUTIVE_APPROVER_NOT_ELIGIBLE";
+                    /** @description The Risk documentId whose executive approver was refused. */
+                    riskId: string;
+                    /**
+                     * @description Why the person cannot be named: the risk's owner, the request's assigned analyst, the reviewer of record, the named peer approver, an inactive user, the service identity, or no such user.
+                     * @enum {string}
+                     */
+                    eligibility: "is-risk-owner" | "is-assigned-analyst" | "is-reviewer" | "is-peer-approver" | "inactive" | "service-identity" | "not-found";
+                };
+            };
+        };
+        /** @description The analyst's review block (Phase 17.1 D-05, D-08, D-09, D-11 to D-14): the explicit review and whether it is current, who withdrew it and by which edit, what changed since the latest review, and the peer approval with the review policy's requirement. Analyst-only working facts; people are a documentId and a display name only. */
+        AssessmentReviewState: {
+            /**
+             * @description current only while the review is not withdrawn, was recorded by the request's current assigned analyst and after the latest acceptance round closed; otherwise the reason it does not count.
+             * @enum {string}
+             */
+            state: "not-reviewed" | "current" | "withdrawn" | "reviewed-before-reassignment" | "reviewed-before-recall";
+            /**
+             * Format: date-time
+             * @description When the current or latest review was recorded; null when the assessment was never marked reviewed.
+             */
+            reviewedAt: string | null;
+            reviewedBy: components["schemas"]["ActiveUserSummary"] | null;
+            /** @description Present only while the review state is withdrawn. */
+            withdrawal: {
+                /** Format: date-time */
+                at: string;
+                by: components["schemas"]["ActiveUserSummary"] | null;
+                edit: {
+                    /** @constant */
+                    target: "assessment";
+                    /** @constant */
+                    kind: "fields";
+                } | {
+                    /** @constant */
+                    target: "risk";
+                    riskId: string;
+                    riskNumber: string;
+                    /** @enum {string} */
+                    kind: "fields" | "created" | "withdrawn" | "reinstated" | "owner" | "executive-approver" | "control-added" | "control-updated" | "control-removed" | "ai-accepted" | "response-accepted";
+                } | null;
+            } | null;
+            /** @description Null when the review history cannot be read (history unavailable). */
+            changed: {
+                assessmentChanged: boolean;
+                changedRiskNumbers: string[];
+                addedRiskNumbers: string[];
+                withdrawnRiskNumbers: string[];
+            } | null;
+            peerApproval: {
+                /**
+                 * @description approved only when the named colleague approved the current review after it was recorded; asked while the ask for the current review stands; not-asked otherwise; not-required when the review policy needs no approval.
+                 * @enum {string}
+                 */
+                state: "not-required" | "not-asked" | "asked" | "approved";
+                required: boolean;
+                /** @description The review policy's threshold and the active risks that meet it, by number. */
+                reason: {
+                    /** @enum {string} */
+                    threshold: "critical" | "high" | "all" | "off";
+                    riskNumbers: string[];
+                };
+                approver: components["schemas"]["ActiveUserSummary"] | null;
+                /** Format: date-time */
+                requestedAt: string | null;
+                /** Format: date-time */
+                approvedAt: string | null;
+                approvedBy: components["schemas"]["ActiveUserSummary"] | null;
+            };
+        };
+        AssessmentReviewResponse: {
+            data: components["schemas"]["AssessmentReviewState"];
+        };
+        /** @description The review the Undo withdraws: its reviewedAt, as the review block served it. */
+        UndoReviewRequest: {
+            /** Format: date-time */
+            reviewedAt: string;
+        };
+        /** @description The colleague asked to approve the current review, or null for nobody (the ask's Undo), and the colleague the caller last saw asked, or null for nobody: a compare-and-set. */
+        PeerApproverRequest: {
+            approverId: string | null;
+            expectedApproverId: string | null;
+        };
+        /** @description The review the approval attests: its reviewedAt, as the review block served it. */
+        PeerApprovalRequest: {
+            /** Format: date-time */
+            reviewedAt: string;
+        };
+        PeerApproversResponse: {
+            data: components["schemas"]["ActiveUserSummary"][];
+        };
+        /** @description 1 to 200 items, each a Risk of the path's assessment, named once, and its executive approver, or null to clear it. */
+        ExecutiveApproverBatchRequest: {
+            items: {
+                riskId: string;
+                approverId: string | null;
+            }[];
+        };
+        ExecutiveApproverBatchResult: {
+            /** @description The items the call applied, each with the executive approver it replaced (null when the Risk had none) and its new one, each with one history row. */
+            applied: {
+                riskId: string;
+                previousApproverId: string | null;
+                approverId: string | null;
+            }[];
+            /** @description The items whose Risk already had that executive approver, left as they were with no history row. */
+            unchanged: {
+                riskId: string;
+            }[];
+        };
+        ExecutiveApproverBatchResponse: {
+            data: components["schemas"]["ExecutiveApproverBatchResult"];
+        };
+        /** @description Phase 17.1 (D-21): submitting the final assessment, with an optional message to its deciders: plain text of at most 2,000 characters after trimming, shown with the round and never sent to the AI. */
+        SubmitFinalAssessmentRequest: {
+            message?: string | null;
+        };
+        /** @description Phase 17.1 (D-22, D-25): one numbered acceptance round of an assessment, with who opened and closed it, its message, its outcome (recalled, or completed by release and close) and the recall reason, which every reader of the round sees. */
+        AcceptanceRound: {
+            number: number;
+            /** Format: date-time */
+            openedAt: string;
+            openedBy: components["schemas"]["ActiveUserSummary"] | null;
+            message: string | null;
+            /** Format: date-time */
+            closedAt: string | null;
+            closedBy: components["schemas"]["ActiveUserSummary"] | null;
+            /** @enum {string|null} */
+            outcome: "recalled" | "completed" | null;
+            outcomeReason: string | null;
+        };
+        AcceptanceRoundResponse: {
+            data: components["schemas"]["AcceptanceRound"];
+        };
+        /** @description Phase 17.1 (D-25): why the assigned analyst recalls the open acceptance round: plain text of 1 to 500 characters after trimming, which every participant sees. */
+        RecallAcceptanceRoundRequest: {
+            reason: string;
+        };
+        /** @description Phase 17.1 (D-26 to D-36, D-38, D-39): one act on one risk, as a decider recorded it or as a void row: the act and its part, the decider, what they chose and why, with its revision, the act it supersedes or approves, the acts a void voids, the void's cause and round, and when the server recorded it. Never the fingerprint or the snapshot. */
+        RiskDecisionView: {
+            id: string;
+            riskId: string;
+            riskNumber: string | null;
+            roundNumber: number | null;
+            /** @enum {string} */
+            act: "decide" | "propose" | "approve" | "void";
+            /** @enum {string|null} */
+            part: "risk-owner" | "executive-approver" | null;
+            actor: components["schemas"]["ActiveUserSummary"] | null;
+            /** @enum {string|null} */
+            choice: "Accept" | "Treat" | null;
+            rationale: string | null;
+            comment: string | null;
+            treatmentPlan: string | null;
+            treatmentOwner: components["schemas"]["ActiveUserSummary"] | null;
+            /** Format: date */
+            treatmentResolveDate: string | null;
+            /** Format: date */
+            reviewDate: string | null;
+            /** @enum {string|null} */
+            authority: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception" | null;
+            residualRating: string | null;
+            revision: number | null;
+            supersedesId: string | null;
+            approvesId: string | null;
+            voidsIds: string[];
+            /** @enum {string|null} */
+            voidCause: "risk-changed" | "risk-withdrawn" | null;
+            voidRoundNumber: number | null;
+            /** Format: date-time */
+            recordedAt: string | null;
+        };
+        /** @description Phase 17.1 (D-22, D-47 as amended): every acceptance round of an assessment, newest first, and every risk decision recorded on it, oldest first, as the viewer may read them. */
+        AcceptanceView: {
+            rounds: components["schemas"]["AcceptanceRound"][];
+            decisions: components["schemas"]["RiskDecisionView"][];
+        };
+        AcceptanceViewResponse: {
+            data: components["schemas"]["AcceptanceView"];
+        };
+        /** @description Phase 17.1 (D-27 to D-30, D-34, D-35): one decision on one Risk in the open acceptance round, closed per act. decide (the risk owner; the executive approver on Critical) and propose (the risk owner on Critical) need a choice: Accept with a rationale, or Treat with a treatment plan, a treatment owner and a resolve date, and an optional rationale; the executive approver's decide on Critical always needs a rationale. approve (the executive approver on High) needs approvesDecisionId, the risk owner's decision it approves, takes an optional comment of at most 500 characters and no choice. revisesDecisionId names the decider's standing act on the Risk when they have one, and is absent otherwise. Texts are plain text, trimmed; an empty optional text is none. */
+        RiskDecisionItem: {
+            riskId: string;
+            roundNumber: number;
+            /** @enum {string} */
+            act: "decide" | "propose" | "approve";
+            /** @enum {string|null} */
+            choice?: "Accept" | "Treat" | null;
+            rationale?: string | null;
+            treatmentPlan?: string | null;
+            treatmentOwnerId?: string | null;
+            /** Format: date */
+            treatmentResolveDate?: string | null;
+            approvesDecisionId?: string | null;
+            comment?: string | null;
+            revisesDecisionId?: string | null;
+        };
+        /** @description Phase 17.1 (D-34): 1 to 200 decisions, each on a Risk of the path's assessment, named once. */
+        RiskDecisionBatchRequest: {
+            items: components["schemas"]["RiskDecisionItem"][];
+        };
+        RiskDecisionBatchResult: {
+            /** @description The decisions recorded, each a new decision record, with its revision and its Risk's decision state after it. */
+            applied: {
+                riskId: string;
+                decisionId: string;
+                /** @enum {string} */
+                act: "decide" | "propose" | "approve";
+                revision: number;
+                /** @enum {string} */
+                acceptanceState: "awaiting-owner" | "awaiting-executive" | "decided";
+            }[];
+            /** @description The items that restated the decider's standing act, left as they were with no new record. */
+            unchanged: {
+                riskId: string;
+                decisionId: string;
+            }[];
+        };
+        RiskDecisionBatchResponse: {
+            data: components["schemas"]["RiskDecisionBatchResult"];
+        };
+        /** @description 409 for one refused decision, naming its Risk, and for DECISION_NOT_AVAILABLE why the decision cannot be taken now (Phase 17.1 new decision 23). */
+        RiskDecisionRefusalErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @enum {string} */
+                    reason: "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "RISK_WITHDRAWN" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "OWNER_NOT_ELIGIBLE";
+                    /** @description The Risk documentId whose decision was refused. */
+                    riskId: string;
+                    /**
+                     * @description With DECISION_NOT_AVAILABLE: its risk owner has not decided yet, its executive approver has already decided it, its risk owner has not proposed a decision yet, its rating does not take this decision, or it has had as many revisions as a round allows.
+                     * @enum {string}
+                     */
+                    because?: "owner-has-not-decided" | "executive-has-decided" | "owner-proposal-missing" | "not-this-rating" | "revision-limit";
+                };
+            };
+        };
+        /** @description Phase 17.1 (D-26, D-36): the authority a risk's residual rating needs under the risk appetite in force: who decides, the review interval the completing act's review date counts from, whether the decision is a time-limited exception and whether the risk needs a named executive approver. Served, so the web computes no authority, interval or threshold (D-58). */
+        RiskAuthority: {
+            /** @enum {string} */
+            kind: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
+            reviewIntervalMonths: number;
+            exception: boolean;
+            executiveApproverRequired: boolean;
+        };
+        /** @description Phase 17.1 (D-20, D-34; ASSESS-20 criterion 1): the Security Analyst's recommendation a decider's form is pre-filled from: the action, its advice, the suggested treatment owner and the suggested resolve date. Served before release only. */
+        RiskRecommendation: {
+            /** @enum {string} */
+            treatmentAction: "Accept" | "Treat";
+            advice: string | null;
+            suggestedTreatmentOwner: components["schemas"]["ActiveUserSummary"] | null;
+            /** Format: date */
+            suggestedResolveDate: string | null;
+        };
+        /** @description Phase 17.1 (D-26 to D-36; UX-06 criterion 1): one act the viewer may take on a risk they are named on while an acceptance round is open, decided by the decision operation's own rule: allowed, or why not (because), whether the risk's decision state waits on it, the review date it would record (the completing act only), whether Accept may be chosen (never while a control implementation is Planned, then naming that control), and the standing act it revises or the owner's decision it approves. */
+        ViewerDecisionAct: {
+            /** @enum {string} */
+            act: "decide" | "propose" | "approve";
+            /** @enum {string} */
+            part: "risk-owner" | "executive-approver";
+            allowed: boolean;
+            pending: boolean;
+            /** @enum {string|null} */
+            because: "owner-has-not-decided" | "executive-has-decided" | "owner-proposal-missing" | "not-this-rating" | "revision-limit" | null;
+            /** Format: date */
+            previewReviewDate: string | null;
+            acceptAvailable: boolean;
+            plannedControlLabel: string | null;
+            revisesDecisionId: string | null;
+            approvesDecisionId: string | null;
+        };
+        /** @description Phase 17.1 (record 2, "What Participants Read"; Phase 12's participant disclosure): only that a Security Analyst reviewed the assessment and that a second approved that review. Who, when, the review's currency, what changed and the peer approval's request stay analyst-only. */
+        ParticipantReviewDisclosure: {
+            reviewed: boolean;
+            peerApproved: boolean;
+        };
+        /** @description Phase 17.1 (D-41): how many of the assessment's active risks are decided, of how many. */
+        AcceptanceProgress: {
+            decided: number;
+            total: number;
+        };
+        /** @description Phase 17.1 (D-41, D-48; 17.1-UI-SPEC 5.1): the analyst's acceptance round panel: the open round and the newest round, the progress, while a round is open who each undecided risk waits on with how many they decide and approve, and the newest decision row of the current or latest round (release and close's lastDecisionId). */
+        AcceptanceRoundSummary: {
+            current: components["schemas"]["AcceptanceRound"] | null;
+            latest: components["schemas"]["AcceptanceRound"] | null;
+            progress: components["schemas"]["AcceptanceProgress"];
+            waitingOn: {
+                person: components["schemas"]["ActiveUserSummary"];
+                toDecide: number;
+                toApprove: number;
+            }[];
+            lastDecisionId: string | null;
+        };
+        /** @description Phase 17.1 (D-48; UX-06 criterion 1): whether the viewer may take one of the assessment's review and acceptance acts now, decided by the operation's own rules in their non-throwing form, and the reason the operation would refuse it first. */
+        AssessmentAllowedAction: {
+            /** @enum {string} */
+            action: "mark-reviewed" | "ask-peer" | "approve-as-peer" | "submit" | "recall" | "release-and-close";
+            allowed: boolean;
+            /** @enum {string|null} */
+            reason: "OWN_REQUEST" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "ASSESSMENT_NOT_MUTABLE" | "RESPONSE_ROUND_OPEN" | "ACCEPTANCE_ROUND_OPEN" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "REVIEW_NOT_READY" | "HISTORY_UNAVAILABLE" | "NOT_PEER_APPROVER" | "PEER_APPROVER_NOT_ELIGIBLE" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "SUBMISSION_NOT_READY" | "ACCEPTANCE_ROUND_LIMIT" | "ACCEPTANCE_ROUND_NOT_OPEN" | "RELEASE_NOT_READY" | null;
+        };
+        /** @description Phase 17.1 (D-08, D-40; X-47): between acceptance rounds, whether the risk's recorded decision stands if the analyst submits again (every standing act still matches the risk) or is voided and decided again, with who decided it and in which round. Analyst-only. */
+        DecisionOutlook: {
+            stands: boolean;
+            decidedBy: components["schemas"]["ActiveUserSummary"] | null;
+            roundNumber: number | null;
+        };
+        /** @description Phase 17.1 (D-41, D-42; research Pitfall 26): releasing and closing names the open acceptance round and the newest decision of that round the analyst saw, as the analyst detail serves them (acceptanceRound.current.number and acceptanceRound.lastDecisionId). */
+        ReleaseAndCloseRequest: {
+            roundNumber: number;
+            lastDecisionId: string;
         };
         /** @enum {string} */
         AssessmentRating: "Low" | "Moderate" | "High" | "Critical";
@@ -4163,11 +6076,11 @@ export interface components {
         AiRunResponse: {
             data: components["schemas"]["AiRun"];
         };
-        /** @description What an AI run used and how it ended (Phase 12 D-25). Never the proposal and never Requestor free text. Phase 15 adds the questionnaire-proposals and question-rewrite operations; Phase 16 adds risk-suggestions ("Suggest more risks") and risk-rewrite ("Rewrite this risk", whose targets.risk is the rewritten Risk). instruction is the exact validated instruction a Security Analyst gave, or null (a rewrite on CSRM's plain-language preset stores none). */
+        /** @description What an AI run used and how it ended (Phase 12 D-25). Never the proposal and never Requestor free text. Phase 15 adds the questionnaire-proposals and question-rewrite operations; Phase 16 adds risk-suggestions ("Suggest more risks") and risk-rewrite ("Rewrite this risk", whose targets.risk is the rewritten Risk). instruction is the exact validated instruction a Security Analyst gave, or null (a rewrite on CSRM's plain-language preset stores none). Phase 17 adds residual-reassessment ("Reassess residual risk", whose targets.risk is the one risk a one-risk reassessment names). */
         AiRun: {
             documentId: string;
             /** @enum {string} */
-            operation: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite";
+            operation: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
             /** @enum {string} */
             status: "running" | "completed" | "failed" | "interrupted";
             /** Format: date-time */
@@ -4188,12 +6101,12 @@ export interface components {
                 risk: string | null;
             };
         };
-        /** @description The closed summary of the context an AI run used. The stored summary holds no Requestor, note or file free text (a file is named by its documentId and digest); on the read, each file's current name is resolved from its attachment record. digest is sha256 over the exact prompt. Version 2 (Phase 13) adds the notes the run used; a version 1 summary, written before notes reached the context, is served with an empty notes section. Version 3 (Phase 14) adds the files the run used; a version 1 or 2 summary, written before files reached the context, is served with an empty attachments section. Version 4 (Phase 15) adds questionnaire, what a questionnaire proposal or rewrite run was shown of the questionnaire (null for questionnaire generation and the draft), and instruction, what steered the run by its source only (null for the draft); a version 1 to 3 summary is served with both null. Version 5 (Phase 16) adds riskProposals, what a risk-suggestions or risk-rewrite run listed, as counts and closed values only (null for every other operation); a version 1 to 4 summary is served with it null. None holds the instruction's text, a Risk's text or any Requestor text. */
+        /** @description The closed summary of the context an AI run used. The stored summary holds no Requestor, note or file free text (a file is named by its documentId and digest); on the read, each file's current name is resolved from its attachment record. digest is sha256 over the exact prompt. Version 2 (Phase 13) adds the notes the run used; a version 1 summary, written before notes reached the context, is served with an empty notes section. Version 3 (Phase 14) adds the files the run used; a version 1 or 2 summary, written before files reached the context, is served with an empty attachments section. Version 4 (Phase 15) adds questionnaire, what a questionnaire proposal or rewrite run was shown of the questionnaire (null for questionnaire generation and the draft), and instruction, what steered the run by its source only (null for the draft); a version 1 to 3 summary is served with both null. Version 5 (Phase 16) adds riskProposals, what a risk-suggestions or risk-rewrite run listed, as counts and closed values only (null for every other operation); a version 1 to 4 summary is served with it null. None holds the instruction's text, a Risk's text or any Requestor text. Phase 17 adds residual-reassessment, whose riskProposals lists its target risks (scope risk for a one-risk run, assessment for a whole-assessment run) and their control implementations, with the other counts 0 and focus null. */
         AiRunContextSummary: {
             /** @enum {integer} */
             schemaVersion: 1 | 2 | 3 | 4 | 5;
             /** @enum {string} */
-            operation: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite";
+            operation: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
             request: {
                 fields: {
                     key: string;
@@ -4266,7 +6179,7 @@ export interface components {
             rejectedItemsTotal: number;
             removedListed: number;
         };
-        /** @description What a risk proposal run listed (Phase 16 D-25, D-31, D-35), as counts and closed values only: never a Risk's text, a reason or the instruction's text. scope is assessment for risk-suggestions and risk for risk-rewrite. risksListed counts the active Risks listed (already in the assessment; for a rewrite, the assessment's other active Risks); withdrawnListed, rejectedListed and openListed count the withdrawn Risks and the rejected and open suggestions listed (zero for a rewrite). Together they are at most 200. controlsListed counts the rewritten Risk's control implementations and focus is the rewrite's focus (null for every part); both are null for risk-suggestions. */
+        /** @description What a risk proposal run listed (Phase 16 D-25, D-31, D-35; Phase 17 D-47, D-48), as counts and closed values only: never a Risk's text, a reason or the instruction's text. scope is assessment for risk-suggestions and a whole-assessment residual reassessment, and risk for risk-rewrite and a single-risk residual reassessment. risksListed counts the active Risks listed (already in the assessment; for a rewrite, the assessment's other active Risks; for a residual reassessment, its target Risks); withdrawnListed, rejectedListed and openListed count the withdrawn Risks and the rejected and open suggestions listed (zero for a rewrite and a residual reassessment). Together they are at most 200. controlsListed counts the rewritten or reassessed Risks' control implementations, null for risk-suggestions; focus is the rewrite's focus (null for every part), null for every other operation. */
         AiRunContextRiskProposals: {
             /** @enum {string} */
             scope: "assessment" | "risk";
@@ -4625,9 +6538,57 @@ export interface components {
             riskCount: number;
             /** @description The highest residual rating, Low to Critical, among the assessment's Risks. A Risk with no residual rating, or one outside that scale, is counted in riskCount but never rates; null when no Risk is rated. */
             highestResidualRating: components["schemas"]["AssessmentRating"] | null;
+            stage: components["schemas"]["AssessmentStage"];
+            /** @description Phase 17.1 (UI-D14; D-49): true when an acceptance round is open and every active Risk is decided, so the assessment is ready to release and close; false otherwise. */
+            readyToReleaseAndClose: boolean;
         };
         AssessmentListResponse: {
             data: components["schemas"]["AssessmentSummary"][];
+            meta: components["schemas"]["CollectionMeta"];
+        };
+        /** @description Phase 17 (D-06, D-28; ASSESS-22 criterion 5): one assessment the signed-in person takes part in and may read now, with its stage, the person's parts and owned Risks, and its response round. Before release, an AI-proposed value of the assessment itself (summary, overall rating, overall risk rationale, recommendations) that no analyst has confirmed is served as null until one does; a confirmed value is never withheld. */
+        MyRiskAssessmentSummary: {
+            documentId: string;
+            assessmentNumber: string;
+            /** @enum {string} */
+            assessmentStatus: "draft" | "in-review" | "approved" | "closed";
+            summary: string | null;
+            overallRating: components["schemas"]["AssessmentRating"] | null;
+            /** Format: date-time */
+            generatedDate: string | null;
+            /** @description Always null on My risk assessments: who generated a draft is analyst-only (D-23). */
+            generatedBy: components["schemas"]["ActiveUserSummary"] | null;
+            /** Format: date-time */
+            approvalDate: string | null;
+            /** @description The title of the assessment's Assessment Request, or null when the assessment records no request or the title is blank. */
+            requestTitle: string | null;
+            /** @description How many Risks the assessment holds. */
+            riskCount: number;
+            /** @description The highest residual rating, Low to Critical, among the assessment's Risks, once the assessment is released; null before release, so a risk still being prepared never shows a rating no analyst has confirmed, and null when no Risk is rated. A Risk with no residual rating, or one outside that scale, is counted in riskCount but never rates. */
+            highestResidualRating: components["schemas"]["AssessmentRating"] | null;
+            stage: components["schemas"]["AssessmentStage"];
+            /** @description The viewer's parts in the assessment, in the closed order requestor, risk-owner, executive-approver. */
+            parts: components["schemas"]["ParticipantPart"][];
+            /** @description How many of the assessment's non-withdrawn Risks the viewer owns. */
+            ownRiskCount: number;
+            /** @description The open response round's number, else the latest response round's; null when the assessment has had no response round. */
+            roundNumber: number | null;
+            /** @description True when the viewer's response in the open response round is requested or a draft. */
+            awaitingYourResponse: boolean;
+            /**
+             * Format: date-time
+             * @description When the open response round opened; null when no response round is open.
+             */
+            roundOpenedAt: string | null;
+            /** @description True when the viewer's response in the open response round is a saved draft; false when no round is open or the response has any other status. */
+            yourResponseDraft: boolean;
+            /** @description Phase 17.1 (D-50; UI-D13): how many risks the viewer decides in the open acceptance round: the risks they own awaiting their decision, and the Critical risks they are the executive approver of awaiting their decision; 0 when no acceptance round is open. */
+            pendingDecideCount: number;
+            /** @description Phase 17.1 (D-50; UI-D13): how many risk owners' decisions the viewer approves in the open acceptance round: the High risks they are the executive approver of awaiting their approval; 0 when no acceptance round is open. */
+            pendingApproveCount: number;
+        };
+        MyRiskAssessmentListResponse: {
+            data: components["schemas"]["MyRiskAssessmentSummary"][];
             meta: components["schemas"]["CollectionMeta"];
         };
         AssessmentStatusSummaryResponse: {
@@ -4641,7 +6602,7 @@ export interface components {
         MyRequestStatusSummaryResponse: {
             data: components["schemas"]["MyRequestStatusSummary"];
         };
-        /** @description The signed-in actor's own assessment requests counted by requestStatus, one key per status. total is the sum of the seven status counts. byHolder counts the same requests by who holds them, and its three counts also sum to total. withUnreadNotes counts the requests with at least one note new to the caller as their Requestor, equal to the total of GET /v1/my_requests?notes=unread. */
+        /** @description The signed-in actor's own assessment requests counted by requestStatus, one key per status. total is the sum of the seven status counts. byHolder counts the same requests by who holds them, and its four counts also sum to total. withUnreadNotes counts the requests with at least one note new to the caller as their Requestor, equal to the total of GET /v1/my_requests?notes=unread. */
         MyRequestStatusSummary: {
             draft: number;
             submitted: number;
@@ -4655,9 +6616,10 @@ export interface components {
             /** @description The caller's own requests with at least one note new to them as the Requestor (D-24). */
             withUnreadNotes: number;
         };
-        /** @description The signed-in actor's own assessment requests counted by holder, with the same definition as GET /v1/my_requests?holder=: requestor (waiting on the caller as its Requestor), analyst (with the Security Analyst) and none (released or closed). */
+        /** @description The signed-in actor's own assessment requests counted by holder, with the same definition as GET /v1/my_requests?holder=: requestor (waiting on the caller as its Requestor), participants (an open response round waits on another participant), analyst (with the Security Analyst) and none (released or closed). */
         MyRequestHolderCounts: {
             requestor: number;
+            participants: number;
             analyst: number;
             none: number;
         };
@@ -4665,7 +6627,7 @@ export interface components {
             data: components["schemas"]["MyRequestItem"][];
             meta: components["schemas"]["CollectionMeta"];
         };
-        /** @description One of the signed-in actor's own assessment requests, read from the Requestor's side. It carries no Risk Assessment field: an unreleased assessment's identity is never disclosed. */
+        /** @description One of the signed-in actor's own assessment requests, read from the Requestor's side. It carries no Risk Assessment field, and names the assessment only once its Requestor may read it as a participant (for example the link to their awaited response while a response round is open); an assessment the Requestor may not read is never disclosed. */
         MyRequestItem: {
             documentId: string;
             requestNumber: string;
@@ -4681,13 +6643,13 @@ export interface components {
             /** @description Whole UTC calendar days from the submission date to the server's UTC today, never negative; null when the request has no submission date. */
             daysSinceSubmission: number | null;
             /**
-             * @description Who holds the request at its lifecycle stage, equal to the lifecycle next action's holder: the Requestor at draft and questionnaire-released, nobody once the assessment is released or the request is closed, otherwise the Security Analyst.
+             * @description Who holds the request at its lifecycle stage, equal to the lifecycle next action's holder: the Requestor at draft and questionnaire-released, nobody once the assessment is released or the request is closed, otherwise the Security Analyst. While a response round is open, the Requestor until their response is submitted, then participants while another participant's response is not, then the Security Analyst. While an acceptance round is open, the Requestor while they have a risk to decide or a decision to approve, then participants while a risk owner or executive approver still has one, then the Security Analyst once every active risk is decided.
              * @enum {string}
              */
-            holder: "requestor" | "analyst" | "none";
+            holder: "requestor" | "participants" | "analyst" | "none";
             stage: {
                 /** @enum {string} */
-                key: "draft" | "submitted" | "questionnaire-generated" | "questionnaire-released" | "questionnaire-submitted" | "assessment-drafted" | "assessment-reviewed" | "assessment-released";
+                key: "draft" | "submitted" | "questionnaire-generated" | "questionnaire-released" | "questionnaire-submitted" | "assessment-drafted" | "released-for-response" | "assessment-reviewed" | "awaiting-acceptance" | "closed" | "assessment-released";
                 label: string;
             };
             nextAction: {
@@ -4725,6 +6687,80 @@ export interface components {
         CurrentUserMenuFunction: {
             name: string;
             menuPath: string;
+        };
+        /**
+         * @description What happened (Phase 19.1 D-11; Phase 17 D-57; Phase 17.1 D-54), a closed vocabulary.
+         * @enum {string}
+         */
+        NotificationKind: "request-assigned" | "questionnaire-released" | "questionnaire-submitted" | "assessment-released" | "note-added" | "response-requested" | "response-submitted" | "acceptance-requested" | "decision-voided" | "executive-approval-requested" | "decision-recorded" | "acceptance-round-recalled" | "peer-approval-requested" | "peer-approval-given";
+        /** @description One of the caller's own notifications, worded for them by the server when it is read. sentence names the record by its number and title; recordNumber and recordTitle repeat them for layout. destination is the in-app page the caller's part opens: a request, questionnaire or assessment page, optionally at a note on a request page, or at the caller's response (#your-response), the participants (#participants), the caller's decisions (#your-decisions), the acceptance round (#acceptance-round), the peer approval (#peer-approval) or review and submit (#review-and-submit) on an assessment page; never an outside link. readAt is null while the notification is unread. */
+        Notification: {
+            documentId: string;
+            kind: components["schemas"]["NotificationKind"];
+            /** Format: date-time */
+            notifiedAt: string;
+            /** Format: date-time */
+            readAt: string | null;
+            sentence: string;
+            recordNumber: string;
+            recordTitle: string;
+            /** @example /app/requests/k2v7q9x4m1n8p3r6s5t0w2y4 */
+            destination: string;
+        };
+        /** @description The page, the total of the view (in the unread view, the unread count), the caller's exact unread count and asOf, the server's time of the read that bounds every row. */
+        NotificationListMeta: {
+            pagination: {
+                page: number;
+                /** @enum {integer} */
+                pageSize: 10 | 25 | 50;
+                pageCount: number;
+                total: number;
+            };
+            unread: number;
+            /** Format: date-time */
+            asOf: string;
+        };
+        NotificationListResponse: {
+            data: components["schemas"]["Notification"][];
+            meta: components["schemas"]["NotificationListMeta"];
+        };
+        NotificationSummaryResponse: {
+            data: components["schemas"]["NotificationSummary"];
+        };
+        /** @description The signed-in person's own unread notifications. unread is the exact count of their notifications that are unread and readable now, notified at or before asOf; asOf is the server's time of the read. */
+        NotificationSummary: {
+            unread: number;
+            /** Format: date-time */
+            asOf: string;
+        };
+        /** @description Exactly one of the three closed forms under data: by ids, all up to the view's asOf, or the Undo of a Mark all as read by its markedAt. The recipient is never named: it is always the caller. */
+        NotificationMarkRequest: {
+            data: {
+                ids: string[];
+                read: boolean;
+            } | {
+                /** @constant */
+                all: true;
+                /** Format: date-time */
+                asOf: string;
+            } | {
+                /** @constant */
+                undo: true;
+                /** Format: date-time */
+                markedAt: string;
+            };
+        };
+        /** @description changed counts the notifications whose read time the call changed. markedAt is the single read time a Mark all as read wrote, which its Undo names, and null for the other forms. unread is the caller's exact unread count at asOf, the server's time after the write. */
+        NotificationMarkResult: {
+            changed: number;
+            /** Format: date-time */
+            markedAt: string | null;
+            unread: number;
+            /** Format: date-time */
+            asOf: string;
+        };
+        NotificationMarkResponse: {
+            data: components["schemas"]["NotificationMarkResult"];
         };
         DashboardSummaryResponse: {
             data: components["schemas"]["DashboardSummary"];
@@ -5117,7 +7153,7 @@ export interface components {
             data: components["schemas"]["AssessmentDetail"];
         };
         AssessmentDetailGetResponse: {
-            data: components["schemas"]["AnalystAssessmentDetail"] | components["schemas"]["RequestorReleasedAssessmentDetail"];
+            data: components["schemas"]["AnalystAssessmentDetail"] | components["schemas"]["ParticipantAssessmentDetail"];
         };
         ReleaseReadiness: {
             ready: boolean;
@@ -5148,6 +7184,8 @@ export interface components {
             state: "met" | "outstanding";
             riskNumber: string;
             destination: string;
+            /** @description Release and close (Phase 17.1 D-41): who an outstanding decision waits on, by display name: its risk owner or its executive approver; empty when nobody named can act. Absent on every other requirement. */
+            waitingOn?: string[];
         };
         ResidualRiskCounts: {
             Low: number;
@@ -5259,6 +7297,19 @@ export interface components {
             aiProvenance: components["schemas"]["RiskAiProvenance"] | null;
             /** @description Null on an active Risk. A withdrawn Risk stays on the analyst's assessment, out of its release readiness and counts, and never reaches a Requestor. */
             withdrawal: components["schemas"]["RiskWithdrawal"] | null;
+            executiveApprover: components["schemas"]["ActiveUserSummary"] | null;
+            /**
+             * @description Phase 17.1 (D-33): the risk's decision state; null before its first acceptance round and on a withdrawn Risk.
+             * @enum {string|null}
+             */
+            acceptanceState: "awaiting-owner" | "awaiting-executive" | "decided" | null;
+            authority: components["schemas"]["RiskAuthority"] | null;
+            /** @description Phase 17.1 (D-32, D-35, D-39): every decision row of the risk, oldest first, voids at withdrawal included. */
+            decisions: components["schemas"]["RiskDecisionView"][];
+            /** @description Phase 17.1 (D-40): between rounds only; null while a round is open, once released and with no standing act. */
+            decisionOutlook: components["schemas"]["DecisionOutlook"] | null;
+            /** @description Phase 17.1 (D-18, D-31): the viewer's own acts where the analyst is named on the risk; none otherwise. */
+            viewerActs: components["schemas"]["ViewerDecisionAct"][];
         };
         AnalystAssessmentDetail: {
             /**
@@ -5296,25 +7347,82 @@ export interface components {
             aiProvenance: components["schemas"]["AssessmentAiProvenance"] | null;
             /** @description Phase 19 (D-14): whether the assessment is released, decided by the one released-assessment record-read check for an analyst: approved with its complete release facts, on an approved request. The analyst page offers the export and the print report only when it is true. */
             released: boolean;
+            stage: components["schemas"]["AssessmentStage"];
+            /** @description Phase 17 (D-06): the current participants, the Requestor first, then the risk owners by name. */
+            participants: components["schemas"]["AssessmentParticipant"][];
+            responseRounds: components["schemas"]["ResponseRoundsSummary"];
+            releaseForResponseReadiness: components["schemas"]["ReleaseForResponseReadiness"];
+            /** @description Phase 17 (D-09, D-12): whether the viewer may release the assessment for response and close its rounds (the request's assigned analyst only), and who that analyst is. */
+            releaseForResponse: {
+                viewerMayAct: boolean;
+                assignedAnalyst: components["schemas"]["ActiveUserSummary"] | null;
+            };
+            viewerParticipation: components["schemas"]["ViewerParticipation"];
+            review: components["schemas"]["AssessmentReviewState"];
+            /** @description Phase 17.1 (D-19, D-20): submission readiness, every requirement Submit final assessment re-checks. */
+            submissionReadiness: components["schemas"]["ReleaseReadiness"];
+            acceptanceRound: components["schemas"]["AcceptanceRoundSummary"];
+            /** @description Phase 17.1 (D-48): the viewer's review and acceptance acts, each allowed or with the reason it would be refused. */
+            actions: components["schemas"]["AssessmentAllowedAction"][];
         };
-        RequestorReleasedAssessmentDetail: {
+        /**
+         * @description Phase 17 (D-05, D-06): the assessment's derived stage, never stored: released once released; else released for response while a response round is open; Phase 17.1 (D-47): else awaiting acceptance while an acceptance round is open; else with the Security Analyst once shared with its participants; else not shared (analyst views only).
+         * @enum {string}
+         */
+        AssessmentStage: "not-shared" | "released-for-response" | "with-security-analyst" | "released" | "awaiting-acceptance";
+        /**
+         * @description Phase 17 (D-22): a participant's part in an assessment: the request's Requestor, or the current owner of one of its non-withdrawn Risks; Phase 17.1 (D-18): or the named executive approver of one of them.
+         * @enum {string}
+         */
+        ParticipantPart: "requestor" | "risk-owner" | "executive-approver";
+        /** @description Phase 17 (D-25, G-12): what the request is about, as participants read it; never its questionnaire, notes or attachments. The systems and assets in scope are named. */
+        ParticipantRequestSummary: {
+            requestNumber: string;
+            title: string;
+            description: string | null;
+            /** @enum {string|null} */
+            assessmentType: "BAU" | "Project" | "Other" | null;
+            division: string | null;
+            businessUnit: string | null;
+            /** @enum {string|null} */
+            businessCriticality: "Low" | "Moderate" | "High" | "Critical" | null;
+            informationSystems: string[];
+            informationAssets: string[];
+        };
+        /** @description Phase 17 (D-25): the current or latest response round as a participant reads it, with the viewer's own response status. Served from plan 17-09; null until then. */
+        ParticipantRoundSummary: {
+            number: number;
+            /** Format: date-time */
+            openedAt: string;
+            openedByName: string | null;
+            message: string | null;
+            /** Format: date-time */
+            closedAt: string | null;
+            /** @enum {string|null} */
+            yourResponseStatus: "requested" | "draft" | "submitted" | "not-submitted" | null;
+        };
+        /** @description Phase 17 (D-22 to D-27): the closed participant projection every non-analyst reader gets from the gate on, at every stage, the legacy Requestor's released read included. Withdrawn Risks, analyst-only facts, the questionnaire, notes and attachments are never projected. Before release, an AI-proposed value of the assessment itself (summary, overall rating, overall risk rationale, recommendations) that no analyst has confirmed is served as null until one does; a confirmed value is never withheld. */
+        ParticipantAssessmentDetail: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            actor: "requestor";
+            actor: "participant";
             documentId: string;
             assessmentNumber: string;
-            /** @constant */
-            assessmentStatus: "approved";
+            /** @enum {string} */
+            assessmentStatus: "draft" | "in-review" | "approved" | "closed";
             /** Format: date-time */
-            assessmentDate: string;
+            assessmentDate: string | null;
             /** Format: date-time */
             generatedDate: string | null;
             /** Format: date */
             nextReviewDate: string | null;
-            /** Format: date-time */
-            approvalDate: string;
+            /**
+             * Format: date-time
+             * @description The release date; null until the assessment is released.
+             */
+            approvalDate: string | null;
             summary: string | null;
             overallRating: components["schemas"]["AssessmentRating"] | null;
             /** @enum {string|null} */
@@ -5323,9 +7431,38 @@ export interface components {
             overallRiskRationale: string | null;
             assessmentRequest: components["schemas"]["AssessmentRequestSummary"];
             reviewedBy: components["schemas"]["ActiveUserSummary"] | null;
-            approvedBy: components["schemas"]["ActiveUserSummary"];
-            /** @description True when the assessment was drafted with an AI provider. The Requestor learns nothing else of the AI facts, including who generated the draft. */
+            /** @description Who released the assessment; null until it is released. */
+            approvedBy: components["schemas"]["ActiveUserSummary"] | null;
+            /** @description True when the assessment was drafted with an AI provider. A participant learns nothing else of the AI facts, including who generated the draft. */
             aiAssisted: boolean;
+            stage: components["schemas"]["AssessmentStage"];
+            /** @description The viewer's parts, in the closed order requestor, risk-owner, executive-approver. */
+            parts: components["schemas"]["ParticipantPart"][];
+            /** @description The non-withdrawn Risks the viewer owns, in the assessment's order. */
+            ownRiskIds: string[];
+            requestorName: string | null;
+            assignedAnalystName: string | null;
+            request: components["schemas"]["ParticipantRequestSummary"];
+            /** Format: date-time */
+            releasedAt: string | null;
+            releasedByName: string | null;
+            responseRound: components["schemas"]["ParticipantRoundSummary"] | null;
+            /** @description Phase 17.1 (D-47 as amended): null before the first acceptance round. */
+            acceptanceRound: {
+                number: number;
+                message: string | null;
+                /** Format: date-time */
+                openedAt: string;
+                openedByName: string | null;
+                /** Format: date-time */
+                closedAt: string | null;
+                /** @enum {string|null} */
+                outcome: "recalled" | "completed" | null;
+                outcomeReason: string | null;
+            } | null;
+            review: components["schemas"]["ParticipantReviewDisclosure"];
+            /** @description Phase 17.1: how many of the viewer's acts the open acceptance round waits on. */
+            viewerPendingActCount: number;
         };
         AssessmentUpdateRequest: {
             summary?: string;
@@ -5519,6 +7656,8 @@ export interface components {
             potentialImpact?: string | null;
             riskType?: string | null;
             riskOwner?: string | null;
+            /** @description Phase 17.1 (D-15 to D-17): the IdamBox User documentId of the risk's executive approver, or null for none. Named only on a Risk whose residual rating needs one (else 409 EXECUTIVE_APPROVER_NOT_NEEDED) and only an eligible person (else 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE: never the risk's owner, the assigned analyst, the reviewer of record, the named peer approver, an inactive user or the service identity); an edit that leaves the residual rating below High clears it. */
+            executiveApprover?: string | null;
             informationSystemImpacted?: string | null;
             informationAssetImpacted?: string | null;
             /** @enum {string|null} */
@@ -5596,8 +7735,57 @@ export interface components {
             /** Format: date */
             targetDate: string | null;
         };
+        /** @description Phase 17 (D-25, D-26; W9): one Risk in a participant's risk list: the released Risk fields of AssessmentRiskListItem, the issue statement, cause, impact and rating rationales, and whether the Security Analyst is still preparing it. Phase 17.1 adds the recommendation and the decision block its deciders read; a Risk being prepared reads none of them. */
+        ParticipantRiskListItem: {
+            documentId: string;
+            riskNumber: string;
+            riskStatement: string | null;
+            informationSystemImpacted: {
+                documentId: string;
+                name: string;
+            } | null;
+            informationAssetImpacted: {
+                documentId: string;
+                name: string;
+            } | null;
+            inherentLikelihood: string | null;
+            highestInherentConsequence: string | null;
+            inherentRating: components["schemas"]["AssessmentRating"] | null;
+            residualLikelihood: string | null;
+            highestResidualConsequence: string | null;
+            residualRating: components["schemas"]["AssessmentRating"] | null;
+            /** @enum {string|null} */
+            treatmentAction: "Accept" | "Treat" | null;
+            treatmentPlan: string | null;
+            /** @enum {string|null} */
+            treatmentStatus: "Not Started" | "In Progress" | "Overdue" | "Complete" | null;
+            riskOwner: components["schemas"]["ActiveUserSummary"] | null;
+            treatmentOwner: components["schemas"]["ActiveUserSummary"] | null;
+            /** Format: date */
+            targetDate: string | null;
+            issueStatement: string | null;
+            riskCause: string | null;
+            potentialImpact: string | null;
+            inherentRatingRationale: string | null;
+            residualRatingRationale: string | null;
+            /** @description Phase 17 (D-26): true while the Risk holds an AI value a Security Analyst has not confirmed or an open AI proposal; every field but documentId and riskNumber is then null. */
+            beingPrepared: boolean;
+            /** @description Phase 17.1: the Security Analyst's recommendation, before release; null once released, being prepared or with none. */
+            recommendation: components["schemas"]["RiskRecommendation"] | null;
+            executiveApprover: components["schemas"]["ActiveUserSummary"] | null;
+            /**
+             * @description Phase 17.1 (D-33): the risk's decision state; null before its first acceptance round.
+             * @enum {string|null}
+             */
+            acceptanceState: "awaiting-owner" | "awaiting-executive" | "decided" | null;
+            authority: components["schemas"]["RiskAuthority"] | null;
+            /** @description Phase 17.1 (D-32, D-35, G-12): the risk's decision rows, oldest first, with their revision and void trail; never a void caused by a withdrawal. */
+            decisions: components["schemas"]["RiskDecisionView"][];
+            /** @description Phase 17.1: the viewer's own acts on the risk while an acceptance round is open; none otherwise. */
+            viewerActs: components["schemas"]["ViewerDecisionAct"][];
+        };
         AssessmentRiskListResponse: {
-            data: components["schemas"]["AssessmentRiskListItem"][];
+            data: (components["schemas"]["AssessmentRiskListItem"] | components["schemas"]["ParticipantRiskListItem"])[];
         };
         ControlImplementationMutationRequest: {
             control?: string | null;
@@ -5690,10 +7878,10 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED";
                 } & {
                     [key: string]: unknown;
                 };
@@ -6994,6 +9182,1071 @@ export interface components {
         InformationAssetsAdministrationResponse: {
             data: components["schemas"]["InformationAssetsAdministrationRecord"];
         };
+        LmsLearnerProfileSafe: {
+            documentId?: string;
+            contactPhone?: string;
+            guardianName?: string;
+            guardianEmail?: string;
+            guardianPhone?: string;
+            /** @enum {string} */
+            gender?: "MALE" | "FEMALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY";
+            /** Format: date */
+            dateOfBirth?: string;
+            homeAddress?: string;
+            daySchool?: string;
+            /** @enum {string} */
+            daySchoolLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+            points?: number;
+            /** @enum {string} */
+            enrolmentSource?: "ENROL" | "MANUAL";
+            campus?: components["schemas"]["LmsCampusSafe"];
+        };
+        LmsGetProfileResponse: {
+            data: {
+                documentId?: string;
+                contactPhone?: string;
+                guardianName?: string;
+                guardianEmail?: string;
+                guardianPhone?: string;
+                /** @enum {string} */
+                gender?: "MALE" | "FEMALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY";
+                /** Format: date */
+                dateOfBirth?: string;
+                homeAddress?: string;
+                daySchool?: string;
+                /** @enum {string} */
+                daySchoolLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                points?: number;
+                /** @enum {string} */
+                enrolmentSource?: "ENROL" | "MANUAL";
+                campus?: components["schemas"]["LmsCampusSafe"];
+            };
+        };
+        LmsUpdateProfileRequest: {
+            data: {
+                contactPhone?: string;
+                guardianName?: string;
+                guardianEmail?: string;
+                guardianPhone?: string;
+                /** @enum {unknown} */
+                gender?: "MALE" | "FEMALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY";
+                /** Format: date */
+                dateOfBirth?: string;
+                homeAddress?: string;
+                daySchool?: string;
+                /** @enum {unknown} */
+                daySchoolLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+            };
+        };
+        LmsUpdateProfileResponse: {
+            data: {
+                documentId?: string;
+                contactPhone?: string;
+                guardianName?: string;
+                guardianEmail?: string;
+                guardianPhone?: string;
+                /** @enum {string} */
+                gender?: "MALE" | "FEMALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY";
+                /** Format: date */
+                dateOfBirth?: string;
+                homeAddress?: string;
+                daySchool?: string;
+                /** @enum {string} */
+                daySchoolLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                points?: number;
+                /** @enum {string} */
+                enrolmentSource?: "ENROL" | "MANUAL";
+                campus?: components["schemas"]["LmsCampusSafe"];
+            };
+        };
+        LmsClassSafe: {
+            students?: components["schemas"]["LmsPersonSafe"][];
+            documentId?: string;
+            className?: string;
+            description?: string;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            classDayTime?: string;
+            zoomLink?: string;
+            coverImage?: components["schemas"]["LmsFileSafe"];
+            subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+            academicPeriod?: components["schemas"]["LmsAcademicPeriodSafe"];
+            modules?: components["schemas"]["LmsModuleSafe"][];
+        };
+        LmsListClassesResponse: {
+            data: {
+                students?: components["schemas"]["LmsPersonSafe"][];
+                documentId?: string;
+                className?: string;
+                description?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                classDayTime?: string;
+                zoomLink?: string;
+                coverImage?: components["schemas"]["LmsFileSafe"];
+                subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+                academicPeriod?: components["schemas"]["LmsAcademicPeriodSafe"];
+                modules?: components["schemas"]["LmsModuleSafe"][];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetClassResponse: {
+            data: {
+                students?: components["schemas"]["LmsPersonSafe"][];
+                documentId?: string;
+                className?: string;
+                description?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                classDayTime?: string;
+                zoomLink?: string;
+                coverImage?: components["schemas"]["LmsFileSafe"];
+                subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+                academicPeriod?: components["schemas"]["LmsAcademicPeriodSafe"];
+                modules?: components["schemas"]["LmsModuleSafe"][];
+            };
+        };
+        LmsAnnouncementSafe: {
+            documentId?: string;
+            title?: string;
+            body?: string;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            /** @enum {string} */
+            targetAudience?: "STUDENTS" | "TUTORS" | "ALL";
+            image?: components["schemas"]["LmsFileSafe"];
+        };
+        LmsListAnnouncementsResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                body?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                /** @enum {string} */
+                targetAudience?: "STUDENTS" | "TUTORS" | "ALL";
+                image?: components["schemas"]["LmsFileSafe"];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetAnnouncementResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                body?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                /** @enum {string} */
+                targetAudience?: "STUDENTS" | "TUTORS" | "ALL";
+                image?: components["schemas"]["LmsFileSafe"];
+            };
+        };
+        LmsMaterialSafe: {
+            documentId?: string;
+            title?: string;
+            description?: string;
+            pdf?: components["schemas"]["LmsFileSafe"];
+        };
+        LmsListMaterialsResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                description?: string;
+                pdf?: components["schemas"]["LmsFileSafe"];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetMaterialResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                description?: string;
+                pdf?: components["schemas"]["LmsFileSafe"];
+            };
+        };
+        LmsWritingHomeworkSafe: {
+            documentId?: string;
+            title?: string;
+            writingType?: string;
+            promptText?: string;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            /** Format: date-time */
+            dueDate?: string;
+            promptImage?: components["schemas"]["LmsFileSafe"];
+            criteria?: components["schemas"]["LmsCriterionSafe"][];
+            submissions?: components["schemas"]["LmsWritingSubmissionSafe"][];
+        };
+        LmsListWritingHomeworksResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                writingType?: string;
+                promptText?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                /** Format: date-time */
+                dueDate?: string;
+                promptImage?: components["schemas"]["LmsFileSafe"];
+                criteria?: components["schemas"]["LmsCriterionSafe"][];
+                submissions?: (components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"])[];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetWritingHomeworkResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                writingType?: string;
+                promptText?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                /** Format: date-time */
+                dueDate?: string;
+                promptImage?: components["schemas"]["LmsFileSafe"];
+                criteria?: components["schemas"]["LmsCriterionSafe"][];
+                submissions?: (components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"])[];
+            };
+        };
+        LmsGetWritingHomeworkFeedResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                writingType?: string;
+                promptText?: string;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                /** Format: date-time */
+                dueDate?: string;
+                promptImage?: components["schemas"]["LmsFileSafe"];
+                criteria?: components["schemas"]["LmsCriterionSafe"][];
+                submissions?: (components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"])[];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsCreateWritingSubmissionRequest: {
+            data: {
+                homeworkId: string;
+                submissionText?: string;
+            };
+        };
+        LmsWritingSubmissionSafe: {
+            documentId?: string;
+            submissionText?: string;
+            /** @enum {string} */
+            submissionStatus?: "DRAFT" | "SUBMITTED";
+            /** Format: date-time */
+            submittedAt?: string;
+            createdAt?: string;
+            updatedAt?: string;
+            writingHomework?: components["schemas"]["LmsWritingHomeworkSafe"];
+        };
+        LmsCreateWritingSubmissionResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"];
+        };
+        LmsUpdateWritingSubmissionRequest: {
+            data: {
+                submissionText: string;
+            };
+        };
+        LmsUpdateWritingSubmissionResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"];
+        };
+        LmsSubmitWritingSubmissionRequest: {
+            data: Record<string, never>;
+        };
+        LmsSubmitWritingSubmissionResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"];
+        };
+        LmsListWritingSubmissionsResponse: {
+            data: (components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"])[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetWritingSubmissionResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"];
+        };
+        LmsOnlineTestSafe: {
+            documentId?: string;
+            title?: string;
+            /** @enum {string} */
+            testType?: "MODULE" | "ENTRANCE";
+            /** @enum {string} */
+            deliveryMode?: "ONLINE" | "OFFLINE";
+            durationSeconds?: number;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            /** Format: date-time */
+            dueDate?: string;
+            passages?: components["schemas"]["LmsOnlineTestPassageSafe"][];
+            questions?: components["schemas"]["LmsOnlineTestQuestionSafe"][];
+        };
+        LmsListOnlineTestsResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                /** @enum {string} */
+                testType?: "MODULE" | "ENTRANCE";
+                /** @enum {string} */
+                deliveryMode?: "ONLINE" | "OFFLINE";
+                durationSeconds?: number;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                /** Format: date-time */
+                dueDate?: string;
+                passages?: components["schemas"]["LmsOnlineTestPassageSafe"][];
+                questions?: components["schemas"]["LmsOnlineTestQuestionSafe"][];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsStartOnlineTestAttemptRequest: {
+            data: Record<string, never>;
+        };
+        LmsOnlineTestAttemptSafe: {
+            documentId?: string;
+            /** @enum {string} */
+            attemptStatus?: "IN_PROGRESS" | "SUBMITTED";
+            /** Format: date-time */
+            startedAt?: string;
+            elapsedSeconds?: number;
+            answers?: components["schemas"]["LmsOnlineTestAnswerSafe"][];
+        };
+        LmsStartOnlineTestAttemptResponse: {
+            data: {
+                documentId?: string;
+                /** @enum {string} */
+                attemptStatus?: "IN_PROGRESS" | "SUBMITTED";
+                /** Format: date-time */
+                startedAt?: string;
+                elapsedSeconds?: number;
+                answers?: components["schemas"]["LmsOnlineTestAnswerSafe"][];
+            };
+        };
+        LmsSaveOnlineTestAttemptRequest: {
+            data: {
+                answers: {
+                    questionId: string;
+                    selectedOptionIndices: number[];
+                }[];
+            };
+        };
+        LmsSaveOnlineTestAttemptResponse: {
+            data: {
+                documentId?: string;
+                /** @enum {string} */
+                attemptStatus?: "IN_PROGRESS" | "SUBMITTED";
+                /** Format: date-time */
+                startedAt?: string;
+                elapsedSeconds?: number;
+                answers?: components["schemas"]["LmsOnlineTestAnswerSafe"][];
+            };
+        };
+        LmsSubmitOnlineTestAttemptRequest: {
+            data: {
+                answers?: {
+                    questionId: string;
+                    selectedOptionIndices: number[];
+                }[];
+            };
+        };
+        LmsSubmitOnlineTestAttemptResponse: {
+            data: components["schemas"]["LmsOnlineTestAttemptSubmittedSafe"];
+        };
+        LmsGetOnlineTestResultResponse: {
+            data: components["schemas"]["LmsOnlineTestAttemptSubmittedSafe"];
+        };
+        LmsQuestionSetSafe: {
+            documentId?: string;
+            name?: string;
+            subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+            items?: components["schemas"]["LmsQuestionSetItemSafe"][];
+        };
+        LmsListQuestionSetsResponse: {
+            data: {
+                documentId?: string;
+                name?: string;
+                subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+                items?: components["schemas"]["LmsQuestionSetItemSafe"][];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetPracticeResponse: {
+            data: {
+                documentId?: string;
+                name?: string;
+                subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+                items?: components["schemas"]["LmsQuestionSetItemSafe"][];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsCreatePracticeAttemptRequest: {
+            data: {
+                requestId: string;
+                questionSetId: string;
+                itemId: string;
+                questionId: string;
+                selectedOptionIndices: number[];
+            };
+        };
+        LmsQuestionAttemptSafe: {
+            documentId?: string;
+            isCorrect?: boolean;
+            /** Format: date-time */
+            attemptedAt?: string;
+            selectedOptionIndices?: number[];
+            selectedOptionTexts?: string[];
+        };
+        LmsCreatePracticeAttemptResponse: {
+            data: {
+                documentId?: string;
+                isCorrect?: boolean;
+                /** Format: date-time */
+                attemptedAt?: string;
+                selectedOptionIndices?: number[];
+                selectedOptionTexts?: string[];
+            };
+        };
+        LmsGetMasteryResponse: {
+            data: {
+                mastery?: number | null;
+                knowledgePointId?: string;
+                correct?: number;
+                total?: number;
+            }[];
+        };
+        LmsGetScoreTrendResponse: {
+            data: {
+                date?: string;
+                score?: number | null;
+                totalPoints?: number | null;
+            }[];
+        };
+        LmsGetSubjectLevelStatsResponse: {
+            data: {
+                subjectId?: string;
+                levelId?: string;
+                count?: number;
+                meanScore?: number | null;
+            };
+        };
+        LmsGetWritingSubmissionCountsResponse: {
+            data: {
+                submitted?: number;
+                unreleased?: number;
+                released?: number;
+            };
+        };
+        LmsUpdateWritingMarkingRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                tutorFeedback?: string;
+                tutorCorrection?: string;
+                tutorRubric?: {
+                    criterionId: string;
+                    points: number;
+                }[];
+                finalScore?: number;
+            };
+        };
+        LmsUpdateWritingMarkingResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"];
+        };
+        LmsRequestWritingFeedbackRequest: {
+            data: Record<string, never> | {
+                retryOfJobId: string;
+            };
+        };
+        LmsRequestWritingFeedbackResponse: {
+            data: {
+                documentId: string;
+                /** @enum {string} */
+                status: "pending" | "processing" | "completed" | "cancelled" | "dead-letter";
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                completedAt: string | null;
+            };
+        };
+        LmsGetLatestWritingFeedbackResponse: {
+            data: {
+                documentId?: string;
+                status?: string;
+                createdAt?: string;
+                completedAt?: string | null;
+            } | null;
+        };
+        LmsResetWritingSubmissionRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+            };
+        };
+        LmsResetWritingSubmissionResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"];
+        };
+        LmsPublishWritingMarkRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+            };
+        };
+        LmsPublishWritingMarkResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"];
+        };
+        LmsPreviewOnlineTestResponse: {
+            data: components["schemas"]["LmsOnlineTestTutorPreviewSafe"];
+        };
+        LmsGetTestScoreStatsResponse: {
+            data: {
+                count?: number;
+                meanScore?: number | null;
+                minScore?: number | null;
+                maxScore?: number | null;
+            }[];
+        };
+        LmsGetTestKpCohortResponse: {
+            data: {
+                knowledgePointId?: string;
+                correct?: number;
+                total?: number;
+                mastery?: number | null;
+            }[];
+        };
+        LmsModuleSafe: {
+            documentId?: string;
+            title?: string;
+            description?: string;
+            /** @enum {string} */
+            moduleType?: "LESSON" | "TEST";
+            /** @enum {string} */
+            assessmentType?: "PRACTICE" | "TERM" | "MOCK";
+            orderIndex?: number;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            materials?: components["schemas"]["LmsMaterialSafe"][];
+            classRecordings?: components["schemas"]["LmsClassRecordingSafe"][];
+            homeworkVideos?: components["schemas"]["LmsHomeworkVideoSafe"][];
+            writingHomeworks?: components["schemas"]["LmsWritingHomeworkSafe"][];
+            onlineTests?: components["schemas"]["LmsOnlineTestSafe"][];
+        };
+        LmsListModulesResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                description?: string;
+                /** @enum {string} */
+                moduleType?: "LESSON" | "TEST";
+                /** @enum {string} */
+                assessmentType?: "PRACTICE" | "TERM" | "MOCK";
+                orderIndex?: number;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                materials?: components["schemas"]["LmsMaterialSafe"][];
+                classRecordings?: components["schemas"]["LmsClassRecordingSafe"][];
+                homeworkVideos?: components["schemas"]["LmsHomeworkVideoSafe"][];
+                writingHomeworks?: components["schemas"]["LmsWritingHomeworkSafe"][];
+                onlineTests?: components["schemas"]["LmsOnlineTestSafe"][];
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGetModuleResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                description?: string;
+                /** @enum {string} */
+                moduleType?: "LESSON" | "TEST";
+                /** @enum {string} */
+                assessmentType?: "PRACTICE" | "TERM" | "MOCK";
+                orderIndex?: number;
+                /** Format: date-time */
+                startDate?: string;
+                /** Format: date-time */
+                endDate?: string;
+                materials?: components["schemas"]["LmsMaterialSafe"][];
+                classRecordings?: components["schemas"]["LmsClassRecordingSafe"][];
+                homeworkVideos?: components["schemas"]["LmsHomeworkVideoSafe"][];
+                writingHomeworks?: components["schemas"]["LmsWritingHomeworkSafe"][];
+                onlineTests?: components["schemas"]["LmsOnlineTestSafe"][];
+            };
+        };
+        LmsClassRecordingSafe: {
+            documentId?: string;
+            title?: string;
+            description?: string;
+            videoDuration?: number;
+            /** Format: date-time */
+            uploadDate?: string;
+            /** @enum {string} */
+            uploadStatus?: "PENDING" | "UPLOADING" | "READY" | "FAILED";
+            /** Format: uri-reference */
+            playbackUrl?: string;
+            /** Format: uri-reference */
+            videoThumbnailUrl?: string;
+        };
+        LmsGetClassRecordingResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                description?: string;
+                videoDuration?: number;
+                /** Format: date-time */
+                uploadDate?: string;
+                /** @enum {string} */
+                uploadStatus?: "PENDING" | "UPLOADING" | "READY" | "FAILED";
+                /** Format: uri-reference */
+                playbackUrl?: string;
+                /** Format: uri-reference */
+                videoThumbnailUrl?: string;
+            };
+        };
+        LmsHomeworkVideoSafe: {
+            documentId?: string;
+            title?: string;
+            description?: string;
+            videoDuration?: number;
+            /** Format: date-time */
+            uploadDate?: string;
+            /** @enum {string} */
+            uploadStatus?: "PENDING" | "UPLOADING" | "READY" | "FAILED";
+            /** Format: uri-reference */
+            playbackUrl?: string;
+            /** Format: uri-reference */
+            videoThumbnailUrl?: string;
+        };
+        LmsGetHomeworkVideoResponse: {
+            data: {
+                documentId?: string;
+                title?: string;
+                description?: string;
+                videoDuration?: number;
+                /** Format: date-time */
+                uploadDate?: string;
+                /** @enum {string} */
+                uploadStatus?: "PENDING" | "UPLOADING" | "READY" | "FAILED";
+                /** Format: uri-reference */
+                playbackUrl?: string;
+                /** Format: uri-reference */
+                videoThumbnailUrl?: string;
+            };
+        };
+        LmsMaterializeQuestionSetRequest: {
+            data: {
+                attemptId: string;
+            };
+        };
+        LmsMaterializeQuestionSetResponse: {
+            data: {
+                documentId?: string;
+                name?: string;
+                subjectLevel?: components["schemas"]["LmsSubjectLevelSafe"];
+                items?: components["schemas"]["LmsQuestionSetItemSafe"][];
+            };
+        };
+        LmsListPublicCampusesResponse: {
+            data: {
+                documentId?: string;
+                name?: string;
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsListPublicClassesResponse: {
+            data: {
+                documentId?: string;
+                className?: string;
+                campus?: string;
+            }[];
+            meta?: {
+                pagination?: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsCreateEnrolmentRequest: {
+            data: {
+                firstName: string;
+                lastName: string;
+                /** Format: email */
+                contactEmail: string;
+                contactPhone?: string;
+                guardianName?: string;
+                /** Format: email */
+                guardianEmail?: string;
+                guardianPhone?: string;
+                campus: string;
+            };
+        };
+        LmsCreateEnrolmentResponse: {
+            /** @constant */
+            accepted: true;
+        };
+        LmsAdminApproveEnrolmentRequest: {
+            data: Record<string, never>;
+        };
+        LmsAdminApproveEnrolmentResponse: {
+            data: {
+                documentId?: string;
+                enrolmentStatus?: string;
+                "provisionedUser.documentId"?: string;
+                provisionedUser?: components["schemas"]["LmsPersonSafe"];
+            };
+        };
+        LmsPersonSafe: {
+            documentId?: string;
+            displayName?: string;
+        };
+        LmsFileSafe: {
+            documentId?: string;
+            name?: string;
+            mime?: string;
+            size?: number;
+            /** Format: uri-reference */
+            downloadUrl?: string;
+        };
+        LmsCriterionTierSafe: {
+            points?: number;
+            description?: string;
+        };
+        LmsSubjectLevelSafe: {
+            documentId?: string;
+            displayName?: string;
+            subject?: components["schemas"]["LmsSubjectSafe"];
+            level?: components["schemas"]["LmsLevelSafe"];
+        };
+        LmsSubjectSafe: {
+            documentId?: string;
+            name?: string;
+            displayOrder?: number;
+        };
+        LmsLevelSafe: {
+            documentId?: string;
+            name?: string;
+            value?: number;
+        };
+        LmsCampusSafe: {
+            documentId?: string;
+            name?: string;
+        };
+        LmsAcademicPeriodSafe: {
+            documentId?: string;
+            name?: string;
+            year?: number;
+            periodType?: string;
+            sequence?: number;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+        };
+        LmsOnlineTestQuestionSafe: {
+            documentId?: string;
+            body?: string;
+            points?: number;
+            /** @enum {unknown} */
+            answerMode?: "SINGLE" | "MULTIPLE";
+            order?: number;
+            images?: components["schemas"]["LmsFileSafe"][];
+            passage?: components["schemas"]["LmsOnlineTestPassageSafe"];
+            options?: {
+                text?: string;
+                image?: components["schemas"]["LmsFileSafe"];
+            }[];
+        };
+        LmsOnlineTestPassageSafe: {
+            documentId?: string;
+            body?: string;
+            images?: components["schemas"]["LmsFileSafe"][];
+        };
+        LmsOnlineTestAnswerSafe: {
+            documentId?: string;
+            selectedOptionIndices?: number[];
+            selectedOptionTexts?: string[];
+            question?: {
+                documentId?: string;
+            };
+        };
+        LmsQuestionSetItemSafe: {
+            documentId?: string;
+            order?: number;
+            /** Format: date-time */
+            addedAt?: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            masteryStreak?: number;
+            /** Format: date-time */
+            nextReviewAt?: string | null;
+            question?: components["schemas"]["LmsOnlineTestQuestionSafe"];
+        };
+        LmsCriterionSafe: {
+            documentId?: string;
+            name?: string;
+            description?: string;
+            tiers?: components["schemas"]["LmsCriterionTierSafe"][];
+        };
+        LmsWritingSubmissionReleasedSafe: {
+            documentId?: string;
+            submissionText?: string;
+            /** @enum {string} */
+            submissionStatus?: "DRAFT" | "SUBMITTED";
+            /** Format: date-time */
+            submittedAt?: string;
+            createdAt?: string;
+            updatedAt?: string;
+            writingHomework?: components["schemas"]["LmsWritingHomeworkSafe"];
+            tutorFeedback?: string | null;
+            tutorCorrection?: string | null;
+            markedAt?: string | null;
+            tutorRubric?: {
+                criterionId: string;
+                points: number;
+            }[];
+            finalScore?: number | null;
+            /** Format: date-time */
+            releasedAt?: string;
+        };
+        LmsWritingSubmissionTutorSafe: {
+            student?: components["schemas"]["LmsPersonSafe"];
+            documentId?: string;
+            submissionText?: string;
+            /** @enum {string} */
+            submissionStatus?: "DRAFT" | "SUBMITTED";
+            /** Format: date-time */
+            submittedAt?: string;
+            createdAt?: string;
+            updatedAt?: string;
+            writingHomework?: components["schemas"]["LmsWritingHomeworkSafe"];
+            tutorFeedback?: string | null;
+            tutorCorrection?: string | null;
+            markedAt?: string | null;
+            tutorRubric?: {
+                criterionId: string;
+                points: number;
+            }[];
+            finalScore?: number | null;
+            /** Format: date-time */
+            releasedAt?: string;
+            aiDraftFeedback?: string | null;
+            aiDraftCorrection?: string | null;
+            aiRequestedAt?: string | null;
+            aiDraftRubric?: Record<string, never>[] | null;
+            published?: boolean;
+        };
+        LmsOnlineTestQuestionSubmittedSafe: {
+            documentId?: string;
+            body?: string;
+            points?: number;
+            /** @enum {unknown} */
+            answerMode?: "SINGLE" | "MULTIPLE";
+            order?: number;
+            images?: components["schemas"]["LmsFileSafe"][];
+            passage?: components["schemas"]["LmsOnlineTestPassageSafe"];
+            options?: {
+                text?: string;
+                image?: components["schemas"]["LmsFileSafe"];
+                isCorrect?: boolean;
+            }[];
+            explanation?: string | null;
+        };
+        LmsOnlineTestAnswerSubmittedSafe: {
+            documentId?: string;
+            selectedOptionIndices?: number[];
+            selectedOptionTexts?: string[];
+            question?: {
+                documentId?: string;
+            };
+            isCorrect?: boolean;
+            pointsAwarded?: number;
+            correctOptionIndices?: number[];
+            correctOptionTexts?: string[];
+        };
+        LmsOnlineTestAttemptSubmittedSafe: {
+            documentId?: string;
+            /** @enum {string} */
+            attemptStatus?: "IN_PROGRESS" | "SUBMITTED";
+            /** Format: date-time */
+            startedAt?: string;
+            elapsedSeconds?: number;
+            answers?: components["schemas"]["LmsOnlineTestAnswerSubmittedSafe"][];
+            score?: number;
+            /** Format: date-time */
+            submittedAt?: string;
+            analysis?: {
+                questionId?: string;
+                selectedOptionIndices?: number[];
+                correctOptionIndices?: number[];
+                pointsAwarded?: number;
+                isCorrect?: boolean;
+                explanation?: string | null;
+                knowledgePoints?: {
+                    documentId?: string;
+                    code?: string;
+                    title?: string;
+                }[];
+            }[];
+        };
+        LmsError: {
+            data: null;
+            error: {
+                status: number;
+                name: string;
+                message: string;
+                details?: Record<string, never>;
+            };
+        };
+        LmsOnlineTestTutorPreviewSafe: {
+            documentId?: string;
+            title?: string;
+            /** @enum {string} */
+            testType?: "MODULE" | "ENTRANCE";
+            /** @enum {string} */
+            deliveryMode?: "ONLINE" | "OFFLINE";
+            durationSeconds?: number;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            /** Format: date-time */
+            dueDate?: string;
+            passages?: components["schemas"]["LmsOnlineTestPassageSafe"][];
+            questions?: components["schemas"]["LmsOnlineTestQuestionSubmittedSafe"][];
+        };
+        LmsMeMembershipResponse: {
+            data: {
+                hasStudentEnrolment: boolean;
+            };
+        };
+        LmsExamSessionResponse: {
+            data: {
+                test: components["schemas"]["LmsOnlineTestSafe"];
+                attempt: null | {
+                    documentId: string;
+                    /** @enum {string} */
+                    attemptStatus: "IN_PROGRESS";
+                    /** Format: date-time */
+                    startedAt: string;
+                    elapsedSeconds: number;
+                    answers: components["schemas"]["LmsOnlineTestAnswerSafe"][];
+                };
+                /** Format: date-time */
+                expiresAt: string;
+            };
+        };
+        LmsExamSubmitResponse: {
+            data: {
+                /** @enum {string} */
+                attemptStatus: "SUBMITTED";
+                /** Format: date-time */
+                submittedAt: string;
+            };
+        };
     };
     responses: {
         /** @description The Risk Register query or persisted projection is invalid */
@@ -7149,6 +10402,33 @@ export interface components {
                 "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
             };
         };
+        /** @description The notification query or request is invalid; nothing was written */
+        NotificationBadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+            };
+        };
+        /** @description No active IdamBox User was resolved for the caller, the caller holds no notification grant, or the caller is an automation identity */
+        NotificationForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+            };
+        };
+        /** @description A named notification is not the caller's, or the caller cannot read it now; nothing was changed */
+        NotificationNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+            };
+        };
     };
     parameters: {
         /** @description The opaque assessment request documentId */
@@ -7172,6 +10452,74 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "lms/get-online-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complete Student-safe test definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetOnlineTestResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
     "scim/list-users": {
         parameters: {
             query?: {
@@ -20381,8 +23729,8 @@ export interface operations {
                 q?: string;
                 /** @description Request status to filter by. */
                 status?: "draft" | "submitted" | "questionnaire-in-progress" | "risk-assessment-drafted" | "under-review" | "approved" | "closed";
-                /** @description Who holds the request: requestor (it waits on the caller as its Requestor), analyst (it is with the Security Analyst) or none (it is released or closed). */
-                holder?: "requestor" | "analyst" | "none";
+                /** @description Who holds the request: requestor (it waits on the caller as its Requestor), participants (an open response round waits on another participant), analyst (it is with the Security Analyst) or none (it is released or closed). */
+                holder?: "requestor" | "participants" | "analyst" | "none";
                 /** @description unread reads only the requests with notes new to the caller as their Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state. Its total equals the status summary's withUnreadNotes. Any other value is rejected with 400. */
                 notes?: "unread";
                 /** @description The order of the page; the request id breaks every tie, and a missing value sorts first ascending and last descending. */
@@ -20416,8 +23764,8 @@ export interface operations {
                 q?: string;
                 /** @description Request status to filter by. */
                 status?: "draft" | "submitted" | "questionnaire-in-progress" | "risk-assessment-drafted" | "under-review" | "approved" | "closed";
-                /** @description Who holds the request: requestor (it waits on the caller as its Requestor), analyst (it is with the Security Analyst) or none (it is released or closed). */
-                holder?: "requestor" | "analyst" | "none";
+                /** @description Who holds the request: requestor (it waits on the caller as its Requestor), participants (an open response round waits on another participant), analyst (it is with the Security Analyst) or none (it is released or closed). */
+                holder?: "requestor" | "participants" | "analyst" | "none";
                 /** @description unread reads only the requests with notes new to the caller as their Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state. Its total equals the status summary's withUnreadNotes. Any other value is rejected with 400. */
                 notes?: "unread";
                 /** @description The order of the page; the request id breaks every tie, and a missing value sorts first ascending and last descending. */
@@ -20707,6 +24055,8 @@ export interface operations {
                 approvedFrom?: string;
                 /** @description The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400. */
                 approvedTo?: string;
+                /** @description Phase 17.1 (UI-D14; D-50): me reads only the assessments whose peer approval is asked of the signed-in Security Analyst and not yet given: they are the named peer approver, the ask stands for the current review, and no valid approval of it exists. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
+                "filters[peer]"?: "me";
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 page?: number;
                 pageSize?: number;
@@ -20765,6 +24115,8 @@ export interface operations {
                 approvedFrom?: string;
                 /** @description The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400. */
                 approvedTo?: string;
+                /** @description Phase 17.1 (UI-D14; D-50): me reads only the assessments whose peer approval is asked of the signed-in Security Analyst and not yet given: they are the named peer approver, the ask stands for the current review, and no valid approval of it exists. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
+                "filters[peer]"?: "me";
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk assessments sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
@@ -20894,7 +24246,7 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description ASSESSMENT_NOT_RELEASED: the analyst can read the assessment, but it is not released, so it cannot be exported */
+            /** @description ASSESSMENT_NOT_RELEASED: the caller can read the assessment (a Security Analyst, or a participant from its first release for response), but it is not released, so it cannot be exported */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -21056,7 +24408,15 @@ export interface operations {
             400: components["responses"]["AssessmentBadRequest"];
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
-            409: components["responses"]["AssessmentConflict"];
+            /** @description The risk cannot be saved now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ExecutiveApproverRefusalErrorResponse"];
+                };
+            };
         };
     };
     "risk-register/get-risks": {
@@ -21261,7 +24621,15 @@ export interface operations {
             400: components["responses"]["AssessmentBadRequest"];
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
-            409: components["responses"]["AssessmentConflict"];
+            /** @description The risk cannot be saved now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ExecutiveApproverRefusalErrorResponse"];
+                };
+            };
         };
     };
     "assessment-workflow/get-risk-control-implementations": {
@@ -21538,6 +24906,7 @@ export interface operations {
     "assessment-workflow/search-active-users": {
         parameters: {
             query: {
+                /** @description Two to 100 characters of a display name. Returns at most 20 active people, never a service identity, as documentId and displayName only. Every search is logged. */
                 search: string;
             };
             header?: never;
@@ -21569,7 +24938,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseAndCloseRequest"];
+            };
+        };
         responses: {
             /** @description Released assessment */
             200: {
@@ -21583,7 +24956,15 @@ export interface operations {
             400: components["responses"]["AssessmentBadRequest"];
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
-            409: components["responses"]["AssessmentConflict"];
+            /** @description The assessment cannot be released and its request closed now: a workflow conflict with its reason, or RELEASE_NOT_READY with the outstanding requirements and the waiting risks */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ReleaseNotReadyErrorResponse"];
+                };
+            };
         };
     };
     "assessment-workflow/export-my-released-risk-assessments": {
@@ -21591,14 +24972,20 @@ export interface operations {
             query: {
                 /** @description Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively. */
                 q?: string;
-                /** @description Assessment status to filter by. This collection holds only the Requestor's completely released assessments, so the filter intersects that scope: any status other than approved returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                /** @description Assessment status to filter by. It narrows every assessment the signed-in person takes part in and may read now, released or not, by the assessment's own status, and never widens that scope. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
                 status?: "draft" | "in-review" | "approved" | "closed";
-                /** @description Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                /** @description Overall rating to filter by. Phase 17 (UL-01): it matches released assessments only, because a participant never reads an overall rating before release, so each count of GET /api/v1/my_risk_assessments/rating_summary equals this filter's total. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
                 overallRating?: "Low" | "Moderate" | "High" | "Critical";
                 /** @description The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400. */
                 approvedFrom?: string;
                 /** @description The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400. */
                 approvedTo?: string;
+                /** @description Phase 17 (D-28): the signed-in person's part: requestor reads the assessments of requests they raised, risk-owner those in which they own a non-withdrawn Risk, and (Phase 17.1 D-50) executive-approver those in which they are the named executive approver of a non-withdrawn Risk; absent reads every part. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                "filters[part]"?: "requestor" | "risk-owner" | "executive-approver";
+                /** @description Phase 17 (D-06, D-28): the assessment's derived stage, awaiting-acceptance (Phase 17.1 D-50) included; not-shared is never listed here. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                "filters[stage]"?: "released-for-response" | "with-security-analyst" | "released" | "awaiting-acceptance";
+                /** @description Phase 17 (D-28): me reads only the assessments whose open response round awaits the signed-in person's response (requested or a draft). Phase 17.1 (D-50; UI-D13): decision reads only those whose open acceptance round waits on a decision or an approval of theirs (a risk they own awaiting its owner, or a risk they are the executive approver of awaiting its executive approver), and any reads either. Any other value is rejected with 400. */
+                "filters[awaiting]"?: "me" | "decision" | "any";
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the My risk assessments sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
@@ -21613,7 +25000,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The caller's own released assessments as a file download: every assessment the list would show across all its pages, in its order, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula. */
+            /** @description The assessments the caller takes part in as a file download: every assessment the list would show across all its pages, in its order, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula. */
             200: {
                 headers: {
                     /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of my-risk-assessments-{local date YYYY-MM-DD}.csv or .xlsx */
@@ -21667,14 +25054,20 @@ export interface operations {
             query?: {
                 /** @description Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively. */
                 q?: string;
-                /** @description Assessment status to filter by. This collection holds only the Requestor's completely released assessments, so the filter intersects that scope: any status other than approved returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                /** @description Assessment status to filter by. It narrows every assessment the signed-in person takes part in and may read now, released or not, by the assessment's own status, and never widens that scope. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
                 status?: "draft" | "in-review" | "approved" | "closed";
-                /** @description Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                /** @description Overall rating to filter by. Phase 17 (UL-01): it matches released assessments only, because a participant never reads an overall rating before release, so each count of GET /api/v1/my_risk_assessments/rating_summary equals this filter's total. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
                 overallRating?: "Low" | "Moderate" | "High" | "Critical";
                 /** @description The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400. */
                 approvedFrom?: string;
                 /** @description The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400. */
                 approvedTo?: string;
+                /** @description Phase 17 (D-28): the signed-in person's part: requestor reads the assessments of requests they raised, risk-owner those in which they own a non-withdrawn Risk, and (Phase 17.1 D-50) executive-approver those in which they are the named executive approver of a non-withdrawn Risk; absent reads every part. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                "filters[part]"?: "requestor" | "risk-owner" | "executive-approver";
+                /** @description Phase 17 (D-06, D-28): the assessment's derived stage, awaiting-acceptance (Phase 17.1 D-50) included; not-shared is never listed here. A value outside this enum, a repeated parameter or an operator object is rejected with 400. */
+                "filters[stage]"?: "released-for-response" | "with-security-analyst" | "released" | "awaiting-acceptance";
+                /** @description Phase 17 (D-28): me reads only the assessments whose open response round awaits the signed-in person's response (requested or a draft). Phase 17.1 (D-50; UI-D13): decision reads only those whose open acceptance round waits on a decision or an approval of theirs (a risk they own awaiting its owner, or a risk they are the executive approver of awaiting its executive approver), and any reads either. Any other value is rejected with 400. */
+                "filters[awaiting]"?: "me" | "decision" | "any";
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 page?: number;
                 pageSize?: number;
@@ -21685,13 +25078,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Released owner assessment list */
+            /** @description The risk assessments the signed-in person takes part in, with their part and stage */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssessmentListResponse"];
+                    "application/json": components["schemas"]["MyRiskAssessmentListResponse"];
                 };
             };
             400: components["responses"]["AssessmentBadRequest"];
@@ -23916,7 +27309,9 @@ export interface operations {
     };
     "current-user/get-access": {
         parameters: {
-            query?: never;
+            query?: {
+                application?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -23932,8 +27327,85 @@ export interface operations {
                     "application/json": components["schemas"]["CurrentUserAccessResponse"];
                 };
             };
+            /** @description The request carried an unsupported, repeated or malformed query parameter */
             400: components["responses"]["CurrentUserAccessBadRequest"];
+            /** @description No active IdamBox User was resolved for the caller, or the selected application is refused */
             403: components["responses"]["CurrentUserAccessForbidden"];
+        };
+    };
+    "notifications/list-notifications": {
+        parameters: {
+            query?: {
+                view?: "all" | "unread";
+                page?: number;
+                pageSize?: 10 | 25 | 50;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the caller's own notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
+                };
+            };
+            400: components["responses"]["NotificationBadRequest"];
+            403: components["responses"]["NotificationForbidden"];
+        };
+    };
+    "notifications/mark-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationMarkRequest"];
+            };
+        };
+        responses: {
+            /** @description The marks written and the caller's unread count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationMarkResponse"];
+                };
+            };
+            400: components["responses"]["NotificationBadRequest"];
+            403: components["responses"]["NotificationForbidden"];
+            404: components["responses"]["NotificationNotFound"];
+        };
+    };
+    "notifications/get-notification-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own unread notification count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSummaryResponse"];
+                };
+            };
+            400: components["responses"]["NotificationBadRequest"];
+            403: components["responses"]["NotificationForbidden"];
         };
     };
     "analyst-insights/get-dashboard-summary": {
@@ -24192,6 +27664,625 @@ export interface operations {
             409: components["responses"]["AssessmentConflict"];
         };
     };
+    "risk-owners/nominate-risk-owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskOwnerNominationRequest"];
+            };
+        };
+        responses: {
+            /** @description The pairs the call applied, each with the owner it replaced, and the ones it left unchanged, in the request's order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskOwnerNominationResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "response-rounds/close-response-round": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The number of the open round to close */
+                roundNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The round closed, with who closed it and how many participants submitted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseRoundResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "response-rounds/list-response-rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The response rounds with their submitted responses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ResponseRoundsView"];
+                    };
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
+    "response-rounds/open-response-round": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ResponseRoundOpenRequest"];
+            };
+        };
+        responses: {
+            /** @description The round opened, with who opened it and how many participants were asked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseRoundResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The assessment cannot be released for response now: a workflow conflict, or RELEASE_FOR_RESPONSE_NOT_READY with its outstanding readiness keys */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ReleaseForResponseNotReadyErrorResponse"];
+                };
+            };
+        };
+    };
+    "response-rounds/submit-my-response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyResponseSubmitRequest"];
+            };
+        };
+        responses: {
+            /** @description The response submitted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyResponseResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The response cannot be submitted now: a workflow conflict, or RESPONSE_INCOMPLETE with what is missing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ResponseIncompleteErrorResponse"];
+                };
+            };
+        };
+    };
+    "response-rounds/get-my-response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyResponseResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
+    "response-rounds/save-my-response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyResponseSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description The draft saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyResponseResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The response cannot be saved now: RESPONSE_CHANGED, RESPONSE_ROUND_NOT_OPEN, RESPONSE_ALREADY_SUBMITTED, OWNER_NOT_ELIGIBLE or OWNER_IS_ASSIGNED_ANALYST */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "response-rounds/decide-response-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResponseDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description The decisions the call applied, each accepted control with its new control implementation, and the ones that changed nothing, in the request's order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseDecisionResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "assessment-workflow/undo-risk-assessment-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The review block, the review withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentReviewResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "assessment-workflow/mark-risk-assessment-reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The review block, the review current */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentReviewResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The assessment cannot be marked reviewed now: a workflow conflict, or REVIEW_NOT_READY with the outstanding requirements */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["AcceptanceReadinessErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/get-risk-assessment-peer-approvers": {
+        parameters: {
+            query?: {
+                /** @description Part of a display name, matched case-insensitively; 1 to 100 characters after trimming */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The colleagues who may approve the review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerApproversResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
+    "assessment-workflow/set-risk-assessment-peer-approver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeerApproverRequest"];
+            };
+        };
+        responses: {
+            /** @description The review block, the colleague asked or nobody */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentReviewResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The ask cannot be made now: a workflow conflict, or REVIEW_NOT_READY with what the ask needs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["AcceptanceReadinessErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/approve-risk-assessment-as-peer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeerApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description The review block, the review approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentReviewResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "assessment-workflow/set-risk-executive-approvers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutiveApproverBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The items the call applied, each with the approver it replaced, and the ones it left unchanged, in the request's order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutiveApproverBatchResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The batch cannot be applied now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ExecutiveApproverRefusalErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/get-acceptance-rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The acceptance rounds with every risk decision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceViewResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
+    "assessment-workflow/submit-final-risk-assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SubmitFinalAssessmentRequest"];
+            };
+        };
+        responses: {
+            /** @description The acceptance round opened, with who opened it and the message */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceRoundResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The assessment cannot be submitted now: a workflow conflict, or SUBMISSION_NOT_READY with the outstanding requirements */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["AcceptanceReadinessErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/recall-acceptance-round": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The number of the open acceptance round to recall */
+                roundNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecallAcceptanceRoundRequest"];
+            };
+        };
+        responses: {
+            /** @description The acceptance round, recalled, with its reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceRoundResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The round cannot be recalled now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/record-risk-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskDecisionBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The decisions recorded, each with its Risk's decision state, and the restated ones left unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskDecisionBatchResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The decisions cannot be recorded now: ASSESSMENT_NOT_MUTABLE, or a refused item naming its Risk (Phase 17.1 new decision 23) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["RiskDecisionRefusalErrorResponse"];
+                };
+            };
+        };
+    };
     "risk-ai-proposals/start-risk-suggestions": {
         parameters: {
             query?: never;
@@ -24209,6 +28300,37 @@ export interface operations {
         };
         responses: {
             /** @description Risk proposal job accepted; a start while one is active for the assessment returns that job */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskProposalJobResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-ai-proposals/start-residual-reassessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ResidualReassessmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Risk proposal job accepted; a start while a reassessment is active for the assessment returns that job */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -24438,6 +28560,4307 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "lms/get-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetProfileResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/update-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsUpdateProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsUpdateProfileResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-classes": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListClassesResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-class": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetClassResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-announcements": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListAnnouncementsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-announcement": {
+        parameters: {
+            query?: {
+                classId?: string;
+            };
+            header?: never;
+            path: {
+                announcementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetAnnouncementResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-materials": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListMaterialsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-material": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                materialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetMaterialResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized bounded private bytes */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-writing-homeworks": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListWritingHomeworksResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-writing-homework": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                homeworkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetWritingHomeworkResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-writing-homework-feed": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetWritingHomeworkFeedResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-writing-submissions": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+                queue?: "awaiting-marking";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListWritingSubmissionsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/create-writing-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsCreateWritingSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsCreateWritingSubmissionResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-writing-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetWritingSubmissionResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/update-writing-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsUpdateWritingSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsUpdateWritingSubmissionResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/submit-writing-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsSubmitWritingSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsSubmitWritingSubmissionResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-online-tests": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListOnlineTestsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/start-online-test-attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsStartOnlineTestAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsStartOnlineTestAttemptResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/save-online-test-attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsSaveOnlineTestAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsSaveOnlineTestAttemptResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/submit-online-test-attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsSubmitOnlineTestAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsSubmitOnlineTestAttemptResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-online-test-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetOnlineTestResultResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-question-sets": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListQuestionSetsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-practice": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                subjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetPracticeResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/create-practice-attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsCreatePracticeAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsCreatePracticeAttemptResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-mastery": {
+        parameters: {
+            query?: {
+                subjectId?: string;
+                levelId?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetMasteryResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-score-trend": {
+        parameters: {
+            query?: {
+                subjectId?: string;
+                levelId?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetScoreTrendResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-subject-level-stats": {
+        parameters: {
+            query?: {
+                subjectId?: string;
+                levelId?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetSubjectLevelStatsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-writing-submission-counts": {
+        parameters: {
+            query?: {
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetWritingSubmissionCountsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/update-writing-marking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsUpdateWritingMarkingRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsUpdateWritingMarkingResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/request-writing-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsRequestWritingFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Current intent reconciled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsRequestWritingFeedbackResponse"];
+                };
+            };
+            /** @description New intent committed */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsRequestWritingFeedbackResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-latest-writing-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetLatestWritingFeedbackResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/reset-writing-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsResetWritingSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsResetWritingSubmissionResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/publish-writing-mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsPublishWritingMarkRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsPublishWritingMarkResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/preview-online-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsPreviewOnlineTestResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-test-score-stats": {
+        parameters: {
+            query?: {
+                subjectId?: string;
+                levelId?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetTestScoreStatsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-test-kp-cohort": {
+        parameters: {
+            query?: {
+                subjectId?: string;
+                levelId?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetTestKpCohortResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-modules": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListModulesResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-module": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                moduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetModuleResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-class-recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recordingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetClassRecordingResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-homework-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                videoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetHomeworkVideoResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/materialize-question-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsMaterializeQuestionSetRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsMaterializeQuestionSetResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-public-campuses": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListPublicCampusesResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-public-classes": {
+        parameters: {
+            query?: {
+                campus?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListPublicClassesResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/create-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsCreateEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsCreateEnrolmentResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    getLmsMeMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Own Student enrolment membership */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsMeMembershipResponse"];
+                };
+            };
+            /** @description Unexpected query/body/selector or malformed input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description No presented credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Invalid/expired or cross-application credential, inactive/app-disabled user, missing grant/scope or service identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Existing generic unavailable error envelope; no target record lookup */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Existing conflict envelope; no new membership conflict condition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Existing throttling; Retry-After integer >= 0 */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe service unavailable; never a positive membership result */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-exam-session": {
+        parameters: {
+            query?: never;
+            header: {
+                "x-lms-exam-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsExamSessionResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/save-exam-attempt": {
+        parameters: {
+            query?: never;
+            header: {
+                "x-lms-exam-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsSaveOnlineTestAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsSaveOnlineTestAttemptResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/start-exam-attempt": {
+        parameters: {
+            query?: never;
+            header: {
+                "x-lms-exam-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsStartOnlineTestAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsStartOnlineTestAttemptResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/submit-exam-attempt": {
+        parameters: {
+            query?: never;
+            header: {
+                "x-lms-exam-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsStartOnlineTestAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsExamSubmitResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
                 };
             };
         };

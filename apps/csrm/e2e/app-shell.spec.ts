@@ -67,6 +67,123 @@ test('returns keyboard focus to the menu trigger after closing the mobile sheet'
   await expect(trigger).toBeFocused();
 });
 
+/*
+ * Phase 19.1 (D-24; UI-SPEC §1.1; X-33): the header's notification control follows Search and precedes the role tag.
+ * The shared database holds other specs' notifications for every persona, so the control is checked by its form, never
+ * by a count (pilot ruling 2026-10-18, C-B6): its name is `Notifications`, optionally followed by `, {n} unread`, and a
+ * capsule, when shown, reads 1 to 99 or `99+` and is hidden from assistive technology.
+ */
+const notificationsName = /^Notifications(, [1-9]\d* unread)?$/;
+
+async function expectNotificationControlForm(page: Page, label: string): Promise<void> {
+  const control = page.getByRole('banner').getByRole('button', { name: notificationsName });
+  await expect(control, `${label}: the notification control`).toBeVisible();
+  /*
+   * TE-11: the capsule is looked for only once the count has streamed in. A boundary still pending holds React's
+   * `<template id="B:…">` placeholder, and a capsule counted then is always absent, which would skip its checks.
+   */
+  await expect(control.locator('template'), `${label}: the count has streamed into the control`).toHaveCount(0);
+  const capsule = control.locator('.notification-count');
+  if (await capsule.count()) {
+    await expect(capsule, `${label}: the capsule's figure`).toHaveText(/^([1-9]\d?|99\+)$/);
+    await expect(capsule, `${label}: the capsule is hidden from assistive technology`).toHaveAttribute('aria-hidden', 'true');
+  }
+}
+
+test('NOTIFY01_HEADER_ORDER: at 1440 the notification control sits between Search and the role tag, and Tab reaches the header in order', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInAsSecurityAnalyst(page);
+  await expectNotificationControlForm(page, 'NOTIFY01_HEADER_ORDER at 1440');
+
+  // The DOM order: the header title, Search, Notifications, the role tag.
+  const order = await page.getByRole('banner').evaluate((banner) => {
+    const at = (selector: string) => banner.querySelector(selector);
+    const nodes = [at('.header-title'), at('.header-search'), at('.header-notifications'), at('.header-role')];
+    if (nodes.some((node) => node === null)) return 'missing';
+    return nodes.every((node, index) => index === 0 || Boolean(nodes[index - 1]!.compareDocumentPosition(node!) & Node.DOCUMENT_POSITION_FOLLOWING)) ? 'in order' : 'out of order';
+  });
+  expect(order, 'NOTIFY01_HEADER_ORDER: title, Search, Notifications, role tag').toBe('in order');
+
+  // From the skip link, Tab passes the sidebar and reaches Search first in the header, then Notifications.
+  await page.getByRole('link', { name: 'Skip to main content' }).focus();
+  const inBanner = () => page.evaluate(() => Boolean(document.activeElement?.closest('header')));
+  let presses = 0;
+  while (!(await inBanner()) && presses < 60) {
+    await page.keyboard.press('Tab');
+    presses += 1;
+  }
+  await expect(page.getByRole('banner').getByRole('button', { name: /^Search\b/ }), 'NOTIFY01_HEADER_ORDER: the first header stop is Search').toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('banner').getByRole('button', { name: notificationsName }), 'NOTIFY01_HEADER_ORDER: the next stop is Notifications').toBeFocused();
+});
+
+/*
+ * Phase 19.1 (X-33, UI-D4; UI-SPEC §1.3; Phase 13 D-31; pilot rulings 2026-10-18): at 375 the phone header holds Menu,
+ * Search, Notifications and the role tag inside the viewport with no horizontal scroll. The three controls are circles
+ * at the touch-target size, and every role tag shows its full text with no ellipsis; the Second Security Analyst's,
+ * too long for one line beside three circles, wraps onto two. This spec runs in the desktop project, so each case sets
+ * its own 375 viewport first (playwright.config.ts is unchanged). The control is matched by form, never by a count.
+ */
+const developmentRoles = ['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst'] as const;
+
+for (const role of developmentRoles) {
+  test(`NOTIFY01_PHONE_HEADER: at 375 the ${role}’s header fits Menu, Search, Notifications and the whole role tag`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await signInAs(page, role);
+    await expectNotificationControlForm(page, `NOTIFY01_PHONE_HEADER as the ${role}`);
+
+    const banner = page.getByRole('banner');
+    const controls = {
+      Menu: banner.getByRole('button', { name: 'Menu', exact: true }),
+      Search: banner.getByRole('button', { name: /^Search\b/ }),
+      Notifications: banner.getByRole('button', { name: notificationsName }),
+    };
+    for (const [name, control] of Object.entries(controls)) {
+      await expect(control, `${name} at 375 as the ${role}`).toBeVisible();
+      const shape = await control.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+          round: parseFloat(getComputedStyle(element).borderTopLeftRadius) >= box.height / 2,
+          inside: box.left >= 0 && box.right <= window.innerWidth,
+        };
+      });
+      expect(shape, `${name} is a touch-target circle inside the viewport at 375 as the ${role}`).toEqual({ width: 44, height: 44, round: true, inside: true });
+    }
+
+    // DOM order: Menu, Search, Notifications, the role tag.
+    const order = await banner.evaluate((header) => {
+      const nodes = [header.querySelector('.mobile-trigger'), header.querySelector('.header-search'), header.querySelector('.header-notifications'), header.querySelector('.header-role')];
+      if (nodes.some((node) => node === null)) return 'missing';
+      return nodes.every((node, index) => index === 0 || Boolean(nodes[index - 1]!.compareDocumentPosition(node!) & Node.DOCUMENT_POSITION_FOLLOWING)) ? 'in order' : 'out of order';
+    });
+    expect(order, `NOTIFY01_PHONE_HEADER: Menu, Search, Notifications, role tag as the ${role}`).toBe('in order');
+
+    // The whole tag is shown, inside the viewport, with no ellipsis; the longest wraps rather than truncates.
+    const tag = banner.getByText(role, { exact: true });
+    await expect(tag).toHaveText(role);
+    const measured = await tag.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const lineHeight = parseFloat(style.lineHeight);
+      const content = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth);
+      return {
+        width: Math.round(box.width),
+        lines: Math.round(content / lineHeight),
+        noEllipsis: element.scrollWidth === element.clientWidth && style.textOverflow !== 'ellipsis',
+        inside: box.left >= 0 && box.right <= window.innerWidth && box.top >= 0,
+      };
+    });
+    console.log(`NOTIFY01_PHONE_HEADER_WIDTH ${role}: role tag ${measured.width}px on ${measured.lines} line(s)`);
+    test.info().annotations.push({ type: 'role-tag-375', description: `${role}: ${measured.width}px on ${measured.lines} line(s)` });
+    expect(measured.noEllipsis, `NOTIFY01_PHONE_HEADER: the ${role} tag shows its full text with no ellipsis`).toBe(true);
+    expect(measured.inside, `NOTIFY01_PHONE_HEADER: the ${role} tag is inside the viewport`).toBe(true);
+    if (role === 'Second Security Analyst') expect(measured.lines, 'NOTIFY01_PHONE_HEADER: the Second Security Analyst tag wraps onto two lines').toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `NOTIFY01_PHONE_HEADER: no horizontal scroll as the ${role}`).toBeLessThanOrEqual(375);
+  });
+}
+
 async function expectAccessibleWithoutOverflow(page: Page, surface: string): Promise<void> {
   const scan = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
   expect(scan.violations, `${surface} has no axe violations`).toEqual([]);

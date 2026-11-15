@@ -1,3 +1,4 @@
+import { parseDeactivationPayload } from "../src/iam/keycloak-sync/outbox";
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
@@ -8,6 +9,7 @@ import type { SourcePrincipal } from "../src/iam/identity/source-principal";
 import type { scimPatchRequest } from "../src/iam/scim/patch";
 import { PATCH_OP_URN } from "../src/iam/scim/wire";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const appDir = path.resolve(__dirname, "../../..");
@@ -18,8 +20,8 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "identity.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -37,7 +39,7 @@ function value<T>(outcome: { ok: true; value: T } | { ok: false; code: string })
   assert.ok(outcome.ok, JSON.stringify(outcome)); return outcome.value;
 }
 async function manual(name: string) {
-  return strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false, roles: [roleId] } });
+  return strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false, roles: [roleId] } as never });
 }
 before(async () => {
   Object.assign(process.env, environment);
@@ -46,10 +48,10 @@ before(async () => {
   const compiled = await runtime.compileStrapi({ appDir });
   assert.ok(compiled.distDir); compiledDir = compiled.distDir;
   strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  await strapi.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
-  roleId = (await strapi.documents("api::role.role").create({ data: { name: "Human role" } })).documentId;
+  await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
+  roleId = (await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Human role" } })).documentId;
   const { registerIdentitySource } = require(path.join(compiledDir, "src/iam/identity/source-registration")) as typeof import("../src/iam/identity/source-registration");
   const { resolveSourcePrincipal } = require(path.join(compiledDir, "src/iam/identity/source-principal")) as typeof import("../src/iam/identity/source-principal");
   for (const name of ["first", "second"]) {
@@ -68,7 +70,7 @@ after(async () => {
 
 const patch = (...Operations: unknown[]) => request({ schemas: [PATCH_OP_URN], Operations });
 const snapshot = (id: string) => strapi.documents(USER).findOne({ documentId: id, populate: { roles: true, identitySource: true } });
-const outbox = () => strapi.documents("api::keycloak-sync-outbox.keycloak-sync-outbox").findMany({ sort: "id:asc" });
+const outbox = () => strapi.documents("api::idambox-job.idambox-job").findMany({ filters: { application: "iam", type: "keycloak-sync" }, sort: "id:asc" });
 
 test("one locked reduction writes once, retains Roles and preserves existing DTO callers", async () => {
   const user = value(await service.createFromSource(first, dto("patch-single", " 001Ab ")));
@@ -187,7 +189,7 @@ test("blocking remote failure rolls back the batch; inactive PATCH uses atomic d
   assert.equal(inactive.accountStatus, "inactive");
   const pending = (await outbox()).filter((item) => item.userDocumentId === user.documentId);
   assert.equal(pending.length, 1);
-  assert.equal(pending[0].syncStatus, "pending");
-  assert.equal(pending[0].operation, "disableAndEndSessions");
-  assert.equal(pending[0].externalSubject, beforeUser.externalSubject);
+  assert.equal(pending[0].status, "pending");
+  assert.equal(parseDeactivationPayload(pending[0].payload).operation, "disableAndEndSessions");
+  assert.equal(parseDeactivationPayload(pending[0].payload).externalSubject, beforeUser.externalSubject);
 });

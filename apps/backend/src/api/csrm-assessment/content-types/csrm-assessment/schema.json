@@ -96,6 +96,46 @@
     },
     "aiProvenance": {
       "type": "json"
+    },
+    "sharedWithParticipantsAt": {
+      "type": "datetime",
+      "private": true
+    },
+    "sharedWithParticipantsBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user",
+      "private": true
+    },
+    "reviewedAt": {
+      "type": "datetime"
+    },
+    "reviewWithdrawnAt": {
+      "type": "datetime"
+    },
+    "reviewWithdrawnBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
+    "peerApprover": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
+    "peerApprovalRequestedAt": {
+      "type": "datetime"
+    },
+    "peerApprovedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
+    "peerApprovedAt": {
+      "type": "datetime"
+    },
+    "reviewLog": {
+      "type": "json"
     }
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
-import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { startAuthorizationHttpHarness, fieldCompletenessOf } from "./helpers/strapi-http-harness";
 
 const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
@@ -97,8 +97,14 @@ async function lastDecision(harness: Harness, runId: string): Promise<unknown> {
 /*
  * Brings a draft to release-ready: the details and each Risk's required fields are completed (every Risk is set to
  * Accept, which needs no mitigation control), every AI proposal still proposed is confirmed, and a draft the edits left
- * in draft is reviewed again. The Third-Party Dependency Risk keeps the AI's own Accept, which is confirmed.
+ * in draft is reviewed again. The Third-Party Dependency Risk keeps the AI's own Accept, which is confirmed. Phase 17.1
+ * (D-10): an edit records no review, so the assigned analyst's explicit review is recorded after the last edit.
  */
+/* Phase 17.1 (D-10): the explicit review Mark reviewed records, by the harness analyst. */
+async function markReviewed(harness: Harness, assessmentId: string): Promise<void> {
+  await harness.setReviewFactsFixture(assessmentId, { reviewedByDocumentId: harness.users.analyst, reviewedAt: new Date().toISOString() });
+}
+
 async function makeReleaseReady({ harness, assessmentId, riskIds, path }: Draft): Promise<void> {
   const assessmentPath = `/api/v1/risk_assessments/${assessmentId}`;
   const update = await harness.request({ path: assessmentPath, identity: harness.identities.analyst,
@@ -131,9 +137,9 @@ async function makeReleaseReady({ harness, assessmentId, riskIds, path }: Draft)
       init: json("PATCH", { recommendationsSummary: "Reviewed again" }) });
     assert.equal(review.status, 200, await review.clone().text());
   }
-  const detail = await harness.request({ path: assessmentPath, identity: harness.identities.analyst });
-  assert.equal(detail.status, 200);
-  assert.equal(((await detail.json() as { data: { releaseReadiness: { ready: boolean } } }).data.releaseReadiness).ready, true, "THE_DRAFT_IS_NOT_RELEASE_READY");
+  await markReviewed(harness, assessmentId);
+  // Phase 17.1 (17.1-10): "release-ready" is field completeness, the rule the request lifecycle and the queue read.
+  assert.equal((await fieldCompletenessOf(harness, assessmentId)).ready, true, "THE_DRAFT_IS_NOT_RELEASE_READY");
 }
 
 test("mounted proposal decisions confirm a field, preserve provenance, and repeat without writes", async () => {
@@ -565,7 +571,7 @@ test("removing a planned control an AI suggestion added proposes the suggestion 
   assert.equal(await harness.countControlImplementationsForRisk(legacyRiskId), legacyCount + 1);
 });
 
-test("restoring a confirmed field withdraws a release-ready review", async () => {
+test("restoring a confirmed field withdraws a release-ready review, and the assessment stays in review (Phase 17.1 D-06)", async () => {
   const draft = await draftOf("WITHDRAW");
   const { harness, assessmentId, risks, path } = draft;
   await makeReleaseReady(draft);
@@ -574,7 +580,9 @@ test("restoring a confirmed field withdraws a release-ready review", async () =>
   const restored = await harness.request({ path, identity: harness.identities.analyst,
     init: body([{ target: { kind: "risk", riskId }, action: "restore", fields: ["treatmentAction"] }]) });
   assert.equal(restored.status, 200, await restored.clone().text());
-  assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "draft");
+  const assessment = await harness.getAssessment(assessmentId);
+  assert.equal(assessment?.assessmentStatus, "in-review", "THE_RESTORE_RETURNED_THE_ASSESSMENT_TO_DRAFT");
+  assert.ok(assessment?.reviewWithdrawnAt, "THE_RESTORE_DID_NOT_WITHDRAW_THE_REVIEW");
 });
 
 test("dismissing a suggestion and restoring the dismissal never record or withdraw a review", async () => {
@@ -587,18 +595,19 @@ test("dismissing a suggestion and restoring the dismissal never record or withdr
     init: body([{ target: { kind: "risk", riskId }, action, suggestion: suggestion.key }]) });
   const reviewState = async () => {
     const assessment = await harness.getAssessment(assessmentId);
-    return { status: assessment?.assessmentStatus, reviewedBy: assessment?.reviewedBy ?? null };
+    return { status: assessment?.assessmentStatus, reviewedBy: assessment?.reviewedBy ?? null, reviewWithdrawnAt: assessment?.reviewWithdrawnAt ?? null };
   };
   const runId = (await envelopeOf(harness, riskId)).runId;
   const confirmAccept = body([{ target: { kind: "risk", riskId: risks.accept }, action: "accept", fields: ["treatmentAction"] }]);
 
-  /* A reviewed assessment that a restored confirmation sent back to draft, where a wrongly applied review would record one. */
+  /* A reviewed assessment whose review a restored confirmation withdrew (Phase 17.1 D-06), where a wrongly applied review would record one. */
   await makeReleaseReady(draft);
   const withdrawn = await harness.request({ path, identity: harness.identities.analyst,
     init: body([{ target: { kind: "risk", riskId: risks.accept }, action: "restore", fields: ["treatmentAction"] }]) });
   assert.equal(withdrawn.status, 200, await withdrawn.clone().text());
   const draftState = await reviewState();
-  assert.equal(draftState.status, "draft", "the withdrawn review left the assessment in draft");
+  assert.equal(draftState.status, "in-review", "the withdrawn review returned the assessment to draft");
+  assert.ok(draftState.reviewWithdrawnAt, "the restored confirmation did not withdraw the review");
   for (const [action, state, kind] of [["dismiss", "dismissed", "dismissed"], ["restore", "proposed", "restored"]] as const) {
     const response = await decide(action);
     assert.equal(response.status, 200, await response.clone().text());
@@ -610,8 +619,8 @@ test("dismissing a suggestion and restoring the dismissal never record or withdr
 
   const reconfirmed = await harness.request({ path, identity: harness.identities.analyst, init: confirmAccept });
   assert.equal(reconfirmed.status, 200, await reconfirmed.clone().text());
-  const detail = await harness.request({ path: `/api/v1/risk_assessments/${assessmentId}`, identity: harness.identities.analyst });
-  assert.equal(((await detail.json() as { data: { releaseReadiness: { ready: boolean } } }).data.releaseReadiness).ready, true);
+  await markReviewed(harness, assessmentId);
+  assert.equal((await fieldCompletenessOf(harness, assessmentId)).ready, true);
   const inReview = await reviewState();
   assert.equal(inReview.status, "in-review");
   for (const action of ["dismiss", "restore"]) {
@@ -783,13 +792,9 @@ test("an automation identity's edit keeps an AI field proposed, and only a human
   const storedOf = async (target: Target) => (target === "assessment" ? await harness.getAssessment(assessmentId) : await harness.getRisk(target)) as Row;
   const factOf = async (target: Target, field: string) =>
     ((await storedOf(target)).aiProvenance as { fields: Record<string, { state: string; by?: string; at?: string }> }).fields[field];
-  const aiReview = async (target: Target) => {
-    const detail = await harness.request({ path: `/api/v1/risk_assessments/${assessmentId}`, identity: harness.identities.analyst });
-    assert.equal(detail.status, 200, await detail.clone().text());
-    const { data } = await detail.json() as { data: { releaseReadiness: { requirements: Array<{ scope: string; key: string; state: string; destination?: string }> } } };
-    return data.releaseReadiness.requirements.find((item) => item.key === "aiProposalsReviewed"
-      && (target === "assessment" ? item.scope === "assessment" : item.destination === `risk-${target}`))?.state;
-  };
+  // Phase 17.1 (17.1-10): the review of AI proposals of one record, by the field-completeness check's own rule.
+  const aiReview = async (target: Target) =>
+    ((await fieldCompletenessOf(harness, assessmentId)).isMissing("aiProposalsReviewed", target === "assessment" ? undefined : target) ? "outstanding" : "met");
   const expectEdit = async (identity: string, by: string, target: Target, field: string, value: string, state: "proposed" | "edited", name: string) => {
     const response = await edit(identity, target, { [field]: value });
     assert.equal(response.status, 200, `${name}: ${await response.clone().text()}`);
@@ -921,9 +926,10 @@ test("a decision batch naming a withdrawn Risk's field or suggestion is refused 
 /*
  * Phase 16 D-23 (16-RESEARCH Pitfall 4): only a change to the assessment's content, or to a field's review state,
  * withdraws a review. Closing a proposal (dismissing a suggested control, restoring the dismissal) and an edit that
- * changes nothing leave a release-ready in-review assessment in review; adding the suggested control regresses it.
+ * changes nothing leave a release-ready in-review assessment in review; adding the suggested control withdraws its
+ * review, and the assessment stays in review (Phase 17.1 D-06).
  */
-test("dismissing and restoring a suggested control leave a release-ready assessment in-review, and adding one regresses it to draft (D-23)", async () => {
+test("dismissing and restoring a suggested control leave a release-ready assessment's review in place, and adding one withdraws it (D-23; Phase 17.1 D-06)", async () => {
   const draft = await draftOf("DISMISS-IN-REVIEW");
   const { harness, assessmentId, risks, path } = draft;
   const riskId = risks.internet;
@@ -931,17 +937,20 @@ test("dismissing and restoring a suggested control leave a release-ready assessm
   assert.ok(toAdd && toDismiss, "THE_TREAT_RISK_CARRIES_TWO_PROPOSED_SUGGESTIONS");
   await makeReleaseReady(draft);
   const status = async () => (await harness.getAssessment(assessmentId))?.assessmentStatus;
+  const withdrawn = async () => Boolean((await harness.getAssessment(assessmentId))?.reviewWithdrawnAt);
   assert.equal(await status(), "in-review");
   const decide = (action: string, key: string) => harness.request({ path, identity: harness.identities.analyst,
     init: body([{ target: { kind: "risk", riskId }, action, suggestion: key }]) });
   for (const action of ["dismiss", "restore"]) {
     const response = await decide(action, toDismiss.key);
     assert.equal(response.status, 200, await response.clone().text());
-    assert.equal(await status(), "in-review", `${action.toUpperCase()}_WITHDREW_THE_REVIEW`);
+    assert.equal(await status(), "in-review", `${action.toUpperCase()}_LEFT_REVIEW`);
+    assert.equal(await withdrawn(), false, `${action.toUpperCase()}_WITHDREW_THE_REVIEW`);
   }
   const added = await decide("accept", toAdd.key);
   assert.equal(added.status, 200, await added.clone().text());
-  assert.equal(await status(), "draft", "ADDING_A_SUGGESTED_CONTROL_KEPT_THE_REVIEW");
+  assert.equal(await status(), "in-review", "ADDING_A_SUGGESTED_CONTROL_RETURNED_THE_ASSESSMENT_TO_DRAFT");
+  assert.equal(await withdrawn(), true, "ADDING_A_SUGGESTED_CONTROL_KEPT_THE_REVIEW");
 });
 
 test("a Risk PATCH or a control edit that changes nothing leaves a release-ready assessment in-review (D-23)", async () => {

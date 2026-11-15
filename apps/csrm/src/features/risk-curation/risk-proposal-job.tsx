@@ -35,6 +35,19 @@ function jobCopy(job: RiskProposalJobView, riskNumber: string | null) {
       retryName: `Retry rewrite: ${number}`,
     };
   }
+  if (job.operation === 'residual-reassessment') {
+    /*
+     * 17-UI-SPEC §10.2: the Risk it reassesses, or `{e} risk` / `{e} risks` for a whole run (the caller passes the words);
+     * R1 item 6 (UR-19): without its count while that is not known.
+     */
+    return {
+      status: riskNumber ? `The AI is reassessing residual risk for ${riskNumber}` : 'The AI is reassessing residual risk',
+      caption: 'You can leave this page. The proposed changes show here when you come back.',
+      failedTitle: 'The AI request didn’t finish',
+      retry: 'Retry AI proposals',
+      retryName: 'Retry AI proposals',
+    };
+  }
   return {
     status: 'The AI is looking for more risks',
     caption: 'You can leave this page. Proposed risks show here when you come back.',
@@ -162,8 +175,10 @@ export function RiskProposalJob({ assessmentId, job: seed, onCompleted, onFailed
   }
   if (!active) return null;
   const rewrite = job.operation === 'risk-rewrite';
+  /* A rewrite's and a single Risk's reassessment show inside the Risk card's section, so they draw no border of their own. */
+  const inCard = rewrite || (job.operation === 'residual-reassessment' && job.riskId !== null);
   return place(
-    <div className={cn('grid gap-2', rewrite ? null : 'rounded-lg border border-border p-4')} ref={root}>
+    <div className={cn('grid gap-2', inCard ? null : 'rounded-lg border border-border p-4')} ref={root}>
       <div className="flex flex-wrap items-center gap-2">
         <p aria-live="polite" className="text-sm font-medium text-foreground focus-visible:outline-none" tabIndex={-1} {...{ [statusAttribute]: '' }}>{copy.status}</p>
         <Badge variant="outline">Attempt {job.attempt}</Badge>

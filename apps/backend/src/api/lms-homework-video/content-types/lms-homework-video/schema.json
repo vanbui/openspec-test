@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_homework_videos",
+  "info": { "singularName": "lms-homework-video", "pluralName": "lms-homework-videos", "displayName": "LMS Homework Video", "description": "Homework walkthrough video of a module" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "description": { "type": "text" },
+    "videoFile": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["videos"], "private": true },
+    "videoProviderId": { "type": "string" },
+    "videoEmbedUrl": { "type": "string" },
+    "videoThumbnailUrl": { "type": "string" },
+    "videoDuration": { "type": "integer" },
+    "uploadDate": { "type": "datetime" },
+    "uploadStatus": { "type": "enumeration", "enum": ["PENDING", "UPLOADING", "READY", "FAILED"] },
+    "module": { "type": "relation", "relation": "manyToOne", "target": "api::lms-module.lms-module", "inversedBy": "homeworkVideos", "required": true }
+  }
+}

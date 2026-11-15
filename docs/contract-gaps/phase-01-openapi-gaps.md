@@ -11,9 +11,7 @@ Future backend work must publish the resulting OpenAPI operations and response s
 
 ## Development identity bridge transport boundary
 
-The development identity bridge requires a Full access Strapi API token as its outer Content API transport credential. Operators provide `CSRM_API_TOKEN` through ignored local web environment configuration. Anonymous access and users-permissions public-role grants are not part of the bridge.
-
-After Strapi authenticates that transport credential, `x-csrm-dev-identity` identifies the development actor and the existing IdamBox Role → Function → FunctionAPI and record-level policies remain the per-user authority. The API token does not replace or widen those decisions.
+The development identity bridge sends no static API token. `x-csrm-dev-identity` identifies the development actor, and the existing IdamBox Role → Function → FunctionAPI and record-level policies remain the per-user authority. Anonymous access and users-permissions public-role grants are not part of the bridge.
 
 Isolated browser tests may set `CSRM_DEV_API_TOKEN` to reconcile a deterministic hashed credential only when all three backend development gates are enabled: `NODE_ENV=development`, `CSRM_ENVIRONMENT=development`, and `CSRM_DEV_IDENTITY=true`. Ordinary local Strapi databases leave this variable unset and use the operator-generated token already stored in that database.
 

@@ -52,6 +52,10 @@ export const capabilityAnchors: Readonly<Record<Capability, readonly string[]>> 
   'controls:export': ['GET:/api/v1/controls', 'GET:/api/v1/controls/export?format={format}'],
   'information-systems:export': ['GET:/api/v1/information_systems', 'GET:/api/v1/information_systems/export?format={format}'],
   'information-assets:export': ['GET:/api/v1/information_assets', 'GET:/api/v1/information_assets/export?format={format}'],
+  // Phase 19.1 (D-37): the header's notification control, anchored to the list and the unread summary it reads, both
+  // granted by the Notifications Function to role.requestor and role.security_analyst. Strapi's effective access offers
+  // a service identity neither (G-1), so the Security Analyst Agent never holds it. It only shows the control.
+  'notification:read': ['GET:/api/v1/notifications', 'GET:/api/v1/notifications/summary'],
 };
 
 export function capabilitiesFromOperations(operations: readonly string[]): ReadonlySet<Capability> {

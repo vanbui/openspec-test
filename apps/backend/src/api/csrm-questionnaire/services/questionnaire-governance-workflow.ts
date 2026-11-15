@@ -15,6 +15,8 @@
  * a released questionnaire whose log does not record the release.
  */
 
+import type { Knex } from "knex";
+
 import {
   QUESTIONNAIRE_ANSWER_TYPES,
   activeQuestionnaireDefinition,
@@ -32,6 +34,8 @@ import { lockQuestionnaireAndRequest } from "./questionnaire-row-locks";
 import { allocateQuestionKey, createBatchAllocation } from "./questionnaire-placement";
 import { assertNoOpenProposals } from "./questionnaire-proposal-gates";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
+import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
+import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 
 type RecordValue = Record<string, unknown>;
 
@@ -201,10 +205,12 @@ async function serializeGovernanceMutation<T>(documentId: string, work: () => Pr
  * on the questionnaire waits on, then one transaction holding the request's row and the questionnaire's row (CR-101's
  * order). Every append to the governance log happens inside it, so no two writers read the same log and one overwrites
  * the other's event (15-RESEARCH Pitfall 2). It is the actor-free core of `runGovernanceMutation`; an AI proposal job
- * completes inside it, never its provider call. Never nest it for one questionnaire (the tail would wait on itself), and
- * inside it use the Document Service or `strapi.db.query`, never raw knex, which the transaction does not bind.
+ * completes inside it, never its provider call. Never nest it for one questionnaire (the tail would wait on itself).
+ * Inside it the Document Service and `strapi.db.query` stay the default. Raw knex, which the transaction does not bind
+ * by itself, runs only with `.transacting(trx)` on the `trx` this lock passes to `work` (Phase 19.1: the notification
+ * reads), never on `strapi.db.connection` or any other handle.
  */
-export async function withQuestionnaireGovernanceLock<T>(strapi: GovernanceStrapi, questionnaireDocumentId: string, work: () => Promise<T>): Promise<T> {
+export async function withQuestionnaireGovernanceLock<T>(strapi: GovernanceStrapi, questionnaireDocumentId: string, work: (trx: unknown) => Promise<T>): Promise<T> {
   if (typeof questionnaireDocumentId !== "string" || questionnaireDocumentId.length === 0) {
     throw new QuestionnaireGovernanceError(400, "CSRM questionnaire identifier is invalid.");
   }
@@ -212,11 +218,11 @@ export async function withQuestionnaireGovernanceLock<T>(strapi: GovernanceStrap
     strapi.db.transaction(async ({ trx }) => {
       // CR-101: the request row, then the questionnaire row, before the work reads anything.
       await lockQuestionnaireAndRequest(strapi, questionnaireDocumentId, trx);
-      return work();
+      return work(trx);
     }));
 }
 
-async function runGovernanceMutation<T>(input: GovernanceWorkflowInput, work: () => Promise<T>): Promise<T> {
+async function runGovernanceMutation<T>(input: GovernanceWorkflowInput, work: (trx: unknown) => Promise<T>): Promise<T> {
   assertAnalystGovernanceActor(input);
   return withQuestionnaireGovernanceLock(input.strapi, input.questionnaireDocumentId, work);
 }
@@ -312,7 +318,7 @@ export async function returnQuestionnaireToAnalystReview(input: GovernanceWorkfl
   } catch (error) {
     throw new QuestionnaireGovernanceError(400, error instanceof Error ? error.message : "CSRM questionnaire reversal data is invalid.");
   }
-  return runGovernanceMutation(input, async () => {
+  return runGovernanceMutation(input, async (trx) => {
     const questionnaire = await loadGovernanceQuestionnaire(input);
     const request = isRecord(questionnaire.assessmentRequest) ? questionnaire.assessmentRequest : null;
     if (!request || typeof request.requestStatus !== "string") {
@@ -350,6 +356,16 @@ export async function returnQuestionnaireToAnalystReview(input: GovernanceWorkfl
     await input.strapi.documents(QUESTIONNAIRE_UID).update({
       documentId: input.questionnaireDocumentId,
       data: { releasedAt: null, releasedBy: null, governanceLog },
+    });
+    /*
+     * Phase 19.1 (D-13, D-21): the questionnaire is back with the analysts, so the Requestor's release notification and
+     * the assigned analyst's submission notification no longer wait for anyone. They are read here, on the lock's own
+     * transaction, so the return and the reads commit or fail together.
+     */
+    await readNotificationsOnReversal(trx as Knex.Transaction, {
+      reversal: "return-questionnaire-to-review",
+      subjectDocumentId: input.questionnaireDocumentId,
+      now,
     });
     // The published operation returns QuestionnaireGovernanceResult, the same
     // shape as every other governance mutation, so the typed client can parse
@@ -401,6 +417,19 @@ export async function releaseQuestionnaire(input: GovernanceWorkflowInput): Prom
     await input.strapi.documents(QUESTIONNAIRE_UID).update({
       documentId: input.questionnaireDocumentId,
       data: { releasedAt, releasedBy: actorDocumentId, governanceLog },
+    });
+    /*
+     * Phase 19.1 (D-05, D-08, D-11): the request's Requestor is told in this transaction, at the release's own instant,
+     * so the notification exists exactly when the release does; a failed write fails the release. `notify` never tells
+     * the releasing analyst, and skips the service identity at fan-out (G-1). A release after a return to analyst
+     * review writes a new notification; the earlier one stays read.
+     */
+    await notify(input.strapi as unknown as NotifyStrapi, {
+      kind: "questionnaire-released",
+      actorDocumentId,
+      requestDocumentId: (questionnaire.assessmentRequest as RecordValue).documentId as string,
+      questionnaireDocumentId: input.questionnaireDocumentId,
+      at: new Date(releasedAt),
     });
     return loadGovernanceQuestionnaire(input);
   });

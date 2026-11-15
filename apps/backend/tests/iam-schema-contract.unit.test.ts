@@ -33,33 +33,41 @@ const expectedUser = {
   employeeNumber: string255, department: string255, jobTitle: string255,
   sourceDeletedAt: { type: "datetime" }, lastSyncedAt: { type: "datetime" },
   protected: { type: "boolean", required: true, default: false },
+  // docs/contract-gaps/lms-grants-generation.md (record 5), approved 2026-10-21 in the LMS Phase 1 batch.
+  grantsGeneration: { type: "integer", required: true, default: 0, min: 0, private: true },
 };
-const expectedOutbox = {
-  userDocumentId: { type: "string", required: true, unique: true, maxLength: 24 },
-  idamboxUser: { type: "relation", relation: "oneToOne", target: userUid, required: true },
-  externalSubject: string255,
-  operation: { type: "enumeration", enum: ["disableAndEndSessions"], required: true },
-  syncStatus: { type: "enumeration", enum: ["pending", "processing", "completed", "cancelled"], required: true, default: "pending" },
-  generation: { type: "integer", required: true, default: 1, min: 1 },
+// Independent transcription of the approved Phase 2 job contract (ADR 0008).
+const expectedJob = {
+  application: { type: "string", required: true, maxLength: 32 },
+  type: { type: "string", required: true, maxLength: 120 },
+  dedupeKey: { ...string255, required: true },
+  scopedDedupeKey: { type: "string", required: true, unique: true, maxLength: 64 },
+  payload: { type: "json", private: true },
+  payloadVersion: { type: "integer", required: true, default: 1, min: 1 },
+  status: { type: "enumeration", enum: ["pending", "processing", "completed", "cancelled", "dead-letter"], required: true, default: "pending" },
   attempts: { type: "integer", required: true, default: 0, min: 0 },
-  lastErrorCode: { type: "string", maxLength: 120 },
+  maxAttempts: { type: "integer", required: true, default: 10, min: 1, max: 100 },
+  generation: { type: "integer", required: true, default: 1, min: 1 },
   nextAttemptAt: { type: "datetime", required: true },
   leaseOwner: { type: "string", private: true, maxLength: 36 },
   leaseExpiresAt: { type: "datetime", private: true },
   completedAt: { type: "datetime" },
+  lastErrorCode: { type: "string", maxLength: 120 },
+  userDocumentId: { type: "string", maxLength: 24 },
+  idamboxUser: { type: "relation", relation: "manyToOne", target: userUid },
 };
 
 for (const [name, collection, displayName, attributes] of [
   ["identity-source", "identity_sources", "Identity Source", expectedSource],
   ["idambox-user", "idambox_users", "IdamBox User", expectedUser],
-  ["keycloak-sync-outbox", "keycloak_sync_outboxes", "Keycloak Sync Outbox", expectedOutbox],
+  ["idambox-job", "idambox_jobs", "IdamBox Job", expectedJob],
 ] as const) {
   test(`${name} matches every approved attribute and collection option`, () => {
     const schema = JSON.parse(readFileSync(path.join(appDir, "src/api", name, "content-types", name, "schema.json"), "utf8"));
     assert.equal(schema.kind, "collectionType");
     assert.equal(schema.collectionName, collection);
     assert.equal(schema.info.singularName, name);
-    assert.equal(schema.info.pluralName, name === "keycloak-sync-outbox" ? "keycloak-sync-outboxes" : `${name}s`);
+    assert.equal(schema.info.pluralName, `${name}s`);
     assert.equal(schema.info.displayName, displayName);
     assert.deepEqual(schema.options, { draftAndPublish: false });
     assert.deepEqual(schema.pluginOptions, {});
@@ -68,7 +76,7 @@ for (const [name, collection, displayName, attributes] of [
 }
 
 test("internal collections introduce no content API router", () => {
-  for (const name of ["identity-source", "keycloak-sync-outbox"]) {
+  for (const name of ["identity-source", "idambox-job"]) {
     const routes = path.join(appDir, "src/api", name, "routes");
     assert.ok(!existsSync(routes) || readdirSync(routes).length === 0);
   }

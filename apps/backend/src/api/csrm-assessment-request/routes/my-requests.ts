@@ -17,7 +17,7 @@ const config: Core.RouterConfig = {
       path: "/v1/my_requests",
       handler: "api::csrm-assessment-request.my-requests.list",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           {
@@ -37,7 +37,7 @@ const config: Core.RouterConfig = {
       path: "/v1/my_requests/export",
       handler: "api::csrm-assessment-request.my-requests.exportMyRequests",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           {

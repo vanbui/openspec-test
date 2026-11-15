@@ -50,6 +50,7 @@ export function RoleSwitcher({ role }: { role: DevelopmentRole }) {
         <option>Secondary Requestor</option>
         <option>Security Analyst</option>
         <option>Second Security Analyst</option>
+        <option>Payroll Manager</option>
       </select>
       <p>Development-only UI fixture. Strapi remains the authorization authority.</p>
     </form>

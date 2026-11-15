@@ -1,0 +1,263 @@
+@import "tailwindcss";
+@import "@idambox/design-tokens/semantic.css";
+
+/* Application geometry and type aliases from the Phase 5 UI specification. */
+:root {
+  --lms-sidebar-width: 256px;
+  --lms-header-height: 56px;
+  --lms-page-gutter: 16px;
+  --lms-page-block: 24px;
+  --lms-section-gap: 32px;
+  --lms-title-gap: 24px;
+  --lms-body-size: 16px;
+  --lms-body-leading: 24px;
+  --lms-metadata-size: 14px;
+  --lms-action-size: 14px;
+  --lms-compact-leading: 20px;
+  --lms-section-size: 20px;
+  --lms-section-leading: 28px;
+  --lms-title-size: 28px;
+  --lms-title-leading: 32px;
+  --lms-title-weight: 500;
+  --lms-control-height: var(--control-h);
+}
+
+/* Shell geometry, interaction and typography from 05-UI-SPEC. */
+@layer components {
+  .lms-shell { min-height: 100dvh; }
+  .lms-workspace { min-width: 0; }
+  .lms-sidebar { display: none; }
+  .lms-topbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 8px;
+    min-height: var(--lms-header-height);
+    padding-inline: var(--lms-page-gutter);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+  }
+  .lms-mobile-brand { min-width: 0; }
+  .lms-account-control { margin-inline-start: auto; }
+  .lms-account-label { display: none; }
+  .lms-icon { width: 16px; height: 16px; flex-shrink: 0; }
+  .lms-state-icon { width: 20px; height: 20px; flex-shrink: 0; }
+  .lms-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: inherit; overflow-wrap: anywhere; }
+  .lms-wordmark { font-size: var(--lms-section-size); line-height: var(--lms-section-leading); font-weight: 500; letter-spacing: -0.02em; }
+  .lms-section-title { font-size: var(--lms-section-size); line-height: var(--lms-section-leading); font-weight: 500; letter-spacing: -0.015em; }
+  .lms-metadata, .lms-nav-link { font-size: var(--lms-metadata-size); line-height: var(--lms-compact-leading); letter-spacing: 0; }
+  .lms-nav-list { display: grid; gap: 8px; padding: 8px; }
+  .lms-nav-link {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    min-height: var(--lms-control-height); padding: 8px 16px;
+    border-inline-start: 2px solid transparent;
+    border-radius: var(--radius-md); font-weight: 500;
+    color: var(--sidebar-foreground); overflow-wrap: anywhere;
+  }
+  .lms-nav-link:hover, .lms-nav-link[aria-current="page"] { background: var(--sidebar-active); color: var(--sidebar-foreground); }
+  .lms-nav-link[aria-current="page"] { border-inline-start-color: var(--primary); }
+  .lms-sidebar :focus-visible, .lms-sheet :focus-visible { outline-color: var(--sidebar-focus-ring); }
+  .lms-sheet-overlay { position: fixed; inset: 0; z-index: 20; background: var(--overlay-background); }
+  .lms-sheet {
+    position: fixed; inset: 0 auto 0 0; z-index: 20;
+    width: min(320px, calc(100vw - 32px)); height: 100dvh;
+    overflow-y: auto; padding: 16px 8px;
+    background: var(--sidebar); color: var(--sidebar-foreground);
+    box-shadow: var(--shadow-overlay);
+  }
+  .lms-sheet[data-state="open"] { animation: lms-drawer-in var(--duration-base) var(--ease-out-expo); }
+  .lms-sheet[data-state="closed"] { animation: lms-drawer-out var(--duration-base) var(--ease-in); }
+  @keyframes lms-drawer-in { from { opacity: 0; transform: translateX(-16px); } }
+  @keyframes lms-drawer-out { to { opacity: 0; transform: translateX(-16px); } }
+  .lms-drawer-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 8px; }
+  .lms-drawer-heading button { color: inherit; }
+  .lms-drawer-heading button:hover { background: var(--sidebar-active); }
+  .lms-account-menu {
+    z-index: 20; max-width: calc(100vw - 32px); min-width: 0;
+    padding: 8px; border: 1px solid var(--border);
+    border-radius: var(--radius-md); background: var(--popover);
+    color: var(--popover-foreground); box-shadow: var(--shadow-overlay);
+    overflow-wrap: anywhere;
+  }
+  .lms-account-identity { display: grid; gap: 8px; padding: 8px 16px; font-weight: 400; }
+  .lms-menu-item { display: flex; width: 100%; min-height: var(--lms-control-height); align-items: center; padding: 8px 16px; border-radius: var(--radius-md); cursor: pointer; font-size: var(--lms-action-size); line-height: var(--lms-compact-leading); font-weight: 500; letter-spacing: var(--text-button-tracking); }
+  .lms-menu-item[data-highlighted] { background: var(--surface-hover); }
+  .lms-separator { height: 1px; width: 100%; margin-block: 8px; background: var(--border); }
+  .lms-state-panel, .lms-membership-notice { display: grid; gap: 16px; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--foreground); }
+  .lms-membership-notice { margin-block-end: var(--lms-title-gap); background: var(--info-bg); color: var(--info); border-color: var(--info-border); }
+  .lms-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lms-inline-link { color: var(--text-link); text-decoration: underline; text-decoration-color: var(--text-link-decoration); }
+  .lms-profile-identity, .lms-definition-list { display: grid; gap: 24px; min-width: 0; }
+  .lms-definition-list dt { font-size: var(--lms-metadata-size); line-height: var(--lms-compact-leading); }
+  .lms-definition-list dd { overflow-wrap: anywhere; }
+  .lms-nav-skeleton { min-height: var(--lms-control-height); border-radius: var(--radius-md); background: var(--surface-muted); }
+  .lms-skip-link { position: fixed; top: 8px; left: 16px; z-index: 30; padding: 8px 16px; background: var(--surface); color: var(--text-link); text-decoration: underline; transform: translateY(calc(-100% - 16px)); }
+  .lms-skip-link:focus { transform: none; }
+  html[data-theme="bproton"] .lms-wordmark { @apply font-display; font-weight: 400; }
+  html[data-theme="bproton"] .lms-nav-link { color: var(--sidebar-muted); }
+  html[data-theme="bproton"] .lms-nav-link:hover, html[data-theme="bproton"] .lms-nav-link[aria-current="page"] { color: var(--sidebar-foreground); }
+  html[data-theme="bproton"] .lms-nav-link[aria-current="page"] { border-inline-start-color: var(--sidebar-foreground); }
+  html[data-theme="bproton"] .lms-sheet[data-state="open"] { animation-duration: var(--duration-slower); }
+  @media (min-width: 768px) {
+    .lms-shell { display: grid; grid-template-columns: var(--lms-sidebar-width) minmax(0, 1fr); }
+    .lms-sidebar { display: flex; flex-direction: column; gap: 24px; position: sticky; top: 0; height: 100dvh; overflow-y: auto; padding: 24px 8px; background: var(--sidebar); color: var(--sidebar-foreground); }
+    .lms-sidebar > .lms-brand { padding-inline: 16px; }
+    .lms-mobile-menu, .lms-mobile-brand { display: none; }
+    .lms-account-label { display: inline; }
+    .lms-topbar { backdrop-filter: blur(8px); }
+  }
+  @supports (background: color-mix(in srgb, var(--background) 95%, transparent)) {
+    @media (min-width: 768px) { .lms-topbar { background: color-mix(in srgb, var(--background) 95%, transparent); } }
+  }
+  @media (forced-colors: active) {
+    .lms-nav-link[aria-current="page"] { border-inline-start-color: Highlight; }
+    .lms-shell :focus-visible, .lms-sheet :focus-visible, .lms-account-menu :focus-visible { outline-color: Highlight; }
+    /* Filled buttons lose their background in forced colours; keep a visible control boundary. */
+    .lms-button { border: 1px solid ButtonText; }
+    .lms-button:disabled { border-color: GrayText; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lms-sheet[data-state] { animation: none; }
+  }
+}
+html[data-theme="bproton"] {
+  --lms-body-size: 14px;
+  --lms-body-leading: 20px;
+  --lms-metadata-size: 13px;
+  --lms-title-weight: 400;
+  --lms-control-height: 44px;
+}
+@media (min-width: 640px) {
+  :root { --lms-page-gutter: 24px; }
+}
+@media (min-width: 768px) {
+  :root { --lms-header-height: 64px; --lms-page-block: 32px; }
+  html[data-theme="bproton"] { --lms-control-height: 36px; }
+}
+@media (min-width: 1024px) {
+  :root { --lms-page-gutter: var(--gutter-md); }
+}
+@layer base {
+  * { border-color: var(--border); }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    @apply font-sans;
+    font-size: var(--lms-body-size);
+    line-height: var(--lms-body-leading);
+  }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+@layer components {
+  .lms-content {
+    width: 100%;
+    max-width: var(--container-max);
+    min-width: 0;
+    margin-inline: auto;
+    padding: var(--lms-page-block) var(--lms-page-gutter);
+    overflow-wrap: anywhere;
+  }
+  .lms-page-title {
+    margin-block-end: var(--lms-title-gap);
+    @apply font-display;
+    font-size: var(--lms-title-size);
+    line-height: var(--lms-title-leading);
+    font-weight: var(--lms-title-weight);
+    letter-spacing: var(--text-heading-lg-tracking);
+  }
+  .lms-button {
+    min-height: var(--lms-control-height);
+    padding: 8px 16px;
+    font-size: var(--lms-action-size);
+    line-height: var(--lms-compact-leading);
+    font-weight: 500;
+    letter-spacing: var(--text-button-tracking);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/*
+ * Sign-in: CSRM's single centred card on the app background (apps/csrm/app/globals.css
+ * "Development sign-in"), on the shared semantic tokens so it follows either theme.
+ */
+@layer components {
+  .lms-sign-in { min-height: 100dvh; display: grid; place-items: center; padding: 32px 16px; }
+  .lms-sign-in-card {
+    width: min(100%, 420px); display: grid; gap: 16px; padding: 32px;
+    border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+    overflow-wrap: anywhere;
+  }
+  .lms-sign-in-wordmark {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0;
+    @apply font-display;
+    font-size: var(--text-wordmark-size); line-height: var(--text-wordmark-line-height);
+    font-weight: 400; letter-spacing: var(--text-wordmark-tracking);
+  }
+  .lms-wordmark-tile { display: inline-flex; flex: none; padding: 6px; border-radius: var(--radius-md); background: var(--foreground); }
+  .lms-wordmark-mark { display: block; width: 20px; height: 20px; }
+  /* Micro-label: 11px uppercase tracked mono (BProton `label`). */
+  .lms-micro-label {
+    @apply font-mono;
+    font-size: var(--text-micro-size); line-height: 16px; font-weight: 400;
+    letter-spacing: var(--tracking-micro); text-transform: uppercase;
+  }
+  .lms-sign-in-eyebrow { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted-foreground); }
+  .lms-sign-in-eyebrow svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .lms-sign-in-card h1 {
+    margin: 0;
+    @apply font-display;
+    font-size: var(--text-heading-lg-size); line-height: var(--text-heading-lg-line-height);
+    /* 400 in BProton, as in CSRM; EdBright keeps its own title weight. */
+    font-weight: var(--lms-title-weight); letter-spacing: var(--text-heading-lg-tracking);
+  }
+  .lms-sign-in-lead, .lms-sign-in-status { margin: 0; color: var(--foreground-secondary); }
+  .lms-sign-in-status { color: var(--foreground); }
+  .lms-sign-in-error { margin: 0; color: var(--destructive); }
+  .lms-sign-in-actions { display: grid; gap: 8px; margin-top: 8px; }
+  .lms-sign-in-note {
+    margin: 0; padding-top: 16px; border-top: 1px solid var(--border);
+    font-size: 12px; line-height: 18px; color: var(--muted-foreground);
+  }
+}
+
+/* Locally bundled mathematical content follows the active semantic theme. */
+.lms-math { min-width: 0; max-width: 100%; overflow-x: auto; color: var(--foreground); overflow-wrap: anywhere; }
+.lms-math > * + * { margin-block-start: 16px; }
+.lms-math a { color: var(--text-link); text-decoration: underline; text-decoration-color: var(--text-link-decoration); }
+.lms-math ul { list-style: disc; padding-inline-start: 24px; }
+.lms-math ol { list-style: decimal; padding-inline-start: 24px; }
+.lms-math pre, .lms-math .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-block: 8px; }
+.lms-math .katex { color: inherit; }
+
+/* Public enrolment: the sign-in card's language, wider for a form (P8-04). */
+@layer components {
+  .lms-public { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+  .lms-public-header { padding: 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .lms-enrol { display: grid; justify-items: center; padding: 32px 16px; }
+  .lms-enrol-card {
+    width: min(100%, 640px); display: grid; gap: 16px; padding: 32px;
+    border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow-wrap: anywhere;
+  }
+  .lms-enrol-card h1 {
+    margin: 0;
+    @apply font-display;
+    font-size: var(--text-heading-lg-size); line-height: var(--text-heading-lg-line-height);
+    font-weight: var(--lms-title-weight); letter-spacing: var(--text-heading-lg-tracking);
+  }
+  .lms-enrol-form { display: grid; gap: 24px; }
+  .lms-enrol-group { display: grid; gap: 16px; min-width: 0; border: 0; padding: 0; margin: 0; }
+  .lms-enrol-group legend { margin-bottom: 8px; }
+  .lms-enrol-field { display: grid; gap: 6px; min-width: 0; }
+  .lms-enrol-input {
+    display: block; width: 100%; min-height: 44px; padding: 8px 12px;
+    border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--background); color: var(--foreground);
+  }
+  .lms-enrol-input[aria-invalid="true"] { border-color: var(--destructive); }
+  .lms-enrol-optional, .lms-enrol-note { color: var(--muted-foreground); }
+  .lms-enrol-note { margin: 0; font-size: 14px; }
+  .lms-enrol-error { margin: 0; color: var(--destructive); font-size: 14px; }
+  .lms-enrol-classes { color: var(--foreground-secondary); }
+  .lms-enrol-classes ul { list-style: disc; padding-inline-start: 24px; margin-top: 8px; }
+  .lms-enrol-done { display: grid; gap: 12px; justify-items: start; outline: none; }
+  @media (max-width: 480px) { .lms-enrol-card { padding: 24px 16px; } }
+}

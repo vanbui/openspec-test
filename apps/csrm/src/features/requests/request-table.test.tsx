@@ -241,6 +241,8 @@ describe('RequestTable', () => {
     expect([...show.querySelectorAll('option')].map((option) => [option.value, option.textContent])).toEqual([
       ['', 'All requests'],
       ['requestor', 'Needs your action'],
+      // Phase 17 D-08 (17-UI-SPEC §14.4): between Needs your action and With the Security Analyst.
+      ['participants', 'With other participants'],
       ['analyst', 'With the Security Analyst'],
       ['none', 'No action needed'],
     ]);

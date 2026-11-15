@@ -24,9 +24,16 @@ const requestorOperations = [
   'GET:/api/v1/risk_assessments/{assessmentId}/risks',
   'GET:/api/v1/risks/{riskId}/control_implementations',
   'GET:/api/v1/risk_assessments/{assessmentId}/export',
+  // Phase 19.1 (D-37): the Notifications Function, granted to role.requestor and role.security_analyst.
+  'GET:/api/v1/notifications',
+  'GET:/api/v1/notifications/summary',
+  'POST:/api/v1/notifications/read',
 ];
-/* The capabilities the Requestor birthright's operations grant: the request screens and the four birthright exports. */
-const requestorCapabilities = ['assessment-request:create', 'assessment-request:read', 'my-requests:export', 'my-questionnaires:export', 'my-risk-assessments:export', 'released-assessment:export'];
+/*
+ * The capabilities the Requestor birthright's operations grant: the request screens, the four birthright exports and the
+ * header's notification control (Phase 19.1, D-37).
+ */
+const requestorCapabilities = ['assessment-request:create', 'assessment-request:read', 'my-requests:export', 'my-questionnaires:export', 'my-risk-assessments:export', 'released-assessment:export', 'notification:read'];
 const analystOperations = [
   ...requestorOperations,
   'GET:/api/v1/assessment_requests',
@@ -132,6 +139,24 @@ describe('capabilitiesFromOperations', () => {
         expect(capabilitiesFromOperations(operations.filter((operation) => operation !== anchor)).has('released-assessment:export'), anchor).toBe(false);
       }
     }
+  });
+
+  /*
+   * Phase 19.1 (D-37; G-1): the header's notification control needs both the list and the unread summary, so a partial
+   * grant never shows a control whose first read would be refused. Strapi's effective access offers a service identity
+   * (the Security Analyst Agent) none of the three notification operations, so it never holds the capability.
+   */
+  it('grants notification:read only with both the notification list and the unread summary', () => {
+    const list = 'GET:/api/v1/notifications';
+    const summary = 'GET:/api/v1/notifications/summary';
+    expect(capabilityAnchors['notification:read']).toEqual([list, summary]);
+    for (const operations of [requestorOperations, analystOperations]) {
+      expect(capabilitiesFromOperations(operations).has('notification:read')).toBe(true);
+      expect(capabilitiesFromOperations(operations.filter((operation) => operation !== list)).has('notification:read')).toBe(false);
+      expect(capabilitiesFromOperations(operations.filter((operation) => operation !== summary)).has('notification:read')).toBe(false);
+    }
+    const serviceIdentityOperations = analystOperations.filter((operation) => !operation.includes('/api/v1/notifications'));
+    expect(capabilitiesFromOperations(serviceIdentityOperations).has('notification:read')).toBe(false);
   });
 
   it('gives the Requestor birthright none of the analyst exports', () => {

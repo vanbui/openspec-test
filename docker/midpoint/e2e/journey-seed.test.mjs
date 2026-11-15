@@ -51,7 +51,9 @@ test('development realm SMTP uses only the existing internal Mailpit service', (
 
 test('all pre-existing realm settings remain structurally identical', () => {
   const { smtpServer, ...preserved } = json(realmPath);
-  assert.equal(digest(preserved), 'a188f20b089735d171adee97fe8191462b5be06dd811d8ae6264aa2220aa2a0e');
+  // Re-pinned on 2026-11-08 for csrm Phase 17's development persona riley.chen (17-02), the only realm change since
+  // lms re-pinned this digest in cf6af1c5: every other setting and user is identical.
+  assert.equal(digest(preserved), 'ac88e0f086b9942dda835871222a3478238dd14674a629a96959a3f6f21c2b22');
   const client = preserved.clients.find(({ clientId }) => clientId === 'idambox-csrm');
   assert.deepEqual(client.redirectUris, ['http://localhost:3000/api/auth/callback/keycloak']);
   assert.deepEqual(client.webOrigins, ['http://localhost:3000']);
@@ -60,7 +62,7 @@ test('all pre-existing realm settings remain structurally identical', () => {
 
 test('committed example flags remain false', () => {
   const backend = parseEnv(read('apps/backend/.env.example'));
-  const csrm = parseEnv(read('apps/csrm/.env.local.example'));
+  const csrm = parseEnv(read('apps/csrm/.env.example'));
   assert.equal(backend.IDAMBOX_KEYCLOAK_PROVISIONING, 'false');
   assert.equal(backend.IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION, 'false');
   assert.equal(csrm.CSRM_AUTH_OIDC_ENABLED, 'false');
@@ -114,8 +116,8 @@ test('source mappings have no credential paths or credential elements', () => {
   }
 });
 
-test('the disable-only outbox schema remains frozen', () => {
-  const outbox = json('apps/backend/src/api/keycloak-sync-outbox/content-types/keycloak-sync-outbox/schema.json');
-  assert.deepEqual(outbox.attributes.operation.enum, ['disableAndEndSessions']);
-  assert.equal(digest(outbox), 'c7ac249dbf61868d5f285aeff785e2e97265934be3ab8426933249a9cc6e8f8f');
+test('the approved job schema remains frozen', () => {
+  const job = json('apps/backend/src/api/idambox-job/content-types/idambox-job/schema.json');
+  assert.deepEqual(job.attributes.status.enum, ['pending', 'processing', 'completed', 'cancelled', 'dead-letter']);
+  assert.equal(digest(job), '8db87fe86d49819ef073a8da29bba29d286a7b0d970eae8b51a56c258d55885c');
 });

@@ -147,7 +147,7 @@ export async function prepareScimReplay(harness: Awaited<ReturnType<typeof start
       if (found) continue;
       await users.create({ data: { username: candidate.userName, email: candidate.emails[0].value,
         displayName: candidate.displayName, firstName: candidate.name.givenName, lastName: candidate.name.familyName,
-        accountStatus: candidate.active ? "active" : "inactive", protected: false, roles: [] } });
+        accountStatus: candidate.active ? "active" : "inactive", protected: false, roles: [] } as never });
     }
   });
   return other;

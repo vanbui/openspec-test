@@ -3,10 +3,11 @@ import Link from 'next/link';
 
 import { RetryableErrorState } from '@/components/states/retryable-error-state';
 import { homeLinkRowClassName, HomeSection, HomeSectionFooter } from './home-section';
+import type { RequestHolder } from '../requests/request-domain';
 import { ownRequestsCopy, ownRequestsRows, type RequestorHomeSection } from './requestor-home-presentation';
 
-/** Who holds the analyst's own requests: the status summary's byHolder (D-11). */
-export type OwnRequestHolderCounts = { requestor: number; analyst: number; none: number };
+/** Who holds the analyst's own requests: the status summary's byHolder (D-11; Phase 17 D-08). */
+export type OwnRequestHolderCounts = Record<RequestHolder, number>;
 
 /**
  * The analyst Home's Your own requests (D-18 item 7, UI-SPEC §5.3): the requests the analyst raised as a

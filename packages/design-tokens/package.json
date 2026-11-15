@@ -1,0 +1,23 @@
+{
+  "name": "@idambox/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./bproton.css": "./bproton.css",
+    "./bproton-brand.css": "./bproton-brand.css",
+    "./semantic.css": "./semantic.css",
+    "./edbright.css": "./edbright.css",
+    "./theme": "./theme.mjs"
+  },
+  "scripts": {
+    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/design-tokens && node ../../scripts/lms/check-semantic-styles.mjs",
+    "test": "node --test theme.test.mjs",
+    "test:themes": "playwright test --config fixtures/playwright.config.ts",
+    "test:themes:list": "playwright test --config fixtures/playwright.config.ts --list"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "@playwright/test": "1.58.2"
+  }
+}

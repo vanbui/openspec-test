@@ -130,7 +130,7 @@ test("every served analyst insight route is token-only, app-gated and asks for t
     const served = SERVED_INSIGHT_ROUTES.find((entry) => entry.method === route.method && entry.path === route.path);
     assert.ok(served, `UNINVENTORIED_INSIGHT_ROUTE_${file}_${route.method}_${route.path}`);
     assert.equal(route.handler, served.handler, `INSIGHT_ROUTE_HANDLER_${route.path}`);
-    assert.deepEqual(route.config?.auth, { strategies: ["content-api-token"] }, `INSIGHT_ROUTE_NOT_TOKEN_ONLY_${route.path}`);
+    assert.deepEqual(route.config?.auth, { strategies: ["idambox-keycloak"] }, `INSIGHT_ROUTE_NOT_TOKEN_ONLY_${route.path}`);
     const policies = route.config?.policies ?? [];
     assert.equal(policies[0], "global::csrm-app-enabled", `INSIGHT_ROUTE_APP_GATE_NOT_FIRST_${route.path}`);
     // An insight read's config is exactly its operation and the insight scope; an export's adds its list read (19-08).

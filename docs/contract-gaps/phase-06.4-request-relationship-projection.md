@@ -28,7 +28,7 @@ the web declarations are regenerated from that final specification.
 - The `absent` and `unavailable` variants must contain only `availability`; in
   particular, unavailable must not carry an identifier or tally.
 - Regenerate `apps/csrm/src/lib/api/generated/schema.d.ts` with
-  `pnpm --filter @csrm/web api:generate` after the specification is final.
+  `pnpm --filter @idambox/csrm api:generate` after the specification is final.
 
 ## Reason this is not a datamodel change
 

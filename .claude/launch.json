@@ -6,17 +6,27 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": [
         "--filter",
-        "@csrm/web",
+        "@idambox/csrm",
         "dev"
       ],
       "port": 3000
+    },
+    {
+      "name": "lms",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@idambox/lms",
+        "dev"
+      ],
+      "port": 3001
     },
     {
       "name": "strapi",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": [
         "--filter",
-        "@csrm/strapi",
+        "@idambox/backend",
         "develop"
       ],
       "port": 1337

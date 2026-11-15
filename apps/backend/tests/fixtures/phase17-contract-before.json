@@ -1,0 +1,3517 @@
+{
+  "schemaVersion": 1,
+  "specification": [
+    {
+      "pointer": "/components/schemas/AssessmentWorkflowErrorResponse",
+      "before": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)). Closed list; a client that does not know a value falls back to its generic message.",
+                    "enum": [
+                      "REQUEST_NOT_SUBMITTED",
+                      "REQUEST_WORK_STARTED",
+                      "REQUEST_NOT_ELIGIBLE",
+                      "ASSESSMENT_STARTED",
+                      "ASSESSMENT_NOT_MUTABLE",
+                      "QUESTIONNAIRE_NOT_SUBMITTED",
+                      "QUESTIONNAIRE_NOT_ANSWERABLE",
+                      "QUESTIONNAIRE_ALREADY_SUBMITTED",
+                      "QUESTIONNAIRE_INCOMPLETE",
+                      "QUESTIONNAIRE_HAS_NO_QUESTIONS",
+                      "QUESTIONNAIRE_RELEASED",
+                      "ALREADY_IN_ANALYST_REVIEW",
+                      "DEFINITION_INVALID",
+                      "DEFINITION_CONFLICT",
+                      "HISTORY_UNAVAILABLE",
+                      "QUESTION_REMOVED",
+                      "QUESTION_HAS_DEPENDENTS",
+                      "LAST_ACTIVE_QUESTION",
+                      "ANSWER_DATA_INVALID",
+                      "AI_CLASSIFICATION_ABOVE_CEILING",
+                      "AI_POLICY_NOT_CONFIGURED",
+                      "AI_PROPOSAL_ALREADY_DECIDED",
+                      "AI_SUGGESTION_CONTROL_CHANGED",
+                      "AI_ACCEPT_WITH_PLANNED_CONTROL",
+                      "AI_RUN_RECORD_UNAVAILABLE",
+                      "OWN_REQUEST",
+                      "ASSIGNMENT_CHANGED",
+                      "ASSIGNEE_NOT_ELIGIBLE",
+                      "ASSIGNMENT_REQUIRED",
+                      "NOTES_CLOSED",
+                      "NOTES_LIMIT_REACHED",
+                      "REQUEST_HAS_NOTES",
+                      "NOT_REQUEST_REQUESTOR",
+                      "ATTACHMENTS_NOT_CONFIGURED",
+                      "ATTACHMENTS_CLOSED",
+                      "ATTACHMENT_NOTE_REQUIRED",
+                      "ATTACHMENT_NOTE_INVALID",
+                      "ATTACHMENT_LIMIT_REACHED",
+                      "ATTACHMENT_LIFETIME_LIMIT_REACHED",
+                      "ATTACHMENT_QUARANTINED",
+                      "ATTACHMENT_BLOCKED",
+                      "ATTACHMENT_REMOVED",
+                      "ATTACHMENT_UNAVAILABLE",
+                      "ATTACHMENT_INTEGRITY_FAILED",
+                      "ATTACHMENT_TEXT_UNAVAILABLE",
+                      "ATTACHMENT_NOT_TEXT_BEARING",
+                      "REQUEST_HAS_ATTACHMENTS",
+                      "ATTACHMENT_TOO_LARGE",
+                      "ATTACHMENT_EMPTY",
+                      "ATTACHMENT_TYPE_NOT_ALLOWED",
+                      "ATTACHMENT_CONTENT_MISMATCH",
+                      "ATTACHMENT_MACRO_ENABLED",
+                      "ATTACHMENT_ENCRYPTED",
+                      "ATTACHMENT_LEGACY_OFFICE",
+                      "ATTACHMENT_MALWARE_FOUND",
+                      "NOT_UPLOADER",
+                      "NOT_REMOVER",
+                      "ATTACHMENT_UNSUPPORTED_STRUCTURE",
+                      "ATTACHMENT_ACTIVE_CONTENT",
+                      "ATTACHMENT_BUSY",
+                      "AI_PROPOSALS_OPEN",
+                      "AI_PROPOSAL_STALE",
+                      "QUESTIONNAIRE_HAS_ANALYST_CHANGES",
+                      "QUESTION_ANSWERED",
+                      "ASSESSMENT_DRAFT_IN_PROGRESS",
+                      "AI_PROPOSAL_RUN_LIMIT",
+                      "AI_PROPOSAL_UNDO_UNAVAILABLE",
+                      "ANSWERED_QUESTION_AFFECTED",
+                      "QUESTIONNAIRE_ANSWERED",
+                      "INSTRUCTION_TOO_LONG",
+                      "INSTRUCTION_CHARACTERS_NOT_ALLOWED",
+                      "INSTRUCTION_REPEATS_REQUESTOR_TEXT",
+                      "RISK_WITHDRAWN",
+                      "RISK_NOT_WITHDRAWN",
+                      "AI_ACCEPT_NOT_PERMITTED",
+                      "REQUEST_HAS_ASSESSMENT",
+                      "RISK_CURATION_UNDO_UNAVAILABLE",
+                      "EXPORT_ROW_LIMIT",
+                      "ASSESSMENT_NOT_RELEASED",
+                      "EXPORT_CELL_TOO_LONG",
+                      "IMPORT_FILE_TYPE",
+                      "IMPORT_FILE_TOO_LARGE",
+                      "IMPORT_TOO_MANY_ROWS",
+                      "IMPORT_ENCODING_WINDOWS_1252",
+                      "IMPORT_ENCODING_UTF16",
+                      "IMPORT_ENCODING_UNKNOWN",
+                      "IMPORT_DELIMITER",
+                      "IMPORT_LEGACY_XLS",
+                      "IMPORT_MACRO_WORKBOOK",
+                      "IMPORT_ENCRYPTED_WORKBOOK",
+                      "IMPORT_WORKBOOK_TOO_LARGE",
+                      "IMPORT_NO_HEADER",
+                      "IMPORT_NO_ROWS",
+                      "IMPORT_DUPLICATE_HEADER",
+                      "IMPORT_MISSING_COLUMN",
+                      "IMPORT_DECISION_MISSING",
+                      "IMPORT_REVIEW_EXPIRED",
+                      "IMPORT_CSV_MALFORMED"
+                    ]
+                  },
+                  "detection": {
+                    "type": "string",
+                    "description": "The scanner's name for the malware it found. Served only beside ATTACHMENT_MALWARE_FOUND (422), and shown to the person as data.",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$"
+                  },
+                  "rowCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The number of rows the refused export would hold. Served only beside EXPORT_ROW_LIMIT (422)."
+                  },
+                  "rowCap": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The most rows one export may hold. Served only beside EXPORT_ROW_LIMIT (422)."
+                  },
+                  "column": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}$",
+                    "description": "The key of the first column whose text cell is longer than Excel allows, from the export's closed column vocabulary; never a value. Served only beside EXPORT_CELL_TOO_LONG (422)."
+                  },
+                  "cellLimit": {
+                    "type": "integer",
+                    "const": 32767,
+                    "description": "The most characters one xlsx text cell may hold, the neutraliser's mark included (Excel's limit). Served only beside EXPORT_CELL_TOO_LONG (422)."
+                  },
+                  "found": {
+                    "type": "object",
+                    "description": "What a refused import file was found to hold, so the refusal can name the fix. Served only beside an IMPORT_ reason; never holds a cell value.",
+                    "properties": {
+                      "headers": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "description": "The file's own column headers the refusal concerns, as typed, with control characters removed."
+                      },
+                      "labels": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "description": "The display labels of the columns the refusal concerns."
+                      },
+                      "delimiter": {
+                        "type": "string",
+                        "enum": [
+                          "semicolon",
+                          "tab"
+                        ],
+                        "description": "The separator the header line uses in place of a comma."
+                      },
+                      "rows": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The data rows the file holds."
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The size of the file in bytes."
+                      },
+                      "line": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "The 1-based source line on which the CSV parser failed. Served only beside IMPORT_CSV_MALFORMED, and only when the parser reports one; never the line's content."
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "status",
+              "name",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AiProposalDecisionResponse"
+    },
+    {
+      "pointer": "/components/schemas/QuestionnaireWorkflowErrorResponse",
+      "before": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)). Closed list; a client that does not know a value falls back to its generic message.",
+                    "enum": [
+                      "REQUEST_NOT_SUBMITTED",
+                      "REQUEST_WORK_STARTED",
+                      "REQUEST_NOT_ELIGIBLE",
+                      "ASSESSMENT_STARTED",
+                      "ASSESSMENT_NOT_MUTABLE",
+                      "QUESTIONNAIRE_NOT_SUBMITTED",
+                      "QUESTIONNAIRE_NOT_ANSWERABLE",
+                      "QUESTIONNAIRE_ALREADY_SUBMITTED",
+                      "QUESTIONNAIRE_INCOMPLETE",
+                      "QUESTIONNAIRE_HAS_NO_QUESTIONS",
+                      "QUESTIONNAIRE_RELEASED",
+                      "ALREADY_IN_ANALYST_REVIEW",
+                      "DEFINITION_INVALID",
+                      "DEFINITION_CONFLICT",
+                      "HISTORY_UNAVAILABLE",
+                      "QUESTION_REMOVED",
+                      "QUESTION_HAS_DEPENDENTS",
+                      "LAST_ACTIVE_QUESTION",
+                      "ANSWER_DATA_INVALID",
+                      "AI_CLASSIFICATION_ABOVE_CEILING",
+                      "AI_POLICY_NOT_CONFIGURED",
+                      "AI_PROPOSAL_ALREADY_DECIDED",
+                      "AI_SUGGESTION_CONTROL_CHANGED",
+                      "AI_ACCEPT_WITH_PLANNED_CONTROL",
+                      "AI_RUN_RECORD_UNAVAILABLE",
+                      "OWN_REQUEST",
+                      "ASSIGNMENT_CHANGED",
+                      "ASSIGNEE_NOT_ELIGIBLE",
+                      "ASSIGNMENT_REQUIRED",
+                      "NOTES_CLOSED",
+                      "NOTES_LIMIT_REACHED",
+                      "REQUEST_HAS_NOTES",
+                      "NOT_REQUEST_REQUESTOR",
+                      "ATTACHMENTS_NOT_CONFIGURED",
+                      "ATTACHMENTS_CLOSED",
+                      "ATTACHMENT_NOTE_REQUIRED",
+                      "ATTACHMENT_NOTE_INVALID",
+                      "ATTACHMENT_LIMIT_REACHED",
+                      "ATTACHMENT_LIFETIME_LIMIT_REACHED",
+                      "ATTACHMENT_QUARANTINED",
+                      "ATTACHMENT_BLOCKED",
+                      "ATTACHMENT_REMOVED",
+                      "ATTACHMENT_UNAVAILABLE",
+                      "ATTACHMENT_INTEGRITY_FAILED",
+                      "ATTACHMENT_TEXT_UNAVAILABLE",
+                      "ATTACHMENT_NOT_TEXT_BEARING",
+                      "REQUEST_HAS_ATTACHMENTS",
+                      "ATTACHMENT_TOO_LARGE",
+                      "ATTACHMENT_EMPTY",
+                      "ATTACHMENT_TYPE_NOT_ALLOWED",
+                      "ATTACHMENT_CONTENT_MISMATCH",
+                      "ATTACHMENT_MACRO_ENABLED",
+                      "ATTACHMENT_ENCRYPTED",
+                      "ATTACHMENT_LEGACY_OFFICE",
+                      "ATTACHMENT_MALWARE_FOUND",
+                      "NOT_UPLOADER",
+                      "NOT_REMOVER",
+                      "ATTACHMENT_UNSUPPORTED_STRUCTURE",
+                      "ATTACHMENT_ACTIVE_CONTENT",
+                      "ATTACHMENT_BUSY",
+                      "AI_PROPOSALS_OPEN",
+                      "AI_PROPOSAL_STALE",
+                      "QUESTIONNAIRE_HAS_ANALYST_CHANGES",
+                      "QUESTION_ANSWERED",
+                      "ASSESSMENT_DRAFT_IN_PROGRESS",
+                      "AI_PROPOSAL_RUN_LIMIT",
+                      "AI_PROPOSAL_UNDO_UNAVAILABLE",
+                      "ANSWERED_QUESTION_AFFECTED",
+                      "QUESTIONNAIRE_ANSWERED",
+                      "INSTRUCTION_TOO_LONG",
+                      "INSTRUCTION_CHARACTERS_NOT_ALLOWED",
+                      "INSTRUCTION_REPEATS_REQUESTOR_TEXT",
+                      "RISK_WITHDRAWN",
+                      "RISK_NOT_WITHDRAWN",
+                      "AI_ACCEPT_NOT_PERMITTED",
+                      "REQUEST_HAS_ASSESSMENT",
+                      "RISK_CURATION_UNDO_UNAVAILABLE",
+                      "EXPORT_ROW_LIMIT",
+                      "ASSESSMENT_NOT_RELEASED",
+                      "EXPORT_CELL_TOO_LONG",
+                      "IMPORT_FILE_TYPE",
+                      "IMPORT_FILE_TOO_LARGE",
+                      "IMPORT_TOO_MANY_ROWS",
+                      "IMPORT_ENCODING_WINDOWS_1252",
+                      "IMPORT_ENCODING_UTF16",
+                      "IMPORT_ENCODING_UNKNOWN",
+                      "IMPORT_DELIMITER",
+                      "IMPORT_LEGACY_XLS",
+                      "IMPORT_MACRO_WORKBOOK",
+                      "IMPORT_ENCRYPTED_WORKBOOK",
+                      "IMPORT_WORKBOOK_TOO_LARGE",
+                      "IMPORT_NO_HEADER",
+                      "IMPORT_NO_ROWS",
+                      "IMPORT_DUPLICATE_HEADER",
+                      "IMPORT_MISSING_COLUMN",
+                      "IMPORT_DECISION_MISSING",
+                      "IMPORT_REVIEW_EXPIRED",
+                      "IMPORT_CSV_MALFORMED"
+                    ]
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "status",
+              "name",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentRatingSummaryResponse"
+    },
+    {
+      "pointer": "/paths/~1v1~1users",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/search-active-users",
+          "summary": "Search the minimal active-user owner projection",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "search",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Minimal active-user results",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ActiveUserListResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            }
+          }
+        }
+      },
+      "after": "/v1/controls"
+    },
+    {
+      "pointer": "/components/schemas/RiskHistoryEvent",
+      "before": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "withdrawn",
+              "reinstated",
+              "control-implementation-added",
+              "control-implementation-updated",
+              "control-implementation-removed"
+            ]
+          },
+          "occurredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "analyst",
+              "ai-run"
+            ]
+          },
+          "aiRunId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposalItem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "undo": {
+            "type": "boolean"
+          },
+          "changes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RiskHistoryChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "occurredAt",
+          "actor",
+          "sourceKind",
+          "aiRunId",
+          "proposalItem",
+          "reason",
+          "undo",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskHistoryChanges"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentDetailGetResponse",
+      "before": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AnalystAssessmentDetail"
+              },
+              {
+                "$ref": "#/components/schemas/RequestorReleasedAssessmentDetail"
+              }
+            ],
+            "discriminator": {
+              "propertyName": "actor",
+              "mapping": {
+                "analyst": "#/components/schemas/AnalystAssessmentDetail",
+                "requestor": "#/components/schemas/RequestorReleasedAssessmentDetail"
+              }
+            }
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentDetailResponse"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentRiskListResponse",
+      "before": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRiskListItem"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentRiskListItem"
+    },
+    {
+      "pointer": "/components/schemas/RequestorReleasedAssessmentDetail",
+      "before": {
+        "type": "object",
+        "properties": {
+          "actor": {
+            "const": "requestor"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "assessmentNumber": {
+            "type": "string"
+          },
+          "assessmentStatus": {
+            "type": "string",
+            "const": "approved"
+          },
+          "assessmentDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "generatedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "nextReviewDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "approvalDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overallRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overallControlEffectiveness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              null
+            ]
+          },
+          "recommendationsSummary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overallRiskRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assessmentRequest": {
+            "$ref": "#/components/schemas/AssessmentRequestSummary"
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approvedBy": {
+            "$ref": "#/components/schemas/ActiveUserSummary"
+          },
+          "aiAssisted": {
+            "type": "boolean",
+            "description": "True when the assessment was drafted with an AI provider. The Requestor learns nothing else of the AI facts, including who generated the draft."
+          }
+        },
+        "required": [
+          "actor",
+          "documentId",
+          "assessmentNumber",
+          "assessmentStatus",
+          "assessmentDate",
+          "generatedDate",
+          "nextReviewDate",
+          "approvalDate",
+          "summary",
+          "overallRating",
+          "overallControlEffectiveness",
+          "recommendationsSummary",
+          "overallRiskRationale",
+          "assessmentRequest",
+          "reviewedBy",
+          "approvedBy",
+          "aiAssisted"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AnalystAssessmentDetail"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentSummary",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "assessmentNumber": {
+            "type": "string"
+          },
+          "assessmentStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in-review",
+              "approved",
+              "closed"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overallRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generatedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "generatedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Security Analyst who initiated the draft, on the analyst list. Null on the Requestor's own list (GET /v1/my_risk_assessments): who generated a draft is analyst-only (D-23)."
+          },
+          "approvalDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requestTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The title of the assessment's Assessment Request, or null when the assessment records no request or the title is blank."
+          },
+          "riskCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many Risks the assessment holds."
+          },
+          "highestResidualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest residual rating, Low to Critical, among the assessment's Risks. A Risk with no residual rating, or one outside that scale, is counted in riskCount but never rates; null when no Risk is rated."
+          }
+        },
+        "required": [
+          "documentId",
+          "assessmentNumber",
+          "assessmentStatus",
+          "summary",
+          "overallRating",
+          "generatedDate",
+          "generatedBy",
+          "approvalDate",
+          "requestTitle",
+          "riskCount",
+          "highestResidualRating"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentAiProvenance"
+    },
+    {
+      "pointer": "/paths/~1v1~1my_risk_assessments",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/get-my-released-risk-assessments",
+          "summary": "List owner-scoped completely released assessments",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively.",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Assessment status to filter by. This collection holds only the Requestor's completely released assessments, so the filter intersects that scope: any status other than approved returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "in-review",
+                  "approved",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "name": "overallRating",
+              "in": "query",
+              "description": "Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Moderate",
+                  "High",
+                  "Critical"
+                ]
+              }
+            },
+            {
+              "name": "approvedFrom",
+              "in": "query",
+              "description": "The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "approvedTo",
+              "in": "query",
+              "description": "The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "generatedDate:asc",
+                  "generatedDate:desc",
+                  "approvalDate:asc",
+                  "approvalDate:desc",
+                  "assessmentNumber:asc",
+                  "assessmentNumber:desc",
+                  "assessmentStatus:asc",
+                  "assessmentStatus:desc"
+                ]
+              }
+            },
+            {
+              "name": "page",
+              "in": "query",
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              }
+            },
+            {
+              "name": "pageSize",
+              "in": "query",
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Released owner assessment list",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentListResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            }
+          }
+        }
+      },
+      "after": "/v1/my_risk_assessments/export"
+    },
+    {
+      "pointer": "/paths/~1v1~1my_risk_assessments~1export",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/export-my-released-risk-assessments",
+          "summary": "Export the signed-in actor's own released risk assessments as a CSV or XLSX file",
+          "description": "Phase 19 (D-03, D-04, D-06, D-07, D-13, D-14, D-16 to D-18). The caller's own released assessments, whole: My risk assessments' own query parameters without page and pageSize, parsed by its own closed parser, in its own owner scope and order. Every person exports only the released assessments of requests they raised, as the released-assessment record-read check decides, a Security Analyst included, each projected as the Requestor's list projects it (who generated a draft is never named); it needs GET /api/v1/my_risk_assessments as well, both held through the Requestor birthright, and the service identity is refused whatever it holds. More than 10,000 matching assessments is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively.",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Assessment status to filter by. This collection holds only the Requestor's completely released assessments, so the filter intersects that scope: any status other than approved returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "in-review",
+                  "approved",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "name": "overallRating",
+              "in": "query",
+              "description": "Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Moderate",
+                  "High",
+                  "Critical"
+                ]
+              }
+            },
+            {
+              "name": "approvedFrom",
+              "in": "query",
+              "description": "The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "approvedTo",
+              "in": "query",
+              "description": "The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "generatedDate:asc",
+                  "generatedDate:desc",
+                  "approvalDate:asc",
+                  "approvalDate:desc",
+                  "assessmentNumber:asc",
+                  "assessmentNumber:desc",
+                  "assessmentStatus:asc",
+                  "assessmentStatus:desc"
+                ]
+              }
+            },
+            {
+              "name": "format",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "xlsx"
+                ]
+              },
+              "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the My risk assessments sheet and an About this export sheet)."
+            },
+            {
+              "name": "columns",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+              },
+              "description": "Comma-separated column keys of the My risk assessments closed export vocabulary, 1 to 40 unique keys, written in the list's canonical order whatever order is named. Absent: the list's visible columns (Assessment, Request title, Overall rating, Released). An unknown or repeated key is a 400."
+            },
+            {
+              "name": "timeZone",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "description": "The viewer's IANA time zone, used for the file name's local date, the Released dates and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The caller's own released assessments as a file download: every assessment the list would show across all its pages, in its order, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula.",
+              "headers": {
+                "Content-Disposition": {
+                  "required": true,
+                  "description": "attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of my-risk-assessments-{local date YYYY-MM-DD}.csv or .xlsx",
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                "X-Content-Type-Options": {
+                  "required": true,
+                  "description": "nosniff",
+                  "schema": {
+                    "type": "string",
+                    "const": "nosniff"
+                  }
+                },
+                "Cache-Control": {
+                  "required": true,
+                  "description": "no-store",
+                  "schema": {
+                    "type": "string",
+                    "const": "no-store"
+                  }
+                },
+                "Content-Security-Policy": {
+                  "required": true,
+                  "description": "default-src 'none'; sandbox",
+                  "schema": {
+                    "type": "string",
+                    "const": "default-src 'none'; sandbox"
+                  }
+                },
+                "X-CSRM-Row-Count": {
+                  "required": true,
+                  "description": "The data rows the file holds",
+                  "schema": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                }
+              },
+              "content": {
+                "text/csv; charset=utf-8": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "text/csv; charset=utf-8"
+                  }
+                },
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The export query is invalid: a filter, search or sort the list refuses, a page or pageSize, a missing or unknown format, an unknown or repeated column, or an unknown time zone. No reason is named.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The signed-in identity may not export its risk assessments: it lacks the export or the list read, or it is an automation identity, which every export refuses",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "422": {
+              "description": "The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "after": "/v1/risk_assessments/{assessmentId}/release"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1{assessmentId}~1export",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/export-released-risk-assessment",
+          "summary": "Export a released risk assessment as an XLSX workbook or one of its tables as a CSV file",
+          "description": "Phase 19 (D-03 group 2, D-13 to D-16, D-18, D-21; UI-D5). The released risk assessment exactly as its released reads disclose it, read through the one released-assessment record-read check: XLSX holds a Summary sheet (the assessment and request numbers, the request title, the Released date and who released it, the overall rating and control effectiveness, the summary, the overall rationale, the recommendations and the next review date), a Risks sheet (one row per Risk the released risks read returns, so no withdrawn Risk) and a Mitigation controls sheet (one row per control implementation of those Risks, keyed by risk number), then an About this export sheet that carries the AI assistance notice when AI assisted; CSV holds the Risks or the Mitigation controls table the table parameter names. The export takes no columns parameter (UI-D5). A Requestor exports only a released assessment of a request they raised: another person's, or their own unreleased one, is the missing record's 404. A Security Analyst exports any released assessment, with the same tables a Requestor gets; an unreleased one is 409 ASSESSMENT_NOT_RELEASED. It needs GET /api/v1/risk_assessments/{assessmentId} as well, and the service identity is refused whatever it holds. Each admitted attempt is recorded as one security event naming the exporter, the view (released-assessment), the assessment, the format, the table and the row count, never a cell value.",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "$ref": "#/components/parameters/AssessmentId"
+            },
+            {
+              "name": "format",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "xlsx"
+                ]
+              },
+              "description": "The file format: xlsx (a workbook with the Summary, Risks and Mitigation controls sheets and an About this export sheet) or csv (UTF-8 with a BOM, the one table named by table)."
+            },
+            {
+              "name": "table",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "risks",
+                  "mitigation-controls"
+                ]
+              },
+              "description": "The table a CSV holds: required for csv, refused for xlsx."
+            },
+            {
+              "name": "timeZone",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "description": "The viewer's IANA time zone, used for the file name's local date, the Released date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The released assessment as a file download, its values as the released reads disclose them. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula.",
+              "headers": {
+                "Content-Disposition": {
+                  "required": true,
+                  "description": "attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of {assessment number, lower case}-risk-assessment-{local date YYYY-MM-DD}.xlsx, or {assessment number, lower case}-risks-{local date}.csv or -mitigation-controls-{local date}.csv for one table",
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                "X-Content-Type-Options": {
+                  "required": true,
+                  "description": "nosniff",
+                  "schema": {
+                    "type": "string",
+                    "const": "nosniff"
+                  }
+                },
+                "Cache-Control": {
+                  "required": true,
+                  "description": "no-store",
+                  "schema": {
+                    "type": "string",
+                    "const": "no-store"
+                  }
+                },
+                "Content-Security-Policy": {
+                  "required": true,
+                  "description": "default-src 'none'; sandbox",
+                  "schema": {
+                    "type": "string",
+                    "const": "default-src 'none'; sandbox"
+                  }
+                },
+                "X-CSRM-Row-Count": {
+                  "required": true,
+                  "description": "The data rows the file holds (the one-row Summary not counted)",
+                  "schema": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                }
+              },
+              "content": {
+                "text/csv; charset=utf-8": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "text/csv; charset=utf-8"
+                  }
+                },
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The export query is invalid: a key other than format, table and timeZone (columns included), a missing or unknown format, a table missing for csv, given for xlsx or not one of the two record tables, or an unknown time zone. No reason is named.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The signed-in identity may not export risk assessments: it lacks the export or any of the three released reads it discloses (the detail, the released risks read and the control implementations read), or it is an automation identity, which every export refuses",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "No released assessment the caller may read has this id: for a Requestor, another person's assessment or their own unreleased one; for an analyst, no assessment. No file is written and no export event recorded.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "ASSESSMENT_NOT_RELEASED: the analyst can read the assessment, but it is not released, so it cannot be exported",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "422": {
+              "description": "The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "after": "/v1/risk_assessments/export"
+    },
+    {
+      "pointer": "/components/schemas/AnalystAssessmentDetail",
+      "before": {
+        "type": "object",
+        "properties": {
+          "actor": {
+            "const": "analyst"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "assessmentNumber": {
+            "type": "string"
+          },
+          "assessmentStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in-review",
+              "approved",
+              "closed"
+            ]
+          },
+          "assessmentDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "generatedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "nextReviewDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "approvalDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overallRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overallControlEffectiveness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              null
+            ]
+          },
+          "recommendationsSummary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overallRiskRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assessmentRequest": {
+            "$ref": "#/components/schemas/AssessmentRequestSummary"
+          },
+          "generatedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approvedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalystRiskDetail"
+            }
+          },
+          "ownerLabels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveUserSummary"
+            }
+          },
+          "releaseReadiness": {
+            "$ref": "#/components/schemas/ReleaseReadiness"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiGenerationFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the assessment was never generated."
+          },
+          "aiProvenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentAiProvenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "released": {
+            "type": "boolean",
+            "description": "Phase 19 (D-14): whether the assessment is released, decided by the one released-assessment record-read check for an analyst: approved with its complete release facts, on an approved request. The analyst page offers the export and the print report only when it is true."
+          }
+        },
+        "required": [
+          "actor",
+          "documentId",
+          "assessmentNumber",
+          "assessmentStatus",
+          "assessmentDate",
+          "generatedDate",
+          "nextReviewDate",
+          "approvalDate",
+          "summary",
+          "overallRating",
+          "overallControlEffectiveness",
+          "recommendationsSummary",
+          "overallRiskRationale",
+          "assessmentRequest",
+          "generatedBy",
+          "reviewedBy",
+          "approvedBy",
+          "risks",
+          "ownerLabels",
+          "releaseReadiness",
+          "generation",
+          "aiProvenance",
+          "released"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AnalystRiskDetail"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentRequestLifecycleStep",
+      "before": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "current",
+              "future"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "after": "QuestionnaireGovernanceResponse"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentRequestLifecycleNextAction",
+      "before": {
+        "type": "object",
+        "properties": {
+          "actor": {
+            "type": "string",
+            "enum": [
+              "requestor",
+              "analyst",
+              "none"
+            ],
+            "description": "The viewer the sentence is written for."
+          },
+          "holder": {
+            "type": "string",
+            "enum": [
+              "requestor",
+              "analyst",
+              "none"
+            ],
+            "description": "Who holds the work at this lifecycle step, the same for every viewer: the Requestor at draft and questionnaire-released, nobody once the assessment is released, otherwise the Security Analyst. A client links the summary only when holder equals actor and href is present."
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "actor",
+          "holder",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentRequestLifecycleStep"
+    },
+    {
+      "pointer": "/components/schemas/MyRequestItem",
+      "before": {
+        "type": "object",
+        "description": "One of the signed-in actor's own assessment requests, read from the Requestor's side. It carries no Risk Assessment field: an unreleased assessment's identity is never disclosed.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requestNumber": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requestStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          },
+          "submittedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "daysSinceSubmission": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Whole UTC calendar days from the submission date to the server's UTC today, never negative; null when the request has no submission date."
+          },
+          "holder": {
+            "type": "string",
+            "enum": [
+              "requestor",
+              "analyst",
+              "none"
+            ],
+            "description": "Who holds the request at its lifecycle stage, equal to the lifecycle next action's holder: the Requestor at draft and questionnaire-released, nobody once the assessment is released or the request is closed, otherwise the Security Analyst."
+          },
+          "stage": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "submitted",
+                  "questionnaire-generated",
+                  "questionnaire-released",
+                  "questionnaire-submitted",
+                  "assessment-drafted",
+                  "assessment-reviewed",
+                  "assessment-released"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "nextAction": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "The Requestor-side next step sentence. href is present only when the Requestor holds the step and may open its record.",
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "href": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "summary"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returned": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Set for a draft the Security Analyst returned: the recorded reason and when it was returned.",
+                "properties": {
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questionnaire": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Set once the questionnaire is released to the Requestor: how many of its active questions hold an answer, out of how many.",
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "answered": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "answered",
+                  "total"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "description": "The Security Analyst who holds the request, by display name alone, or null when nobody has picked it up (D-17).",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyRequestAssignee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unreadNotes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the request's notes are new to the caller as its Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state."
+          }
+        },
+        "required": [
+          "documentId",
+          "requestNumber",
+          "title",
+          "requestStatus",
+          "submittedDate",
+          "dueDate",
+          "updatedAt",
+          "daysSinceSubmission",
+          "holder",
+          "stage",
+          "nextAction",
+          "returned",
+          "questionnaire",
+          "assignee",
+          "unreadNotes"
+        ],
+        "additionalProperties": false
+      },
+      "after": "MyRequestListResponse"
+    },
+    {
+      "pointer": "/components/schemas/MyRequestHolderCounts",
+      "before": {
+        "type": "object",
+        "description": "The signed-in actor's own assessment requests counted by holder, with the same definition as GET /v1/my_requests?holder=: requestor (waiting on the caller as its Requestor), analyst (with the Security Analyst) and none (released or closed).",
+        "properties": {
+          "requestor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "analyst": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "none": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "requestor",
+          "analyst",
+          "none"
+        ],
+        "additionalProperties": false
+      },
+      "after": "MyRequestStatusSummary"
+    },
+    {
+      "pointer": "/paths/~1v1~1my_requests",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/get-my-requests",
+          "summary": "List the signed-in actor's own assessment requests with who holds each one",
+          "description": "Lists only the assessment requests whose requestor is the signed-in actor, for every actor, a Security Analyst included, each read from the Requestor's side. Each item names its lifecycle stage and who holds it (holder): the Requestor for a draft or a released questionnaire not yet submitted with no Risk Assessment, nobody once the request is approved or closed, otherwise the Security Analyst. Each item names the Security Analyst who holds it by display name alone (assignee, null when nobody has picked it up) and counts the notes new to the caller as its Requestor (unreadNotes). An item never carries a Risk Assessment field. Any query key outside these parameters, a repeated parameter or a value outside its schema is rejected with 400.",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "One search term matched, case-insensitively and literally, against the request number or the title.",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Request status to filter by.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "submitted",
+                  "questionnaire-in-progress",
+                  "risk-assessment-drafted",
+                  "under-review",
+                  "approved",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "name": "holder",
+              "in": "query",
+              "description": "Who holds the request: requestor (it waits on the caller as its Requestor), analyst (it is with the Security Analyst) or none (it is released or closed).",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "requestor",
+                  "analyst",
+                  "none"
+                ]
+              }
+            },
+            {
+              "name": "notes",
+              "in": "query",
+              "description": "unread reads only the requests with notes new to the caller as their Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state. Its total equals the status summary's withUnreadNotes. Any other value is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "unread"
+                ]
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "description": "The order of the page; the request id breaks every tie, and a missing value sorts first ascending and last descending.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "updatedAt:desc",
+                  "updatedAt:asc",
+                  "dueDate:asc",
+                  "dueDate:desc",
+                  "requestNumber:asc",
+                  "requestNumber:desc",
+                  "title:asc",
+                  "title:desc"
+                ],
+                "default": "updatedAt:desc"
+              }
+            },
+            {
+              "name": "page",
+              "in": "query",
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000,
+                "default": 1
+              }
+            },
+            {
+              "name": "pageSize",
+              "in": "query",
+              "schema": {
+                "type": "integer",
+                "enum": [
+                  10,
+                  20,
+                  50
+                ],
+                "default": 10
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The caller's own assessment requests with their holder",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/MyRequestListResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            }
+          }
+        }
+      },
+      "after": "/v1/assessment_requests/export"
+    },
+    {
+      "pointer": "/paths/~1v1~1my_requests~1export",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/export-my-requests",
+          "summary": "Export the signed-in actor's own assessment requests as a CSV or XLSX file",
+          "description": "Phase 19 (D-03, D-04, D-06, D-07, D-13, D-16 to D-18). The caller's own requests, whole: My requests' own query parameters without page and pageSize, parsed by its own closed parser, in its own owner scope and order. Every person exports only the requests whose requestor is the signed-in actor, a Security Analyst included, each read from the Requestor's side; it needs GET /api/v1/my_requests as well, both held through the Requestor birthright, and the service identity is refused whatever it holds. A request's notes are never a column. More than 10,000 matching requests is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "One search term matched, case-insensitively and literally, against the request number or the title.",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Request status to filter by.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "submitted",
+                  "questionnaire-in-progress",
+                  "risk-assessment-drafted",
+                  "under-review",
+                  "approved",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "name": "holder",
+              "in": "query",
+              "description": "Who holds the request: requestor (it waits on the caller as its Requestor), analyst (it is with the Security Analyst) or none (it is released or closed).",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "requestor",
+                  "analyst",
+                  "none"
+                ]
+              }
+            },
+            {
+              "name": "notes",
+              "in": "query",
+              "description": "unread reads only the requests with notes new to the caller as their Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state. Its total equals the status summary's withUnreadNotes. Any other value is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "unread"
+                ]
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "description": "The order of the page; the request id breaks every tie, and a missing value sorts first ascending and last descending.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "updatedAt:desc",
+                  "updatedAt:asc",
+                  "dueDate:asc",
+                  "dueDate:desc",
+                  "requestNumber:asc",
+                  "requestNumber:desc",
+                  "title:asc",
+                  "title:desc"
+                ],
+                "default": "updatedAt:desc"
+              }
+            },
+            {
+              "name": "format",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "xlsx"
+                ]
+              },
+              "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the My requests sheet and an About this export sheet)."
+            },
+            {
+              "name": "columns",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+              },
+              "description": "Comma-separated column keys of the My requests closed export vocabulary, 1 to 40 unique keys, written in the list's canonical order whatever order is named. Absent: the list's visible columns (Request ID, Title, Status, Security Analyst, Next step, Due date, Updated); holder adds who holds each request. An unknown or repeated key is a 400."
+            },
+            {
+              "name": "timeZone",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "description": "The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The caller's own requests as a file download: every request the list would show across all its pages, in its order, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula.",
+              "headers": {
+                "Content-Disposition": {
+                  "required": true,
+                  "description": "attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of my-requests-{local date YYYY-MM-DD}.csv or .xlsx",
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                "X-Content-Type-Options": {
+                  "required": true,
+                  "description": "nosniff",
+                  "schema": {
+                    "type": "string",
+                    "const": "nosniff"
+                  }
+                },
+                "Cache-Control": {
+                  "required": true,
+                  "description": "no-store",
+                  "schema": {
+                    "type": "string",
+                    "const": "no-store"
+                  }
+                },
+                "Content-Security-Policy": {
+                  "required": true,
+                  "description": "default-src 'none'; sandbox",
+                  "schema": {
+                    "type": "string",
+                    "const": "default-src 'none'; sandbox"
+                  }
+                },
+                "X-CSRM-Row-Count": {
+                  "required": true,
+                  "description": "The data rows the file holds",
+                  "schema": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                }
+              },
+              "content": {
+                "text/csv; charset=utf-8": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "text/csv; charset=utf-8"
+                  }
+                },
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The export query is invalid: a filter, search or sort the list refuses, a page or pageSize, a missing or unknown format, an unknown or repeated column, or an unknown time zone. No reason is named.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The signed-in identity may not export its requests: it lacks the export or the list read, or it is an automation identity, which every export refuses",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "422": {
+              "description": "The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "after": "/v1/my_requests"
+    },
+    {
+      "pointer": "/components/schemas/AiRun",
+      "before": {
+        "type": "object",
+        "description": "What an AI run used and how it ended (Phase 12 D-25). Never the proposal and never Requestor free text. Phase 15 adds the questionnaire-proposals and question-rewrite operations; Phase 16 adds risk-suggestions (\"Suggest more risks\") and risk-rewrite (\"Rewrite this risk\", whose targets.risk is the rewritten Risk). instruction is the exact validated instruction a Security Analyst gave, or null (a rewrite on CSRM's plain-language preset stores none).",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "questionnaire-generation",
+              "assessment-draft",
+              "questionnaire-proposals",
+              "question-rewrite",
+              "risk-suggestions",
+              "risk-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed",
+              "interrupted"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "initiatedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "providerVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instruction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contextSummary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiRunContextSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failureMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targets": {
+            "type": "object",
+            "properties": {
+              "assessmentRequest": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1
+              },
+              "questionnaire": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1
+              },
+              "assessment": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1
+              },
+              "risk": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1
+              }
+            },
+            "required": [
+              "assessmentRequest",
+              "questionnaire",
+              "assessment",
+              "risk"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "documentId",
+          "operation",
+          "status",
+          "startedAt",
+          "completedAt",
+          "initiatedBy",
+          "providerName",
+          "providerVersion",
+          "instruction",
+          "contextSummary",
+          "failureCode",
+          "failureMessage",
+          "targets"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AiRunResponse"
+    },
+    {
+      "pointer": "/components/schemas/AiRunContextSummary",
+      "before": {
+        "type": "object",
+        "description": "The closed summary of the context an AI run used. The stored summary holds no Requestor, note or file free text (a file is named by its documentId and digest); on the read, each file's current name is resolved from its attachment record. digest is sha256 over the exact prompt. Version 2 (Phase 13) adds the notes the run used; a version 1 summary, written before notes reached the context, is served with an empty notes section. Version 3 (Phase 14) adds the files the run used; a version 1 or 2 summary, written before files reached the context, is served with an empty attachments section. Version 4 (Phase 15) adds questionnaire, what a questionnaire proposal or rewrite run was shown of the questionnaire (null for questionnaire generation and the draft), and instruction, what steered the run by its source only (null for the draft); a version 1 to 3 summary is served with both null. Version 5 (Phase 16) adds riskProposals, what a risk-suggestions or risk-rewrite run listed, as counts and closed values only (null for every other operation); a version 1 to 4 summary is served with it null. None holds the instruction's text, a Risk's text or any Requestor text.",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "questionnaire-generation",
+              "assessment-draft",
+              "questionnaire-proposals",
+              "question-rewrite",
+              "risk-suggestions",
+              "risk-rewrite"
+            ]
+          },
+          "request": {
+            "type": "object",
+            "properties": {
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "characters": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "label",
+                    "characters"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "additionalProperties": false
+          },
+          "questions": {
+            "type": "object",
+            "properties": {
+              "included": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "answered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "section": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "label",
+                    "section"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "included",
+              "answered",
+              "sources"
+            ],
+            "additionalProperties": false
+          },
+          "systems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "documentId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "key",
+                "documentId",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "documentId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "classification": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "documentId",
+                "name",
+                "classification"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "riskTypes": {
+            "type": "object",
+            "properties": {
+              "offered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "names": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 60
+              }
+            },
+            "required": [
+              "offered",
+              "total",
+              "names"
+            ],
+            "additionalProperties": false
+          },
+          "controlCandidates": {
+            "type": "object",
+            "properties": {
+              "offered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "offered",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "classification": {
+            "type": "object",
+            "properties": {
+              "level": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "assets",
+                  "default"
+                ]
+              },
+              "ceiling": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "allowed",
+                  "refused"
+                ]
+              }
+            },
+            "required": [
+              "level",
+              "source",
+              "ceiling",
+              "decision"
+            ],
+            "additionalProperties": false
+          },
+          "characters": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/AiRunContextNotes"
+          },
+          "attachments": {
+            "$ref": "#/components/schemas/AiRunContextAttachments"
+          },
+          "questionnaire": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiRunContextQuestionnaire"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiRunContextInstruction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "riskProposals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiRunContextRiskProposals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "operation",
+          "request",
+          "questions",
+          "systems",
+          "assets",
+          "riskTypes",
+          "controlCandidates",
+          "classification",
+          "characters",
+          "budget",
+          "digest",
+          "notes",
+          "attachments",
+          "questionnaire",
+          "instruction",
+          "riskProposals"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AiRun"
+    },
+    {
+      "pointer": "/components/schemas/RiskProposalJob",
+      "before": {
+        "type": "object",
+        "description": "A risk AI proposal job (Phase 16 D-26), as a human Security Analyst reads it. Jobs are process-local. riskId is the rewritten Risk, null for Suggest more risks. initiatedBy names who started the job or its latest retry; canRetry is whether this viewer may retry it now.",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "risk-suggestions",
+              "risk-rewrite"
+            ]
+          },
+          "assessmentId": {
+            "type": "string"
+          },
+          "riskId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "queuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failureMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failureAttachments": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/GenerationJobFailureAttachment"
+            },
+            "description": "For a CONTEXT_TOO_LARGE failure with files included in the AI inputs: those files in upload order by their current names. Absent otherwise."
+          },
+          "initiatedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initiatedByViewer": {
+            "type": "boolean"
+          },
+          "canRetry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "jobId",
+          "operation",
+          "assessmentId",
+          "riskId",
+          "status",
+          "attempt",
+          "queuedAt",
+          "startedAt",
+          "completedAt",
+          "runId",
+          "failureCode",
+          "failureMessage",
+          "initiatedBy",
+          "initiatedByViewer",
+          "canRetry"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskProposalJobResponse"
+    },
+    {
+      "pointer": "/components/schemas/RiskAiRunFacts",
+      "before": {
+        "type": "object",
+        "description": "One completed risk proposal run: who asked, when, with which provider and instruction (and a rewrite's focus and Risk), its outcome, its item counts and its adjustments by code.",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "risk-suggestions",
+              "risk-rewrite"
+            ]
+          },
+          "initiatedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "providerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "providerVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instruction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "focus": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "statement",
+                "ratings",
+                "treatment"
+              ]
+            }
+          },
+          "riskId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "items",
+              "no-change"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "open": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "items",
+              "open"
+            ],
+            "additionalProperties": false
+          },
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "near-duplicate-active",
+                    "near-duplicate-withdrawn",
+                    "near-duplicate-rejected",
+                    "near-duplicate-proposed",
+                    "invalid-item",
+                    "over-limit",
+                    "accept-not-permitted",
+                    "accept-with-planned-control",
+                    "sources-dropped",
+                    "suggestions-dropped",
+                    "suggestions-capped",
+                    "outside-focus",
+                    "no-change"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "code",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "operation",
+          "initiatedBy",
+          "startedAt",
+          "completedAt",
+          "providerName",
+          "providerVersion",
+          "instruction",
+          "focus",
+          "riskId",
+          "outcome",
+          "counts",
+          "adjustments"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskAiOpenByRisk"
+    },
+    {
+      "pointer": "/components/schemas/RiskAiProposalItem",
+      "before": {
+        "type": "object",
+        "description": "One proposed item: a suggested risk (kind risk, keyed s-1 to s-8) or one unit of a rewrite (kind change, keyed by its unit). state is folded from the item's decision events. stale is set for an open change only: whether the Risk no longer holds the values the change was proposed against (or is withdrawn). acceptBlocked says whether a proposed Accept would be refused now (Phase 16 D-38).",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "itemKey": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "risk",
+              "change"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "rejected",
+              "superseded",
+              "lapsed"
+            ]
+          },
+          "stale": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "riskId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unitKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Field values by AI-writable Risk field name, as the analyst reads them: text as stored, a Risk Type, system or asset by its record's name (No longer available when the record is gone), null for no value.",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposed": {
+            "type": "object",
+            "description": "Field values by AI-writable Risk field name, as the analyst reads them: text as stored, a Risk Type, system or asset by its record's name (No longer available when the record is gone), null for no value.",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "similarTo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskAiSimilarity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "aiAccept": {
+            "type": "boolean"
+          },
+          "acceptBlocked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "accept-not-permitted",
+              "accept-with-planned-control",
+              null
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/AiSourceCitation"
+            }
+          },
+          "uncited": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "suggestedControls": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "properties": {
+                "controlNumber": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rationale": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "controlNumber",
+                "name",
+                "rationale"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskAiDecisionFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "addedRisk": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "riskId": {
+                    "type": "string"
+                  },
+                  "riskNumber": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "riskId",
+                  "riskNumber"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canUndo": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "runId",
+          "itemKey",
+          "kind",
+          "state",
+          "stale",
+          "riskId",
+          "unitKey",
+          "fields",
+          "current",
+          "proposed",
+          "similarTo",
+          "aiAccept",
+          "acceptBlocked",
+          "sources",
+          "uncited",
+          "suggestedControls",
+          "decision",
+          "addedRisk",
+          "canUndo"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskAiDecisionFacts"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1{assessmentId}~1risk_reinstatements",
+      "before": {
+        "post": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "risk-curation/reinstate-risks",
+          "summary": "Reinstate withdrawn Risks of an unreleased risk assessment",
+          "description": "Human Security Analyst only (Phase 16 D-10, D-11, D-43). Reinstates the named withdrawn Risks of one unreleased assessment in one transaction under the assessment's editable guard: each withdrawn Risk has withdrawnAt, withdrawnBy and withdrawalReason cleared and gets one `reinstated` history row. An active Risk in a mixed batch is reported in `unchanged`; a batch whose Risks are all active is 409 RISK_NOT_WITHDRAWN and changes nothing. `{ riskIds, reason }` records the typed reason; `{ riskIds, undo: true }` is the withdrawal's Undo and records the fixed reason `Withdrawal undone` with the history row marked as an Undo. An Undo applies only while each withdrawn Risk's current withdrawal is the acting analyst's (withdrawnBy) and its most recent history row is that `withdrawn` row; otherwise the whole batch is 409 RISK_CURATION_UNDO_UNAVAILABLE and nothing is written. A Risk that does not exist or belongs to another assessment refuses the whole batch with 404. A batch that reinstates something takes the accepted-edit transition. A released or otherwise not editable assessment is 409 ASSESSMENT_NOT_MUTABLE.",
+          "tags": [
+            "risk-curation"
+          ],
+          "parameters": [
+            {
+              "name": "assessmentId",
+              "in": "path",
+              "required": true,
+              "description": "The Strapi documentId of the assessment",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskCurationRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "The Risks the operation changed and the ones it left unchanged, in the request's order",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RiskCurationResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            },
+            "404": {
+              "$ref": "#/components/responses/AssessmentNotFound"
+            },
+            "409": {
+              "$ref": "#/components/responses/AssessmentConflict"
+            }
+          }
+        }
+      },
+      "after": "/v1/risk_assessments/{assessmentId}/risk_withdrawals"
+    },
+    {
+      "pointer": "/components/schemas/RiskAiAction",
+      "before": {
+        "type": "object",
+        "description": "Whether the viewer may take a risk AI action now. Asking (suggest, rewrite) needs the editable guard, the run cap and the AI data policy; deciding needs only the guard.",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the act is not allowed now: ASSESSMENT_NOT_MUTABLE, AI_PROPOSAL_RUN_LIMIT or an AI data policy reason, or null when it is allowed."
+          }
+        },
+        "required": [
+          "allowed",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskAiProposals"
+    },
+    {
+      "pointer": "/components/schemas/AiProposalRunDecision",
+      "before": {
+        "type": "object",
+        "description": "Phase 16 D-39: one human decision on a risk AI proposal item of a completed `risk-suggestions` or `risk-rewrite` run of this assessment. `accept` adds a suggested risk (\"Add to assessment\") or confirms one change; `reject` records the decision with an optional reason and changes nothing; `restore` undoes a rejection, or a confirmed change while the risk still holds what it confirmed (otherwise 409 AI_PROPOSAL_UNDO_UNAVAILABLE). An added risk has no undo. A run of another assessment refuses the whole batch with 404, and an item the run does not hold is a 400. `reject` and `reason` belong to this entry alone, and `dismiss` only to a suggested control.",
+        "properties": {
+          "target": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "proposal"
+              },
+              "runId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "item": {
+                "type": "string",
+                "pattern": "^(s-[1-8]|u-[a-z-]{3,40})$"
+              }
+            },
+            "required": [
+              "kind",
+              "runId",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject",
+              "restore"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Only with `reject`; trimmed."
+          }
+        },
+        "required": [
+          "target",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AiProposalDecisionRequest"
+    },
+    {
+      "pointer": "/components/schemas/AiRunContextRiskProposals",
+      "before": {
+        "type": "object",
+        "description": "What a risk proposal run listed (Phase 16 D-25, D-31, D-35), as counts and closed values only: never a Risk's text, a reason or the instruction's text. scope is assessment for risk-suggestions and risk for risk-rewrite. risksListed counts the active Risks listed (already in the assessment; for a rewrite, the assessment's other active Risks); withdrawnListed, rejectedListed and openListed count the withdrawn Risks and the rejected and open suggestions listed (zero for a rewrite). Together they are at most 200. controlsListed counts the rewritten Risk's control implementations and focus is the rewrite's focus (null for every part); both are null for risk-suggestions.",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "assessment",
+              "risk"
+            ]
+          },
+          "risksListed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "withdrawnListed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "rejectedListed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "openListed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "controlsListed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "focus": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "statement",
+                "ratings",
+                "treatment"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "scope",
+          "risksListed",
+          "withdrawnListed",
+          "rejectedListed",
+          "openListed",
+          "controlsListed",
+          "focus"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AiRunContextQuestionnaire"
+    },
+    {
+      "pointer": "/components/schemas/MyRequestStatusSummary",
+      "before": {
+        "type": "object",
+        "description": "The signed-in actor's own assessment requests counted by requestStatus, one key per status. total is the sum of the seven status counts. byHolder counts the same requests by who holds them, and its three counts also sum to total. withUnreadNotes counts the requests with at least one note new to the caller as their Requestor, equal to the total of GET /v1/my_requests?notes=unread.",
+        "properties": {
+          "draft": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "submitted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "questionnaireInProgress": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "riskAssessmentDrafted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "underReview": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "closed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "byHolder": {
+            "$ref": "#/components/schemas/MyRequestHolderCounts"
+          },
+          "withUnreadNotes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The caller's own requests with at least one note new to them as the Requestor (D-24)."
+          }
+        },
+        "required": [
+          "draft",
+          "submitted",
+          "questionnaireInProgress",
+          "riskAssessmentDrafted",
+          "underReview",
+          "approved",
+          "closed",
+          "total",
+          "byHolder",
+          "withUnreadNotes"
+        ],
+        "additionalProperties": false
+      },
+      "after": "MyRequestStatusSummaryResponse"
+    }
+  ],
+  "catalogue": [
+    {
+      "functionApiId": "function.risk_assessment_requests.new_request.api.04",
+      "before": {
+        "id": "function.risk_assessment_requests.new_request.api.04",
+        "name": "Search Users",
+        "description": "Searches users who may be selected as the request sponsor, system owner, or another referenced owner.",
+        "url": "GET:/api/v1/users?search={query}",
+        "functionId": "function.risk_assessment_requests.new_request",
+        "sourceEntities": [
+          "IdamBoxUser"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.risk_assessment_details.api.11",
+      "before": {
+        "id": "function.risk_assessments.risk_assessment_details.api.11",
+        "name": "Search Active Assessment Owners",
+        "description": "Returns the minimal active-user projection available for assessment and risk owner selection.",
+        "url": "GET:/api/v1/users?search={query}",
+        "functionId": "function.risk_assessments.risk_assessment_details",
+        "sourceEntities": [
+          "IdamBoxUser"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.risk_assessment_details_read_only.api.01",
+      "before": {
+        "id": "function.risk_assessments.risk_assessment_details_read_only.api.01",
+        "name": "Get Released Risk Assessment",
+        "description": "Returns a released assessment only when it is associated with the signed-in Requestor's request.",
+        "url": "GET:/api/v1/risk_assessments/{assessmentId}",
+        "functionId": "function.risk_assessments.risk_assessment_details_read_only",
+        "sourceEntities": [
+          "CsrmAssessment",
+          "CsrmAssessmentRequest",
+          "IdamBoxUser"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.risk_assessment_details_read_only.api.02",
+      "before": {
+        "id": "function.risk_assessments.risk_assessment_details_read_only.api.02",
+        "name": "List Assessment Risks",
+        "description": "Returns all risks belonging to the released assessment.",
+        "url": "GET:/api/v1/risk_assessments/{assessmentId}/risks",
+        "functionId": "function.risk_assessments.risk_assessment_details_read_only",
+        "sourceEntities": [
+          "CsrmAssessment",
+          "CsrmRisk",
+          "CsrmRiskType"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.risk_assessment_details_read_only.api.03",
+      "before": {
+        "id": "function.risk_assessments.risk_assessment_details_read_only.api.03",
+        "name": "List Risk Mitigation Controls",
+        "description": "Returns contextual mitigation control implementations for an assessment risk.",
+        "url": "GET:/api/v1/risks/{riskId}/control_implementations",
+        "functionId": "function.risk_assessments.risk_assessment_details_read_only",
+        "sourceEntities": [
+          "CsrmRisk",
+          "CsrmControlImplementation",
+          "CsrmControl"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.my_risk_assessments.api.01",
+      "before": {
+        "id": "function.risk_assessments.my_risk_assessments.api.01",
+        "name": "List My Released Risk Assessments",
+        "description": "Returns risk assessments associated with the signed-in Requestor's requests that have been released for viewing.",
+        "url": "GET:/api/v1/my_risk_assessments",
+        "functionId": "function.risk_assessments.my_risk_assessments",
+        "sourceEntities": [
+          "CsrmAssessmentRequest",
+          "CsrmAssessment"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.my_risk_assessments.api.02",
+      "before": {
+        "id": "function.risk_assessments.my_risk_assessments.api.02",
+        "name": "Get My Assessment Rating Summary",
+        "description": "Returns counts and rating summaries for the Requestor's visible risk assessments.",
+        "url": "GET:/api/v1/my_risk_assessments/rating_summary",
+        "functionId": "function.risk_assessments.my_risk_assessments",
+        "sourceEntities": [
+          "CsrmAssessment",
+          "CsrmRisk"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.my_exports.list_export_api.api.03",
+      "before": {
+        "id": "function.my_exports.list_export_api.api.03",
+        "name": "Export My Risk Assessments",
+        "description": "Exports the caller's own released risk assessments in the current view.",
+        "url": "GET:/api/v1/my_risk_assessments/export",
+        "functionId": "function.my_exports.list_export_api",
+        "sourceEntities": [
+          "CsrmAssessment",
+          "CsrmAssessmentRequest",
+          "CsrmRisk"
+        ]
+      }
+    }
+  ]
+}

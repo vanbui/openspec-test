@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { readApprovedTestDetailOperation, approvedExamOperations } from "./helpers/lms-endpoint-runtime";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { SCIM_ROUTES } from "../src/iam/scim/routes";
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
+import { FIXTURE_APPLICATION_SLUGS } from "./helpers/lms-application-role-fixtures";
 
 import {
   startAuthorizationHttpHarness,
@@ -27,7 +29,7 @@ import {
  * docs/references/served-operations.json, which the web chain guard and the
  * authorization matrix read. This file regenerates that inventory when
  * SERVED_OPERATIONS_WRITE=1 is set and fails on any drift otherwise. The
- * switch runs only through `pnpm --filter @csrm/strapi served-operations:write`:
+ * switch runs only through `pnpm --filter @idambox/backend served-operations:write`:
  * the everyday test script refuses it, CI refuses it here, and a regenerating
  * run ends with the drift check skipped, never passed, until it is run again
  * without the switch (SR-07).
@@ -41,7 +43,23 @@ const repositoryDir = path.resolve(appDir, "..", "..");
 const webDir = path.join(repositoryDir, "apps", "csrm");
 const inventoryFilename = path.join(repositoryDir, "docs", "references", "served-operations.json");
 const catalogueFilename = "idambox-csrm-role-function-api-catalogue.json";
-const WRITE_COMMAND = "SERVED_OPERATIONS_WRITE=1 pnpm --filter @csrm/strapi served-operations:write";
+const WRITE_COMMAND = "SERVED_OPERATIONS_WRITE=1 pnpm --filter @idambox/backend served-operations:write";
+const lmsLedger = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-endpoint-contract.md"), "utf8")
+  .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: JsonObject[] };
+const lmsOperations = new Map(lmsLedger.operations.filter(row => row.path.startsWith("/api/v1/lms/"))
+  .map(row => [`${row.method}:${row.path}`, row]));
+const membership = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-shell-membership.md"), "utf8")
+  .match(/```json\n([\s\S]*?)\n```/)![1]).operations[0] as JsonObject;
+assert.equal(membership.operationKey, "GET:/api/v1/lms/me/membership");
+lmsOperations.set(membership.operationKey, { row: "membership", method: membership.method,
+  path: membership.wirePath, specPath: membership.path, operationId: membership.operationId,
+  role: membership.functionAPI.roleIds, functionAPI: membership.functionAPI.id, ownerPlan: "05-04" });
+const testDetail = readApprovedTestDetailOperation();
+const testDetailKey = testDetail ? `${testDetail.method}:${testDetail.path}` : null;
+if (testDetail && testDetailKey) lmsOperations.set(testDetailKey, testDetail);
+for (const exam of approvedExamOperations) lmsOperations.set(`${exam.method}:${exam.path}`, exam);
+const examKeys = new Set(approvedExamOperations.map(exam => `${exam.method}:${exam.path}`));
+const isPublicLms = (key: string): boolean => lmsOperations.get(key)?.role.includes("public") === true;
 const HTTP_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const IAM_SCIM_RESERVATIONS = [
   "GET:/scim/v2/Users", "POST:/scim/v2/Users",
@@ -84,6 +102,7 @@ type ServedOperationsInventory = {
   uncatalogued: UncataloguedOperation[];
   pluginRoutes: PluginRoute[];
   specOnly: SpecOnlyOperation[];
+  lms: { served: ServedOperation[]; specOnly: SpecOnlyOperation[] };
   collisions: Collision[];
   probes: Probe[];
 };
@@ -91,7 +110,12 @@ type MountedLayer = { method: string; path: string; handler: string };
 
 const PHASE_7_NOTE = "unserved by Phase 7 D-06 (catalogue design note 8)";
 const PHASE_3_NOTE = "reserved Phase 3 review intent (catalogue design note 7): superseded by the served questionnaire release, return-to-review and revert operations";
-const RELEASE_TRIPLE = "reserved Phase 4 review intent: superseded by the served release triple (PATCH /api/v1/risk_assessments/{assessmentId} and POST /api/v1/risk_assessments/{assessmentId}/release)";
+/*
+ * Phase 17.1 (D-46, D-60; record 3, "What This Change Does Not Add"): the two reserved review intents name what serves
+ * them now. Neither is served, because serving either name would put a second meaning on a word the product reserves
+ * (root CONTEXT.md, "Submit final assessment": avoid "Submit for approval").
+ */
+const SUBMIT_AND_RELEASE_AND_CLOSE = "reserved Phase 4 review intent: superseded by Submit final assessment (POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds) and release and close (POST /api/v1/risk_assessments/{assessmentId}/release); never served, because the product reserves the word (Phase 17.1 D-46)";
 const REQUEST_RELATIONS_READ = "reserved request alias: the request's information systems and assets are relations of the core request document (GET /api/csrm-assessment-requests/{id})";
 const REQUEST_RELATIONS_WRITE = "reserved request alias: the request's information systems and assets are written as relations through PUT /api/csrm-assessment-requests/{id}, chosen through the served /api/v1/information_{systems,assets} selectors";
 
@@ -109,8 +133,8 @@ const UNSERVED_REASONS: Readonly<Record<string, string>> = {
   "GET:/api/v1/dashboard/reports": `${PHASE_7_NOTE}: the dedicated GET /api/v1/reports operation serves the dashboard`,
   "PATCH:/api/v1/questionnaires/{questionnaireId}/review_comments": PHASE_3_NOTE,
   "POST:/api/v1/questionnaires/{questionnaireId}/complete_review": PHASE_3_NOTE,
-  "POST:/api/v1/risk_assessments/{assessmentId}/approve": RELEASE_TRIPLE,
-  "POST:/api/v1/risk_assessments/{assessmentId}/submit_for_approval": RELEASE_TRIPLE,
+  "POST:/api/v1/risk_assessments/{assessmentId}/approve": SUBMIT_AND_RELEASE_AND_CLOSE,
+  "POST:/api/v1/risk_assessments/{assessmentId}/submit_for_approval": SUBMIT_AND_RELEASE_AND_CLOSE,
   "POST:/api/v1/risk_assessments/{assessmentId}/regenerate_draft": "reserved Phase 4 intent: superseded by the targeted proposal operations POST /api/v1/risk_assessments/{assessmentId}/risk_suggestions and POST /api/v1/risks/{riskId}/rewrite (Phase 16 D-24); whole-draft regeneration is not offered",
   "GET:/api/v1/risk_assessments/due_for_review": "reserved Phase 4 intent: superseded by the served analyst review list (GET /api/v1/risk_assessments) and the Phase 7 dashboard and alerts",
   "POST:/api/v1/assessment_requests": "reserved request alias: served by the core route POST /api/csrm-assessment-requests",
@@ -164,7 +188,7 @@ const GENERIC_CORE_COLLECTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** IAM content types administered by IdamBox, whose core routers mount nothing (D-36). */
-const IAM_COLLECTIONS: ReadonlySet<string> = new Set(["applications", "functions", "function-apis", "idambox-users", "roles", "identity-sources", "keycloak-sync-outboxes"]);
+const IAM_COLLECTIONS: ReadonlySet<string> = new Set(["applications", "functions", "function-apis", "idambox-users", "roles", "identity-sources", "idambox-jobs"]);
 const IAM_BASES = [...IAM_COLLECTIONS].map((collection) => `/api/${collection}`);
 /** The generic reference-data reads D-44 unmounts; the /v1 selectors are the only read surface. */
 const GENERIC_REFERENCE_BASES = ["/api/csrm-information-systems", "/api/csrm-information-assets"];
@@ -380,6 +404,11 @@ async function observeResponder(harness: AuthorizationHttpHarness, mountedPath: 
 }
 
 function specOnlyReason(key: string, operationId: string, pluginRoutes: readonly MountedPluginRoute[]): string | null {
+  if (key.includes(":/api/v1/lms/")) {
+    const row = lmsOperations.get(key);
+    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key)) return null;
+    return row?.operationId === operationId ? `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}` : null;
+  }
   const specPath = key.slice(key.indexOf(":") + "/api".length + 1);
   const [collection] = specPath.split("/").filter(Boolean);
   if (collection !== undefined && GENERIC_CORE_COLLECTIONS.has(collection)) {
@@ -440,6 +469,7 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
   const problems: string[] = [];
   const specification = parseJsonFile(path.join(repositoryDir, "docs", "references", "specification.json"), "SPECIFICATION_UNREADABLE");
   const catalogue = parseJsonFile(path.join(repositoryDir, "docs", "references", catalogueFilename), "CATALOGUE_UNREADABLE");
+  const lmsCatalogue = parseJsonFile(path.join(appDir, "src/bootstrap/idambox-lms-role-function-api-catalogue.json"), "LMS_CATALOGUE_UNREADABLE");
   const spec = specOperationIndex(specification);
   const routes = harness.listMountedContentApiRoutes();
   const layers = registeredLayers(routes);
@@ -469,9 +499,13 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
     functionApisByUrl.get(url)!.push(functionApi);
   }
   const grantsFor = (catalogueUrl: string): { functionApiIds: string[]; roleIds: string[] } => {
-    const functionApis = functionApisByUrl.get(catalogueUrl) ?? [];
+    const functionApis = catalogueUrl.includes(":/api/v1/lms/")
+      ? (lmsCatalogue.functionApis as JsonObject[]).filter(api => stripQuery(String(api.url)) === catalogueUrl)
+      : functionApisByUrl.get(catalogueUrl) ?? [];
     const roleIds = functionApis.flatMap((functionApi) => {
-      const owner = functionsById.get(String(functionApi.functionId));
+      const owner = catalogueUrl.includes(":/api/v1/lms/")
+        ? (lmsCatalogue.functions as JsonObject[]).find(entry => entry.id === functionApi.functionId)
+        : functionsById.get(String(functionApi.functionId));
       if (!owner) problems.push(`FUNCTION_API_WITHOUT_FUNCTION_${functionApi.id}`);
       return (owner?.roleIds ?? []) as string[];
     });
@@ -480,6 +514,7 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
 
   // Served operations: one row per application route.
   const served: ServedOperation[] = [];
+  const lms: ServedOperationsInventory["lms"] = { served: [], specOnly: [] };
   const servedByUrl = new Map<string, ServedOperation>();
   for (const route of routes.applicationRoutes) {
     const catalogueUrl = catalogueUrlOf(route.method, route.path);
@@ -487,7 +522,7 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
     const entry = `${route.method} ${route.path}`;
     if ((koaCount.get(entry) ?? 0) !== 1) problems.push(`MOUNTED_TWICE_${route.method}_${route.path} (${koaCount.get(entry) ?? 0} koa layers)`);
     const strategies = authStrategiesOf(route.config);
-    if (strategies === false) problems.push(`PUBLIC_ROUTE_${route.method}_${route.path}`);
+    if (strategies === false && !isPublicLms(catalogueUrl)) problems.push(`PUBLIC_ROUTE_${route.method}_${route.path}`);
     const policyConfig = csrmAuthorizationConfig(route.config);
     const policyOperation = policyConfig !== null && typeof policyConfig.operation === "string" ? policyConfig.operation : null;
     if (policyOperation !== null && stripQuery(policyOperation) !== catalogueUrl) {
@@ -501,7 +536,21 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
     if (specOperation === null && !(catalogueUrl in UNSPECIFIED_REASONS)) problems.push(`NOT_IN_SPEC_${route.method}_${route.path}`);
     if (specOperation !== null && catalogueUrl in UNSPECIFIED_REASONS) problems.push(`UNSPECIFIED_ALLOWLIST_STALE_${catalogueUrl} (documented as ${specOperation.operationId})`);
     const grants = grantsFor(catalogueUrl);
-    if (grants.functionApiIds.length === 0 && !(catalogueUrl in UNCATALOGUED_REASONS)) problems.push(`NOT_CATALOGUED_${route.method}_${route.path}`);
+    if (catalogueUrl.includes(":/api/v1/lms/")) {
+      const ledger = lmsOperations.get(catalogueUrl);
+      if (!ledger) problems.push(`LMS_NOT_IN_LEDGER_${catalogueUrl}`);
+      else {
+        const expected = ledger.functionAPI === null ? [] : [ledger.functionAPI];
+        if (JSON.stringify(grants.functionApiIds) !== JSON.stringify(expected)) problems.push(`NOT_CATALOGUED_${route.method}_${route.path}`);
+        if (specOperation?.operationId !== ledger.operationId) problems.push(`LMS_NOT_IN_LEDGER_${catalogueUrl}`);
+        const security = specification.paths[ledger.specPath]?.[route.method.toLowerCase()]?.security;
+        if (JSON.stringify(security) !== JSON.stringify(ledger.role.includes("public") ? [] : [{ idamboxKeycloakBearer: [] }])) {
+          problems.push(`LMS_SECURITY_${catalogueUrl}`);
+        }
+        if (ledger.role.includes("public") && strategies !== false) problems.push(`LMS_PUBLIC_AUTH_${catalogueUrl}`);
+      }
+    }
+    if (grants.functionApiIds.length === 0 && !isPublicLms(catalogueUrl) && !(catalogueUrl in UNCATALOGUED_REASONS)) problems.push(`NOT_CATALOGUED_${route.method}_${route.path}`);
     if (grants.functionApiIds.length > 0 && catalogueUrl in UNCATALOGUED_REASONS) problems.push(`UNCATALOGUED_ALLOWLIST_STALE_${catalogueUrl} (granted by ${grants.functionApiIds.join(", ")})`);
     const routerFile = `${route.apiName}/routes/${route.routerName}.ts`;
     if (!existsSync(path.join(appDir, "src", "api", routerFile))) problems.push(`ROUTER_FILE_MISSING_${routerFile}`);
@@ -521,7 +570,7 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
       specOperationId: specOperation?.operationId ?? null,
       ...(callers ? { webCallers: callers } : {}),
     };
-    served.push(row);
+    (catalogueUrl.includes(":/api/v1/lms/") ? lms.served : served).push(row);
     servedByUrl.set(catalogueUrl, row);
   }
   // Root rows originate in observed registrations, checked against the actual root Koa stack above.
@@ -541,6 +590,7 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
   }
 
   served.sort((left, right) => byString(left.catalogueUrl, right.catalogueUrl));
+  lms.served.sort((left, right) => byString(left.catalogueUrl, right.catalogueUrl));
 
   // Every web call names a served operation (SR-03): a documented path no router mounts still
   // typechecks in the web, but it reaches no route.
@@ -589,16 +639,17 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
   if (!pluginRoutes.some((route) => route.observedNoIdentityStatus !== undefined)) problems.push("REGISTER_ROUTE_NOT_MOUNTED_BY_THE_PLUGIN");
 
   // Documented operations no application router mounts, each with its reason.
-  const servedSpecKeys = new Set(served.map((row) => spec.find(row.catalogueUrl)?.key).filter((key): key is string => key !== undefined));
+  const servedSpecKeys = new Set([...served, ...lms.served].map((row) => spec.find(row.catalogueUrl)?.key).filter((key): key is string => key !== undefined));
   const specOnly: SpecOnlyOperation[] = [];
   for (const key of spec.keys()) {
     if (servedSpecKeys.has(key)) continue;
     const operation = spec.find(key)!;
     const reason = specOnlyReason(key, operation.operationId, routes.pluginRoutes);
     if (reason === null) problems.push(`SPEC_ONLY_WITHOUT_REASON_${key}`);
-    specOnly.push({ method: key.slice(0, key.indexOf(":")), path: `/api${operation.specPath}`, operationId: operation.operationId, reason: reason ?? "" });
+    (key.includes(":/api/v1/lms/") ? lms.specOnly : specOnly).push({ method: key.slice(0, key.indexOf(":")), path: `/api${operation.specPath}`, operationId: operation.operationId, reason: reason ?? "" });
   }
   specOnly.sort((left, right) => byString(`${left.path} ${left.method}`, `${right.path} ${right.method}`));
+  lms.specOnly.sort((left, right) => byString(`${left.path} ${left.method}`, `${right.path} ${right.method}`));
 
   // Collisions: a path and method with more than one koa layer, probed when it is a read.
   const collisions: Collision[] = [];
@@ -620,7 +671,7 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
   ];
 
   return {
-    inventory: { generatedAt: new Date().toISOString(), served, unserved, uncatalogued, pluginRoutes, specOnly, collisions, probes },
+    inventory: { generatedAt: new Date().toISOString(), served, unserved, uncatalogued, pluginRoutes, specOnly, collisions, probes, lms },
     problems,
     registrationProbe,
   };
@@ -645,13 +696,42 @@ function firstDifference(checkedIn: JsonObject, mountedNow: JsonObject): string 
   return null;
 }
 
+test("only approved LMS ledger operations receive a pending reason", () => {
+  for (const [key, row] of lmsOperations) {
+    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key)) { assert.equal(specOnlyReason(key, row.operationId, []), null); continue; }
+    assert.equal(specOnlyReason(key, row.operationId, []), `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}`);
+    assert.equal(specOnlyReason(key, "lms/unapproved", []), null);
+  }
+  assert.equal(specOnlyReason("GET:/api/v1/lms/unapproved", "lms/unapproved", []), null);
+});
+
 test("every served operation is mounted once, documented and catalogued or allow-listed with a reason", async () => {
   const { inventory, problems } = await inventoryPromise;
   assert.deepEqual(problems, [], `SERVED_OPERATIONS_INVARIANTS: ${problems.join("; ")}`);
   assert.ok(inventory.served.length > 60, "SERVED_INVENTORY_TOO_SMALL");
-  for (const row of inventory.served) {
-    assert.ok(row.functionApiIds.length > 0 || inventory.uncatalogued.some((entry) => entry.method === row.method && entry.path === row.path), `NOT_CATALOGUED_${row.method}_${row.path}`);
+  for (const row of [...inventory.served, ...inventory.lms.served]) {
+    assert.ok(row.functionApiIds.length > 0 || isPublicLms(row.catalogueUrl) || inventory.uncatalogued.some((entry) => entry.method === row.method && entry.path === row.path), `NOT_CATALOGUED_${row.method}_${row.path}`);
   }
+});
+
+test("LMS operations stay graded in their own inventory section", async () => {
+  const { inventory } = await inventoryPromise;
+  assert.equal(inventory.served.some((row) => row.path.startsWith("/api/v1/lms/")), false);
+  assert.equal(inventory.specOnly.some((row) => row.path.startsWith("/api/v1/lms/")), false);
+  for (const row of inventory.lms.served) {
+    assert.ok(row.path.startsWith("/api/v1/lms/"));
+    assert.equal(row.specOperationId, lmsOperations.get(row.catalogueUrl)?.operationId);
+  }
+  for (const row of inventory.lms.specOnly) {
+    const key = `${row.method}:${row.path}`;
+    assert.ok(row.path.startsWith("/api/v1/lms/"));
+    assert.equal(row.reason, specOnlyReason(key, row.operationId, []));
+  }
+  const keys = [
+    ...inventory.lms.served.map((row) => row.catalogueUrl),
+    ...inventory.lms.specOnly.map((row) => `${row.method}:${row.path}`),
+  ];
+  assert.deepEqual(keys.sort(), [...lmsOperations.keys()].sort());
 });
 
 test("every catalogued FunctionAPI is served or recorded as unserved with its reason", async () => {
@@ -722,7 +802,7 @@ test("IAM Function belongs only to the active IAM Application and repeated seed 
   assert.ok(instance);
   const applications = instance.documents("api::application.application");
   const functions = instance.documents("api::function.function");
-  const iamApps = await applications.findMany({ filters: { slug: "idambox-iam" } });
+  const iamApps = await applications.findMany({ filters: { slug: FIXTURE_APPLICATION_SLUGS.iam } });
   assert.equal(iamApps.length, 1);
   assert.equal(iamApps[0].name, "IdamBox IAM");
   assert.equal(iamApps[0].applicationStatus, "active");
@@ -734,10 +814,10 @@ test("IAM Function belongs only to the active IAM Application and repeated seed 
   const before = await snapshot();
   const iamFunction = before.functions.filter((entry) => entry.name === "Identity Provisioning");
   assert.equal(iamFunction.length, 1);
-  assert.equal(iamFunction[0].application?.slug, "idambox-iam");
+  assert.equal(iamFunction[0].application?.slug, FIXTURE_APPLICATION_SLUGS.iam);
   assert.equal(iamFunction[0].menuPath, null);
   for (const entry of before.functions.filter((entry) => entry.name !== "Identity Provisioning")) {
-    assert.equal(entry.application?.slug, "idambox-csrm");
+    assert.equal(entry.application?.slug, FIXTURE_APPLICATION_SLUGS.csrm);
   }
   const previousSeedFlag = process.env.IDAMBOX_SEED_CSRM;
   try {
@@ -757,7 +837,7 @@ test("the eight administration import operations are served, documented and gran
     const row = inventory.served.find((entry) => entry.catalogueUrl === url);
     assert.ok(row, `IMPORT_OPERATION_NOT_SERVED_${url}`);
     assert.ok(row.specOperationId, `IMPORT_OPERATION_NOT_IN_SPEC_${url}`);
-    assert.deepEqual(row.authStrategies, ["content-api-token"], `IMPORT_OPERATION_NOT_TOKEN_ONLY_${url}`);
+    assert.deepEqual(row.authStrategies, ["idambox-keycloak"], `IMPORT_OPERATION_NOT_TOKEN_ONLY_${url}`);
     assert.ok(row.functionApiIds.length > 0, `IMPORT_OPERATION_NOT_CATALOGUED_${url}`);
     assert.deepEqual(row.roleIds, ["role.security_analyst"], `IMPORT_OPERATION_ROLES_${url}`);
     assert.deepEqual(row.webCallers, ["src/features/administration/administration-service.ts"], `IMPORT_OPERATION_WEB_CALLERS_${url}`);
@@ -780,7 +860,7 @@ test("request notes are served by their three operations alone, with no core rou
     assert.ok(row, `NOTES_OPERATION_NOT_SERVED_${url}`);
     assert.equal(row.apiName, "csrm-request-note", `NOTES_OPERATION_API_${url}`);
     assert.equal(row.routerFile, "csrm-request-note/routes/request-notes.ts", `NOTES_OPERATION_ROUTER_${url}`);
-    assert.deepEqual(row.authStrategies, ["content-api-token"], `NOTES_OPERATION_NOT_TOKEN_ONLY_${url}`);
+    assert.deepEqual(row.authStrategies, ["idambox-keycloak"], `NOTES_OPERATION_NOT_TOKEN_ONLY_${url}`);
     assert.deepEqual(row.policyConfig, { operation: url }, `NOTES_OPERATION_POLICY_${url}`);
     assert.deepEqual(row.functionApiIds.map((id) => id.replace(/\.api\.\d+$/, "")), ["function.risk_assessment_requests.notes_api"], `NOTES_OPERATION_FUNCTION_${url}`);
     assert.deepEqual([...row.roleIds].sort(), ["role.requestor", "role.security_analyst"], `NOTES_OPERATION_ROLES_${url}`);
@@ -792,7 +872,7 @@ test("request notes are served by their three operations alone, with no core rou
   const aiInputRow = inventory.served.find((entry) => entry.catalogueUrl === aiInputOperation);
   assert.ok(aiInputRow, "NOTE_AI_INPUT_OPERATION_NOT_SERVED");
   assert.equal(aiInputRow.routerFile, "csrm-request-note/routes/request-notes.ts", "NOTE_AI_INPUT_OPERATION_ROUTER");
-  assert.deepEqual(aiInputRow.authStrategies, ["content-api-token"], "NOTE_AI_INPUT_OPERATION_NOT_TOKEN_ONLY");
+  assert.deepEqual(aiInputRow.authStrategies, ["idambox-keycloak"], "NOTE_AI_INPUT_OPERATION_NOT_TOKEN_ONLY");
   assert.deepEqual(aiInputRow.policyConfig, { operation: aiInputOperation }, "NOTE_AI_INPUT_OPERATION_POLICY");
   assert.deepEqual(aiInputRow.functionApiIds, ["function.risk_assessment_requests.note_ai_input_api.api.01"], "NOTE_AI_INPUT_OPERATION_FUNCTION");
   assert.deepEqual([...aiInputRow.roleIds], ["role.security_analyst"], "NOTE_AI_INPUT_OPERATION_ROLES");

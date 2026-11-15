@@ -1,0 +1,24 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_assessment_rounds",
+  "info": {
+    "singularName": "csrm-assessment-round",
+    "pluralName": "csrm-assessment-rounds",
+    "displayName": "CSRM Assessment Round",
+    "description": "One numbered round of an assessment (Phase 17, docs/contract-gaps/phase-17-response-rounds.md): who opened and closed it, when, and with what message. Written only by the open and close operations."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "assessment": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment.csrm-assessment" },
+    "kind": { "type": "string", "required": true, "maxLength": 32 },
+    "number": { "type": "integer", "required": true, "min": 1 },
+    "openedAt": { "type": "datetime", "required": true },
+    "openedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "message": { "type": "text", "maxLength": 2000 },
+    "closedAt": { "type": "datetime" },
+    "closedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "outcome": { "type": "string", "maxLength": 32 },
+    "outcomeReason": { "type": "text", "maxLength": 500 }
+  }
+}

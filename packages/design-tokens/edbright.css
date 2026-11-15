@@ -1,0 +1,177 @@
+/* EdBright light palette mapped to the shared semantics; semantic.css supplies utilities. */
+html[data-theme="edbright"] {
+  color-scheme: light;
+
+  /*
+   * semantic.css uses @theme inline: utilities embed these next/font input names
+   * directly, and preflight reaches them through the default font families.
+   * Supply system families here so every path resolves without a font loader.
+   * Sans and display intentionally share the documented system sans stack.
+   */
+  --font-jakarta-latin-ext: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-jakarta-vietnamese: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-jakarta: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-instrument-latin-ext: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-instrument: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-plex-mono-latin-ext: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-plex-mono-vietnamese: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-plex-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Source light theme values. */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --border: oklch(0.92 0.004 286.32);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --primary: oklch(0.52 0.15 152.76);
+  --primary-foreground: oklch(0.986 0.031 120.757);
+  --destructive: oklch(0.52 0.20 27.325);
+
+  --surface-dark: oklch(0.21 0.006 285.885); /* no source equivalent; uses source dark card */
+  --surface-dark-muted: oklch(0.705 0.015 286.067); /* no source equivalent; uses source dark muted foreground */
+  --line-ink-15: var(--border); /* no source equivalent; uses source border */
+  --line-ink-20: var(--border); /* no source equivalent; uses source border */
+  --grid-line: var(--border); /* no source equivalent; uses source border */
+  --selection: var(--accent); /* no source equivalent; uses source accent */
+  --line-on-dark: oklch(1 0 0 / 10%); /* no source equivalent; uses source dark border */
+  --line-on-dark-strong: oklch(1 0 0 / 15%); /* no source equivalent; uses source dark input */
+  --line-on-dark-button: var(--line-on-dark-strong); /* no source equivalent; uses source dark input */
+  --fill-on-dark: oklch(0.274 0.006 286.033); /* no source equivalent; uses source dark accent */
+  --fill-on-dark-button: var(--fill-on-dark); /* no source equivalent; uses source dark accent */
+
+  --surface: var(--card); /* no source equivalent; uses source card */
+  --surface-muted: var(--muted); /* no source equivalent; uses source muted */
+  --surface-hover: var(--accent); /* no source equivalent; uses source accent */
+  --surface-selected: var(--accent); /* no source equivalent; uses source accent */
+  --overlay-background: oklch(0.141 0.005 285.823 / 50%); /* no source equivalent; source dark background at BProton overlay opacity */
+
+  --foreground-secondary: var(--muted-foreground); /* no source equivalent; uses source muted foreground */
+  --text-link: var(--primary); /* no source equivalent; uses source primary */
+  --text-link-decoration: var(--primary); /* no source equivalent; uses source primary */
+  /* No source typography geometry equivalents; each retains its BProton value. */
+  --text-link-decoration-thickness: 1px;
+  --text-link-underline-offset: 3px;
+  --text-table-size: 13px;
+  --text-micro-size: 11px;
+  --tracking-micro: 0.14em;
+  --text-button-size: 14px;
+  --text-button-line-height: 20px;
+  --text-button-tracking: -0.025em;
+  --text-heading-sm-size: 16px;
+  --text-heading-sm-line-height: 24px;
+  --text-heading-sm-tracking: -0.01em;
+  --text-heading-md-size: 20px;
+  --text-heading-md-line-height: 28px;
+  --text-heading-md-tracking: -0.015em;
+  --text-wordmark-size: 20px;
+  --text-wordmark-line-height: 28px;
+  --text-wordmark-tracking: -0.02em;
+  --text-heading-lg-size: 28px;
+  --text-heading-lg-line-height: 32px;
+  --text-heading-lg-tracking: -0.02em;
+  --text-display-size: 30px;
+  --text-display-line-height: 36px;
+  --text-display-tracking: -0.02em;
+
+  --border-strong: var(--border); /* no source equivalent; uses source input/border colour */
+  --primary-hover: var(--primary); /* no source equivalent; uses source primary */
+  --primary-active: var(--primary); /* no source equivalent; uses source primary */
+  --primary-subtle: var(--muted); /* no source equivalent; uses source muted */
+  --focus-ring: oklch(0.52 0.15 152.76); /* shared focus role uses source ring */
+
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-muted: var(--muted-foreground); /* no source equivalent; uses source muted foreground */
+  --sidebar-active: var(--accent); /* no source equivalent; uses source sidebar accent */
+  --sidebar-focus-ring: var(--focus-ring); /* shared sidebar focus role uses source sidebar ring */
+  --sidebar-border: var(--border);
+
+  /* No source status groups: use source chart greens, destructive, muted and border. */
+  --info: oklch(0.448 0.119 151.328); /* uses source chart-5 */
+  --info-bg: var(--muted); /* uses source muted */
+  --info-border: var(--border); /* uses source border */
+  --success: oklch(0.43 0.11 150.069); /* uses source chart-4 */
+  --success-bg: oklch(0.871 0.15 154.449); /* uses source chart-1 */
+  --success-border: oklch(0.723 0.219 149.579); /* uses source chart-2 */
+  --warning: var(--destructive); /* uses source destructive; no source amber */
+  --warning-bg: var(--muted); /* uses source muted */
+  --warning-border: var(--border); /* uses source border */
+  --destructive-bg: var(--muted); /* no source equivalent; uses source muted */
+  --destructive-border: var(--border); /* no source equivalent; uses source border */
+  --destructive-solid: var(--destructive); /* no source equivalent; uses source destructive */
+  --destructive-foreground: var(--background); /* no source equivalent; uses source background */
+
+  /* No source risk ladder: low uses source chart greens; medium/high/critical use destructive. */
+  --risk-low: var(--success);
+  --risk-low-bg: var(--success-bg);
+  --risk-medium: var(--warning);
+  --risk-medium-bg: var(--warning-bg);
+  --risk-high: var(--destructive);
+  --risk-high-bg: var(--destructive-bg);
+  --risk-critical: var(--destructive);
+  --risk-critical-bg: var(--destructive-bg);
+  --risk-critical-solid: var(--destructive);
+
+  /* Source radius and its exact Tailwind inline calculations. */
+  --radius: 0.65rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-2xl: 1rem; /* no source equivalent; retains BProton */
+  --radius-full: 9999px; /* no source equivalent; retains BProton */
+
+  /* No source layout token equivalents; each retains its BProton value. */
+  --container-max: 72rem;
+  --grid-max: 90rem;
+  --gutter-xs: 1rem;
+  --gutter-sm: 1.5rem;
+  --gutter-md: 2.5rem;
+  --gutter-lg: 3.5rem;
+  --section-y-sm: 4rem;
+  --section-y-md: 5rem;
+  --section-y-lg: 7rem;
+  --section-y-xl: 8rem;
+  --header-h-sm: 3.5rem;
+  --header-h-md: 4rem;
+  --control-h: 3rem;
+
+  --duration-micro: 80ms; /* no source equivalent; retains BProton */
+  --duration-fast: 120ms; /* no source equivalent; retains BProton */
+  --duration-base: 300ms; /* source transition-smooth */
+  --duration-slow: 500ms; /* source scale-in */
+  --duration-slower: 600ms; /* source fade-in and slide-in */
+  --duration-shimmer: 1400ms; /* no source equivalent; retains BProton */
+  --ease-out-expo: ease-out; /* no source expo curve; uses source entry animation easing */
+  --ease-out-soft: ease-out; /* no source soft curve; uses source entry animation easing */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1); /* source transition-smooth */
+  --ease-in: cubic-bezier(0.2, 0, 1, 0.9); /* no source exit curve; retains BProton */
+
+  /* No source chart/scroll geometry equivalents; each retains its BProton value. */
+  --chart-bar-thickness: 0.5rem;
+  --chart-plot-height: 10rem;
+  --chart-column-max-width: 2.5rem;
+  --chart-bar-min-length: 2px;
+  --table-scroll-fade-width: 1.5rem;
+
+  /* No source shadow token equivalents; each retains its BProton value. */
+  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-button-hover: 0 10px 30px rgba(0, 0, 0, 0.1);
+  --shadow-button-light: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-button-light-hover: 0 10px 30px rgba(0, 0, 0, 0.15);
+  --shadow-overlay: var(--shadow-button-hover);
+
+  /* Source shadcn semantics, retaining the source secondary foreground distinction. */
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--accent-foreground);
+  --input: var(--border);
+  --ring: var(--focus-ring);
+  --chart-1: oklch(0.871 0.15 154.449);
+  --chart-2: oklch(0.723 0.219 149.579);
+  --chart-grid: var(--border); /* no source equivalent; uses source border */
+}

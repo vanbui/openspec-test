@@ -5,7 +5,7 @@ import { pageHeadings } from '@/config/navigation/page-headings';
 export default function AssessmentsLoading() {
   return (
     <>
-      <PageHeader title={pageHeadings.myRiskAssessments} description="View risk assessments released for your authorised requests." />
+      <PageHeader title={pageHeadings.myRiskAssessments} description="Risk assessments you take part in, as the Requestor or a risk owner. Open one to read it, and respond while it’s released for response." />
       <ReleasedAssessmentListSkeleton />
     </>
   );

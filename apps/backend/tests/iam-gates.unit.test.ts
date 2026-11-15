@@ -298,10 +298,10 @@ test("live startup, launch and nonzero child failures reject without serializing
   }
 });
 
-test("compose arguments operate only on idp keycloak using the repository compose file", () => {
+test("compose arguments operate only on iam keycloak using the repository compose file", () => {
   const appDir = path.resolve("apps/backend");
   for (const action of ["stop", "start"] as const) {
-    assert.deepEqual(keycloakComposeArgs(action, appDir), ["compose", "--project-name", "idp", "--file",
+    assert.deepEqual(keycloakComposeArgs(action, appDir), ["compose", "--project-name", "iam", "--file",
       path.resolve("docker/docker-compose.yaml"), action, "keycloak"]);
   }
 });

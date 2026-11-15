@@ -25,6 +25,26 @@ success() {
   rc=0; if grep -q -F -e "${fake}" "${work}/err"; then rc=1; fi
   check "$1: no token on stderr" "${rc}"
 }
+# The Strapi URL: the host by default, a Compose service when set, never a malformed value.
+printf '<url>@@IDAMBOX_SCIM_URL@@</url><t>@@MIDPOINT_SCIM_TOKEN@@</t>
+' >"${work}/url.xml"
+printf '<url>http://host.docker.internal:1337/scim/v2</url><t>%s</t>
+' "${fake}" >"${work}/url-default.xml"
+success 'default SCIM URL' "${work}/url.xml" "${work}/url-default.xml"
+printf '<url>http://idambox-backend:1337/scim/v2</url><t>%s</t>
+' "${fake}" >"${work}/url-compose.xml"
+export IDAMBOX_SCIM_URL='http://idambox-backend:1337/scim/v2'
+success 'Compose SCIM URL' "${work}/url.xml" "${work}/url-compose.xml"
+printf '<url>@@IDAMBOX_SCIM_URL@@</url>
+' >"${work}/url-only.xml"
+printf '<url>http://idambox-backend:1337/scim/v2</url>
+' >"${work}/url-only-expected.xml"
+success 'SCIM URL without the token' "${work}/url-only.xml" "${work}/url-only-expected.xml"
+export IDAMBOX_SCIM_URL='http://bad#host/&'
+rc=0; if sh "${render}" "${work}/url.xml" >/dev/null 2>&1; then rc=1; fi
+check 'malformed SCIM URL refused' "${rc}"
+unset IDAMBOX_SCIM_URL
+
 refused() {
   local rc=0
   if sh "${render}" "$2" >"${work}/out" 2>"${work}/err"; then rc=1; fi

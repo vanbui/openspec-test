@@ -4,10 +4,11 @@ import path from "node:path";
 import test, { after } from "node:test";
 
 import { UAT_A_LIKE_NOTE_SENTINELS, uatALikeNotes } from "./fixtures/uat-a-like-context";
-import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
-import { projectReleaseReadiness, validateReleaseReadiness } from "../src/api/csrm-assessment/services/assessment-workflow";
+import { decideForReleaseAndClose, releaseThroughAcceptance, startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { validateReleaseReadiness } from "../src/api/csrm-assessment/services/assessment-workflow";
 import { updateControlImplementation as updateControlImplementationDocument } from "../src/api/csrm-control-implementation/services/control-implementation-workflow";
 import { parseRiskAiProvenance, parseAssessmentAiProvenance } from "../src/api/csrm-assessment/services/ai-provenance";
+import { NOTIFICATION_UID } from "../src/api/csrm-notification/notification-kinds";
 
 const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
@@ -27,11 +28,12 @@ const ASSESSMENT_RISK_LIST_ITEM_KEYS = [
 ].sort();
 /*
  * D-02 item 2, D-31: an assessment list item (AssessmentSummary) on both list operations names its request's title,
- * how many Risks the assessment holds and the highest residual rating among them.
+ * how many Risks the assessment holds and the highest residual rating among them. Phase 17 (D-06): and its stage.
+ * Phase 17.1 (UI-D14): and readyToReleaseAndClose, on the analyst list.
  */
 const ASSESSMENT_SUMMARY_KEYS = [
   "approvalDate", "assessmentNumber", "assessmentStatus", "documentId", "generatedBy", "generatedDate", "highestResidualRating",
-  "overallRating", "requestTitle", "riskCount", "summary",
+  "overallRating", "readyToReleaseAndClose", "requestTitle", "riskCount", "stage", "summary",
 ];
 
 async function request(path: string, identity?: string, init: RequestInit = {}) {
@@ -94,7 +96,9 @@ test("mounted active user search stays bounded and assessment detail never accep
   });
   await harness.setRiskOwnerFixture(fixtures.aggregate.risk, persistedOwnerId);
 
-  const search = await request("/api/v1/users?search=a", harness.identities.analyst);
+  // Phase 17 (D-52; research Pitfall 6): the people search needs two characters, so one letter is refused.
+  assert.equal((await request("/api/v1/users?search=a", harness.identities.analyst)).status, 400, "ONE_LETTER_PEOPLE_SEARCH_ACCEPTED");
+  const search = await request("/api/v1/users?search=al", harness.identities.analyst);
   assert.equal(search.status, 200, "ACTIVE_USER_SEARCH_MISSING");
   const users = rows(await payload(search));
   assert.equal(users.length, 20, "ACTIVE_USER_SEARCH_CAP_MISSING");
@@ -526,10 +530,14 @@ test("mounted analyst assessment metadata routes are bounded and transition the 
   const detail = (await payload(detailResponse)).data as Record<string, unknown>;
   assert.deepEqual(Object.keys(detail).sort(), [
     "actor", "aiProvenance", "approvalDate", "approvedBy", "assessmentDate", "assessmentNumber", "assessmentRequest", "assessmentStatus", "documentId", "generatedBy", "generatedDate", "generation",
-    "nextReviewDate", "overallControlEffectiveness", "overallRating", "overallRiskRationale", "ownerLabels", "recommendationsSummary", "releaseReadiness",
+    "nextReviewDate", "overallControlEffectiveness", "overallRating", "overallRiskRationale", "ownerLabels",
+    // 17-09 (D-06, D-10, D-13, D-37): the response stage, its participants, rounds and readiness, and the viewer's part.
+    "participants", "recommendationsSummary", "releaseForResponse", "releaseForResponseReadiness", "releaseReadiness",
     // 19-10 (D-14): whether the assessment is released, by the one record-read check.
-    "released", "reviewedBy", "risks", "summary",
-  ]);
+    "released", "responseRounds", "reviewedBy", "risks", "stage", "summary", "viewerParticipation",
+    // 17.1-09 (D-08, D-09, D-48): the review block, submission readiness, the acceptance round and the allowed actions.
+    "acceptanceRound", "actions", "review", "submissionReadiness",
+  ].sort());
   assert.equal(detail.released, false, "A_DRAFT_READS_AS_RELEASED");
   assert.equal(detail.actor, "analyst");
   const analystDocumentId = (detail.generatedBy as Record<string, unknown>)?.documentId;
@@ -554,7 +562,8 @@ test("mounted analyst assessment metadata routes are bounded and transition the 
   const firstEditData = (await payload(firstEdit)).data as Record<string, unknown>;
   for (const [field, value] of Object.entries(writable)) assert.equal(firstEditData[field], value, field);
   assert.equal(firstEditData.assessmentStatus, "in-review");
-  assert.equal((firstEditData.reviewedBy as Record<string, unknown>)?.documentId, analystDocumentId);
+  // Phase 17.1 (D-04, D-06; UAT-040): saving records no review; only Mark reviewed does.
+  assert.equal(firstEditData.reviewedBy ?? null, null, "THE_FIRST_EDIT_STAMPED_A_REVIEWER");
 
   const persistedFirstEdit = await harness.getAssessment(assessmentId);
   const linkedRequestId = (persistedFirstEdit?.assessmentRequest as Record<string, unknown>)?.documentId;
@@ -568,7 +577,7 @@ test("mounted analyst assessment metadata routes are bounded and transition the 
     `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`,
     harness.identities.analyst,
   ))).data as Record<string, unknown>;
-  assert.equal((persistedDetail.reviewedBy as Record<string, unknown>)?.documentId, analystDocumentId);
+  assert.equal(persistedDetail.reviewedBy ?? null, null, "THE_PERSISTED_EDIT_STAMPED_A_REVIEWER");
   assert.equal((await harness.getRequest(String(linkedRequestId)))?.requestStatus, "under-review");
 
   const laterEdit = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`, harness.identities.analyst, {
@@ -579,7 +588,7 @@ test("mounted analyst assessment metadata routes are bounded and transition the 
   assert.equal(laterEdit.status, 200);
   const laterData = (await payload(laterEdit)).data as Record<string, unknown>;
   assert.equal(laterData.assessmentStatus, "in-review");
-  assert.equal((laterData.reviewedBy as Record<string, unknown>)?.documentId, analystDocumentId);
+  assert.equal(laterData.reviewedBy ?? null, null, "A_LATER_EDIT_STAMPED_A_REVIEWER");
   assert.equal((await harness.getRequest(String(linkedRequestId)))?.requestStatus, "under-review");
 });
 
@@ -610,6 +619,8 @@ test("mounted assessment metadata update rejects hostile fields, invalid values,
   for (const field of [
     "documentId", "id", "assessmentNumber", "assessmentStatus", "assessmentRequest", "risks", "generatedBy", "generatedDate", "providerName", "providerVersion",
     "reviewedBy", "approvedBy", "approvalDate", "assessmentDate", "createdAt", "updatedAt", "publishedAt", "requestStatus",
+    // Phase 17 (17-09, RB-W3): the gate pair is written only by the first release for response, never by a PATCH.
+    "sharedWithParticipantsAt", "sharedWithParticipantsBy",
   ]) {
     const rejected = await request(`/api/v1/risk_assessments/${encodeURIComponent(mutableId)}`, harness.identities.analyst, {
       method: "PATCH",
@@ -688,7 +699,8 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
   ))).data as Record<string, unknown>;
   const reviewedByBefore = (assessmentBefore.reviewedBy as Record<string, unknown> | undefined)?.documentId;
   assert.equal(assessmentBefore.assessmentStatus, "in-review");
-  assert.equal(typeof reviewedByBefore, "string", "CONTEXTUAL_RISK_REVIEWER_MISSING");
+  // Phase 17.1 (D-04, D-06): no edit stamps a reviewer, so the edited assessment has none, before or after the Risk edits.
+  assert.equal(reviewedByBefore, undefined, "AN_EDIT_STAMPED_A_REVIEWER");
 
   const riskTypesResponse = await request("/api/v1/risk_types", harness.identities.analyst);
   assert.equal(riskTypesResponse.status, 200, "RISK_TYPE_REFERENCE_ROUTE_MISSING");
@@ -739,8 +751,10 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
     identifiedDate: "2026-08-30",
     targetDate: "2027-01-31",
     closureDate: "2027-02-28",
-    isExempted: true,
-    exemptionReviewDate: "2027-01-01T00:00:00.000Z",
+    // Phase 17.1 (D-44; 17.1-10): the exception is the executive's, written only by release and close, so an analyst's
+    // create gives the two fields their empty start (DECISION_FIELD_NOT_WRITABLE refuses a value).
+    isExempted: null,
+    exemptionReviewDate: null,
     escalationDetails: "Escalate overdue treatment to the risk owner.",
     comments: "Mounted complete frozen Risk surface.",
     riskCommunicationDate: "2026-09-01",
@@ -793,7 +807,7 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
   const updatedResponse = await request(`/api/v1/risks/${encodeURIComponent(createdRiskId)}`, harness.identities.analyst, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ issueStatement: "Updated contextual issue", riskStatement: "  Updated contextual risk statement  ", isExempted: false }),
+    body: JSON.stringify({ issueStatement: "Updated contextual issue", riskStatement: "  Updated contextual risk statement  " }),
   });
   assert.equal(updatedResponse.status, 200, "CONTEXTUAL_RISK_UPDATE_ROUTE_MISSING");
   const updated = (await payload(updatedResponse)).data as Record<string, unknown>;
@@ -802,7 +816,14 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
   const persistedUpdate = await harness.getRisk(createdRiskId);
   assert.equal(persistedUpdate?.issueStatement, "Updated contextual issue");
   assert.equal(persistedUpdate?.riskStatement, "Updated contextual risk statement");
-  assert.equal(persistedUpdate?.isExempted, false);
+  assert.equal(persistedUpdate?.isExempted ?? null, null);
+  // Phase 17.1 (D-44; 17.1-10): an analyst's update naming the exception is refused and writes nothing.
+  const exempting = await request(`/api/v1/risks/${encodeURIComponent(createdRiskId)}`, harness.identities.analyst, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ isExempted: false }),
+  });
+  assert.equal(exempting.status, 409, "AN_ANALYST_WROTE_THE_EXCEPTION");
+  assert.match(await exempting.text(), /DECISION_FIELD_NOT_WRITABLE/u, "THE_EXCEPTION_REFUSAL_NAMES_NO_REASON");
+  assert.deepEqual(await harness.getRisk(createdRiskId), persistedUpdate, "THE_REFUSED_EXCEPTION_WROTE_SOMETHING");
 
   const assessmentAfter = (await payload(await request(
     `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}`,
@@ -818,31 +839,28 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
     ...writableRisk,
     issueStatement: "Updated contextual issue",
     riskStatement: "Updated contextual risk statement",
-    isExempted: false,
   })) {
     assert.equal(reloaded[field], value, `ANALYST_DETAIL_SAVE_RELOAD_FIELD_${field}`);
   }
   assert.deepEqual(
     Object.keys(reloaded).sort(),
-    ["documentId", "riskNumber", ...Object.keys(writableRisk), "aiProvenance", "withdrawal"].sort(),
+    // Phase 17.1 (17.1-09; D-48): each risk's decision facts.
+    ["documentId", "riskNumber", ...Object.keys(writableRisk), "aiProvenance", "withdrawal",
+      "executiveApprover", "acceptanceState", "authority", "decisions", "decisionOutlook", "viewerActs"].sort(),
     "ANALYST_DETAIL_RISK_PROJECTION_IS_NOT_CLOSED",
   );
   // Phase 16 D-03 item 9: an active Risk carries the withdrawal block as null.
   assert.equal(reloaded.withdrawal, null, "ANALYST_DETAIL_ACTIVE_RISK_WITHDRAWAL_IS_NOT_NULL");
   assert.ok(Array.isArray(assessmentAfter.ownerLabels), "ANALYST_DETAIL_OWNER_LABELS_MISSING");
-  // Readiness is still server-owned; it is now the complete named requirement
-  // set rather than the validator's raw list of missing paths.
+  // Readiness is still server-owned. Phase 17.1 (17.1-10; D-41): it is release-and-close readiness, which no round
+  // opened yet: the acceptance round outstanding, Phase 17's two round keys met and each active risk undecided.
   const persistedAssessmentAfter = await harness.getAssessment(generatedAssessmentId);
-  const storedRisks = new Map(((persistedAssessmentAfter?.risks as Array<Record<string, unknown>> | undefined) ?? [])
-    .map((risk) => [risk.documentId, risk.aiProvenance]));
-  assert.deepEqual(
-    assessmentAfter.releaseReadiness,
-    projectReleaseReadiness({ ...assessmentAfter, aiProvenance: persistedAssessmentAfter?.aiProvenance,
-      risks: reloadedRisks.map((risk) => ({ ...risk, aiProvenance: storedRisks.get(risk.documentId) })) },
-    // Phase 16 D-42: no risk AI proposal run, so none is open.
-    { openAiProposals: 0 }),
-    "ANALYST_DETAIL_READINESS_MUST_BE_SERVER_OWNED",
-  );
+  const served = assessmentAfter.releaseReadiness as { ready: boolean; requirements: Array<Record<string, unknown>> };
+  assert.equal(served.ready, false, "ANALYST_DETAIL_READINESS_MUST_BE_SERVER_OWNED");
+  assert.deepEqual(served.requirements.filter((row) => row.scope === "assessment").map((row) => [row.key, row.state]),
+    [["acceptanceRoundOpen", "outstanding"], ["noResponseRoundOpen", "met"], ["responsesDecided", "met"]], "ANALYST_DETAIL_RELEASE_AND_CLOSE_KEYS");
+  assert.deepEqual(served.requirements.filter((row) => row.scope === "risk").map((row) => [row.key, row.riskNumber, row.state]),
+    reloadedRisks.map((risk) => ["decision", risk.riskNumber, "outstanding"]), "ANALYST_DETAIL_RELEASE_AND_CLOSE_RISKS");
   const linkedRequestId = (persistedAssessmentAfter?.assessmentRequest as Record<string, unknown> | undefined)?.documentId;
   assert.equal((await harness.getRequest(String(linkedRequestId)))?.requestStatus, "under-review");
 });
@@ -1270,6 +1288,8 @@ test("direct ControlImplementation descendants reject every partial and complete
     const strapi = {
       documents(uid: string) {
         return {
+          // Plan 17-09 (W13): the lock reads the open response round in its transaction; this assessment has none.
+          async findMany() { return []; },
           async findOne() {
             if (uid === "api::csrm-control-implementation.csrm-control-implementation") {
               return {
@@ -1521,6 +1541,8 @@ async function completeMountedReleaseReadiness(assessmentId: string): Promise<Ar
         residualRating: "Moderate",
         riskOwner: harness.users.owner,
         treatmentAction: "Accept",
+        // Phase 17.1 (D-20): the recommendation names its advice, which submission readiness requires.
+        treatmentPlan: "Accept the residual risk within appetite.",
         targetDate: "2027-08-30",
       }),
     });
@@ -1540,39 +1562,47 @@ async function completeMountedReleaseReadiness(assessmentId: string): Promise<Ar
     if (fields.length) decisions.push({ target: { kind: "risk", riskId }, action: "accept", fields });
   }
   if (decisions.length) {
-    const outstanding = projectReleaseReadiness(assessment);
+    const outstanding = validateReleaseReadiness(assessment);
     assert.equal(outstanding.ready, false, "UNREVIEWED_PROPOSALS_WERE_RELEASE_READY");
-    assert.ok(outstanding.requirements.some((item) => item.key === "aiProposalsReviewed" && item.state === "outstanding"), "AI_REVIEW_REQUIREMENT_MISSING");
+    assert.ok(outstanding.missing.some((item) => item.endsWith("aiProposalsReviewed")), "AI_REVIEW_REQUIREMENT_MISSING");
     const reviewed = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/ai_proposal_decisions`, harness.identities.analyst, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decisions }),
     });
     assert.equal(reviewed.status, 200, "RELEASE_READINESS_PROPOSALS_NOT_CONFIRMED");
   }
 
-  // D-13: once every required field and review decision is complete the assessment is release-ready, so
-  // any further accepted edit withdraws the completed review and stores `draft`.
-  // Completing the last already-complete Risk is exactly such an edit, so this
-  // helper ends by taking the fresh-review pass whenever it observes the
-  // regression. That keeps the helper's contract — "in-review and release-ready"
-  // — instead of leaving the caller to guess the edit parity.
-  if ((await harness.getAssessment(assessmentId))?.assessmentStatus === "draft") {
-    const freshReview = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`, harness.identities.analyst, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ recommendationsSummary: "Mounted release readiness re-reviewed after completion." }),
-    });
-    assert.equal(freshReview.status, 200, "RELEASE_READINESS_FRESH_REVIEW_FAILED");
-    assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "in-review",
-      "RELEASE_READINESS_FRESH_REVIEW_DID_NOT_RESTORE_REVIEW");
-  }
+  // Phase 17.1 (D-04, D-10): an edit no longer records or regresses a review, so once every required field and review
+  // decision is complete the helper records the assigned analyst's explicit review, as Mark reviewed would, after the last
+  // edit. That keeps the helper's contract: "in-review and release-ready".
+  assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "in-review", "RELEASE_READINESS_NOT_IN_REVIEW");
+  // Phase 17.1 (17.1-10): release and close is the request's assigned analyst's act, so the request names Bob.
+  const owningRequest = (await harness.getAssessment(assessmentId))?.assessmentRequest as Record<string, unknown> | undefined;
+  await harness.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", String(owningRequest?.documentId), { assignedAnalyst: harness.users.analyst });
+  await harness.setReviewFactsFixture(assessmentId, { reviewedByDocumentId: harness.users.analyst, reviewedAt: new Date().toISOString() });
   return risks;
 }
+
+/* Phase 17.1 (17.1-10): Jane owns every risk completeMountedReleaseReadiness completes, so she is the one decider. */
+async function janeDecides(assessmentId: string): Promise<{ roundNumber: number; lastDecisionId: string }> {
+  const harness = await harnessPromise;
+  return decideForReleaseAndClose(harness, { assessmentDocumentId: assessmentId, analyst: harness.identities.analyst, deciders: [{ identity: harness.identities.owner, documentId: harness.users.owner }] });
+}
+
+/* POST …/release with release and close's body, as `identity`. */
+function releaseInit(tokens: { roundNumber: number; lastDecisionId: string }): RequestInit {
+  return { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(tokens) };
+}
+
+/* A body naming no real round or decision, for refusals decided before the tokens are read. */
+const STALE_TOKENS = { roundNumber: 1, lastDecisionId: "no-such-decision" } as const;
 
 test("mounted explicit release is readiness-gated, atomic, and concurrent-safe", async () => {
   const harness = await harnessPromise;
   const fixtures = await harness.seedAssessmentWorkflowFixtures();
   assert.notEqual(generatedAssessmentId, "", "RELEASE_ASSESSMENT_FIXTURE_MISSING");
   await completeMountedReleaseReadiness(generatedAssessmentId);
+  // Phase 17.1 (17.1-10): release and close follows the acceptance round, so Jane decides her risks first.
+  const tokens = await janeDecides(generatedAssessmentId);
   const before = await harness.getAssessment(generatedAssessmentId);
   const requestId = String((before?.assessmentRequest as Record<string, unknown> | undefined)?.documentId);
   assert.notEqual(requestId, "undefined", "RELEASE_REQUEST_FIXTURE_MISSING");
@@ -1585,7 +1615,7 @@ test("mounted explicit release is readiness-gated, atomic, and concurrent-safe",
       const failed = await request(
         `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}/release`,
         harness.identities.analyst,
-        { method: "POST" },
+        releaseInit(tokens),
       );
       assert.equal(failed.status, 500, "RELEASE_SECOND_WRITE_FAILURE_NOT_OBSERVED");
       const failedText = await failed.text();
@@ -1605,8 +1635,8 @@ test("mounted explicit release is readiness-gated, atomic, and concurrent-safe",
   assert.equal((await harness.getRequest(requestId))?.requestStatus, "under-review", "FAILED_RELEASE_APPROVED_REQUEST");
 
   const [first, second] = await harness.simultaneousRequests([
-    { path: `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}/release`, identity: harness.identities.analyst, init: { method: "POST" } },
-    { path: `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}/release`, identity: harness.identities.analyst, init: { method: "POST" } },
+    { path: `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}/release`, identity: harness.identities.analyst, init: releaseInit(tokens) },
+    { path: `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}/release`, identity: harness.identities.analyst, init: releaseInit(tokens) },
   ]);
   assert.deepEqual([first.status, second.status].sort((left, right) => left - right), [200, 409], "CONCURRENT_RELEASE_WAS_NOT_SINGLE_COMMIT");
   const releasedResponse = first.status === 200 ? first : second;
@@ -1622,11 +1652,12 @@ test("mounted explicit release is readiness-gated, atomic, and concurrent-safe",
   assert.equal(persisted?.assessmentStatus, "approved");
   assert.equal((persisted?.approvedBy as Record<string, unknown>)?.documentId, (released.approvedBy as Record<string, unknown>)?.documentId);
   assert.equal(persisted?.assessmentDate, persisted?.approvalDate);
-  assert.equal((await harness.getRequest(requestId))?.requestStatus, "approved");
+  // Phase 17.1 (G-13, D-46): release closes the request; no workflow path writes request approved any more.
+  assert.equal((await harness.getRequest(requestId))?.requestStatus, "closed");
   const repeat = await request(
     `/api/v1/risk_assessments/${encodeURIComponent(generatedAssessmentId)}/release`,
     harness.identities.analyst,
-    { method: "POST" },
+    releaseInit(tokens),
   );
   assert.equal(repeat.status, 409, "REPEAT_RELEASE_DID_NOT_CONFLICT");
 
@@ -1643,7 +1674,7 @@ test("mounted explicit release is readiness-gated, atomic, and concurrent-safe",
     const denied = await request(
       `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/release`,
       harness.identities.analyst,
-      { method: "POST" },
+      releaseInit(STALE_TOKENS),
     );
     assert.equal(denied.status, 409, `INVALID_RELEASE_STATE_ACCEPTED_${assessmentId}`);
   }
@@ -1662,7 +1693,7 @@ test("mounted explicit release is readiness-gated, atomic, and concurrent-safe",
     const denied = await request(
       `/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.unreleased)}/release`,
       identity,
-      { method: "POST" },
+      releaseInit(STALE_TOKENS),
     );
     assert.equal(denied.status, 403, `UNEXPECTED_RELEASE_ACTOR_${identity ?? "missing"}`);
     assert.deepEqual(await harness.getAssessment(fixtures.releaseFacts.unreleased), beforeAssessment,
@@ -1699,9 +1730,10 @@ async function seedSubmittedSingleAnswerQuestionnaire(key: string): Promise<{ re
 }
 
 /*
- * CR-01: release fails closed on an AI review record that is present but can't be read. An AI-generated assessment
- * that is otherwise release-ready is refused with a 409, and nothing is written, while its own record is unreadable,
- * and again while one Risk's is. With both records readable again, the same assessment releases.
+ * CR-01: an AI review record that is present but can't be read fails closed. Phase 17.1 (D-19, D-41; 17.1-10): the
+ * review of AI proposals is submission readiness's, so an AI-generated assessment that is otherwise ready is refused
+ * submission with a 409 and nothing is written while its own record is unreadable, and again while one Risk's is,
+ * which keeps it from release and close. With both records readable again, the same assessment releases and closes.
  */
 test("mounted release refuses an AI-generated assessment whose AI review record can't be read and writes nothing", async () => {
   const harness = await harnessPromise;
@@ -1712,12 +1744,13 @@ test("mounted release refuses an AI-generated assessment whose AI review record 
   const job = await waitForJob(String(((await payload(queued)).data as Record<string, unknown>).jobId), "completed");
   const assessmentId = String(job.assessmentId);
   await completeMountedReleaseReadiness(assessmentId);
-  const readinessOf = async () => {
+  const detailOf = async () => {
     const detail = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`, harness.identities.analyst);
     assert.equal(detail.status, 200);
-    return ((await payload(detail)).data as { releaseReadiness: { ready: boolean; requirements: Array<Record<string, unknown>> } }).releaseReadiness;
+    return (await payload(detail)).data as { releaseReadiness: { ready: boolean; requirements: Array<Record<string, unknown>> }; submissionReadiness: { ready: boolean; requirements: Array<Record<string, unknown>> } };
   };
-  assert.equal((await readinessOf()).ready, true, "CR01_FIXTURE_NOT_RELEASE_READY");
+  const readinessOf = async () => (await detailOf()).submissionReadiness;
+  assert.equal((await readinessOf()).ready, true, "CR01_FIXTURE_NOT_SUBMISSION_READY");
 
   const ready = await harness.getAssessment(assessmentId);
   assert.ok(ready);
@@ -1736,23 +1769,23 @@ test("mounted release refuses an AI-generated assessment whose AI review record 
   ] as const) {
     await harness.updateFixtureDocument(uid, documentId, { aiProvenance: unreadable });
     const before = await snapshot();
-    const refused = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/release`, harness.identities.analyst, { method: "POST" });
-    assert.equal(refused.status, 409, `CR01_UNREADABLE_${scope.toUpperCase()}_RECORD_RELEASED`);
+    const refused = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/acceptance_rounds`, harness.identities.analyst, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(refused.status, 409, `CR01_UNREADABLE_${scope.toUpperCase()}_RECORD_SUBMITTED`);
     assert.deepEqual(await snapshot(), before, `CR01_UNREADABLE_${scope.toUpperCase()}_RECORD_REFUSAL_WROTE`);
     const readiness = await readinessOf();
     assert.equal(readiness.ready, false, `CR01_UNREADABLE_${scope.toUpperCase()}_RECORD_SHOWN_READY`);
+    // Submission readiness lists the review of AI proposals once, at the assessment, anchored where it is awaited.
     assert.deepEqual(
-      readiness.requirements.filter((item) => item.key === "aiProposalsReviewed" && item.state === "outstanding").map((item) => item.scope),
-      [scope],
+      readiness.requirements.filter((item) => item.key === "aiProposalsReviewed" && item.state === "outstanding").map((item) => item.destination),
+      [scope === "assessment" ? "assessment-details" : `risk-${riskId}`],
       `CR01_UNREADABLE_${scope.toUpperCase()}_RECORD_REVIEW_NOT_OUTSTANDING`,
     );
     await harness.updateFixtureDocument(uid, documentId, { aiProvenance: readable });
   }
 
-  const released = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/release`, harness.identities.analyst, { method: "POST" });
-  assert.equal(released.status, 200, `CR01_READABLE_RECORDS_NOT_RELEASED: ${await released.clone().text()}`);
+  await releaseThroughAcceptance(harness, { assessmentDocumentId: assessmentId, analyst: harness.identities.analyst, deciders: [{ identity: harness.identities.owner, documentId: harness.users.owner }] });
   // Walk D13(a): once released, the assessment can no longer change, so the analyst's read presents no release requirement.
-  assert.deepEqual(await readinessOf(), { ready: false, requirements: [] }, "D13A_RELEASED_ASSESSMENT_PRESENTS_RELEASE_REQUIREMENTS");
+  assert.deepEqual((await detailOf()).releaseReadiness, { ready: false, requirements: [] }, "D13A_RELEASED_ASSESSMENT_PRESENTS_RELEASE_REQUIREMENTS");
 });
 
 /*
@@ -1906,6 +1939,20 @@ test("a draft with 51 marked notes fails as too large, naming them, before a run
   assert.deepEqual(await persisted(), before, "MARKED_NOTES_BOUND_SAVED_SOMETHING");
 });
 
+/*
+ * Interim (17.1-10 to 17.1-12; record 3, "The Released Predicate"): the listed assessments whose owning request is
+ * approved, the released predicate's form until 17.1-12 admits a request closed by release and close beside it.
+ */
+async function legacyReleasesOf(list: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+  const harness = await harnessPromise;
+  const kept: Array<Record<string, unknown>> = [];
+  for (const assessment of list) {
+    const stored = await harness.getAssessment(String(assessment.documentId));
+    if ((stored?.assessmentRequest as Record<string, unknown> | undefined)?.requestStatus === "approved") kept.push(assessment);
+  }
+  return kept;
+}
+
 test("mounted Requestor reads require owner scope and the complete release aggregate", async () => {
   const harness = await harnessPromise;
   const fixtures = await harness.seedAssessmentWorkflowFixtures();
@@ -1932,7 +1979,8 @@ test("mounted Requestor reads require owner scope and the complete release aggre
   }
   const rating = (await payload(await request("/api/v1/my_risk_assessments/rating_summary", harness.identities.owner))).data;
   assert.deepEqual(Object.keys(rating as Record<string, unknown>).sort(), ["Critical", "High", "Low", "Moderate", "total"]);
-  assert.equal((rating as Record<string, unknown>).total, ownerList.length);
+  // Interim (17.1-10 to 17.1-12): the summary counts the releases whose request is approved; see legacyReleasesOf.
+  assert.equal((rating as Record<string, unknown>).total, (await legacyReleasesOf(ownerList)).length);
 
   const detail = await request(`/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.complete)}`, harness.identities.owner);
   assert.equal(detail.status, 200, "OWNER_RELEASE_DETAIL_MISSING");
@@ -1984,7 +2032,7 @@ test("mounted Requestor reads require owner scope and the complete release aggre
   // Phase 14 D-27: and how many files the request holds and how many are in the AI inputs.
   assert.deepEqual(Object.keys(analystFiles as Record<string, unknown>).sort(), ["count", "included"], "ANALYST_REQUEST_SUMMARY_FILES");
   assert.notEqual(ownerDetail.assessmentDate, null, "RELEASED_DETAIL_ASSESSMENT_DATE_MISSING");
-  assert.equal(ownerDetail.actor, "requestor");
+  assert.equal(ownerDetail.actor, "participant");
   for (const analystOnlyKey of ["ownerLabels", "releaseReadiness", "risks", "generatedBy"]) {
     assert.equal(Object.prototype.hasOwnProperty.call(ownerDetail, analystOnlyKey), false, `OWNER_DETAIL_DISCLOSED_${analystOnlyKey}`);
   }
@@ -2062,8 +2110,12 @@ test("the one record-read check keeps My risk assessments and its rating summary
     for (const assessment of list) assert.equal(assessment.assessmentStatus, "approved", `${label}_LISTS_${String(assessment.assessmentStatus)}`);
 
     // The rating summary counts exactly the caller's released assessments, by overall rating, in today's shape.
+    // Interim (17.1-10 to 17.1-12): an assessment whose request release and close closed is listed as Jane's
+    // participation, and the released predicate counts it once 17.1-12 admits a closed request (record 3, "The Released
+    // Predicate"); until then the summary counts the releases whose request is approved.
+    const legacy = await legacyReleasesOf(list);
     const rating = (await payload(await request("/api/v1/my_risk_assessments/rating_summary", identity))).data;
-    assert.deepEqual(rating, ratingOf(list), `${label}_RATING_SUMMARY_NOT_THE_OWN_RELEASES`);
+    assert.deepEqual(rating, ratingOf(legacy), `${label}_RATING_SUMMARY_NOT_THE_OWN_RELEASES`);
   }
 
   // D-14: the analyst detail carries the record-read check's answer for the analyst viewer.
@@ -2088,7 +2140,7 @@ test("Requestor release capability remains read-only at every aggregate route", 
   const harness = await harnessPromise;
   const fixtures = await harness.seedAssessmentWorkflowFixtures();
   for (const [path, init] of [
-    [`/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.unreleased)}/release`, { method: "POST" }],
+    [`/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.unreleased)}/release`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(STALE_TOKENS) }],
     [`/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.complete)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ summary: "Denied" }) }],
     [`/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.complete)}/risks`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ riskStatement: "Denied" }) }],
     [`/api/v1/risks/${encodeURIComponent(fixtures.aggregate.risk)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ riskStatement: "Denied" }) }],
@@ -2111,7 +2163,7 @@ test("Requestor release capability remains read-only at every aggregate route", 
   }
 });
 
-test("mounted accepted edit withdraws a completed review, blocks release, and a fresh review restores it", async () => {
+test("mounted accepted edit withdraws a completed review, blocks release, and a fresh explicit review restores it (Phase 17.1 D-06, D-10)", async () => {
   const harness = await harnessPromise;
   const fixtures = await harness.seedAssessmentWorkflowFixtures();
 
@@ -2145,8 +2197,9 @@ test("mounted accepted edit withdraws a completed review, blocks release, and a 
   const analystDetail = async () => (await payload(await request(detailPath, harness.identities.analyst))).data as Record<string, unknown>;
   const readyDetail = await analystDetail();
   assert.equal(readyDetail.assessmentStatus, "in-review", "REVIEW_WITHDRAWAL_FIXTURE_NOT_IN_REVIEW");
-  assert.equal((readyDetail.releaseReadiness as { ready?: unknown } | undefined)?.ready, true,
-    "REVIEW_WITHDRAWAL_FIXTURE_NOT_RELEASE_READY");
+  // Phase 17.1 (17.1-10): the review is submission readiness's; release and close follows the acceptance round.
+  assert.equal((readyDetail.submissionReadiness as { ready?: unknown } | undefined)?.ready, true,
+    "REVIEW_WITHDRAWAL_FIXTURE_NOT_SUBMISSION_READY");
   const reviewerOfRecord = (readyDetail.reviewedBy as Record<string, unknown> | undefined)?.documentId;
   assert.equal(typeof reviewerOfRecord, "string", "REVIEW_WITHDRAWAL_FIXTURE_HAS_NO_REVIEWER");
   const requestId = String(((await harness.getAssessment(assessmentId))
@@ -2161,51 +2214,57 @@ test("mounted accepted edit withdraws a completed review, blocks release, and a 
   });
   assert.equal(withdrawing.status, 200, "ACCEPTED_EDIT_AFTER_REVIEW_WAS_REFUSED");
   const withdrawn = (await payload(withdrawing)).data as Record<string, unknown>;
-  assert.equal(withdrawn.assessmentStatus, "draft", "COMPLETED_REVIEW_WAS_NOT_WITHDRAWN");
+  // Phase 17.1 (D-06): the edit withdraws the review and the assessment stays in review; no return to draft.
+  assert.equal(withdrawn.assessmentStatus, "in-review", "THE_EDIT_RETURNED_THE_ASSESSMENT_TO_DRAFT");
   assert.equal((withdrawn.reviewedBy as Record<string, unknown> | undefined)?.documentId, reviewerOfRecord,
     "WITHDRAWN_REVIEW_LOST_ITS_REVIEWER");
   const withdrawnReload = await analystDetail();
-  assert.equal(withdrawnReload.assessmentStatus, "draft", "WITHDRAWN_REVIEW_WAS_NOT_PERSISTED");
+  assert.equal(withdrawnReload.assessmentStatus, "in-review", "THE_EDIT_RETURNED_THE_STORED_ASSESSMENT_TO_DRAFT");
   assert.equal((withdrawnReload.reviewedBy as Record<string, unknown> | undefined)?.documentId, reviewerOfRecord,
     "PERSISTED_WITHDRAWN_REVIEW_LOST_ITS_REVIEWER");
-  assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "draft", "WITHDRAWN_REVIEW_STATUS_NOT_STORED");
+  const stored = await harness.withBackendFixture(async (backend) => (backend.documents as unknown as (uid: string) => { findOne: (query: Record<string, unknown>) => Promise<Record<string, unknown> | null> })(
+    "api::csrm-assessment.csrm-assessment").findOne({ documentId: assessmentId, populate: { reviewWithdrawnBy: { fields: ["documentId"] } } }));
+  assert.ok(stored?.reviewWithdrawnAt, "COMPLETED_REVIEW_WAS_NOT_WITHDRAWN");
+  assert.equal((stored?.reviewWithdrawnBy as Record<string, unknown> | undefined)?.documentId, harness.users.analyst, "THE_WITHDRAWAL_DOES_NOT_NAME_THE_EDITOR");
   assert.equal((await harness.getRequest(requestId))?.requestStatus, "under-review", "WITHDRAWN_REVIEW_REGRESSED_THE_REQUEST");
   assert.deepEqual(
-    (withdrawnReload.releaseReadiness as { requirements: Array<Record<string, unknown>> }).requirements
+    (withdrawnReload.submissionReadiness as { requirements: Array<Record<string, unknown>> }).requirements
       .filter((requirement) => requirement.state === "outstanding")
       .map((requirement) => requirement.key),
-    ["assessmentStatus"],
-    "WITHDRAWN_REVIEW_DID_NOT_LEAVE_STATUS_AS_THE_ONLY_OUTSTANDING_REQUIREMENT",
+    ["reviewCurrent"],
+    "WITHDRAWN_REVIEW_DID_NOT_LEAVE_THE_REVIEW_AS_THE_ONLY_OUTSTANDING_REQUIREMENT",
   );
 
-  const refused = await request(`${detailPath}/release`, harness.identities.analyst, { method: "POST" });
-  assert.equal(refused.status, 409, "RELEASE_AFTER_WITHDRAWN_REVIEW_WAS_NOT_REFUSED");
+  const refused = await request(`${detailPath}/acceptance_rounds`, harness.identities.analyst, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.equal(refused.status, 409, "SUBMISSION_AFTER_WITHDRAWN_REVIEW_WAS_NOT_REFUSED");
   const refusedBody = await refused.text();
-  assert.match(refusedBody, /not ready for release/i, "WITHDRAWN_REVIEW_REFUSAL_CHANGED_ITS_VOCABULARY");
+  assert.match(refusedBody, /SUBMISSION_NOT_READY/u, "WITHDRAWN_REVIEW_REFUSAL_CHANGED_ITS_REASON");
   assert.doesNotMatch(refusedBody, /SQL|stack|database/i);
+  const unreleasable = await request(`${detailPath}/release`, harness.identities.analyst, releaseInit(STALE_TOKENS));
+  assert.equal(unreleasable.status, 409, "RELEASE_AFTER_WITHDRAWN_REVIEW_WAS_NOT_REFUSED");
+  assert.match(await unreleasable.text(), /RELEASE_NOT_READY/u, "THE_UNSUBMITTED_RELEASE_NAMES_NO_REASON");
   assert.equal((await harness.getAssessment(assessmentId))?.approvalDate, null, "REFUSED_RELEASE_LEFT_AN_APPROVAL_DATE");
 
-  // The fresh-review pass: the next accepted edit records the new review.
-  const freshReview = await request(detailPath, harness.identities.analyst, {
+  // Phase 17.1 (D-04, D-05): a further edit records no review; the explicit review (Mark reviewed, 17.1-05) restores it.
+  const furtherEdit = await request(detailPath, harness.identities.analyst, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ summary: "Re-reviewed after the amendment" }),
   });
-  assert.equal(freshReview.status, 200, "FRESH_REVIEW_EDIT_WAS_REFUSED");
-  assert.equal(((await payload(freshReview)).data as Record<string, unknown>).assessmentStatus, "in-review",
-    "FRESH_REVIEW_DID_NOT_RESTORE_THE_REVIEW");
+  assert.equal(furtherEdit.status, 200, "FURTHER_EDIT_WAS_REFUSED");
+  assert.equal(((await analystDetail()).submissionReadiness as { ready?: unknown } | undefined)?.ready, false, "A_FURTHER_EDIT_RESTORED_THE_REVIEW");
+  await harness.setReviewFactsFixture(assessmentId, { reviewedByDocumentId: harness.users.analyst, reviewedAt: new Date().toISOString() });
   const restored = await analystDetail();
   assert.equal(restored.assessmentStatus, "in-review", "RESTORED_REVIEW_WAS_NOT_PERSISTED");
   assert.equal((restored.reviewedBy as Record<string, unknown> | undefined)?.documentId, reviewerOfRecord,
     "FRESH_REVIEW_REPLACED_THE_REVIEWER_OF_RECORD");
-  assert.equal((restored.releaseReadiness as { ready?: unknown } | undefined)?.ready, true, "RESTORED_REVIEW_IS_NOT_RELEASE_READY");
+  assert.equal((restored.submissionReadiness as { ready?: unknown } | undefined)?.ready, true, "RESTORED_REVIEW_IS_NOT_SUBMISSION_READY");
 
-  const released = await request(`${detailPath}/release`, harness.identities.analyst, { method: "POST" });
-  assert.equal(released.status, 200, "RELEASE_AFTER_FRESH_REVIEW_WAS_REFUSED");
-  assert.equal(((await payload(released)).data as Record<string, unknown>).assessmentStatus, "approved");
+  const released = await releaseThroughAcceptance(harness, { assessmentDocumentId: assessmentId, analyst: harness.identities.analyst, deciders: [{ identity: harness.identities.owner, documentId: harness.users.owner }] });
+  assert.equal(released.assessmentStatus, "approved");
   const releasedRecord = await harness.getAssessment(assessmentId);
   assert.equal(releasedRecord?.assessmentStatus, "approved", "RELEASE_AFTER_FRESH_REVIEW_WAS_NOT_PERSISTED");
-  assert.equal((await harness.getRequest(requestId))?.requestStatus, "approved", "RELEASED_REQUEST_DID_NOT_FOLLOW");
+  assert.equal((await harness.getRequest(requestId))?.requestStatus, "closed", "RELEASED_REQUEST_DID_NOT_FOLLOW");
 });
 
 /*
@@ -2391,13 +2450,26 @@ test("mounted released risk list carries each Risk's treatment and ownership for
       targetDate: null,
     },
   ];
-  // The owning Requestor and the analyst read the same released facts (D-34).
-  for (const identity of [harness.identities.owner, harness.identities.analyst]) {
+  // The owning Requestor and the analyst read the same released facts (D-34). Phase 17 (D-25, the Orchestrator
+  // Confirmation; W9): the Requestor, a participant, also reads the issue statement, cause, impact and rating
+  // rationales, and whether each Risk is being prepared; escalation, comments and classification still never cross.
+  // Phase 17.1 (17.1-09; D-47 as amended): once released, no recommendation, no round's state and no act; the authority
+  // its residual rating needs.
+  const releasedDecisionFacts = { recommendation: null, executiveApprover: null, acceptanceState: null, decisions: [], viewerActs: [] };
+  const participantFacts = [
+    { issueStatement: "Analyst-only issue statement", riskCause: "Analyst-only risk cause", potentialImpact: null, inherentRatingRationale: "Analyst-only rating rationale", residualRatingRationale: null, beingPrepared: false,
+      ...releasedDecisionFacts, authority: { kind: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false } },
+    { issueStatement: null, riskCause: null, potentialImpact: null, inherentRatingRationale: null, residualRatingRationale: null, beingPrepared: false, ...releasedDecisionFacts, authority: null },
+  ];
+  for (const [identity, rows, analystOnly] of [
+    [harness.identities.owner, expected.map((row, index) => ({ ...row, ...participantFacts[index] })), /Analyst-only escalation|Analyst-only comment|Restricted/],
+    [harness.identities.analyst, expected, /Analyst-only|Restricted/],
+  ] as const) {
     const response = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/risks`, identity);
     assert.equal(response.status, 200, `RELEASED_RISK_LIST_UNAVAILABLE_${identity}`);
     const body = await response.text();
-    assert.deepEqual((JSON.parse(body) as { data: unknown }).data, expected, `RELEASED_RISK_LIST_ITEM_MISMATCH_${identity}`);
-    assert.doesNotMatch(body, /Analyst-only|Restricted/, `RELEASED_RISK_LIST_DISCLOSED_ANALYST_FACTS_${identity}`);
+    assert.deepEqual((JSON.parse(body) as { data: unknown }).data, rows, `RELEASED_RISK_LIST_ITEM_MISMATCH_${identity}`);
+    assert.doesNotMatch(body, analystOnly, `RELEASED_RISK_LIST_DISCLOSED_ANALYST_FACTS_${identity}`);
   }
 
   // Another Requestor, and a birthright Requestor with no stake in the request, get 404 and no released fact.
@@ -2479,7 +2551,14 @@ test("assessment lists carry the request title, the Risk count and the highest r
   assert.equal(ownerResponse.status, 200, "OWNER_ASSESSMENT_LIST_AGGREGATE_READ_FAILED");
   const ownerRows = rows(await payload(ownerResponse));
   assert.deepEqual(ownerRows.map((row) => row.documentId), [ratedAssessmentId], "OWNER_ASSESSMENT_LIST_SCOPE_WRONG");
-  assert.deepEqual(ownerRows[0], { ...rated, generatedBy: null }, "OWNER_ASSESSMENT_LIST_PROJECTION_DIFFERS");
+  // Phase 17 (D-28): My risk assessments' own item adds the viewer's facts: for this legacy release, Jane's Requestor
+  // part, no owned Risk (its Risks name no owner) and no response round.
+  // Phase 17.1 (17.1-11): readyToReleaseAndClose is the analyst list's alone; the My item counts the viewer's pending acts.
+  const { readyToReleaseAndClose: _ready, ...ratedShared } = rated;
+  assert.deepEqual(ownerRows[0], {
+    ...ratedShared, generatedBy: null, parts: ["requestor"], ownRiskCount: 0, roundNumber: null, awaitingYourResponse: false, roundOpenedAt: null, yourResponseDraft: false,
+    pendingDecideCount: 0, pendingApproveCount: 0,
+  }, "OWNER_ASSESSMENT_LIST_PROJECTION_DIFFERS");
 });
 
 /*
@@ -3026,9 +3105,9 @@ test("mounted assessment draft is refused with AI_PROPOSALS_OPEN while an AI pro
  * zero, `aiProposalsDecided` ("Decisions on AI proposals", destination `ai-proposals`) is outstanding and the assessment is
  * not ready; at zero it is met. Without the fact (the pre-edit transition's field completeness), nothing changes.
  */
-test("release readiness gains Decisions on AI proposals, outstanding while any risk AI proposal is open (D-42)", () => {
+test("the field-completeness check gains Decisions on AI proposals, missing while any risk AI proposal is open (D-42)", () => {
   const ready = {
-    documentId: "assessment-ready", assessmentStatus: "in-review", reviewedBy: { documentId: "bob" },
+    documentId: "assessment-ready", assessmentStatus: "in-review", reviewedBy: { documentId: "bob" }, reviewedAt: "2026-11-07T09:00:00.000Z",
     summary: "Summary", overallRating: "Moderate", overallRiskRationale: "Rationale", aiProvenance: null,
     risks: [{
       documentId: "risk-ready", riskNumber: "RSK-2026-AAAAAAAA", riskStatement: "Statement", inherentLikelihood: "Likely",
@@ -3039,13 +3118,67 @@ test("release readiness gains Decisions on AI proposals, outstanding while any r
   assert.deepEqual(validateReleaseReadiness(ready), { ready: true, missing: [] });
   assert.deepEqual(validateReleaseReadiness(ready, { openAiProposals: 0 }), { ready: true, missing: [] });
   assert.deepEqual(validateReleaseReadiness(ready, { openAiProposals: 3 }), { ready: false, missing: ["aiProposalsDecided"] });
+  // Phase 17.1 (17.1-10): the analyst's checklist row is submission readiness's (aiProposalsDecided), so release and
+  // close never reaches an assessment with an open proposal.
+});
 
-  const outstanding = projectReleaseReadiness(ready, { openAiProposals: 2 });
-  assert.equal(outstanding.ready, false);
-  assert.deepEqual(outstanding.requirements.find((item) => item.key === "aiProposalsDecided"),
-    { scope: "assessment", key: "aiProposalsDecided", label: "Decisions on AI proposals", state: "outstanding", destination: "ai-proposals" });
-  const met = projectReleaseReadiness(ready, { openAiProposals: 0 });
-  assert.equal(met.ready, true);
-  assert.equal(met.requirements.find((item) => item.key === "aiProposalsDecided")?.state, "met");
-  assert.equal(projectReleaseReadiness(ready).requirements.some((item) => item.key === "aiProposalsDecided"), false, "REQUIREMENT_WITHOUT_THE_FACT");
+/*
+ * Phase 19.1 (D-11, D-20): the v1 release now tells the Requestor and the persisted draft reads its initiating
+ * analyst's submission notification, each in its own transaction. The published answers are unchanged: the release's
+ * AssessmentDetail keys and facts, and the draft job's projection.
+ */
+test("mounted release and assessment draft answer exactly as before, while the release tells the Requestor and the draft reads its analyst's submission notification (Phase 19.1 regression)", async () => {
+  const harness = await harnessPromise;
+  await harness.seedAssessmentWorkflowFixtures();
+  const key = `NOTIFY-REGRESSION-${Date.now().toString(36)}`;
+  const requestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+    requestNumber: `REQ-${key}`, title: `Release regression ${key}`, requestStatus: "under-review", requestor: harness.users.owner,
+    assignedAnalyst: harness.users.analyst,
+  });
+  const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+    assessmentNumber: `ASM-${key}`, assessmentStatus: "in-review", reviewedBy: harness.users.analyst, summary: "Release regression",
+    overallRating: "Moderate", overallRiskRationale: "Reviewed and complete.", assessmentRequest: requestId,
+  });
+  await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: `RSK-${key}`, riskStatement: "Release regression risk", inherentLikelihood: "Likely", highestInherentConsequence: "Moderate",
+    inherentRating: "Moderate", residualLikelihood: "Rare", highestResidualConsequence: "Minor", residualRating: "Low",
+    riskOwner: harness.users.owner, treatmentAction: "Accept", treatmentPlan: "Accept the residual risk within appetite.", targetDate: "2027-08-30", assessment: assessmentId,
+  });
+  // Phase 17.1 (17.1-10): release and close follows review, submission and Jane's decision.
+  const tokens = await decideForReleaseAndClose(harness, { assessmentDocumentId: assessmentId, analyst: harness.identities.analyst, deciders: [{ identity: harness.identities.owner, documentId: harness.users.owner }] });
+
+  const released = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/release`, harness.identities.analyst, releaseInit(tokens));
+  assert.equal(released.status, 200, `REGRESSION_RELEASE_FAILED: ${await released.clone().text()}`);
+  const detail = (await payload(released)).data as Record<string, unknown>;
+  assert.deepEqual(Object.keys(detail).sort(), [
+    "approvalDate", "approvedBy", "assessmentDate", "assessmentNumber", "assessmentRequest", "assessmentStatus", "documentId", "generatedBy",
+    "generatedDate", "nextReviewDate", "overallControlEffectiveness", "overallRating", "overallRiskRationale", "recommendationsSummary",
+    "reviewedBy", "summary",
+  ], "RELEASE_ANSWER_KEYS_CHANGED");
+  assert.equal(detail.documentId, assessmentId, "RELEASE_ANSWER_NAMES_ANOTHER_ASSESSMENT");
+  assert.equal(detail.assessmentStatus, "approved", "RELEASE_ANSWER_STATUS_CHANGED");
+  const toldOfRelease = (await harness.getNotifications(harness.users.owner))
+    .filter((notification) => (notification.assessment as { documentId?: unknown } | null)?.documentId === assessmentId && notification.kind === "assessment-released");
+  assert.deepEqual(toldOfRelease.map((notification) => [notification.kind, notification.readAt ?? null]), [["assessment-released", null]], "RELEASE_DID_NOT_TELL_THE_REQUESTOR_ONCE");
+
+  const { requestId: draftRequestId, questionnaireId } = await seedSubmittedSingleAnswerQuestionnaire(`${key}-DRAFT`);
+  // The submission notification Bob holds about the answers his draft will be built from.
+  const submission = await harness.createFixtureDocument(NOTIFICATION_UID, {
+    recipient: harness.users.analyst, recipientPart: "security-analyst", kind: "questionnaire-submitted",
+    assessmentRequest: draftRequestId, questionnaire: questionnaireId,
+    facts: { schemaVersion: 1, actorDocumentId: harness.users.owner }, notifiedAt: "2026-10-01T00:00:01.000Z",
+  });
+  const queued = await request(`/api/v1/questionnaires/${encodeURIComponent(questionnaireId)}/generate_assessment`, harness.identities.analyst, { method: "POST" });
+  assert.equal(queued.status, 202, `REGRESSION_DRAFT_NOT_QUEUED: ${await queued.clone().text()}`);
+  const queuedJob = (await payload(queued)).data as Record<string, unknown>;
+  for (const field of ["attempt", "canRetry", "initiatedBy", "initiatedByViewer", "jobId", "queuedAt", "questionnaireId", "status"]) {
+    assert.ok(field in queuedJob, `QUEUED_JOB_MISSING_${field}`);
+  }
+  const job = await waitForJob(String(queuedJob.jobId), "completed");
+  assert.deepEqual(Object.keys(job).sort(), [
+    "assessmentId", "attempt", "canRetry", "completedAt", "initiatedBy", "initiatedByViewer", "jobId", "questionnaireId", "queuedAt", "startedAt", "status",
+  ], "COMPLETED_JOB_KEYS_CHANGED");
+  const held = (await harness.getNotifications(harness.users.analyst)).find((notification) => notification.documentId === submission);
+  assert.ok(held, "SUBMISSION_NOTIFICATION_MISSING");
+  assert.notEqual(held.readAt ?? null, null, "PERSISTED_DRAFT_DID_NOT_READ_THE_SUBMISSION");
 });

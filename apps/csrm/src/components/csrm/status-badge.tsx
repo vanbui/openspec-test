@@ -21,7 +21,7 @@ import {
 import type { VariantProps } from 'class-variance-authority';
 
 import { Badge, type badgeVariants } from '@/components/ui/badge';
-import type { AssessmentStatus } from '@/features/assessments/assessment-schema';
+import type { AssessmentStage, AssessmentStatus } from '@/features/assessments/assessment-schema';
 import type { RequestAttachment } from '@/features/attachments/attachments-schema';
 import type { QuestionnaireStatus as QuestionnaireServedState } from '@/features/questionnaires/questionnaire-service';
 import type { RequestStatus } from '@/features/requests/request-domain';
@@ -50,6 +50,15 @@ type StatusValues = {
   aiReview: 'proposed' | 'uncited' | 'stale';
   risk: 'withdrawn';
   attachment: RequestAttachment['state'];
+  stage: AssessmentStage;
+  response: 'requested' | 'draft' | 'submitted' | 'not-submitted';
+  proposal: 'undecided';
+  aiCitation: 'uncited';
+  /* Phase 17.1 (17.1-UI-SPEC §1, X-42): the review's currency, the peer approval, a risk's decision state and the viewer's. */
+  review: 'not-reviewed' | 'current' | 'withdrawn' | 'reviewed-before-reassignment' | 'reviewed-before-recall';
+  peerApproval: 'not-asked' | 'asked' | 'approved';
+  decisionState: 'awaiting-owner' | 'awaiting-executive' | 'decided';
+  viewerDecisionState: 'awaiting-your-decision' | 'awaiting-your-approval';
 };
 export type StatusFamily = keyof StatusValues;
 export type StatusValue<F extends StatusFamily> = StatusValues[F];
@@ -63,15 +72,53 @@ export type StatusPresentation = {
 /** The icons of the file states (14-UI-SPEC §3.4), by name: the attachments feature resolves them (IN-506). */
 export type AttachmentStatusIconName = 'ShieldCheck' | 'ShieldEllipsis' | 'ShieldX' | 'FileX' | 'ArchiveX';
 
+/**
+ * The icons of the stage, response and proposal states (17-UI-SPEC §1), by name: the participation badge module
+ * resolves them (17-15, IN-506's pattern).
+ */
+export type ParticipationStatusIconName =
+  | 'EyeOff'
+  | 'MessageSquareReply'
+  | 'Hourglass'
+  | 'CircleCheck'
+  | 'CircleDashed'
+  | 'FilePenLine'
+  | 'CircleSlash'
+  | 'Scale'
+  /* Phase 17.1 (D-53; new decision 19): the stage awaiting-acceptance. */
+  | 'Gavel'
+  /* Phase 17.1 (D-53; new decision 20; X-42): the review, peer approval and decision states. */
+  | 'BadgeCheck'
+  | 'FileDiff'
+  | 'BadgeAlert'
+  | 'UserRoundSearch'
+  | 'UsersRound'
+  | 'CircleDot'
+  | 'Stamp'
+  | 'CircleCheckBig';
+
+/**
+ * The families whose icons are named: Phase 17's assessment stage, a participant's response and an undecided proposal,
+ * and Phase 17.1's review, peer approval, decision state and the viewer's decision state (new decision 20), which render
+ * on the participant and request routes, so they ship no icon component of their own (IN-506).
+ */
+export type ParticipationStatusFamily = 'stage' | 'response' | 'proposal' | 'review' | 'peerApproval' | 'decisionState' | 'viewerDecisionState';
+
 /** A presentation whose icon is named rather than held, so this module ships no component for it (IN-506). */
-export type NamedIconStatusPresentation = {
-  iconName: AttachmentStatusIconName;
+export type NamedIconStatusPresentation<N extends string = AttachmentStatusIconName> = {
+  iconName: N;
   label: string;
   tone: StatusTone;
 };
 
-/** The file family names its icons; every other family holds its icon. */
-type PresentationOf<F extends StatusFamily> = F extends 'attachment' ? NamedIconStatusPresentation : StatusPresentation;
+/** The file and participation families name their icons; every other family holds its icon. */
+type PresentationOf<F extends StatusFamily> = F extends 'attachment'
+  ? NamedIconStatusPresentation
+  : F extends ParticipationStatusFamily
+    ? NamedIconStatusPresentation<ParticipationStatusIconName>
+    : StatusPresentation;
+
+type AnyStatusPresentation = StatusPresentation | NamedIconStatusPresentation<AttachmentStatusIconName | ParticipationStatusIconName>;
 
 /*
  * Icons never repeat a severity shape (direction section 3.6) or an urgency icon (section 4 Urgency). A draft
@@ -151,8 +198,87 @@ const attachmentFamily = {
   removed: { iconName: 'ArchiveX', label: 'Removed', tone: 'neutral' },
 } satisfies Record<StatusValues['attachment'], NamedIconStatusPresentation>;
 
+/*
+ * Phase 17's three participation families name their icons, as the file family does (17-15; IN-506's pattern; the
+ * pilot's batch B route-budget ruling): no product surface rendered them when they were added, yet every route with a
+ * badge carried their five own icons. The labels and tones stay here; ParticipationStatusBadge
+ * (participation-status-badge.tsx) resolves the names, so only a route that renders one of these badges carries them.
+ */
+
+/*
+ * Phase 17 (17-UI-SPEC §1; X-39; D-05, D-06): the assessment's derived stage, never stored. Not shared renders only on
+ * analyst surfaces; released for response waits on the Requestor and the risk owners (info), with the Security Analyst
+ * waits on the analyst (warning). Phase 17.1 adds `awaiting-acceptance` here (the G-13 seam), and Phase 19's label
+ * vocabulary holds the same labels (its parity test).
+ */
+const stageFamily = {
+  'not-shared': { iconName: 'EyeOff', label: 'Not shared', tone: 'neutral' },
+  'released-for-response': { iconName: 'MessageSquareReply', label: 'Released for response', tone: 'info' },
+  'with-security-analyst': { iconName: 'Hourglass', label: 'With the Security Analyst', tone: 'warning' },
+  released: { iconName: 'CircleCheck', label: 'Released', tone: 'success' },
+  // Phase 17.1 (D-47, D-53; 17.1-UI-SPEC §1): while an acceptance round is open.
+  'awaiting-acceptance': { iconName: 'Gavel', label: 'Awaiting acceptance', tone: 'info' },
+} satisfies Record<StatusValues['stage'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/* Phase 17 (§1): a participant's response in a round. */
+const responseFamily = {
+  requested: { iconName: 'CircleDashed', label: 'Not started', tone: 'neutral' },
+  draft: { iconName: 'FilePenLine', label: 'Draft', tone: 'info' },
+  submitted: { iconName: 'CircleCheck', label: 'Submitted', tone: 'success' },
+  'not-submitted': { iconName: 'CircleSlash', label: 'Not submitted', tone: 'neutral' },
+} satisfies Record<StatusValues['response'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/* Phase 17 (§1): a proposed control or owner the analyst has not decided; a decided one shows a provenance note instead. */
+const proposalFamily = {
+  undecided: { iconName: 'Scale', label: 'Awaiting decision', tone: 'warning' },
+} satisfies Record<StatusValues['proposal'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/*
+ * Phase 17.1 (17.1-UI-SPEC §1, X-42; D-08, D-09, D-53): the review's currency. A review recorded before a reassignment
+ * or a recalled round no longer counts, and both read Review needed again; the reason is a line beside the badge.
+ */
+const reviewFamily = {
+  'not-reviewed': { iconName: 'CircleDashed', label: 'Not reviewed', tone: 'neutral' },
+  current: { iconName: 'BadgeCheck', label: 'Reviewed', tone: 'success' },
+  withdrawn: { iconName: 'FileDiff', label: 'Changed since review', tone: 'warning' },
+  'reviewed-before-reassignment': { iconName: 'BadgeAlert', label: 'Review needed again', tone: 'warning' },
+  'reviewed-before-recall': { iconName: 'BadgeAlert', label: 'Review needed again', tone: 'warning' },
+} satisfies Record<StatusValues['review'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/* Phase 17.1 (§1; D-11 to D-14): the peer approval; `not-required` has no badge (§2.3's line instead). */
+const peerApprovalFamily = {
+  'not-asked': { iconName: 'UserRoundSearch', label: 'Peer approval needed', tone: 'warning' },
+  asked: { iconName: 'Hourglass', label: 'Awaiting peer approval', tone: 'warning' },
+  approved: { iconName: 'UsersRound', label: 'Peer approved', tone: 'success' },
+} satisfies Record<StatusValues['peerApproval'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/*
+ * Phase 17.1 (§1; D-33, D-53): a risk's decision state. The person waited on is never inside the badge: a caption line
+ * beside it names them (`Waits on {name}`), so the labels stay static.
+ */
+const decisionStateFamily = {
+  'awaiting-owner': { iconName: 'CircleDot', label: 'Awaiting risk owner', tone: 'info' },
+  'awaiting-executive': { iconName: 'Stamp', label: 'Awaiting executive approver', tone: 'info' },
+  decided: { iconName: 'CircleCheckBig', label: 'Decided', tone: 'success' },
+} satisfies Record<StatusValues['decisionState'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/*
+ * Phase 17.1 (§1): the decision state as the person it waits on reads it: their decision (an owner, or a Critical
+ * risk's executive approver) or their approval (a High risk's executive approver), each with its state's icon.
+ */
+const viewerDecisionStateFamily = {
+  'awaiting-your-decision': { iconName: 'CircleDot', label: 'Awaiting your decision', tone: 'info' },
+  'awaiting-your-approval': { iconName: 'Stamp', label: 'Awaiting your approval', tone: 'info' },
+} satisfies Record<StatusValues['viewerDecisionState'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/* Phase 17 (§1): a residual rationale the AI wrote that cites none of the controls it relies on. */
+const aiCitationFamily = {
+  uncited: { icon: UnlinkIcon, label: 'No control cited', tone: 'warning' },
+} satisfies Record<StatusValues['aiCitation'], StatusPresentation>;
+
 /**
- * The one mapping from a status value to its label, tone and icon: the workflow, review, risk and file families.
+ * The one mapping from a status value to its label, tone and icon: the workflow, review, risk, file and participation families
+ * (the file and participation families name their icon; the attachments feature and ParticipationStatusBadge resolve it).
  * Badges, filter options, chips and cards all read it; feature code passes a family and a value
  * and never chooses any of the three.
  */
@@ -166,6 +292,14 @@ export const statusPresentation: {
   aiReview: aiReviewFamily,
   risk: riskFamily,
   attachment: attachmentFamily,
+  stage: stageFamily,
+  response: responseFamily,
+  proposal: proposalFamily,
+  aiCitation: aiCitationFamily,
+  review: reviewFamily,
+  peerApproval: peerApprovalFamily,
+  decisionState: decisionStateFamily,
+  viewerDecisionState: viewerDecisionStateFamily,
 };
 
 /*
@@ -182,8 +316,8 @@ export function unknownStatusPresentation(value: string): StatusPresentation {
   };
 }
 
-function presentationOf<F extends StatusFamily>(family: F, value: StatusValue<F>): StatusPresentation | NamedIconStatusPresentation {
-  const entries: Readonly<Record<string, StatusPresentation | NamedIconStatusPresentation>> = statusPresentation[family];
+function presentationOf<F extends StatusFamily>(family: F, value: StatusValue<F>): AnyStatusPresentation {
+  const entries: Readonly<Record<string, AnyStatusPresentation>> = statusPresentation[family];
   return Object.hasOwn(entries, value) ? entries[value] : unknownStatusPresentation(String(value));
 }
 
@@ -215,7 +349,7 @@ const toneBadges = {
   danger: { variant: 'danger' },
 } satisfies Record<StatusTone, { className?: string; variant: BadgeVariant }>;
 
-type HeldIconFamily = Exclude<StatusFamily, 'attachment'>;
+type HeldIconFamily = Exclude<StatusFamily, 'attachment' | ParticipationStatusFamily>;
 
 type FamilyBadgeProps = {
   [F in HeldIconFamily]: { family: F; status?: never; value: StatusValue<F>; icons?: never };
@@ -229,9 +363,19 @@ type AttachmentBadgeProps = {
   icons: Readonly<Record<AttachmentStatusIconName, LucideIcon>>;
 };
 
+/** The participation families name their icons, so their caller passes the components (ParticipationStatusBadge; 17-15). */
+type ParticipationBadgeProps = {
+  [F in ParticipationStatusFamily]: {
+    family: F;
+    status?: never;
+    value: StatusValue<F>;
+    icons: Readonly<Record<ParticipationStatusIconName, LucideIcon>>;
+  };
+}[ParticipationStatusFamily];
+
 type RequestBadgeProps = { family?: never; status: RequestStatus; value?: never; icons?: never };
 
-export type StatusBadgeProps = (FamilyBadgeProps | AttachmentBadgeProps | RequestBadgeProps) & {
+export type StatusBadgeProps = (FamilyBadgeProps | AttachmentBadgeProps | ParticipationBadgeProps | RequestBadgeProps) & {
   className?: string;
   /** Announce status changes politely, for a badge that updates in place. */
   live?: boolean;
@@ -272,9 +416,10 @@ export function StatusBadge(props: StatusBadgeProps) {
   const presentation = props.status === undefined
     ? presentationOf(props.family, props.value)
     : presentationOf('request', props.status);
+  const icons: Readonly<Record<string, LucideIcon>> | undefined = props.icons;
   const icon = 'icon' in presentation
     ? presentation.icon
-    : props.family === 'attachment' ? props.icons[presentation.iconName] : CircleIcon;
+    : icons !== undefined && Object.hasOwn(icons, presentation.iconName) ? icons[presentation.iconName] : CircleIcon;
 
   return <PresentedStatusBadge className={className} live={live} presentation={{ icon, label: presentation.label, tone: presentation.tone }} />;
 }

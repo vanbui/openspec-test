@@ -14,7 +14,7 @@ const config: Core.RouterConfig = {
       path: "/v1/ai_runs/:runId",
       handler: "api::csrm-ai-run.csrm-ai-run.findRun",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_AI_RUN_OPERATIONS.getRun } },

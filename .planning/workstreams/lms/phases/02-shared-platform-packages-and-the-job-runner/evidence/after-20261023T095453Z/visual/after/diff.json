@@ -1,0 +1,296 @@
+{
+  "beforeRun": "before-20261022T204343Z",
+  "afterRun": "after-20261023T095453Z",
+  "manifestDigest": "85fd5dd7ece0b769e004a14b8be70c32039eee3da33569ecdbd4d2a6c09ff9a8",
+  "tolerance": 0,
+  "cells": [
+    {
+      "id": "requestor-shell-375x812-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 57,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "requestor-shell-375x812-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 57,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "requestor-shell-1440x900-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 116,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "requestor-shell-1440x900-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 116,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "analyst-shell-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "analyst-shell-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "analyst-shell-1440x900-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 245,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "analyst-shell-1440x900-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 245,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "list-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "list-375x812-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 6,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "list-1440x900-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 3,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "list-1440x900-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 8,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "form-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "form-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "form-1440x900-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "form-1440x900-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "detail-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "detail-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "detail-1440x900-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 8,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "detail-1440x900-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 24,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "overlay-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "overlay-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "overlay-1440x900-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "overlay-1440x900-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "keyboard-focus-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "keyboard-focus-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "keyboard-focus-1440x900-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "keyboard-focus-1440x900-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "refusal-375x812-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "refusal-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "refusal-1440x900-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 42,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "refusal-1440x900-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 42,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "empty-375x812-light",
+      "result": {
+        "equal": false,
+        "differingPixels": 11,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "empty-375x812-dark",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "empty-1440x900-light",
+      "result": {
+        "equal": true,
+        "differingPixels": 0,
+        "dimensionsMatch": true
+      }
+    },
+    {
+      "id": "empty-1440x900-dark",
+      "result": {
+        "equal": false,
+        "differingPixels": 18,
+        "dimensionsMatch": true
+      }
+    }
+  ]
+}

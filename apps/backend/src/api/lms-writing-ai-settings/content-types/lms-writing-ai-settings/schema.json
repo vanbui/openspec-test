@@ -1,0 +1,12 @@
+{
+  "kind": "singleType",
+  "collectionName": "lms_writing_ai_settings",
+  "info": { "singularName": "lms-writing-ai-settings", "pluralName": "lms-writing-ai-settings-entries", "displayName": "LMS Writing AI Settings", "description": "Prompt templates for advisory writing feedback drafts" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "feedbackPrompt": { "type": "text" },
+    "rubricPrompt": { "type": "text" },
+    "correctionPrompt": { "type": "text" }
+  }
+}

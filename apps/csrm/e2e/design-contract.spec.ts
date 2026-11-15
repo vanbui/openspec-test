@@ -25,6 +25,15 @@ const collectionSurfaces: readonly Surface[] = [
   { name: 'information assets administration', route: '/app/admin/information-assets', actor: 'Security Analyst' },
 ];
 
+/*
+ * Phase 19.1 (D-27, D-40): the Notifications page is a list of sentences, not a DataTable with RecordLinks, so it joins
+ * only the shared empty, error and permission state matrix.
+ */
+const stateSurfaces: readonly Surface[] = [
+  ...collectionSurfaces,
+  { name: 'notifications', route: '/app/notifications', actor: 'Requestor' },
+];
+
 const recordLinkSurfaces: readonly Surface[] = [
   ...collectionSurfaces,
   { name: 'dashboard record links', route: '/app', actor: 'Security Analyst' },
@@ -49,6 +58,11 @@ async function signIn(page: Page, actor: Actor) {
 }
 
 async function visibleRecordLink(page: Page, surface: string): Promise<Locator> {
+  /*
+   * The pointer is parked first: left where sign-in's click put it, it can rest over the first RecordLink of a phone
+   * card list, whose hover underline then differs from an unhovered reference (17-10's REQ08 precedent).
+   */
+  await page.mouse.move(0, 0);
   const link = page.locator('a.record-link:visible').first();
   await expect(link, `${surface} has a visible RecordLink`).toBeVisible();
   return link;
@@ -185,7 +199,7 @@ test.describe('cross-surface design contract', () => {
       await page.setViewportSize({ width, height: 900 });
       let reference: HeadingContract | undefined;
       let referenceSurface = '';
-      for (const surface of collectionSurfaces) {
+      for (const surface of stateSurfaces) {
         await page.goto(fixtureUrl(surface.route, state));
         const boundary = page.locator(`[data-ui-state="${state}"]`);
         const stateElement = boundary.locator(`[data-slot="state"][data-state-kind="${state}"]`);

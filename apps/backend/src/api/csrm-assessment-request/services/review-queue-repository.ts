@@ -8,6 +8,7 @@ import {
   type ReviewQueueSort,
   type ReviewQueueSortField,
 } from "./collection-scope";
+import { pendingAcceptanceActOf } from "../../csrm-assessment/services/assessment-participation";
 import { assertActiveGenerationCapacity } from "../../csrm-questionnaire/services/questionnaire-generation-workflow";
 import { PERSON_FIELDS } from "./request-people";
 
@@ -126,6 +127,79 @@ export function assessmentExists(query: QueryBuilder): void {
   query.from("csrm_assessments_assessment_request_lnk as al")
     .whereRaw("al.csrm_assessment_request_id = r.id")
     .select("al.id");
+}
+
+/*
+ * Phase 17 D-08: the response round facts as SQL, the twin of loadLifecycleRoundFacts (request-lifecycle.ts). The
+ * tables, link tables and columns are server constants, each checked against the name Strapi's metadata resolves
+ * (tests/my-requests.integration.test.ts; research Pitfall 5).
+ */
+export const RESPONSE_ROUND_SQL_NAMES = Object.freeze({
+  rounds: "csrm_assessment_rounds",
+  responses: "csrm_round_responses",
+  roundKindColumn: "kind",
+  roundClosedColumn: "closed_at",
+  responseStatusColumn: "status",
+  roundAssessmentLink: Object.freeze({ table: "csrm_assessment_rounds_assessment_lnk", from: "csrm_assessment_round_id", to: "csrm_assessment_id" }),
+  responseRoundLink: Object.freeze({ table: "csrm_round_responses_round_lnk", from: "csrm_round_response_id", to: "csrm_assessment_round_id" }),
+  responseResponderLink: Object.freeze({ table: "csrm_round_responses_responder_lnk", from: "csrm_round_response_id", to: "idambox_user_id" }),
+  assessmentRequestLink: Object.freeze({ table: "csrm_assessments_assessment_request_lnk", from: "csrm_assessment_id", to: "csrm_assessment_request_id" }),
+  requestorLink: Object.freeze({ table: "csrm_assessment_requests_requestor_lnk", from: "csrm_assessment_request_id", to: "idambox_user_id" }),
+} as const);
+
+/** Whose awaited response a round predicate reads: the request's Requestor, anyone else, or anybody. */
+export type AwaitedResponder = "requestor" | "others" | "any";
+
+/**
+ * The EXISTS body "an open response round of the request row `r`'s assessment holds a response by `responder` that is
+ * not yet submitted" (Phase 17 D-08): a response with a responder, in a `response` round whose closedAt is null, whose
+ * status is not `submitted`. The Requestor is the person the request's requestor link names, as the pure rule reads it.
+ */
+export function openRoundResponseAwaited(responder: AwaitedResponder): (query: QueryBuilder) => void {
+  const names = RESPONSE_ROUND_SQL_NAMES;
+  return (query) => {
+    query.from(`${names.responses} as rr`)
+      .join(`${names.responseRoundLink.table} as rrl`, `rrl.${names.responseRoundLink.from}`, "rr.id")
+      .join(`${names.rounds} as ar`, "ar.id", `rrl.${names.responseRoundLink.to}`)
+      .join(`${names.roundAssessmentLink.table} as arl`, `arl.${names.roundAssessmentLink.from}`, "ar.id")
+      .join(`${names.assessmentRequestLink.table} as ral`, `ral.${names.assessmentRequestLink.from}`, `arl.${names.roundAssessmentLink.to}`)
+      .join(`${names.responseResponderLink.table} as rp`, `rp.${names.responseResponderLink.from}`, "rr.id")
+      .whereRaw(`ral.${names.assessmentRequestLink.to} = r.id`)
+      .where(`ar.${names.roundKindColumn}`, "response")
+      .whereNull(`ar.${names.roundClosedColumn}`)
+      .whereNot(`rr.${names.responseStatusColumn}`, "submitted")
+      .select("rr.id");
+    if (responder === "any") return;
+    const isRequestor = (requestor: QueryBuilder) => {
+      requestor.from(`${names.requestorLink.table} as rrq`)
+        .whereRaw(`rrq.${names.requestorLink.from} = r.id`)
+        .whereRaw(`rrq.${names.requestorLink.to} = rp.${names.responseResponderLink.to}`)
+        .select("rrq.id");
+    };
+    if (responder === "requestor") query.whereExists(isRequestor);
+    else query.whereNotExists(isRequestor);
+  };
+}
+
+/** Whose pending acceptance act a predicate reads: the request's Requestor, or anybody's. */
+export type AwaitedDecider = "requestor" | "any";
+
+/**
+ * Phase 17.1 (D-49): the EXISTS body "the open acceptance round of the request row `r`'s assessment waits on `decider`":
+ * an active risk awaiting its owner or its executive approver (assessment-participation.ts's pendingAcceptanceActOf, the
+ * twin of request-lifecycle.ts's acceptanceFactsOf). For the Requestor, the awaited person is the one the request's
+ * requestor link names, as the pure rule reads it; for anybody, the risk's decision state alone decides.
+ */
+export function acceptanceActAwaited(decider: AwaitedDecider): (query: QueryBuilder) => void {
+  const link = RESPONSE_ROUND_SQL_NAMES.assessmentRequestLink;
+  return (query) => {
+    query.from(`${link.table} as aal`)
+      .whereRaw(`aal.${link.to} = r.id`)
+      .whereExists((pending) => {
+        pendingAcceptanceActOf(pending, { assessmentIdColumn: `aal.${link.from}`, actor: decider === "requestor" ? { requestorOf: "r.id" } : "anybody", act: "any" });
+      })
+      .select("aal.id");
+  };
 }
 
 /** Released means the complete triple: approved, an approval date and an approver (isReleased). */
@@ -269,17 +343,27 @@ function applyBucket(query: QueryBuilder, bucket: ReviewQueueBucket, activeIds: 
       query.whereIn("r.document_id", [...activeIds]);
       return;
     case "awaiting-requestor":
-      // With the Requestor: released, not yet submitted, and no assessment.
+      // With the business ("Awaiting the business", Phase 17 D-08): the questionnaire released, not yet submitted, with no
+      // assessment; or an open response round with a response not yet submitted; or (Phase 17.1 D-49) an open acceptance
+      // round with a risk still awaiting its owner or its executive approver.
       // An active generation job does not remove a request from this queue.
-      query.whereExists(questionnaireReleased)
-        .whereNotExists(questionnaireSubmitted)
-        .whereNotExists(assessmentExists);
+      query.where((withBusiness) => {
+        withBusiness.where((answering) => {
+          answering.whereExists(questionnaireReleased)
+            .whereNotExists(questionnaireSubmitted)
+            .whereNotExists(assessmentExists);
+        }).orWhereExists(openRoundResponseAwaited("any"))
+          .orWhereExists(acceptanceActAwaited("any"));
+      });
       return;
     case "requires-attention":
-      // With the analyst: not generating, not released, and either nothing is
-      // released to the Requestor yet or the Requestor's part is done.
+      // With the analyst: not generating, not released, no response awaited in an open round, no decision awaited in an
+      // open acceptance round (one with every risk decided is the analyst's to release and close, Phase 17.1 D-49), and
+      // either nothing is released to the Requestor yet or the Requestor's part is done.
       if (activeIds.length > 0) query.whereNotIn("r.document_id", [...activeIds]);
       query.whereNotExists(assessmentReleased)
+        .whereNotExists(openRoundResponseAwaited("any"))
+        .whereNotExists(acceptanceActAwaited("any"))
         .where((withAnalyst) => {
           withAnalyst.whereNotExists(questionnaireReleased)
             .orWhereExists(questionnaireSubmitted)

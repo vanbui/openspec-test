@@ -11,7 +11,7 @@ const environmentKeys = [
   "APP_KEYS", "API_TOKEN_SALT", "ADMIN_JWT_SECRET", "TRANSFER_TOKEN_SALT",
   "JWT_SECRET", "ENCRYPTION_KEY", "DATABASE_CLIENT", "DATABASE_FILENAME",
   "IDAMBOX_SEED_CORE", "IDAMBOX_SEED_CSRM", "IDAMBOX_KEYCLOAK_PROVISIONING",
-  "IDAMBOX_CSRM_INTERNAL_TOKEN", "csrmAppIsEnabled",
+  "IDAMBOX_CSRM_INTERNAL_TOKEN", "IDAMBOX_APP_CSRM_ENABLED",
 ];
 
 const assert = (condition, message) => {
@@ -83,7 +83,7 @@ try {
     IDAMBOX_SEED_CSRM: "true",
     IDAMBOX_KEYCLOAK_PROVISIONING: "false",
     IDAMBOX_CSRM_INTERNAL_TOKEN: internalToken,
-    csrmAppIsEnabled: "true",
+    IDAMBOX_APP_CSRM_ENABLED: "true",
   });
 
   const { compileStrapi, createStrapi } = createRequire(import.meta.url)("@strapi/strapi");

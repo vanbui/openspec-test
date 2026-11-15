@@ -18,6 +18,7 @@ import {
   type AnalystReviewExportQuery,
   type ReviewQueueSort,
 } from "../../api/csrm-assessment-request/services/collection-scope";
+import type { AssignmentAssessmentFacts } from "../../api/csrm-assessment-request/services/request-assignment-policy";
 import {
   applyMyRequestsOrder,
   myRequestsReader,
@@ -28,6 +29,7 @@ import {
   type MyRequestsQuery,
   type MyRequestsReader,
 } from "../../api/csrm-assessment-request/services/my-requests";
+import { loadLifecycleRoundFacts, roundFactsOf, type LifecycleRoundFacts } from "../../api/csrm-assessment-request/services/request-lifecycle";
 import { createReviewQueueRepository, MAX_REVIEW_QUEUE_HYDRATION } from "../../api/csrm-assessment-request/services/review-queue-repository";
 import {
   buildQuestionnaireExportQuery,
@@ -46,15 +48,24 @@ import { activeQuestionnaireGenerationRequestIds } from "../../api/csrm-question
 import {
   AssessmentScopeError,
   assertAnalystAssessmentScope,
-  assessmentOwnerCollectionDocumentId,
   buildAssessmentExportQuery,
   projectAssessmentSummary,
-  projectRequestorAssessmentSummary,
   type AssessmentExportQuery,
   type AssessmentRiskSummary,
 } from "../../api/csrm-assessment/services/assessment-scope";
-import { isReadableReleasedAssessment } from "../../api/csrm-assessment/services/released-assessment-read";
-import { riskSummariesFor } from "../../api/csrm-assessment/controllers/csrm-assessment";
+import {
+  assessmentStagesFor,
+  countMyRiskAssessments,
+  listMyRiskAssessments,
+  myRiskAssessmentViewer,
+  parseMyRiskAssessmentFilters,
+  readyToReleaseAndCloseIds,
+  riskSummariesFor,
+  selectMyRiskAssessmentIds,
+  type MyRiskAssessmentQuery,
+  type MyRiskAssessmentViewer,
+} from "../../api/csrm-assessment/services/assessment-participation-repository";
+import type { AssessmentStage } from "../../api/csrm-assessment/services/assessment-participation";
 import { isActiveRisk } from "../active-risk";
 import type { AdministrationKind } from "../../api/csrm-administration/services/administration-config";
 import {
@@ -327,7 +338,8 @@ const REQUESTS_EXTRACTORS: Readonly<Record<string, (row: RequestListExportRow) =
 /** The queue's chip words (features/assessments/assessment-list.tsx), for the About sheet. */
 const REVIEW_QUEUE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "requires-attention": "Requires attention",
-  "awaiting-requestor": "Awaiting Requestor",
+  // Phase 17 D-08 (UI-D15): the queue now holds requests waiting on risk owners too.
+  "awaiting-requestor": "Awaiting the business",
   "generation-in-progress": "Generation in progress",
   open: "All open",
   released: "Released",
@@ -346,6 +358,8 @@ const REQUESTS_SORT_LABELS: Readonly<Record<ReviewQueueSort["field"], string>> =
 
 /** No export column reads unread notes or the pick-up offer, so the queue's projection is given neither. */
 const NO_UNREAD_NOTES: ReadonlyMap<string, number> = new Map();
+/* The export offers no assignment action (NO_VIEWER), so it reads no assessment ownership facts. */
+const NO_OWNERSHIP_FACTS: ReadonlyMap<string, AssignmentAssessmentFacts> = new Map();
 const NO_VIEWER = Object.freeze({ documentId: "", humanAnalyst: false, eligibleHumanAnalyst: false });
 
 /**
@@ -419,7 +433,7 @@ export function requestsExportView(strapi: unknown): ListExportView<AnalystRevie
       }
       return documents;
     },
-    project: (document, today) => projectAnalystReviewRequest(document, today, NO_VIEWER, NO_UNREAD_NOTES),
+    project: (document, today) => projectAnalystReviewRequest(document, today, NO_VIEWER, NO_UNREAD_NOTES, NO_OWNERSHIP_FACTS),
     extractors: REQUESTS_EXTRACTORS,
   };
 }
@@ -468,6 +482,8 @@ export function myRequestsExportView(strapi: unknown): ListExportView<MyRequests
   };
   // The pipeline parses once, before it counts, reads ids or hydrates; hydration reads through the same owner-bound reader.
   let parsedReader: MyRequestsReader | null = null;
+  // Each hydrated batch's response rounds, read beside it (Phase 17 D-07, D-08), so the holder and next step follow the round.
+  const roundFacts = new Map<string, LifecycleRoundFacts>();
   return {
     key: meta.key,
     slug: meta.slug,
@@ -516,9 +532,11 @@ export function myRequestsExportView(strapi: unknown): ListExportView<MyRequests
     },
     async hydrate(ids) {
       if (!parsedReader) throw new TypeError("CSRM My requests export hydrated before its query was parsed.");
-      return parsedReader.hydrate(ids);
+      const documents = await parsedReader.hydrate(ids);
+      for (const [requestId, facts] of await loadLifecycleRoundFacts(strapi, ids)) roundFacts.set(requestId, facts);
+      return documents;
     },
-    project: (document, today) => projectMyRequest(document, today),
+    project: (document, today) => projectMyRequest(document, today, roundFactsOf(roundFacts, document.documentId)),
     extractors: MY_REQUESTS_EXTRACTORS,
   };
 }
@@ -772,7 +790,7 @@ export function alertsExportView(strapi: unknown): ListExportView<AlertExportQue
   };
 }
 
-/** An assessment list item: the list's own projection (projectAssessmentSummary or its Requestor variant). */
+/** An assessment list item: the list's own projection (projectAssessmentSummary, or My risk assessments' own item). */
 export type AssessmentListExportRow = Readonly<Record<string, unknown>>;
 
 /** The analyst Risk assessments extractors, one per vocabulary column, each from the list's own projection. */
@@ -781,6 +799,8 @@ const RISK_ASSESSMENTS_EXTRACTORS: Readonly<Record<string, (row: AssessmentListE
   requestTitle: (row) => textOrNull(row.requestTitle),
   // The status family words approved as Released, as the list shows it.
   status: (row) => textOrNull(row.assessmentStatus),
+  // Phase 17 (D-06): the derived stage, in the stage family's words (hidden by default).
+  stage: (row) => textOrNull(row.stage),
   // Phase 16 D-13: both figures are the list's own, from riskSummariesFor, which counts and rates active Risks only.
   riskCount: (row) => (typeof row.riskCount === "number" ? row.riskCount : null),
   highestResidualRating: (row) => textOrNull(row.highestResidualRating),
@@ -788,13 +808,28 @@ const RISK_ASSESSMENTS_EXTRACTORS: Readonly<Record<string, (row: AssessmentListE
   releasedAt: (row) => instantText(row.approvalDate),
 });
 
-/** The My risk assessments extractors: the Requestor's own list, which never names who generated a draft. */
+/** The My risk assessments extractors: the list's own items, which never name who generated a draft (D-23). */
 const MY_RISK_ASSESSMENTS_EXTRACTORS: Readonly<Record<string, (row: AssessmentListExportRow) => ExportCellValue>> = Object.freeze({
   assessmentNumber: (row) => textOrNull(row.assessmentNumber),
   requestTitle: (row) => textOrNull(row.requestTitle),
-  overallRating: (row) => textOrNull(row.overallRating),
-  releasedAt: (row) => instantText(row.approvalDate),
+  // Phase 17 (D-06, D-28): the stage and the viewer's part.
+  stage: (row) => textOrNull(row.stage),
+  yourPart: (row) => yourPartText(row),
+  // 17-UI-SPEC §14.1 (open item 5c): a rating and a release date only once released, as the list shows them; the
+  // export never writes a rating the list shows as `Not released`.
+  overallRating: (row) => (row.stage === "released" ? textOrNull(row.overallRating) : null),
+  releasedAt: (row) => (row.stage === "released" ? instantText(row.approvalDate) : null),
 });
+
+/*
+ * The viewer's part as the list writes it (17-UI-SPEC "Parts"): `Requestor`, `Risk owner · {k} {risk|risks}`, or both
+ * joined by the middle dot.
+ */
+function yourPartText(row: AssessmentListExportRow): string | null {
+  if (!Array.isArray(row.parts) || row.parts.length === 0) return null;
+  const count = typeof row.ownRiskCount === "number" ? row.ownRiskCount : 0;
+  return row.parts.map((part) => (part === "requestor" ? "Requestor" : `Risk owner · ${count} ${count === 1 ? "risk" : "risks"}`)).join(" · ");
+}
 
 /** An instant as ISO text, whether the store returned a string or a Date. */
 function instantText(value: unknown): string | null {
@@ -824,31 +859,27 @@ type AssessmentDocuments = {
 };
 
 /**
- * An assessment list's export view (19-10; D-04, D-05, D-13; Phase 16 D-13). It runs the list's own parser (the export
- * variant, which refuses a page), scope, count, order and populate, and projects each assessment exactly as the list
- * does: its Risks and Highest residual rating come from riskSummariesFor, the lists' one active-risk-ruled aggregate,
- * read once per hydrated batch, so a withdrawn Risk counts in neither. No Risk is read here otherwise.
+ * The analyst Risk assessments export view (19-10; D-04, D-05, D-13; Phase 16 D-13): every assessment in the analyst
+ * assessment scope the list's filters select, whole, in the list's order. Human Security Analyst only (the policy's
+ * refusal sets). It runs the list's own parser (the export variant, which refuses a page), scope, count, order and
+ * populate, and projects each assessment exactly as the list does: its Risks and Highest residual rating come from
+ * riskSummariesFor, the lists' one active-risk-ruled aggregate, and its stage (Phase 17 D-06) from assessmentStagesFor,
+ * each read once per hydrated batch. No Risk is read here otherwise.
  */
-function assessmentListExportView(
-  strapi: unknown,
-  viewKey: "risk-assessments" | "my-risk-assessments",
-  scope: "analyst" | "owner",
-  extractors: Readonly<Record<string, (row: AssessmentListExportRow) => ExportCellValue>>,
-): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
-  const meta = exportViewMeta(viewKey);
+export function riskAssessmentsExportView(strapi: unknown, options: { peerAskedIds?: readonly string[] } = {}): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
+  const meta = exportViewMeta("risk-assessments");
   const documents = () => (strapi as { documents: (uid: string) => unknown }).documents(ASSESSMENT_UID) as AssessmentDocuments;
   const connection = () => (strapi as { db: { connection: Parameters<typeof riskSummariesFor>[0] } }).db.connection;
-  const project = scope === "owner" ? projectRequestorAssessmentSummary : projectAssessmentSummary;
-  // The Risk summaries of the batch hydration last read, by the assessment's numeric id.
+  // The Risk summaries and stages of the batch hydration last read, by the assessment's numeric id.
   let summaries: ReadonlyMap<number, AssessmentRiskSummary> = new Map();
+  let stages: ReadonlyMap<number, AssessmentStage> = new Map();
+  let ready: ReadonlySet<number> = new Set();
   let populate: Document | null = null;
-  // The parsed scope, for the hydrate's second read (BE1-06): the list's own filters, and the owner the policy resolved.
+  // The parsed scope, for the hydrate's second read (BE1-06): the list's own filters.
   let scopeFilters: Document | null = null;
-  let ownerDocumentId: string | null = null;
   const assertScope = (state: unknown): void => {
     try {
-      if (scope === "owner") assessmentOwnerCollectionDocumentId(state);
-      else assertAnalystAssessmentScope(state);
+      assertAnalystAssessmentScope(state);
     } catch (error) {
       if (error instanceof AssessmentScopeError) throw new ExportForbiddenError();
       throw error;
@@ -862,10 +893,10 @@ function assessmentListExportView(
     parseExportQuery(query, state) {
       assertScope(state);
       try {
-        const parsed = buildAssessmentExportQuery(query, state, scope);
+        // Phase 17.1 (UI-D14): filters[peer]=me matches the assessments the controller resolved (peerApprovalsAskedOf).
+        const parsed = buildAssessmentExportQuery(query, state, options.peerAskedIds);
         populate = parsed.populate;
         scopeFilters = isRecord(parsed.countQuery.filters) ? parsed.countQuery.filters : null;
-        ownerDocumentId = scope === "owner" ? assessmentOwnerCollectionDocumentId(state) : null;
         return parsed;
       } catch (error) {
         if (error instanceof AssessmentScopeError && error.status === 400) throw new ExportQueryError();
@@ -873,19 +904,22 @@ function assessmentListExportView(
         throw error;
       }
     },
-    auditQuery({ q, status, overallRating, approvedFrom, approvedTo, sort }) {
+    auditQuery({ q, status, overallRating, approvedFrom, approvedTo, peer, sort }) {
       const filters: Record<string, string> = {};
       if (status !== undefined) filters.status = status;
       if (overallRating !== undefined) filters.overallRating = overallRating;
       if (approvedFrom !== undefined) filters.approvedFrom = approvedFrom;
       if (approvedTo !== undefined) filters.approvedTo = approvedTo;
+      if (peer !== undefined) filters.peer = peer;
       return { filters, search: q ?? null, sort: sort.join(",") };
     },
-    async describe({ q, status, overallRating, approvedFrom, approvedTo, sort }) {
+    async describe({ q, status, overallRating, approvedFrom, approvedTo, peer, sort }) {
       const [field, direction] = (sort[0] ?? "").split(":");
       return {
         search: q ?? null,
         filters: chipsOf([
+          // Phase 17.1 (17.1-UI-SPEC §11.3): the chip "Peer approval: Asked of you".
+          ["Peer approval", peer && "Asked of you"],
           ["Status", status && exportLabel("assessmentStatus", status)],
           ["Overall rating", overallRating],
           ["Released from (UTC)", releasedDateChip(approvedFrom)],
@@ -907,41 +941,117 @@ function assessmentListExportView(
       return rows.map((row) => row.documentId).filter((documentId): documentId is string => typeof documentId === "string");
     },
     async hydrate(ids) {
-      if (!populate || !scopeFilters) throw new TypeError(`CSRM ${viewKey} export hydrated before its query was parsed.`);
-      if (scope === "owner" && !ownerDocumentId) throw new TypeError(`CSRM ${viewKey} export hydrated without its owner.`);
-      // BE1-06: the ids are re-read within the list's own scope and filters, and the owner's records are checked again
-      // in memory by the one released-read rule, so a record that left the scope between the two reads is not written.
-      const owner = ownerDocumentId;
-      const read = await documents().findMany({
+      if (!populate || !scopeFilters) throw new TypeError("CSRM risk-assessments export hydrated before its query was parsed.");
+      // BE1-06: the ids are re-read within the list's own scope and filters, so a record that left the scope between the
+      // two reads is not written.
+      const found = await documents().findMany({
         filters: { $and: [structuredClone(scopeFilters), { documentId: { $in: [...ids] } }] },
         populate: structuredClone(populate),
         limit: ids.length,
       });
-      const found = owner === null ? read : read.filter((document) => isReadableReleasedAssessment(document, { kind: "requestor", documentId: owner }));
-      // As the list does (listDocuments): one grouped aggregate over the batch's assessments.
+      // As the list does (listDocuments): one grouped aggregate and one round read over the batch's assessments.
       summaries = await riskSummariesFor(connection(), found.map((document) => document.id));
+      stages = await assessmentStagesFor(strapi, found);
+      ready = await readyToReleaseAndCloseIds(strapi, found);
       return inIdOrder(ids, found);
     },
-    project: (document) => project(document, summaries.get(Number(document.id))),
-    extractors,
+    project: (document) => projectAssessmentSummary(document, summaries.get(Number(document.id)), stages.get(Number(document.id)) ?? "not-shared", ready.has(Number(document.id))),
+    extractors: RISK_ASSESSMENTS_EXTRACTORS,
   };
 }
 
-/**
- * The analyst Risk assessments export view (19-10; D-04, D-05, D-13): every assessment in the analyst assessment scope
- * the list's filters select, whole, in the list's order. Human Security Analyst only (the policy's refusal sets).
+/** My risk assessments' part filter as its chip names it (17-UI-SPEC §11, `Part: Risk owner`). */
+const PART_CHIP_LABELS: Readonly<Record<string, string>> = Object.freeze({ requestor: "Requestor", "risk-owner": "Risk owner", "executive-approver": "Executive approver" });
+
+/*
+ * My risk assessments' awaiting filter as its chip names it (17.1-UI-SPEC §11.1: Awaiting your response, Awaiting your
+ * decision); `any`, the sidebar figure's filter, names both.
  */
-export function riskAssessmentsExportView(strapi: unknown): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
-  return assessmentListExportView(strapi, "risk-assessments", "analyst", RISK_ASSESSMENTS_EXTRACTORS);
-}
+const AWAITING_CHIP_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  me: "Awaiting your response", decision: "Awaiting your decision", any: "Awaiting your response or decision",
+});
 
 /**
- * The My risk assessments export view (19-10; D-04, D-13, D-14): every person, a Security Analyst included, exports
- * exactly the released assessments the one record-read check lets them read as a Requestor, through the owner scope the
- * policy resolved (never a query value) and the list's own projection, which never names who generated a draft.
+ * The My risk assessments export view (19-10; D-04, D-13; Phase 17 D-28, D-29; 19 D-05): every person, a Security
+ * Analyst included, exports exactly the rows of their own My risk assessments list, through its own repository
+ * (assessment-participation-repository.ts): its closed parser (refusing page and pageSize), the participant predicate
+ * for the viewer the policy resolved (never a query value), its count, its order and its items, which never name who
+ * generated a draft. The hydrate re-reads each batch's ids under the same scope and filters and checks each again in
+ * memory (BE1-06).
  */
-export function myRiskAssessmentsExportView(strapi: unknown): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
-  return assessmentListExportView(strapi, "my-risk-assessments", "owner", MY_RISK_ASSESSMENTS_EXTRACTORS);
+export function myRiskAssessmentsExportView(strapi: unknown): ListExportView<MyRiskAssessmentQuery, AssessmentListExportRow> {
+  const meta = exportViewMeta("my-risk-assessments");
+  // The parsed read and its viewer, for the hydrate's second read.
+  let parsedQuery: MyRiskAssessmentQuery | null = null;
+  let viewer: MyRiskAssessmentViewer | null = null;
+  const resolveViewer = (state: unknown): MyRiskAssessmentViewer => {
+    try {
+      return myRiskAssessmentViewer(state);
+    } catch (error) {
+      if (error instanceof AssessmentScopeError) throw new ExportForbiddenError();
+      throw error;
+    }
+  };
+  const scoped = (): { viewer: MyRiskAssessmentViewer; query: MyRiskAssessmentQuery } => {
+    if (!viewer || !parsedQuery) throw new TypeError("CSRM my-risk-assessments export read before its query was parsed.");
+    return { viewer, query: parsedQuery };
+  };
+  return {
+    key: meta.key,
+    slug: meta.slug,
+    heading: meta.heading,
+    assertScope: (state) => {
+      resolveViewer(state);
+    },
+    parseExportQuery(query, state) {
+      viewer = resolveViewer(state);
+      try {
+        parsedQuery = parseMyRiskAssessmentFilters(query, { paged: false });
+        return parsedQuery;
+      } catch (error) {
+        if (error instanceof AssessmentScopeError && error.status === 400) throw new ExportQueryError();
+        if (error instanceof AssessmentScopeError) throw new ExportForbiddenError();
+        throw error;
+      }
+    },
+    auditQuery({ filters: { q, status, overallRating, approvedFrom, approvedTo, part, stage, awaiting }, sort }) {
+      const filters: Record<string, string> = {};
+      if (status !== undefined) filters.status = status;
+      if (overallRating !== undefined) filters.overallRating = overallRating;
+      if (approvedFrom !== undefined) filters.approvedFrom = approvedFrom;
+      if (approvedTo !== undefined) filters.approvedTo = approvedTo;
+      if (part !== undefined) filters.part = part;
+      if (stage !== undefined) filters.stage = stage;
+      if (awaiting !== undefined) filters.awaiting = awaiting;
+      return { filters, search: q ?? null, sort: sort.join(",") };
+    },
+    async describe({ filters: { q, status, overallRating, approvedFrom, approvedTo, part, stage, awaiting }, sort }) {
+      const [field, direction] = (sort[0] ?? "").split(":");
+      return {
+        search: q ?? null,
+        filters: chipsOf([
+          ["Part", part && PART_CHIP_LABELS[part]],
+          ["Stage", stage && exportLabel("stage", stage)],
+          ["Response", awaiting && AWAITING_CHIP_LABELS[awaiting]],
+          ["Status", status && exportLabel("assessmentStatus", status)],
+          ["Overall rating", overallRating],
+          ["Released from (UTC)", releasedDateChip(approvedFrom)],
+          ["Released to (UTC)", releasedDateChip(approvedTo)],
+        ]),
+        sort: sortDescription({ field, direction: direction === "desc" ? "desc" : "asc" }, ASSESSMENT_SORT_LABELS),
+      };
+    },
+    count: ({ filters }) => countMyRiskAssessments(strapi, { viewer: scoped().viewer, filters }),
+    selectIds: ({ filters, sort }, limit) => selectMyRiskAssessmentIds(strapi, { viewer: scoped().viewer, filters, sort, start: 0, limit }),
+    async hydrate(ids) {
+      const { viewer: reader, query } = scoped();
+      // BE1-06: the batch is re-read through listMyRiskAssessments under the list's own scope and filters.
+      const items = await listMyRiskAssessments(strapi, { viewer: reader, filters: query.filters, sort: query.sort, documentIds: ids, start: 0, limit: ids.length });
+      return inIdOrder(ids, items);
+    },
+    project: (item) => item,
+    extractors: MY_RISK_ASSESSMENTS_EXTRACTORS,
+  };
 }
 
 /** A reference-list row: the Administration record as the admin list projects it. */

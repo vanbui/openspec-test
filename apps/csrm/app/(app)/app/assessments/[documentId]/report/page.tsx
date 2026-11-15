@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { EmptyState } from '@/components/states/states';
 import { AssessmentReportScreen } from '@/features/assessments/assessment-report';
 import {
   loadRequestorReleasedAssessment,
@@ -14,9 +15,10 @@ type RequestorReportPageProps = { params: Promise<{ documentId: string }> };
 
 /*
  * The Requestor's print-ready report (Phase 19 D-14, D-23; 19-UI-SPEC §4). It reads through the released page's loader,
- * so Strapi's one released-assessment record-read check gates it: another person's assessment, or an unreleased one,
- * is the in-shell not-found, and so is a refused one, because an unreadable assessment reads as missing (D-16).
- * The title makes the same cached detail read, so it takes the not-found's title in those cases too.
+ * so Strapi's one released-assessment record-read check gates it: another person's assessment is the in-shell not-found,
+ * and so is a refused one, because an unreadable assessment reads as missing (D-16). Phase 17 (D-29, UI-D20; 17-UI-SPEC
+ * §6.6, U7): a participant who reads the assessment before it is released sees that the report isn't available yet,
+ * never the not-found. The title makes the same cached detail read, so it takes the not-found's title in those cases too.
  */
 export async function generateMetadata({ params }: RequestorReportPageProps): Promise<Metadata> {
   const result = await readReleasedAssessment((await params).documentId);
@@ -29,6 +31,17 @@ export default async function RequestorReportPage({ params }: RequestorReportPag
   const { documentId } = await params;
   const result = await loadRequestorReleasedAssessment(documentId);
   if (result.state === 'not-found' || result.state === 'permission') notFound();
+  if (result.state === 'not-yet-available') {
+    return (
+      <EmptyState
+        action={{ label: 'Back to the risk assessment', href: `/app/assessments/${encodeURIComponent(documentId)}` }}
+        description="You can print it once the risk assessment is released."
+        // UL-12: the state is the page's only heading, so it is the page's h1.
+        headingLevel="h1"
+        title="This report isn’t available yet"
+      />
+    );
+  }
   if (result.state === 'contract-mismatch') logContractMismatch(result.operation);
   // A failed, mismatched or unavailable read renders the route's error boundary (`We couldn’t load this report`).
   if (result.state !== 'populated') throw new Error('The released assessment report could not be loaded.');

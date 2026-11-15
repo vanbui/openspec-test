@@ -23,6 +23,10 @@ import {
   restrictedAssessmentRequest,
   type SeededIdentity,
 } from "./fixtures/authorization";
+import { withScopedGrantReads } from "./helpers/scoped-grant-reads";
+
+// The policy loads grants only for an enabled application (LMS record 9).
+process.env.IDAMBOX_APP_CSRM_ENABLED = "true";
 
 /*
  * Fast direct-policy unit coverage; mounted HTTP coverage is in
@@ -410,6 +414,37 @@ const ATTACHMENT_AI_OPERATIONS = [
 /* Phase 14 (D-18): the attachment list, granted to the Requestor and the human Security Analyst. */
 const ATTACHMENT_LIST_OPERATION = "GET:/api/v1/assessment_requests/{requestId}/attachments";
 
+/* Phase 17 (D-17, D-64): naming the owners of an assessment's Risks, human Security Analyst work only. */
+const RISK_OWNER_NOMINATION_OPERATION = "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners";
+/* Phase 17.1 (D-15, D-59): naming the executive approvers of an assessment's Risks, human Security Analyst work only. */
+const EXECUTIVE_APPROVER_OPERATION = "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers";
+/* Phase 17.1 (D-19 to D-25, D-59; 17.1-07): submitting the final assessment and recalling its round, human work only. */
+const ACCEPTANCE_ROUND_OPERATION_URLS: readonly string[] = [
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
+];
+/*
+ * Phase 17 (D-09, D-12, D-38, D-64; 17-09, 17-13): opening and closing a response round, and deciding the responses,
+ * human Security Analyst work only.
+ */
+const RESPONSE_ROUND_CONTROL_OPERATIONS = [
+  "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+  "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close",
+  "POST:/api/v1/risk_assessments/{assessmentId}/response_decisions",
+] as const;
+
+/*
+ * Phase 17.1 (D-05, D-11 to D-14, D-59; 17.1-05): marking an assessment reviewed, its Undo and peer approval, human
+ * Security Analyst work only.
+ */
+const ASSESSMENT_REVIEW_OPERATIONS = [
+  "POST:/api/v1/risk_assessments/{assessmentId}/review",
+  "POST:/api/v1/risk_assessments/{assessmentId}/review/undo",
+  "GET:/api/v1/risk_assessments/{assessmentId}/peer_approvers",
+  "PUT:/api/v1/risk_assessments/{assessmentId}/peer_approver",
+  "POST:/api/v1/risk_assessments/{assessmentId}/peer_approval",
+] as const;
+
 /* Verifier W-3: the Risk and assessment updates, which the analyst service agent keeps (D-33) beside the human analyst. */
 const EDIT_OPERATIONS = ["PATCH:/api/v1/risks/{riskId}", "PATCH:/api/v1/risk_assessments/{assessmentId}"] as const;
 
@@ -537,10 +572,75 @@ const birthrightIdentities = {
     accountStatus: "active",
     roles: [role("Security Analyst", [ATTACHMENT_LIST_OPERATION, ...ATTACHMENT_AI_OPERATIONS]), role("Security Analyst Agent", [])],
   },
+  // Phase 17 (D-64; 17-PLAN-CHECK decision 5): deliberately mis-granted, an automation role holding risk owner nomination.
+  misGrantedNominationAgent: {
+    id: 232,
+    documentId: "mis-granted-nomination-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", [RISK_OWNER_NOMINATION_OPERATION])],
+  },
+  nominatingAnalyst: {
+    id: 233,
+    documentId: "nominating-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", [RISK_OWNER_NOMINATION_OPERATION])],
+  },
+  // Phase 17 (17-09; decision 5): deliberately mis-granted, an automation role holding response round control.
+  misGrantedRoundAgent: {
+    id: 234,
+    documentId: "mis-granted-round-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", RESPONSE_ROUND_CONTROL_OPERATIONS)],
+  },
+  roundAnalyst: {
+    id: 235,
+    documentId: "round-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", RESPONSE_ROUND_CONTROL_OPERATIONS)],
+  },
+  // Phase 17.1 (17.1-05; new decision 15): deliberately mis-granted, an automation role holding the assessment review.
+  misGrantedReviewAgent: {
+    id: 236,
+    documentId: "mis-granted-review-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", ASSESSMENT_REVIEW_OPERATIONS)],
+  },
+  reviewAnalyst: {
+    id: 237,
+    documentId: "review-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", ASSESSMENT_REVIEW_OPERATIONS)],
+  },
+  // Phase 17.1 (17.1-06; new decision 15): deliberately mis-granted, an automation role holding executive approver naming.
+  misGrantedExecutiveApproverAgent: {
+    id: 238,
+    documentId: "mis-granted-executive-approver-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", [EXECUTIVE_APPROVER_OPERATION])],
+  },
+  namingAnalyst: {
+    id: 239,
+    documentId: "naming-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", [EXECUTIVE_APPROVER_OPERATION])],
+  },
+  // Phase 17.1 (17.1-07; new decision 15): deliberately mis-granted, an automation role holding the acceptance rounds.
+  misGrantedAcceptanceAgent: {
+    id: 265,
+    documentId: "mis-granted-acceptance-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", ACCEPTANCE_ROUND_OPERATION_URLS)],
+  },
+  acceptanceAnalyst: {
+    id: 266,
+    documentId: "acceptance-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", ACCEPTANCE_ROUND_OPERATION_URLS)],
+  },
 } as const satisfies Record<string, SeededIdentity>;
 
 function createBirthrightStrapi(): PolicyStrapi {
-  return {
+  return withScopedGrantReads({
     documents(uid: string) {
       if (uid === "api::identity-source.identity-source") {
         return { findMany: async () => [] };
@@ -556,7 +656,7 @@ function createBirthrightStrapi(): PolicyStrapi {
       }
       throw new Error(`Unexpected Strapi document service: ${uid}`);
     },
-  } as unknown as PolicyStrapi;
+  }) as unknown as PolicyStrapi;
 }
 
 async function authorizeBirthright(identity: SeededIdentity, config: PolicyConfig) {
@@ -680,6 +780,94 @@ test("Strapi tells a mis-granted Security Analyst Agent that request assignment 
     assert.deepEqual(analyst.decision, {
       assessmentRequestActor: "analyst", humanAnalyst: true, eligibleHumanAnalyst: true, canMarkNoteAiInputs: false, canUseAttachmentAiInputs: false, viewerId: 211,
     }, operation);
+  }
+});
+
+/*
+ * Phase 17 (D-64; 17-PLAN-CHECK decision 5, the assignment case's pattern): an automation identity holding risk owner
+ * nomination by mistake is told that nomination needs a human Security Analyst, in its own sentence and never the
+ * questionnaire governance fallback; the same grant held by a Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that risk owner nomination requires a human Security Analyst", async () => {
+  assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(RISK_OWNER_NOMINATION_OPERATION), "NOMINATION_OPERATION_NOT_HUMAN_ONLY");
+  const agent = await authorizeBirthright(birthrightIdentities.misGrantedNominationAgent, { operation: RISK_OWNER_NOMINATION_OPERATION });
+  assert.equal(agent.allowed, false);
+  assert.deepEqual(agent.forbiddenMessages, ["CSRM risk owner nomination requires a human Security Analyst."]);
+  assert.equal(agent.decision, undefined);
+  const analyst = await authorizeBirthright(birthrightIdentities.nominatingAnalyst, { operation: RISK_OWNER_NOMINATION_OPERATION });
+  assert.equal(analyst.allowed, true);
+  assert.deepEqual(analyst.forbiddenMessages, []);
+});
+
+/*
+ * Phase 17 (D-09, D-12, D-64; 17-PLAN-CHECK decision 5, W3): an automation identity holding a response round operation
+ * by mistake is told that response rounds need a human Security Analyst, in their own sentence and never the
+ * questionnaire governance fallback; the same grant held by a Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that response rounds require a human Security Analyst", async () => {
+  for (const operation of RESPONSE_ROUND_CONTROL_OPERATIONS) {
+    assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `ROUND_OPERATION_NOT_HUMAN_ONLY_${operation}`);
+    const agent = await authorizeBirthright(birthrightIdentities.misGrantedRoundAgent, { operation });
+    assert.equal(agent.allowed, false, operation);
+    assert.deepEqual(agent.forbiddenMessages, ["CSRM response rounds require a human Security Analyst."], operation);
+    assert.equal(agent.decision, undefined, operation);
+    const analyst = await authorizeBirthright(birthrightIdentities.roundAnalyst, { operation });
+    assert.equal(analyst.allowed, true, operation);
+    assert.deepEqual(analyst.forbiddenMessages, [], operation);
+  }
+});
+
+/*
+ * Phase 17.1 (D-05, D-59; record 1's approved sentence, new decision 15; 17-PLAN-CHECK decision 5's pattern): an
+ * automation identity holding an assessment review operation by mistake is told that assessment review needs a human
+ * Security Analyst, in its own sentence and never the questionnaire governance fallback; the same grant held by a
+ * Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that assessment review requires a human Security Analyst", async () => {
+  for (const operation of ASSESSMENT_REVIEW_OPERATIONS) {
+    assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `REVIEW_OPERATION_NOT_HUMAN_ONLY_${operation}`);
+    const agent = await authorizeBirthright(birthrightIdentities.misGrantedReviewAgent, { operation });
+    assert.equal(agent.allowed, false, operation);
+    assert.deepEqual(agent.forbiddenMessages, ["CSRM assessment review requires a human Security Analyst."], operation);
+    assert.equal(agent.decision, undefined, operation);
+    const analyst = await authorizeBirthright(birthrightIdentities.reviewAnalyst, { operation });
+    assert.equal(analyst.allowed, true, operation);
+    assert.deepEqual(analyst.forbiddenMessages, [], operation);
+  }
+});
+
+/*
+ * Phase 17.1 (D-02, D-59, D-68; record 2's approved sentence, new decision 15; 17-PLAN-CHECK decision 5's pattern): an
+ * automation identity holding executive approver naming by mistake is told that naming needs a human Security Analyst,
+ * in its own sentence and never the questionnaire governance fallback; the same grant held by a Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that executive approver naming requires a human Security Analyst", async () => {
+  assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(EXECUTIVE_APPROVER_OPERATION), "EXECUTIVE_APPROVER_OPERATION_NOT_HUMAN_ONLY");
+  const agent = await authorizeBirthright(birthrightIdentities.misGrantedExecutiveApproverAgent, { operation: EXECUTIVE_APPROVER_OPERATION });
+  assert.equal(agent.allowed, false);
+  assert.deepEqual(agent.forbiddenMessages, ["CSRM executive approver naming requires a human Security Analyst."]);
+  assert.equal(agent.decision, undefined);
+  const analyst = await authorizeBirthright(birthrightIdentities.namingAnalyst, { operation: EXECUTIVE_APPROVER_OPERATION });
+  assert.equal(analyst.allowed, true);
+  assert.deepEqual(analyst.forbiddenMessages, []);
+});
+
+/*
+ * Phase 17.1 (D-19 to D-25, D-59, D-68; record 2's approved sentence, new decision 15; 17-PLAN-CHECK decision 5's
+ * pattern): an automation identity holding an acceptance round operation by mistake is told that acceptance rounds need
+ * a human Security Analyst, in their own sentence and never the questionnaire governance fallback; the same grant held
+ * by a Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that acceptance rounds require a human Security Analyst", async () => {
+  for (const operation of ACCEPTANCE_ROUND_OPERATION_URLS) {
+    assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `ACCEPTANCE_ROUND_OPERATION_NOT_HUMAN_ONLY_${operation}`);
+    const agent = await authorizeBirthright(birthrightIdentities.misGrantedAcceptanceAgent, { operation });
+    assert.equal(agent.allowed, false, operation);
+    assert.deepEqual(agent.forbiddenMessages, ["CSRM acceptance rounds require a human Security Analyst."], operation);
+    assert.equal(agent.decision, undefined, operation);
+    const analyst = await authorizeBirthright(birthrightIdentities.acceptanceAnalyst, { operation });
+    assert.equal(analyst.allowed, true, operation);
+    assert.deepEqual(analyst.forbiddenMessages, [], operation);
   }
 });
 
@@ -817,7 +1005,7 @@ const REGISTER_READ = "GET:/api/v1/risks";
 
 /** A fake Strapi resolving `identities` by documentId, whose Requestor birthright role holds `requestorUrls`. */
 function exportPolicyStrapi(identities: readonly SeededIdentity[], requestorUrls: readonly string[]): PolicyStrapi {
-  return {
+  return withScopedGrantReads({
     documents(uid: string) {
       if (uid === "api::identity-source.identity-source") return { findMany: async () => [] };
       if (uid === "api::idambox-user.idambox-user") {
@@ -826,7 +1014,7 @@ function exportPolicyStrapi(identities: readonly SeededIdentity[], requestorUrls
       if (uid === "api::role.role") return { findMany: async () => [role("Requestor", requestorUrls)] };
       throw new Error(`Unexpected Strapi document service: ${uid}`);
     },
-  } as unknown as PolicyStrapi;
+  }) as unknown as PolicyStrapi;
 }
 
 async function authorizeExport(identity: SeededIdentity, config: PolicyConfig, requestorUrls: readonly string[] = []) {
@@ -835,8 +1023,67 @@ async function authorizeExport(identity: SeededIdentity, config: PolicyConfig, r
   return { allowed, forbiddenMessages, decision: decisionOf(context) };
 }
 
-test("Strapi tells the service identity that CSRM exports are refused to automation identities, through its agent grant or the Requestor birthright", async () => {
+/*
+ * Phase 19.1 (D-35, D-36; G-1; pilot ruling 1 on lane B B1): the notification operations join the service-identity
+ * refusal set, and refuse in their own sentence, never the exports' (the BE2-06 pattern). Written out here as literals,
+ * an oracle independent of the policy's own CSRM_NOTIFICATION_OPERATIONS.
+ */
+const NOTIFICATION_REFUSED_TO_AUTOMATION = "CSRM notifications are refused to automation identities.";
+const NOTIFICATION_LIST = "GET:/api/v1/notifications";
+const NOTIFICATION_SUMMARY = "GET:/api/v1/notifications/summary";
+const NOTIFICATION_MARK = "POST:/api/v1/notifications/read";
+const NOTIFICATION_OPERATION_URLS: readonly string[] = [NOTIFICATION_LIST, NOTIFICATION_SUMMARY, NOTIFICATION_MARK];
+
+/*
+ * Phase 17 (D-53; 17-PLAN-CHECK decision 5, approved by the pilot on 2026-11-06): the people search joins the set under
+ * its policy operation and refuses automation in its own sentence. Written out here as a literal, as above.
+ */
+const PEOPLE_SEARCH_REFUSED_TO_AUTOMATION = "CSRM people search is refused to automation identities.";
+const PEOPLE_SEARCH = "GET:/api/v1/users?search={query}";
+
+/*
+ * Phase 17 (D-32, D-36, D-37; W3, 17-PLAN-CHECK decision 5, approved by the pilot on 2026-11-06): the rounds read and
+ * the three my_response operations join the set and refuse automation in the responses' own sentence, never the
+ * exports' (BE2-06). A response is a human act. Written out here as a closed literal list, independent of the policy's
+ * RESPONSE_READ_OPERATIONS.
+ */
+const RESPONSES_REFUSED_TO_AUTOMATION = "CSRM responses are refused to automation identities.";
+const MY_RESPONSE_OPERATION_URLS: readonly string[] = [
+  "GET:/api/v1/risk_assessments/{assessmentId}/my_response",
+  "PUT:/api/v1/risk_assessments/{assessmentId}/my_response",
+  "POST:/api/v1/risk_assessments/{assessmentId}/my_response/submit",
+];
+const RESPONSE_OPERATION_URLS: readonly string[] = ["GET:/api/v1/risk_assessments/{assessmentId}/response_rounds", ...MY_RESPONSE_OPERATION_URLS];
+
+/*
+ * Phase 17.1 (D-59; record 2's approved sentence, new decision 15; 17.1-07): the acceptance read joins the set and
+ * refuses automation in risk acceptance's own sentence, never the exports'. Written out here as a closed literal list,
+ * independent of the policy's RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS; 17.1-08 added the decision operation.
+ */
+const RISK_ACCEPTANCE_REFUSED_TO_AUTOMATION = "CSRM risk acceptance is refused to automation identities.";
+const RISK_ACCEPTANCE_OPERATION_URLS: readonly string[] = [
+  "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+  // 17.1-08: the decision operation.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
+];
+
+/** The sentence the service identity is refused a SERVICE_IDENTITY_REFUSED_OPERATIONS member in: its family's own. */
+function serviceIdentityRefusal(operation: string): string {
+  if (operation === PEOPLE_SEARCH) return PEOPLE_SEARCH_REFUSED_TO_AUTOMATION;
+  if (RISK_ACCEPTANCE_OPERATION_URLS.includes(operation)) return RISK_ACCEPTANCE_REFUSED_TO_AUTOMATION;
+  if (RESPONSE_OPERATION_URLS.includes(operation)) return RESPONSES_REFUSED_TO_AUTOMATION;
+  return NOTIFICATION_OPERATION_URLS.includes(operation) ? NOTIFICATION_REFUSED_TO_AUTOMATION : EXPORT_REFUSED_TO_AUTOMATION;
+}
+
+test("Strapi refuses the service identity every SERVICE_IDENTITY_REFUSED_OPERATIONS member in its family's sentence, through its agent grant or the Requestor birthright", async () => {
   assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(REGISTER_EXPORT), "REGISTER_EXPORT_NOT_REFUSED_TO_THE_SERVICE_IDENTITY");
+  assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(PEOPLE_SEARCH), "PEOPLE_SEARCH_NOT_REFUSED_TO_THE_SERVICE_IDENTITY");
+  for (const operation of MY_RESPONSE_OPERATION_URLS) {
+    assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `RESPONSE_NOT_REFUSED_TO_THE_SERVICE_IDENTITY_${operation}`);
+  }
+  for (const operation of RISK_ACCEPTANCE_OPERATION_URLS) {
+    assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `RISK_ACCEPTANCE_NOT_REFUSED_TO_THE_SERVICE_IDENTITY_${operation}`);
+  }
   for (const operation of SERVICE_IDENTITY_REFUSED_OPERATIONS) {
     const throughAgentRole: SeededIdentity = {
       id: 240, documentId: "export-agent", accountStatus: "active", roles: [role("Security Analyst Agent", [operation, REGISTER_READ])],
@@ -851,11 +1098,100 @@ test("Strapi tells the service identity that CSRM exports are refused to automat
     for (const [label, identity, requestorUrls] of cases) {
       const result = await authorizeExport(identity, { operation, underlyingRead: REGISTER_READ }, requestorUrls);
       assert.equal(result.allowed, false, `${label}_${operation}`);
-      assert.deepEqual(result.forbiddenMessages, [EXPORT_REFUSED_TO_AUTOMATION], `${label}_${operation}`);
+      assert.deepEqual(result.forbiddenMessages, [serviceIdentityRefusal(operation)], `${label}_${operation}`);
       assert.equal(result.decision, undefined, `${label}_${operation}`);
       assert.ok(!result.forbiddenMessages.includes(QUESTIONNAIRE_GOVERNANCE_REQUIRES_HUMAN), `${label}_GOVERNANCE_WORDING_${operation}`);
+      // A notification refusal never reads as export wording, in any case.
+      if (NOTIFICATION_OPERATION_URLS.includes(operation) || operation === PEOPLE_SEARCH || RESPONSE_OPERATION_URLS.includes(operation)) {
+        assert.ok(result.forbiddenMessages.every((message) => !/export/i.test(message)), `${label}_EXPORT_WORDING_${operation}`);
+      }
     }
   }
+});
+
+test("the service identity is refused each my_response operation in the responses' own sentence, never the exports', while a person is admitted through the birthright (D-32, D-37)", async () => {
+  for (const operation of MY_RESPONSE_OPERATION_URLS) {
+    const throughAgentRole: SeededIdentity = { id: 250, documentId: "response-agent", accountStatus: "active", roles: [role("Security Analyst Agent", [operation])] };
+    const throughBirthright: SeededIdentity = { id: 251, documentId: "response-birthright-agent", accountStatus: "active", roles: [role("Security Analyst Agent", [])] };
+    for (const [label, identity, requestorUrls] of [["AGENT_ROLE", throughAgentRole, []], ["BIRTHRIGHT", throughBirthright, [operation]]] as const) {
+      const result = await authorizeExport(identity, { operation }, requestorUrls);
+      assert.equal(result.allowed, false, `${label}_${operation}`);
+      assert.deepEqual(result.forbiddenMessages, [RESPONSES_REFUSED_TO_AUTOMATION], `${label}_${operation}`);
+      assert.ok(result.forbiddenMessages.every((message) => !/export/i.test(message)), `${label}_EXPORT_WORDING_${operation}`);
+    }
+    // A person (no agent role) holds it through the Requestor birthright and is admitted as the requestor actor.
+    const person: SeededIdentity = { id: 252, documentId: "response-person", accountStatus: "active", roles: [] };
+    const admitted = await authorizeExport(person, { operation }, [operation]);
+    assert.equal(admitted.allowed, true, `PERSON_REFUSED_${operation}`);
+    assert.deepEqual(admitted.forbiddenMessages, [], `PERSON_MESSAGE_${operation}`);
+  }
+});
+
+/** A Requestor birthright holding the summary, and a human analyst also holding the three analyst reads 19.1-02 names. */
+const NOTIFICATION_ANALYST_READS: readonly string[] = [
+  CSRM_ASSESSMENT_REQUEST_OPERATIONS.findOne,
+  "GET:/api/v1/questionnaires/{questionnaireId}",
+  "GET:/api/v1/assessment_requests/{requestId}/notes",
+];
+const NOTIFICATION_SCOPE_CONFIG = { operation: NOTIFICATION_SUMMARY, requireNotificationScope: true } as PolicyConfig;
+
+/** The notification facts the policy records for the controller, read without the type the policy gains with them. */
+function notificationFacts(decision: unknown): { recipient: unknown; analystKinds: unknown } {
+  const facts = (decision ?? {}) as Record<string, unknown>;
+  return { recipient: facts.notificationRecipientId, analystKinds: facts.notificationAnalystKinds };
+}
+
+test("the notification scope is the resolved user's own documentId, with the analyst kinds the human Security Analyst role grants (D-36)", async () => {
+  const requestor: SeededIdentity = { id: 260, documentId: "notification-requestor", accountStatus: "active", roles: [] };
+  const asRequestor = await authorizeExport(requestor, NOTIFICATION_SCOPE_CONFIG, [NOTIFICATION_SUMMARY]);
+  assert.equal(asRequestor.allowed, true, "REQUESTOR_REFUSED_THE_SUMMARY");
+  assert.deepEqual(notificationFacts(asRequestor.decision), { recipient: "notification-requestor", analystKinds: [] });
+
+  const analyst: SeededIdentity = {
+    id: 261, documentId: "notification-analyst", accountStatus: "active", roles: [role("Security Analyst", [NOTIFICATION_SUMMARY, ...NOTIFICATION_ANALYST_READS])],
+  };
+  const asAnalyst = await authorizeExport(analyst, NOTIFICATION_SCOPE_CONFIG, [NOTIFICATION_SUMMARY]);
+  assert.equal(asAnalyst.allowed, true, "ANALYST_REFUSED_THE_SUMMARY");
+  const analystFacts = notificationFacts(asAnalyst.decision);
+  assert.equal(analystFacts.recipient, "notification-analyst");
+  assert.deepEqual([...(analystFacts.analystKinds as string[])].sort(), ["note-added", "questionnaire-submitted", "request-assigned"]);
+
+  // The analyst reads held only through the birthright, or through an analyst-named role that is not the human one, give no kind.
+  const viewer: SeededIdentity = { id: 262, documentId: "notification-viewer", accountStatus: "active", roles: [role("Risk Viewer", NOTIFICATION_ANALYST_READS)] };
+  const asViewer = await authorizeExport(viewer, NOTIFICATION_SCOPE_CONFIG, [NOTIFICATION_SUMMARY, ...NOTIFICATION_ANALYST_READS]);
+  assert.equal(asViewer.allowed, true, "VIEWER_REFUSED_THE_SUMMARY");
+  assert.deepEqual(notificationFacts(asViewer.decision), { recipient: "notification-viewer", analystKinds: [] });
+});
+
+test("the service identity is refused the notification summary in the notifications' own sentence, whatever else it holds (G-1)", async () => {
+  // The agent role beside the human analyst role and the Requestor birthright: every path holds the summary.
+  const agent: SeededIdentity = {
+    id: 263,
+    documentId: "notification-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst", [NOTIFICATION_SUMMARY, ...NOTIFICATION_ANALYST_READS]), role("Security Analyst Agent", [NOTIFICATION_SUMMARY])],
+  };
+  const refused = await authorizeExport(agent, NOTIFICATION_SCOPE_CONFIG, [NOTIFICATION_SUMMARY]);
+  assert.equal(refused.allowed, false, "SERVICE_IDENTITY_ADMITTED_TO_THE_SUMMARY");
+  assert.deepEqual(refused.forbiddenMessages, [NOTIFICATION_REFUSED_TO_AUTOMATION]);
+  assert.ok(refused.forbiddenMessages.every((message) => !/export/i.test(message)), "NOTIFICATION_REFUSAL_READS_AS_AN_EXPORT");
+  assert.equal(refused.decision, undefined, "SERVICE_IDENTITY_GIVEN_A_NOTIFICATION_SCOPE");
+  assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(NOTIFICATION_SUMMARY), "SUMMARY_NOT_IN_THE_REFUSAL_SET");
+});
+
+test("the notification decision is the same under the development bridge identity and a Keycloak-bound identity (D-36)", async () => {
+  const requestor: SeededIdentity = { id: 264, documentId: "notification-bridged", accountStatus: "active", roles: [role("Security Analyst", [NOTIFICATION_SUMMARY, ...NOTIFICATION_ANALYST_READS])] };
+  const decisions: unknown[] = [];
+  for (const client of [{ clientId: null, application: "csrm" }, { clientId: "csrm-web", application: "csrm" }]) {
+    const { context, forbiddenMessages } = createPolicyContext(requestor);
+    (context.state as Record<string, unknown>).idamboxClient = client;
+    const allowed = await csrmAuthorization(context, NOTIFICATION_SCOPE_CONFIG, { strapi: exportPolicyStrapi([requestor], [NOTIFICATION_SUMMARY]) });
+    assert.equal(allowed, true, `REFUSED_UNDER_${String(client.clientId)}`);
+    assert.deepEqual(forbiddenMessages, []);
+    decisions.push(notificationFacts(decisionOf(context)));
+  }
+  assert.deepEqual(decisions[0], decisions[1], "NOTIFICATION_DECISION_BRANCHES_ON_THE_AUTH_MODE");
+  assert.equal((decisions[0] as { recipient: unknown }).recipient, "notification-bridged");
 });
 
 test("Strapi tells a human holding an export outside the Security Analyst role that analyst exports require a human Security Analyst", async () => {

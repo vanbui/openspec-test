@@ -3,7 +3,7 @@ import type { Core } from "@strapi/strapi";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
-const OUTBOX = "api::keycloak-sync-outbox.keycloak-sync-outbox";
+const OUTBOX = "api::idambox-job.idambox-job";
 type DatabaseHost = Pick<Core.Strapi, "db">;
 type UniqueColumn = { table: string; column: string; index: string };
 
@@ -45,9 +45,8 @@ export function identityDatabaseLayout(strapi: DatabaseHost) {
     outboxUser,
     uniqueColumns: [
       uniqueColumn(user.tableName, column(strapi, USER, "sourceIdentityKey")),
-      uniqueColumn(outbox.tableName, column(strapi, OUTBOX, "userDocumentId")),
+      uniqueColumn(outboxUser.name, outboxUser.joinColumn.name),
       uniqueColumn(sourceServiceUser.name, sourceServiceUser.inverseJoinColumn.name),
-      uniqueColumn(outboxUser.name, outboxUser.inverseJoinColumn.name),
     ],
   };
 }
@@ -68,18 +67,38 @@ async function assertConsistentRows(strapi: DatabaseHost) {
       .groupBy(invariant.column).havingRaw("count(*) > 1").first();
     if (duplicate) throw new Error("IAM_DATABASE_DUPLICATE_IDENTITY_BINDING");
   }
-  // Required one-way relation: exactly one target, whose stable id agrees with the outbox key.
+  // Identity jobs require exactly one matching user; other owners may enqueue unrelated work.
   const link = layout.outboxUser;
   const invalid = await connection(`${layout.outboxTable} as work`)
     .leftJoin(`${link.name} as binding`, `binding.${link.joinColumn.name}`, `work.${link.joinColumn.referencedColumn}`)
     .leftJoin(`${layout.userTable} as person`, `person.${link.inverseJoinColumn.referencedColumn}`, `binding.${link.inverseJoinColumn.name}`)
+    .where(`work.${column(strapi, OUTBOX, "application")}`, "iam")
+    .where(`work.${column(strapi, OUTBOX, "type")}`, "keycloak-sync")
     .where((query) => query.whereNull(`person.${layout.userDocumentId}`)
       .orWhereRaw("?? <> ??", [`work.${layout.outboxUserDocumentId}`, `person.${layout.userDocumentId}`]))
     .select(`work.${layout.outboxId}`).first();
-  if (invalid) throw new Error("IAM_DATABASE_OUTBOX_USER_MISMATCH");
+  if (invalid) throw new Error("IAM_DATABASE_JOB_USER_MISMATCH");
   const duplicateOwner = await connection(link.name).select(link.joinColumn.name)
     .groupBy(link.joinColumn.name).havingRaw("count(*) > 1").first();
-  if (duplicateOwner) throw new Error("IAM_DATABASE_OUTBOX_USER_MISMATCH");
+  if (duplicateOwner) throw new Error("IAM_DATABASE_JOB_USER_MISMATCH");
+  const jobs = await connection(layout.outboxTable).select({
+    payload: column(strapi, OUTBOX, "payload"), payloadVersion: column(strapi, OUTBOX, "payloadVersion"),
+    userDocumentId: layout.outboxUserDocumentId, dedupeKey: column(strapi, OUTBOX, "dedupeKey"),
+  }).where(column(strapi, OUTBOX, "application"), "iam").where(column(strapi, OUTBOX, "type"), "keycloak-sync");
+  for (const job of jobs) {
+    let payload: unknown = job.payload;
+    if (typeof payload === "string") {
+      try { payload = JSON.parse(payload); } catch { throw new Error("IAM_DATABASE_JOB_PAYLOAD_INVALID"); }
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("IAM_DATABASE_JOB_PAYLOAD_INVALID");
+    const value = payload as Record<string, unknown>;
+    // The snapshot may be older than the user after reactivation, but its identity must agree.
+    if (job.payloadVersion !== 1 || job.dedupeKey !== job.userDocumentId
+      || value.userDocumentId !== job.userDocumentId || value.operation !== "disableAndEndSessions"
+      || !(value.externalSubject === null || typeof value.externalSubject === "string" && value.externalSubject.length > 0)
+      || !Number.isSafeInteger(value.generation) || Number(value.generation) < 0 || Number(value.generation) > 2147483647
+      || Object.keys(value).length !== 4) throw new Error("IAM_DATABASE_JOB_PAYLOAD_INVALID");
+  }
 }
 
 /** Fail closed on corrupt persisted data or missing physical uniqueness; never choose a winner. */

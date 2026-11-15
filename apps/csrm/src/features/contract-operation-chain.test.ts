@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
  * module outside the transport calls fetch, and every service module is
  * server-only. The inventory's web-called set and this scan must agree, so an
  * operation the web starts or stops calling changes the inventory deliberately
- * (SERVED_OPERATIONS_WRITE=1 pnpm --filter @csrm/strapi served-operations:write).
+ * (SERVED_OPERATIONS_WRITE=1 pnpm --filter @idambox/backend served-operations:write).
  *
  * The scan reads every module of the web source, not only the feature services,
  * and every HTTP-method call whatever its receiver is named (SR-03): the

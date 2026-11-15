@@ -151,7 +151,8 @@ describe('the assign picker (13-UI-SPEC §6, X-15)', () => {
     render(<Harness onAssign={vi.fn()} />);
     const dialog = await openPicker(user);
     expect(await within(dialog).findByText('No other Security Analyst can be assigned')).toBeInTheDocument();
-    expect(within(dialog).getByText('Only active Security Analysts who didn’t raise this request can be assigned.')).toBeInTheDocument();
+    // Phase 17 D-20 (17-UI-SPEC U6): a risk owner of the assessment cannot be assigned either.
+    expect(within(dialog).getByText('Only active Security Analysts who didn’t raise this request and own none of its risks can be assigned.')).toBeInTheDocument();
 
     await user.type(within(dialog).getByRole('combobox', { name: 'Search Security Analysts' }), 'zz');
     expect(await within(dialog).findByText('No Security Analyst matches “zz”')).toBeInTheDocument();

@@ -9,7 +9,7 @@ import { startFakeKeycloakServer, FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_
 import { CORE_USER_URN, PATCH_OP_URN } from "../../src/iam/scim/wire";
 
 const USER = "api::idambox-user.idambox-user";
-const OUTBOX = "api::keycloak-sync-outbox.keycloak-sync-outbox";
+const JOB = "api::idambox-job.idambox-job";
 export type RefusalMethod = "PUT" | "PATCH" | "DELETE";
 
 export async function createRefusalBackend(issuer: string, remote: { baseUrl: string; realm: string; adminClientId: string; adminClientSecret: string }) {
@@ -77,15 +77,14 @@ export async function createRefusalBackend(issuer: string, remote: { baseUrl: st
       const before = await snapshot();
       assert.equal(before.requestor, id);
       assert.ok(before.risks.some(risk => risk.owner === id && risk.treatmentOwner === id));
-      const work = () => http.withBackendFixture(backend => backend.documents(OUTBOX).findFirst({ filters: { userDocumentId: id } }));
+      const work = () => http.withBackendFixture(backend => backend.documents(JOB).findFirst({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: id } }));
       const sync = (run: boolean) => http.withBackendFixture(async backend => {
         const { runOneDeactivation } = backendModule<typeof import("../../src/iam/keycloak-sync/worker")>("iam/keycloak-sync/worker");
         if (run) assert.equal(await runOneDeactivation(backend, { client: { ...remote, requestTimeoutMs: 2000 }, pollMs: 1000, leaseMs: 10000, attemptMs: 5000 }), true);
       });
       return { id, username, subject: row.externalSubject, request, work,
-        async requestWith(token: string, path: string, method = "GET", body?: unknown, apiCredential?: string) {
-          return http.request({ path, init: { method, headers: { "x-csrm-identity-token": token, "Content-Type": "application/json",
-            ...(apiCredential ? { Authorization: `Bearer ${apiCredential}` } : {}) },
+        async requestWith(token: string, path: string, method = "GET", body?: unknown) {
+          return http.request({ path, init: { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }) } });
         },
         async deactivate() {
@@ -98,21 +97,21 @@ export async function createRefusalBackend(issuer: string, remote: { baseUrl: st
           assert.equal(user?.accountStatus, "inactive");
           if (method !== "DELETE") assert.equal(user?.jobTitle, "Departed");
           else assert.ok(user?.sourceDeletedAt);
-          assert.equal((await work())?.syncStatus, "pending");
+          assert.equal((await work())?.status, "pending");
           assert.equal((await work())?.attempts, 0);
           assert.equal((await scim("ResourceTypes")).status, 200);
           assert.equal((await scim("Groups")).status, 200);
         },
         async references() { assert.deepEqual(await snapshot(), before); },
-        async retryUnavailable() { await sync(true); const pending = await work(); assert.equal(pending?.syncStatus, "pending");
+        async retryUnavailable() { await sync(true); const pending = await work(); assert.equal(pending?.status, "pending");
           assert.equal(pending?.lastErrorCode, "KEYCLOAK_UNAVAILABLE");
           assert.equal(pending?.attempts, 1);
         },
         async recover() {
           // A fixture-only due time lets the real worker consume its durable retry without waiting for backoff.
           const pending = await work(); assert.ok(pending);
-          await http.withBackendFixture(backend => backend.documents(OUTBOX).update({ documentId: pending.documentId, data: { nextAttemptAt: "2000-01-01T00:00:00.000Z" } }));
-          await sync(true); assert.equal((await work())?.syncStatus, "completed");
+          await http.withBackendFixture(backend => backend.documents(JOB).update({ documentId: pending.documentId, data: { nextAttemptAt: "2000-01-01T00:00:00.000Z" } }));
+          await sync(true); assert.equal((await work())?.status, "completed");
         },
       };
     }
@@ -178,14 +177,13 @@ export async function createLiveScimRuntime(env: NodeJS.ProcessEnv) {
   let restore = false;
   const held = new Set<() => void>();
   let delay = false;
-  let apiToken: string | undefined;
   let webToken: string | undefined;
   let tokenChanged = false;
   // Delay actual server-side current-access resolution, never substitute an access response.
   await backend.http.withBackendFixture(async instance => {
     instance.server.app.middleware.unshift(async (context, next) => {
-      if (context.path === "/api/v1/me/access" && apiToken && context.get("authorization") === `Bearer ${apiToken}`) {
-        const observed = context.get("x-csrm-identity-token");
+      if (context.path === "/api/v1/me/access" && context.get("authorization").startsWith("Bearer ")) {
+        const observed = context.get("authorization").slice(7);
         if (webToken && observed !== webToken) tokenChanged = true;
         if (observed) webToken ??= observed;
         if (delay) await new Promise<void>(resolve => { held.add(resolve); });
@@ -214,11 +212,7 @@ export async function createLiveScimRuntime(env: NodeJS.ProcessEnv) {
     restore = false;
   }
   try {
-    apiToken = await backend.http.withBackendFixture(async instance => {
-      const service = instance.service("admin::api-token-content-api") as { create(input: object): Promise<{ accessKey: string }> };
-      return (await service.create({ name: "Refusal isolated web", description: "Disposable gate", type: "full-access", lifespan: null })).accessKey;
-    });
-    return { baseUrl: backend.http.baseUrl, apiToken,
+    return { baseUrl: backend.http.baseUrl,
       holdAccess() { delay = true; },
       accessHeld() { return held.size > 0; },
       releaseAccess() { delay = false; for (const resolve of held) resolve(); held.clear(); },
@@ -236,8 +230,8 @@ export async function createLiveScimRuntime(env: NodeJS.ProcessEnv) {
             if (method !== "DELETE") {
               assert.ok(webToken); assert.equal(tokenChanged, false);
               const { decodeJwt } = await import("jose"); assert.equal(decodeJwt(webToken).sub, person.subject);
-              for (const path of paths) assert.equal((await person.requestWith(webToken, path, "GET", undefined, apiToken)).status, 200);
-              assert.equal((await person.requestWith(webToken, `/api/csrm-assessment-requests/${person.request}`, "PUT", { data: { title: "Owner request" } }, apiToken)).status, 200);
+              for (const path of paths) assert.equal((await person.requestWith(webToken, path, "GET")).status, 200);
+              assert.equal((await person.requestWith(webToken, `/api/csrm-assessment-requests/${person.request}`, "PUT", { data: { title: "Owner request" } })).status, 200);
             }
             for (const path of paths) assert.equal((await person.requestWith(token, path)).status, 200);
             assert.equal((await person.requestWith(token, `/api/csrm-assessment-requests/${person.request}`, "PUT", { data: { title: "Owner request" } })).status, 200);
@@ -252,8 +246,8 @@ export async function createLiveScimRuntime(env: NodeJS.ProcessEnv) {
             if (method !== "DELETE") {
               assert.ok(webToken); assert.equal(tokenChanged, false);
               assert.ok(decodeJwt(webToken).exp! > Date.now() / 1000);
-              for (const path of paths) assert.equal((await person.requestWith(webToken, path, "GET", undefined, apiToken)).status, 403);
-              assert.equal((await person.requestWith(webToken, `/api/csrm-assessment-requests/${person.request}`, "PUT", { data: { title: "Forbidden" } }, apiToken)).status, 403);
+              for (const path of paths) assert.equal((await person.requestWith(webToken, path, "GET")).status, 403);
+              assert.equal((await person.requestWith(webToken, `/api/csrm-assessment-requests/${person.request}`, "PUT", { data: { title: "Forbidden" } })).status, 403);
             }
           },
           async pending() { await person.pending(); await person.references(); },

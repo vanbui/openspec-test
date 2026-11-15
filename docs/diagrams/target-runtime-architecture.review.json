@@ -1,20 +1,21 @@
 {
   "diagram_type": "architecture",
   "output": "target-runtime-architecture.html",
-  "specification_sha256": "3332c31e68ade567aa70ac9b0a9a2b6847775810bfe87bc0f20b53761105fbae",
-  "artifact_sha256": "170d3c8c1b16a6321584b4025a83b6a3f6d26a54574c360cc7526acd224d224d",
-  "artifact_bytes": 816176,
+  "specification_sha256": "f9b46804f88aee7e0e37a28d38ef9e2cac7635f8afaf4871dd8c0f7238967db1",
+  "specification_bytes": 9236,
+  "artifact_sha256": "ac3bc1fe5310409577f917bb29eb404625f1eb711f218319a82ae6e9b1055099",
+  "artifact_bytes": 819420,
   "validation": "9/9 showcase, 0 errors, 0 warnings",
   "browser_evidence": "passed",
   "browser_receipt": "target-runtime-architecture.visual-check.json",
   "visual_review": "passed",
-  "review_method": "Image-capable review of the four artifact-bound screenshots in default READ / Still / Classic state",
+  "review_method": "Image-capable review of four artifact-bound screenshots in default READ / Still / Classic state",
   "inspected_screenshots": [
     "target-runtime-architecture.visual-check.1440x900.light.png",
     "target-runtime-architecture.visual-check.1440x900.dark.png",
     "target-runtime-architecture.visual-check.2048x1320.light.png",
     "target-runtime-architecture.visual-check.2048x1320.dark.png"
   ],
-  "observations": "Trust boundaries, relationship directions, labels, component text and cards are readable in both themes. No visible label clipping, opaque-node crossings or overlapping cards. The main diagram and cards fit the desktop screen.",
+  "observations": "Both themes inspected at both endpoint sizes. Component text, labels, boundaries and cards fit; the SQL label clipping found in the first delivery is repaired. No visible opaque-node crossings, ambiguous corridors or card overlap. Composition uses the desktop height without a conspicuous empty lower band. Automated containment passes at all four required desktop sizes.",
   "correction_rounds": 1
 }

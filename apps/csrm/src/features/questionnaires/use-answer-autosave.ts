@@ -29,7 +29,12 @@ export type AutosaveStatus = SaveStatusValue;
 export type AutosaveOutcome =
   | { ok: true; savedAt: string }
   | { ok: false; failure: 'retryable' }
-  | { ok: false; failure: 'blocked'; message: string; reason?: string };
+  | { ok: false; failure: 'blocked'; message: string; reason?: string }
+  /*
+   * Phase 17 post-execution (WD-02, WD-04): a refusal of what the person entered, which they fix by changing it. It shows
+   * its message as a blocked failure does, but does not stop autosave: the next change saves.
+   */
+  | { ok: false; failure: 'held'; message: string; reason?: string };
 
 /** `auto` for a debounced or blur save, `explicit` for Save draft and the save before submit. */
 export type AutosaveTrigger = 'auto' | 'explicit';
@@ -121,6 +126,20 @@ export function useAnswerAutosave<Answers>({ save, getAnswers, debounceMs = 1_50
       waiting.current = false;
       queued.current = false;
       clearTimer();
+      setStatus({ kind: 'failed', failure: 'blocked', message: outcome.message });
+      return;
+    }
+    if (!outcome.ok && outcome.failure === 'held') {
+      if (queued.current) {
+        queued.current = false;
+        if (paused.current) waiting.current = true;
+        else void performRef.current('auto');
+        return;
+      }
+      if (waiting.current) {
+        showSaving();
+        return;
+      }
       setStatus({ kind: 'failed', failure: 'blocked', message: outcome.message });
       return;
     }

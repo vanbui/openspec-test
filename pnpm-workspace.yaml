@@ -1,11 +1,15 @@
 packages:
   - apps/*
+  - packages/*
 allowBuilds:
   '@swc/core': true
   better-sqlite3: true
   core-js-pure: true
   esbuild: true
   sharp: true
+# pdfjs-dist needs this native canvas only for rendering in Node; the LMS renders in the browser.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
 overrides:
   '@types/react': 19.2.7
   '@types/react-dom': 19.2.3

@@ -47,6 +47,11 @@
       "relation": "manyToOne",
       "target": "api::idambox-user.idambox-user"
     },
+    "executiveApprover": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
     "informationSystemImpacted": {
       "type": "relation",
       "relation": "manyToOne",
@@ -184,6 +189,10 @@
     },
     "aiProvenance": {
       "type": "json"
+    },
+    "acceptanceState": {
+      "type": "string",
+      "maxLength": 32
     }
   }
 }

@@ -11,12 +11,14 @@
  * can show it failing.
  */
 
-export type ProvenanceActor = "owner" | "other" | "analyst" | "serviceAgent" | "noIdentity" | "noToken";
+export type ProvenanceActor = "owner" | "other" | "riskOwner" | "analyst" | "serviceAgent" | "noIdentity" | "noToken";
 
 /** What a cited test must name to send a request as the actor. */
 export const ACTOR_IDENTITY_REFERENCES: Readonly<Record<ProvenanceActor, RegExp | null>> = {
   owner: /\bidentities\.owner\b/,
   other: /\bidentities\.otherRequestor\b/,
+  // Phase 17 (D-75): the risk owner who is not the Requestor, the seventh caller.
+  riskOwner: /\bidentities\.riskOwner\b/,
   analyst: /\bidentities\.analyst\b/,
   serviceAgent: /\bidentities\.serviceAnalystAgent\b/,
   noIdentity: null,

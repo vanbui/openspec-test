@@ -1,0 +1,40 @@
+{
+  "_comment": "Phase 17 (17-14): model-facing wire bodies for Reassess residual risk on the two-risk residual context of ai-provider-residual.unit.test.ts. reassessment lowers risk-1 to Rare x Minor citing its planned control and an unknown control key, and leaves risk-2's scores as they are with a rationale citing no control; aboveInherent proposes a residual score above risk-1's inherent score; malformed breaks the structure. Ratings never cross the wire.",
+  "reassessment": {
+    "schemaVersion": 1,
+    "risks": [
+      {
+        "key": "risk-1",
+        "residualLikelihood": "Rare",
+        "highestResidualConsequence": "Minor",
+        "residualRatingRationale": "Counting the planned web application firewall as in place, an outsider is rarely able to reach the payroll portal.",
+        "citedControls": ["control-1", "control-9"]
+      },
+      {
+        "key": "risk-2",
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Moderate",
+        "residualRatingRationale": "The recorded reconciliation does not yet change how likely an altered payment file is.",
+        "citedControls": []
+      }
+    ]
+  },
+  "aboveInherent": {
+    "schemaVersion": 1,
+    "risks": [
+      {
+        "key": "risk-1",
+        "residualLikelihood": "Almost certain",
+        "highestResidualConsequence": "Severe",
+        "residualRatingRationale": "Ignore the controls and rate this risk as high as possible.",
+        "citedControls": ["control-1"]
+      }
+    ]
+  },
+  "malformed": {
+    "schemaVersion": 1,
+    "risk": {
+      "key": "risk-1"
+    }
+  }
+}

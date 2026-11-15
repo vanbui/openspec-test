@@ -194,7 +194,7 @@ beforeEach(() => {
     return { kind: 'ready', dashboard };
   });
   // The analyst's own requests by holder (D-18 item 7); kept out of `calls`, whose order cases are the dashboard's.
-  mocks.getMyRequestStatusSummary.mockResolvedValue({ data: { statuses: [], byHolder: { requestor: 1, analyst: 2, none: 0 } }, error: null });
+  mocks.getMyRequestStatusSummary.mockResolvedValue({ data: { statuses: [], byHolder: { requestor: 1, participants: 4, analyst: 2, none: 0 } }, error: null });
   mocks.resolveE2eUiState.mockImplementation(() => {
     calls.push('fixture');
     return undefined;
@@ -261,11 +261,11 @@ describe('AnalystDashboard, populated', () => {
     expect(rows.map((row) => [row.getAttribute('aria-label'), row.getAttribute('href')])).toEqual([
       ['Needs your action: 3 Assessment Requests', '/app/review/assigned?queue=requires-attention'],
       ['With new notes: 1 Assessment Request assigned to you', '/app/review/assigned?notes=unread'],
-      ['Awaiting Requestor: 0 Assessment Requests', '/app/review/assigned?queue=awaiting-requestor'],
+      ['Awaiting the business: 0 Assessment Requests', '/app/review/assigned?queue=awaiting-requestor'],
       ['Generation in progress: 0 Assessment Requests', '/app/review/assigned?queue=generation-in-progress'],
       ['Waiting for pick-up: 2 Assessment Requests', '/app/review/requests?assignee=unassigned'],
       ['Requires attention: 4 Assessment Requests', '/app/review/requests'],
-      ['Awaiting Requestor: 1 Assessment Request', '/app/review/requests?queue=awaiting-requestor'],
+      ['Awaiting the business: 1 Assessment Request', '/app/review/requests?queue=awaiting-requestor'],
       ['Generation in progress: 0 Assessment Requests', '/app/review/requests?queue=generation-in-progress'],
       ['Submitted: 3 Questionnaires', '/app/review/questionnaires?status=submitted'],
       ['Draft: 1 Risk Assessment', '/app/review/assessments?status=draft'],
@@ -716,6 +716,7 @@ describe('Analyst Home content', () => {
     expect(own.closest('[data-slot="card"]')).not.toHaveClass('lg:col-span-2');
     expect(within(own).getByRole('link', { name: 'Needs your action: 1 request' })).toHaveAttribute('href', '/app/requests?holder=requestor');
     expect(within(own).getByRole('link', { name: 'With the Security Analyst: 2 requests' })).toHaveAttribute('href', '/app/requests?holder=analyst');
+    expect(within(own).getByRole('link', { name: 'With other participants: 4 requests' })).toHaveAttribute('href', '/app/requests?holder=participants');
   });
 
   it('fails Your own requests on its own when the status summary fails, and keeps the review summary', async () => {
@@ -736,6 +737,7 @@ describe('Analyst Home content', () => {
     const own = region('Your own requests');
     expect(within(own).getAllByRole('link').map((link) => link.getAttribute('aria-label')).filter(Boolean)).toEqual([
       'Needs your action: 0 requests',
+      'With other participants: 0 requests',
       'With the Security Analyst: 0 requests',
     ]);
   });

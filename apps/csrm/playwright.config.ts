@@ -64,6 +64,21 @@ const isolatedDatabaseFilename = runNames.databaseFilename;
 const isolatedNextDistDir = runNames.nextDistDir;
 const developmentApiToken = 'csrm-playwright-development-only';
 /*
+ * Strapi refuses to start without its signing secrets. They are generated per run,
+ * as the backend's own test runtimes do, so the suite never depends on a local
+ * `apps/backend/.env` (a CI runner has none) and a run never reuses a developer's
+ * real values. Strapi's dotenv never overrides a set variable, so these always win.
+ */
+const strapiSecret = (purpose: string) => `csrm-playwright-${purpose}-${randomUUID()}`;
+const strapiSecrets = {
+  APP_KEYS: `${strapiSecret('app-key-1')},${strapiSecret('app-key-2')}`,
+  ADMIN_JWT_SECRET: strapiSecret('admin-jwt'),
+  API_TOKEN_SALT: strapiSecret('api-token-salt'),
+  TRANSFER_TOKEN_SALT: strapiSecret('transfer-token-salt'),
+  JWT_SECRET: strapiSecret('jwt'),
+  ENCRYPTION_KEY: strapiSecret('encryption'),
+};
+/*
  * Both servers launch through the invoking Node, so the run keeps Node 24 across
  * Windows command shims. Windows installs keep Corepack beside node.exe. On other
  * platforms the pnpm that started this run (npm_execpath) is used, and Corepack's
@@ -139,8 +154,11 @@ if (process.env.TEST_WORKER_INDEX === undefined) {
 
 export default defineConfig({
   testDir: './e2e',
-  // The IAM sign-in journey runs only under playwright.iam-journey.config.ts, owned by its disposable runner.
-  testIgnore: '**/iam-journey.spec.ts',
+  // The IAM sign-in journey runs only under playwright.iam-journey.config.ts, owned by its disposable runner, and the
+  // Showcase scenarios only under playwright.showcase.config.ts, against a running stack.
+  testIgnore: ['**/iam-journey.spec.ts', '**/showcase/**'],
+  // Runs once both servers answer, so no test measures the harness's own start (e2e/global-setup.ts).
+  globalSetup: './e2e/global-setup.ts',
   timeout: 180_000,
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
@@ -229,6 +247,7 @@ export default defineConfig({
       command: runPnpm('develop'),
       cwd: '../backend',
       env: {
+        ...strapiSecrets,
         NODE_ENV: 'development',
         HOST: '127.0.0.1',
         PORT: String(strapiPort),
@@ -236,7 +255,7 @@ export default defineConfig({
         DATABASE_FILENAME: isolatedDatabaseFilename,
         CSRM_ENVIRONMENT: 'development',
         CSRM_DEV_IDENTITY: 'true',
-        CSRM_DEV_API_TOKEN: developmentApiToken,
+        CSRM_DEV_API_TOKEN: '',
         IDAMBOX_SEED_CORE: 'true',
         IDAMBOX_SEED_CSRM: 'true',
         CSRM_AI_PROVIDER: 'deterministic',
@@ -256,10 +275,10 @@ export default defineConfig({
          * database under the ignored `.tmp/` and follows its keep-or-remove disposition above (IN-607), so the tree stays
          * clean and a kept database still finds its files.
          */
-        CSRM_ATTACHMENT_STORAGE: 'local',
-        CSRM_ATTACHMENT_LOCAL_DIR: join(__dirname, '..', 'backend', runNames.attachmentDir),
+        IDAMBOX_PRIVATE_STORAGE: 'local',
+        IDAMBOX_PRIVATE_LOCAL_DIR: join(__dirname, '..', 'backend', runNames.attachmentDir),
         CSRM_ATTACHMENT_SCANNER: 'development',
-        csrmAppIsEnabled: 'true',
+        IDAMBOX_APP_CSRM_ENABLED: 'true',
         STRAPI_ADMIN_AUTO_OPEN: 'false',
       },
       url: strapiHealthUrl,
@@ -283,7 +302,6 @@ export default defineConfig({
         CSRM_ENVIRONMENT: 'development',
         CSRM_DEV_IDENTITY: 'true',
         CSRM_API_BASE_URL: strapiApiBaseUrl,
-        CSRM_API_TOKEN: developmentApiToken,
         CSRM_NEXT_DIST_DIR: isolatedNextDistDir,
         CSRM_E2E_UI_STATE_HARNESS: '1',
         CSRM_E2E_RUNTIME_ROOT: e2eRuntimeRoot,

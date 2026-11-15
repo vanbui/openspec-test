@@ -60,6 +60,7 @@
     "sourceDeletedAt": { "type": "datetime" },
     "lastSyncedAt": { "type": "datetime" },
     "protected": { "type": "boolean", "required": true, "default": false },
+    "grantsGeneration": { "type": "integer", "required": true, "default": 0, "min": 0, "private": true },
     "roles": {
       "type": "relation",
       "relation": "manyToMany",

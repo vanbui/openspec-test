@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_writing_homeworks",
+  "info": { "singularName": "lms-writing-homework", "pluralName": "lms-writing-homeworks", "displayName": "LMS Writing Homework", "description": "Writing task of a module" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "writingType": { "type": "string" },
+    "promptText": { "type": "text", "required": true },
+    "promptImage": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["images"], "private": true },
+    "startDate": { "type": "datetime" },
+    "endDate": { "type": "datetime" },
+    "dueDate": { "type": "datetime" },
+    "criteria": { "type": "relation", "relation": "manyToMany", "target": "api::lms-criterion.lms-criterion", "inversedBy": "writingHomeworks" },
+    "module": { "type": "relation", "relation": "manyToOne", "target": "api::lms-module.lms-module", "inversedBy": "writingHomeworks", "required": true },
+    "submissions": { "type": "relation", "relation": "oneToMany", "target": "api::lms-writing-submission.lms-writing-submission", "mappedBy": "writingHomework" }
+  }
+}

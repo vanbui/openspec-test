@@ -45,6 +45,13 @@ describe('family R1: withdraw, reinstate, history and edits on a withdrawn Risk 
     }
   });
 
+  it('reads a reinstatement refused because its owner is the assigned analyst as the family’s fallback, with no new copy (17-REVIEW BA-01)', () => {
+    for (const undo of [false, true]) {
+      expect(riskCurationRefusal({ status: 409, reason: 'OWNER_IS_ASSIGNED_ANALYST' }, 'reinstate', { undo }))
+        .toEqual({ message: 'This change can’t be made in the assessment’s current state.', kind: 'blocked' });
+    }
+  });
+
   it('offers Try again for a network failure, a timeout or a 5xx', () => {
     expect(riskCurationRefusal({}, 'withdraw')).toEqual({ message: 'We couldn’t withdraw the risk. Try again.', kind: 'retryable' });
     expect(riskCurationRefusal({ status: 503 }, 'reinstate')).toEqual({ message: 'We couldn’t reinstate the risk. Try again.', kind: 'retryable' });
@@ -102,6 +109,31 @@ describe('family R2: asking the AI to suggest or rewrite (UI-SPEC §13)', () => 
     expect(riskAiStartRefusal({ status: 409 })).toEqual({ message: 'The AI can’t be asked in this assessment’s current state.', kind: 'blocked' });
     expect(riskAiStartRefusal({ status: 400 }, { operation: 'suggest' })).toEqual({ message: 'The AI can’t be asked in this assessment’s current state.', kind: 'blocked' });
     expect(riskAiStartRefusal({})).toEqual({ message: 'We couldn’t ask the AI. Try again.', kind: 'retryable' });
+  });
+});
+
+/* 17-UI-SPEC §13 U5: Reassess residual risk, added to R2 and R4. */
+describe('family U5: reassessing residual risk (17-UI-SPEC §13)', () => {
+  const blocked = (message: string) => ({ message, kind: 'blocked' });
+
+  it('names the open round, the ineligible risk and the named owner', () => {
+    expect(riskAiStartRefusal({ status: 409, reason: 'RESPONSE_ROUND_OPEN' }, { operation: 'residual', roundNumber: 2 }))
+      .toEqual(blocked('Round 2 is open for responses, so the AI can’t be asked until it’s closed.'));
+    expect(riskAiStartRefusal({ status: 409, reason: 'RESIDUAL_REASSESSMENT_NOT_ELIGIBLE' }, { operation: 'residual', riskNumber: 'R-3' }))
+      .toEqual(blocked('R-3 needs inherent ratings and a mitigation control before its residual risk can be reassessed.'));
+    expect(riskAiStartRefusal({ status: 409, reason: 'ACTOR_IS_RISK_OWNER' }, { operation: 'residual' }))
+      .toEqual(blocked('You’re a risk owner on this assessment, so another Security Analyst makes this change.'));
+  });
+
+  it('reads the family’s fallback when the whole assessment was asked for, which no one risk names (WD-09)', () => {
+    expect(riskAiStartRefusal({ status: 400, reason: 'RESIDUAL_REASSESSMENT_NOT_ELIGIBLE' }, { operation: 'residual' }))
+      .toEqual(blocked('The AI can’t be asked in this assessment’s current state.'));
+    expect(riskAiStartRefusal({ status: 400 }, { operation: 'residual' }))
+      .toEqual(blocked('The AI can’t be asked in this assessment’s current state.'));
+  });
+
+  it('says a round opened before the AI started, when the job names it', () => {
+    expect(riskProposalJobFailureCopy({ failureCode: 'RESPONSE_ROUND_OPEN', failureMessage: null }, 'R-3')).toBe('A response round opened before the AI started, so nothing was sent.');
   });
 });
 

@@ -9,6 +9,7 @@ import type { Core } from "@strapi/strapi";
 import { hashSourceToken } from "../src/iam/scim/token-service";
 import { assertDevelopmentSource, assertDevExportPlatform, createTokenCliDependencies, revokeUndeliveredToken, parseTokenCliArgs, runTokenCli, tokenCliFailureMessage, type TokenCliDependencies } from "../src/iam/scim/token-cli";
 import { writeDevelopmentToken, type DevTokenExportOptions } from "../src/iam/scim/dev-token-export";
+import { FIXTURE_APPLICATION_SLUGS, unitRoleOwnership } from "./helpers/lms-application-role-fixtures";
 
 // Windows keeps ACLs, not POSIX modes, and symlinks need a privilege there, so the export's owner-only checks cannot
 // pass; the command refuses --write-dev-env on Windows before boot (IAM_SCIM_DEV_EXPORT_UNSUPPORTED_PLATFORM, below).
@@ -135,7 +136,7 @@ test("administration boot skips seeds, fixtures and workers after the identity i
   const guard = bootstrap.indexOf("if (isAdministrationBoot()) return;");
   assert.ok(guard > bootstrap.indexOf("ensureIdentityDatabaseInvariants(strapi)"));
   assert.ok(guard > bootstrap.indexOf("disableUsersPermissionsRegistration(strapi)"));
-  for (const step of ["seedCoreData(strapi)", "seedCsrmData(strapi)", "seedIamData(strapi)", "startKeycloakSyncWorker(strapi)", "startAttachmentRescans(strapi)"]) {
+  for (const step of ["seedCoreData(strapi)", "seedCsrmData(strapi)", "seedIamData(strapi)", "startJobWorker(strapi", "startAttachmentRescans(strapi)"]) {
     assert.ok(bootstrap.indexOf(step) > guard, `${step} runs after the administration-boot guard`);
   }
 });
@@ -259,8 +260,8 @@ test("runtime adapter compiles the existing app and creates it without starting 
 function registeredDevelopmentSource() {
   const user = { documentId: "service-user", username: "midpoint-dev-provisioning", email: "midpoint-dev-provisioning@idambox.test",
     displayName: "midPoint (dev) provisioning", accountStatus: "active", protected: true,
-    roles: [{ documentId: "role", name: "Identity Provisioning", functions: [{ name: "Identity Provisioning",
-      application: { slug: "idambox-iam", applicationStatus: "active" } }] }] };
+    roles: [{ documentId: "role", name: "Identity Provisioning", ...unitRoleOwnership(FIXTURE_APPLICATION_SLUGS.iam), functions: [{ name: "Identity Provisioning",
+      application: { slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } }] }] };
   const source = { documentId: sourceDocumentId, name: "midPoint (dev)", sourceStatus: "active", serviceUser: user };
   const host = { documents: (uid: string) => ({
     findOne: async () => uid === "api::identity-source.identity-source" ? source : user,

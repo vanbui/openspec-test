@@ -1,0 +1,22 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_learner_profiles",
+  "info": { "singularName": "lms-learner-profile", "pluralName": "lms-learner-profiles", "displayName": "LMS Learner Profile", "description": "Learner details of one IdamBox User; never an identity record" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "idamboxUser": { "type": "relation", "relation": "oneToOne", "target": "api::idambox-user.idambox-user", "required": true },
+    "contactPhone": { "type": "string", "private": true },
+    "guardianName": { "type": "string", "private": true },
+    "guardianEmail": { "type": "string", "private": true },
+    "guardianPhone": { "type": "string", "private": true },
+    "gender": { "type": "enumeration", "enum": ["MALE", "FEMALE", "NON_BINARY", "PREFER_NOT_TO_SAY"], "private": true },
+    "dateOfBirth": { "type": "date", "private": true },
+    "homeAddress": { "type": "text", "private": true },
+    "daySchool": { "type": "string", "private": true },
+    "daySchoolLevel": { "type": "enumeration", "enum": ["Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "Y10", "Y11", "Y12"] },
+    "points": { "type": "integer", "default": 0, "min": 0 },
+    "enrolmentSource": { "type": "enumeration", "enum": ["ENROL", "MANUAL"], "default": "MANUAL" },
+    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus", "inversedBy": "learnerProfiles" }
+  }
+}

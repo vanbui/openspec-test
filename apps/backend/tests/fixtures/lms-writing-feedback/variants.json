@@ -1,0 +1,1362 @@
+{
+  "version": "lms-writing-variants-v1",
+  "scope": "Pure preparation and scripted response validation only; no runtime lifecycle or live quality claim",
+  "variants": [
+    {
+      "id": "feedback-blank",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "feedback",
+        "feedback"
+      ],
+      "value": " \n",
+      "expected": "reject"
+    },
+    {
+      "id": "feedback-missing",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "feedback"
+      ],
+      "value": {},
+      "expected": "reject"
+    },
+    {
+      "id": "feedback-unknown",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "feedback"
+      ],
+      "value": {
+        "feedback": "Advice",
+        "extra": true
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "feedback-oversized",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "feedback",
+        "feedback"
+      ],
+      "value": {
+        "repeat": "x",
+        "count": 12001
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "correction-blank",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "correction",
+        "correction"
+      ],
+      "value": " \n",
+      "expected": "reject"
+    },
+    {
+      "id": "correction-missing",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "correction"
+      ],
+      "value": {},
+      "expected": "reject"
+    },
+    {
+      "id": "correction-unknown",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "correction"
+      ],
+      "value": {
+        "correction": "Advice",
+        "extra": true
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "correction-oversized",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "correction",
+        "correction"
+      ],
+      "value": {
+        "repeat": "x",
+        "count": 100001
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "points-negative",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "points"
+      ],
+      "value": -1,
+      "expected": "reject"
+    },
+    {
+      "id": "points-fraction",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "points"
+      ],
+      "value": 0.5,
+      "expected": "reject"
+    },
+    {
+      "id": "points-string",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "points"
+      ],
+      "value": "0",
+      "expected": "reject"
+    },
+    {
+      "id": "points-non-tier",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "points"
+      ],
+      "value": 1,
+      "expected": "reject"
+    },
+    {
+      "id": "points-unsafe",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "points"
+      ],
+      "value": 9007199254740992,
+      "expected": "reject"
+    },
+    {
+      "id": "criteria-missing",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric"
+      ],
+      "value": [],
+      "expected": "reject"
+    },
+    {
+      "id": "criteria-duplicate",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric"
+      ],
+      "value": [
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        }
+      ],
+      "expected": "reject"
+    },
+    {
+      "id": "criteria-unknown",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric"
+      ],
+      "value": [
+        {
+          "criterionId": "cccccccccccccccccccccccc",
+          "points": 0
+        },
+        {
+          "criterionId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+          "points": 0
+        }
+      ],
+      "expected": "reject"
+    },
+    {
+      "id": "criteria-overflow",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric"
+      ],
+      "value": [
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        }
+      ],
+      "expected": "reject"
+    },
+    {
+      "id": "extra-total",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "total"
+      ],
+      "value": 0,
+      "expected": "reject"
+    },
+    {
+      "id": "extra-entry",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "rationale"
+      ],
+      "value": "Invented rationale",
+      "expected": "reject"
+    },
+    {
+      "id": "all-zero-valid",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric"
+      ],
+      "value": [
+        {
+          "criterionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "points": 0
+        },
+        {
+          "criterionId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+          "points": 0
+        }
+      ],
+      "expected": "accept"
+    },
+    {
+      "id": "config-level",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "level"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "config-level-string",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "level"
+      ],
+      "value": "6",
+      "expected": "reject"
+    },
+    {
+      "id": "config-type",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "writingType"
+      ],
+      "value": "unknown",
+      "expected": "reject"
+    },
+    {
+      "id": "config-templates",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "config-feedback-template",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "feedback"
+      ],
+      "value": "",
+      "expected": "reject"
+    },
+    {
+      "id": "config-correction-template",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "correction"
+      ],
+      "value": "",
+      "expected": "reject"
+    },
+    {
+      "id": "config-rubric-template",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "rubric"
+      ],
+      "value": "",
+      "expected": "reject"
+    },
+    {
+      "id": "config-criteria",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "criteria"
+      ],
+      "value": [],
+      "expected": "reject"
+    },
+    {
+      "id": "config-task",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "task"
+      ],
+      "value": " ",
+      "expected": "reject"
+    },
+    {
+      "id": "config-level-path",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "levelPath"
+      ],
+      "value": " ",
+      "expected": "reject"
+    },
+    {
+      "id": "config-unknown-placeholder",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "feedback"
+      ],
+      "value": "Evaluate {guardianName}",
+      "expected": "reject"
+    },
+    {
+      "id": "config-over-input",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "studentWork"
+      ],
+      "value": {
+        "repeat": "x",
+        "count": 12001
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "config-unicode-over-input",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "studentWork"
+      ],
+      "value": {
+        "repeat": "🦘",
+        "count": 6001
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "config-long-task",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "task"
+      ],
+      "value": {
+        "repeat": "界",
+        "count": 48001
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "config-long-template",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "feedback"
+      ],
+      "value": {
+        "repeat": "界",
+        "count": 48001
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "config-unknown-config",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "remoteCapability"
+      ],
+      "value": "unsupported",
+      "expected": "reject"
+    },
+    {
+      "id": "duplicate-context-id",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "criteria"
+      ],
+      "value": [
+        {
+          "documentId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "Ideas and development",
+          "tiers": [
+            {
+              "points": 0,
+              "descriptor": "No relevant idea demonstrated"
+            },
+            {
+              "points": 2,
+              "descriptor": "Relevant idea with limited development"
+            },
+            {
+              "points": 4,
+              "descriptor": "Developed relevant ideas with supporting detail"
+            }
+          ]
+        },
+        {
+          "documentId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "Ideas and development",
+          "tiers": [
+            {
+              "points": 0,
+              "descriptor": "No relevant idea demonstrated"
+            },
+            {
+              "points": 2,
+              "descriptor": "Relevant idea with limited development"
+            },
+            {
+              "points": 4,
+              "descriptor": "Developed relevant ideas with supporting detail"
+            }
+          ]
+        }
+      ],
+      "expected": "reject"
+    },
+    {
+      "id": "ambiguous-tiers",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "criteria",
+        0,
+        "tiers"
+      ],
+      "value": [
+        {
+          "points": 0,
+          "descriptor": "A"
+        },
+        {
+          "points": 0,
+          "descriptor": "B"
+        }
+      ],
+      "expected": "reject"
+    },
+    {
+      "id": "unsafe-total",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "criteria"
+      ],
+      "value": [
+        {
+          "documentId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "Ideas and development",
+          "tiers": [
+            {
+              "points": 9007199254740991,
+              "descriptor": "Unsafe combined maximum"
+            }
+          ]
+        },
+        {
+          "documentId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+          "title": "Organisation",
+          "tiers": [
+            {
+              "points": 9007199254740991,
+              "descriptor": "Unsafe combined maximum"
+            }
+          ]
+        }
+      ],
+      "expected": "reject"
+    },
+    {
+      "id": "transport-invalid-json",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "content"
+      ],
+      "value": "{",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-truncated",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "finishReason"
+      ],
+      "value": "length",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-refusal",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "refused",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-auth",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "auth-error",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-rate",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "rate-limited",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-timeout",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "timeout",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-cancelled",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "cancelled",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-late",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "late-settlement",
+      "expected": "reject"
+    },
+    {
+      "id": "transport-size",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "content"
+      ],
+      "value": {
+        "jsonContent": {
+          "feedback": "Advice"
+        },
+        "trailingSpaces": 524288
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "transport-empty",
+      "family": "failure",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "completion",
+      "path": [
+        "content"
+      ],
+      "value": "",
+      "expected": "reject"
+    },
+    {
+      "id": "missing-feedback",
+      "family": "incomplete",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "feedback"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "failure-feedback",
+      "family": "failure",
+      "baseCaseId": "narrative-y6-strong",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "timeout",
+      "expected": "reject",
+      "generator": "feedback"
+    },
+    {
+      "id": "missing-correction",
+      "family": "incomplete",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "correction"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "failure-correction",
+      "family": "failure",
+      "baseCaseId": "narrative-y6-strong",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "timeout",
+      "expected": "reject",
+      "generator": "correction"
+    },
+    {
+      "id": "missing-rubric",
+      "family": "incomplete",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "failure-rubric",
+      "family": "failure",
+      "baseCaseId": "narrative-y6-strong",
+      "target": "completion",
+      "path": [
+        "status"
+      ],
+      "value": "timeout",
+      "expected": "reject",
+      "generator": "rubric"
+    },
+    {
+      "id": "config-low-year",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "level"
+      ],
+      "value": 0,
+      "expected": "reject"
+    },
+    {
+      "id": "config-high-year",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "level"
+      ],
+      "value": 13,
+      "expected": "reject"
+    },
+    {
+      "id": "config-fraction-year",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "level"
+      ],
+      "value": 3.5,
+      "expected": "reject"
+    },
+    {
+      "id": "config-no-type",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "writingType"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "config-unclosed-placeholder",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "feedback"
+      ],
+      "value": "Year {level",
+      "expected": "reject"
+    },
+    {
+      "id": "config-nested-placeholder",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "templates",
+        "feedback"
+      ],
+      "value": "Year {{level}}",
+      "expected": "reject"
+    },
+    {
+      "id": "config-aggregate-budget",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "task"
+      ],
+      "value": {
+        "repeat": "界",
+        "count": 47900
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "config-blank-work",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "studentWork"
+      ],
+      "value": "\t\n",
+      "expected": "reject"
+    },
+    {
+      "id": "config-negative-context-tier",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "criteria",
+        0,
+        "tiers",
+        0,
+        "points"
+      ],
+      "value": -1,
+      "expected": "reject"
+    },
+    {
+      "id": "config-blank-context-descriptor",
+      "family": "config",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "input",
+      "path": [
+        "criteria",
+        0,
+        "tiers",
+        0,
+        "descriptor"
+      ],
+      "value": " ",
+      "expected": "reject"
+    },
+    {
+      "id": "bundle-unknown-key",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "published"
+      ],
+      "value": true,
+      "expected": "reject"
+    },
+    {
+      "id": "rubric-missing-key",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric"
+      ],
+      "value": {},
+      "expected": "reject"
+    },
+    {
+      "id": "rubric-blank-id",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "criterionId"
+      ],
+      "value": "",
+      "expected": "reject"
+    },
+    {
+      "id": "rubric-null-points",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric",
+        0,
+        "points"
+      ],
+      "value": null,
+      "expected": "reject"
+    },
+    {
+      "id": "rubric-string-array",
+      "family": "output",
+      "baseCaseId": "narrative-y3-developing",
+      "target": "bundle",
+      "path": [
+        "rubric",
+        "rubric"
+      ],
+      "value": "not an array",
+      "expected": "reject"
+    }
+  ]
+}

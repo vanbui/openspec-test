@@ -26,7 +26,11 @@ These win over anything older in `.planning/`, including section 6.
 - The unit and Playwright harnesses pin `CSRM_AUTH_OIDC_ENABLED=false` themselves (ADR 0003, Harness pins). Playwright starts its own Strapi with `CSRM_DEV_IDENTITY=true`.
 - Every new authorisation rule is enforced in Strapi against the resolved IdamBox User (`ctx.state` after the identity middlewares). The development identity bridge and a Keycloak-verified user then behave identically. Authorisation never branches on the auth mode, and the existing OIDC tests stay green.
 - Never read or print `.env` files: a secret-read guard blocks it. Read the `.example` templates for variable names, and put new settings in them with safe defaults.
-- Working tree: `apps/backend/types/generated/components.d.ts` and `contentTypes.d.ts` show as modified with an empty `git diff` (line endings), and `example-risk-assessment-questions/` is the operator's untracked reference material. Leave all three alone and never stage them. Stage by explicit path only: never `git add -A` or `git add .`.
+- Working tree: `example-risk-assessment-questions/` is the operator's untracked reference material. Leave it alone and never stage it. Stage by explicit path only: never `git add -A` or `git add .`.
+- Generated Strapi types (`apps/backend/types/generated/*.d.ts`; updated 2026-11-08 on the operator's delegation):
+  - They are committed in step with the content-type schemas. A plan whose approved content-type change regenerates them commits them with that change or straight after it. Regenerate them with `pnpm --dir apps/backend exec strapi ts:generate-types`, or let a Strapi boot do it, and their diff must show exactly that change.
+  - A diff that is empty or only line endings (seen on the Windows hosts, where `git update-index --refresh` clears it) is never staged. A regeneration on a plan with no schema change is restored, not staged.
+  - Until 2026-11-08 they were never staged, so they lagged Phase 17's schema; they were brought up to date on that date.
 
 ## 3. Baseline gates (2026-10-01, `ece1a25`, dev mode)
 
@@ -75,7 +79,13 @@ These notes come from the operator's Windows 11 build host. Machine-specific val
   The lines carry no heredocs, so they work when copied with this list's indentation. Then start every Bash command that runs node or pnpm with `source "$S/node24.sh"`, and check it with `node --version` (v24.19.x) and `cmd //c "pnpm.cmd --version"` (11.24.0 on the original host). The original recipe, with that host's path written in, was tested there on 2026-10-02. This parameterised form was tested on 2026-10-04 on a second host, with `NODE24_DIR="/c/Program Files/nodejs"` (a path with a space).
 - **`api:check` and line endings.** `core.autocrlf` is `true`. `api:check` rewrites `apps/csrm/src/lib/api/generated/schema.d.ts` with LF, so `git status` may list it as modified with an empty diff. Run `git update-index --refresh -- apps/csrm/src/lib/api/generated/schema.d.ts` afterwards. It is non-destructive and only refreshes the stat cache. Never stage the file unless the contract really changed.
 - **Playwright.** Stop any Strapi dev server first: `strapi develop` shares `apps/backend/dist` with the harness (see the header of `apps/csrm/playwright.config.ts`). The run uses its own ports, SQLite file and Next build directory, and must leave the tree clean (Phase 8 D-12; G-6).
+- **A stale `apps/backend/dist` after a fast-forward (2026-10-25).** Neither the Strapi suite's incremental `tsc` nor Strapi's `compileStrapi` cleans `apps/backend/dist`, so a content type that a merge deleted from `apps/backend/src` stays registered at every test boot until a Playwright run (whose Strapi cleans `dist`) or a `strapi build` removes it. On 2026-10-25 this failed lms's `platform-job-replacement.integration.test.ts` after the lms Phase 2 merge deleted `keycloak-sync-outbox`. After a fast-forward that deletes backend source, delete `apps/backend/dist` (a build output) before the Strapi suite, with no dev server running.
 - **Agents.** `.claude/agents/csrm-worker.md` does not exist in this repository, so the worker runs as a `general-purpose` agent with `model: "opus"`.
+- **macOS hosts (2026-11-06).** Recorded on a second build host, macOS on Apple silicon:
+  - Node: the default `node` was v24.22.2, which satisfies the range, so no shim is needed. `$S/node24.sh` only puts that Node's `bin` first on `PATH`, so the "source it first" rule still holds.
+  - Playwright: install the pinned browser once per host with `pnpm --dir apps/csrm exec playwright install chromium`. Both projects use Desktop Chrome. Without it, `global-setup.ts` fails before any test runs.
+  - Userland: `/bin/bash` is 3.2 and the tools are BSD (`grep`, `sed`, `awk`). There is no `timeout`. `netstat -ano` prints only an error, so a `netstat … LISTENING` check passes vacuously. Check for listeners with `lsof -nP -iTCP:1337 -iTCP:3000 -sTCP:LISTEN`, or with a portable Node probe. Plan commands must avoid bash-4-only features and GNU-only flags.
+  - Line endings: `core.autocrlf` was `input`, so the empty-diff line-ending artefacts above do not appear.
 
 ## 5. Gate commands (dev mode, from the repository root, with section 4's PATH)
 

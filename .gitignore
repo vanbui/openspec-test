@@ -13,12 +13,12 @@ test-results/
 .env
 .env.*
 !.env.example
-!.env.local.example
 apps/backend/.tmp/
 apps/csrm/.tmp/
 apps/backend/.strapi/
 apps/backend/dist/
 apps/backend/build/
+packages/online-test-grading/dist/
 apps/backend/public/uploads/*
 !apps/backend/public/uploads/.gitkeep
 *.sqlite
@@ -44,3 +44,13 @@ apps/backend/yarn.lock
 
 # GSD temporary runtime files
 .planning/tmp/
+# Terraform: state, provider caches and each operator's own settings (infra/demo/README.md)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+infra/demo/backend.hcl
+.terraform.tfstate.lock.info
+
+# Browser PDF resources are copied from the pinned dependency at build time.
+/apps/lms/public/pdfjs/

@@ -1,0 +1,44 @@
+{
+  "levels": [
+    { "name": "Grade 2", "value": 2 },
+    { "name": "Grade 3", "value": 3 },
+    { "name": "Grade 4", "value": 4 },
+    { "name": "Grade 5", "value": 5 },
+    { "name": "Grade 6", "value": 6 },
+    { "name": "Grade 7", "value": 7 }
+  ],
+  "subjects": [
+    { "name": "Maths", "displayOrder": 1 },
+    { "name": "GA", "displayOrder": 2 },
+    { "name": "English", "displayOrder": 3 }
+  ],
+  "subjectLevels": [
+    { "subject": "English", "level": 2 },
+    { "subject": "English", "level": 3 },
+    { "subject": "English", "level": 4 },
+    { "subject": "English", "level": 5 },
+    { "subject": "English", "level": 6 },
+    { "subject": "English", "level": 7 },
+    { "subject": "GA", "level": 3 },
+    { "subject": "GA", "level": 4 },
+    { "subject": "GA", "level": 5 },
+    { "subject": "GA", "level": 6 },
+    { "subject": "GA", "level": 7 },
+    { "subject": "Maths", "level": 3 },
+    { "subject": "Maths", "level": 4 },
+    { "subject": "Maths", "level": 5 },
+    { "subject": "Maths", "level": 6 },
+    { "subject": "Maths", "level": 7 }
+  ],
+  "strands": [
+    { "subject": "Maths", "name": "Number and Algebra", "sourceId": "strandseedmathsnumalg001" },
+    { "subject": "Maths", "name": "Measurement and Geometry", "sourceId": "strandseedmathsmeasgeo01" },
+    { "subject": "Maths", "name": "Statistics and Probability", "sourceId": "strandseedmathsstatprob1" },
+    { "subject": "GA", "name": "NR", "sourceId": "strandseedganr0000000001" },
+    { "subject": "GA", "name": "VR", "sourceId": "strandseedgavr0000000001" },
+    { "subject": "English", "name": "Language Foundations", "sourceId": "strandseedenglangfound01" },
+    { "subject": "English", "name": "Reading", "sourceId": "strandseedengreading0001" },
+    { "subject": "English", "name": "Writing", "sourceId": "strandseedengwriting0001" },
+    { "subject": "English", "name": "Speaking", "sourceId": "strandseedengspeaking001" }
+  ]
+}

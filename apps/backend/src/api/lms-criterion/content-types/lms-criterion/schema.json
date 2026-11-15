@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_criteria",
+  "info": { "singularName": "lms-criterion", "pluralName": "lms-criteria", "displayName": "LMS Criterion", "description": "Writing rubric criterion with scored tiers" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "name": { "type": "string", "required": true },
+    "description": { "type": "text" },
+    "tiers": { "type": "component", "component": "lms.rubric-tier", "repeatable": true, "required": true },
+    "writingHomeworks": { "type": "relation", "relation": "manyToMany", "target": "api::lms-writing-homework.lms-writing-homework", "mappedBy": "criteria" }
+  }
+}

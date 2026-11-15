@@ -106,6 +106,35 @@ async function expectOriginatingRequest(
   return link;
 }
 
+/*
+ * Phase 17 (17-UI-SPEC §6.1 item 4; 17-17): the participant page names its request in `Request summary`, whose
+ * `Request` is a RecordLink to the Requestor's request page, beside the request's title.
+ */
+async function expectRequestSummary(page: Page, requestNumber: string, requestTitle: string): Promise<Locator> {
+  const section = page.locator('section[aria-labelledby="request-summary"]');
+  await expect(section.getByRole('heading', { level: 2, name: 'Request summary', exact: true })).toBeVisible();
+  await expect(section.getByText(requestTitle, { exact: true })).toBeVisible();
+  const link = section.getByRole('link', { name: requestNumber, exact: true });
+  await expect(link).toHaveAttribute('href', /^\/app\/requests\/[^/]+$/);
+  return link;
+}
+
+/* The participant page's order (17-UI-SPEC §6.1): the lifecycle, then the request summary, then the assessment. */
+async function expectLifecycleBeforeRequestSummary(page: Page): Promise<void> {
+  await expect.poll(() => page.locator('main').evaluate((main) => {
+    const lifecycle = main.querySelector('section[aria-labelledby="assessment-lifecycle-heading"]');
+    const request = main.querySelector('section[aria-labelledby="request-summary"]');
+    const existingContent = main.querySelector('#assessment-details, #assessment-overview');
+    return Boolean(
+      request
+      && lifecycle
+      && existingContent
+      && (lifecycle.compareDocumentPosition(request) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && (request.compareDocumentPosition(existingContent) & Node.DOCUMENT_POSITION_FOLLOWING),
+    );
+  })).toBe(true);
+}
+
 test('assessment navigation gives both actors lifecycle context and keeps an unrelated Requestor denied @journey', async ({ browser, page }, testInfo) => {
   test.setTimeout(180_000);
 
@@ -133,15 +162,10 @@ test('assessment navigation gives both actors lifecycle context and keeps an unr
   await signInAs(page, 'Requestor');
   await page.goto('/app/assessments');
   await page.getByRole('link', { name: ownerAssessmentNumber }).click();
-  await expect(page.getByRole('heading', { name: 'Released risk assessment' })).toBeVisible();
-  const ownerLink = await expectOriginatingRequest(
-    page,
-    /^\/app\/requests\/[^/]+$/,
-    ownerRequestNumber,
-    ownerRequestTitle,
-  );
+  await expect(page.getByRole('heading', { name: 'Risk assessment', exact: true })).toBeVisible();
+  const ownerLink = await expectRequestSummary(page, ownerRequestNumber, ownerRequestTitle);
   await expectLifecycle(page, 'Released');
-  await expectContextBeforeAssessmentContent(page);
+  await expectLifecycleBeforeRequestSummary(page);
   await expect(page.getByRole('main').getByRole('form')).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('button', { name: /save|add|edit|remove|release/i })).toHaveCount(0);
   await expectAtBothWidths(page, ownerLink, 'Requestor originating request link');
@@ -230,6 +254,7 @@ test('assessment navigation gives both actors lifecycle context and keeps an unr
     await expect(nonOwnerPage.getByRole('banner').getByText('Secondary Requestor', { exact: true }), `SHELL_KEPT_${width}`).toBeVisible();
     await expect(nonOwnerPage.locator('section[aria-labelledby="assessment-lifecycle-heading"]')).toHaveCount(0);
     await expect(nonOwnerPage.locator('section[aria-labelledby="originating-request-label"]')).toHaveCount(0);
+    await expect(nonOwnerPage.locator('section[aria-labelledby="request-summary"]'), `NO_REQUEST_SUMMARY_${width}`).toHaveCount(0);
     for (const protectedValue of [ownerAssessmentNumber, ownerRequestNumber, ownerRequestTitle, ownerAssessmentDocumentId]) {
       await expect(nonOwnerPage.locator('body'), `NO_OWNER_FACT_${width}`).not.toContainText(protectedValue);
     }

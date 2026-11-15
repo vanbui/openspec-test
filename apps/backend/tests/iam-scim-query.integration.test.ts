@@ -6,6 +6,7 @@ import type { Core } from "@strapi/strapi";
 import type { createIdentityService } from "../src/iam/identity/identity-service";
 import type { SourcePrincipal } from "../src/iam/identity/source-principal";
 import { parseScimQuery, toScimListResponse } from "../src/iam/scim/query";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const appDir = path.resolve(__dirname, "../../..");
@@ -16,8 +17,8 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "identity.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  CSRM_AUTH_OIDC_ENABLED: "false", STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  CSRM_AUTH_OIDC_ENABLED: "false", STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -33,7 +34,7 @@ function value<T>(outcome: { ok: true; value: T } | { ok: false }): T {
   assert.ok(outcome.ok, JSON.stringify(outcome)); return outcome.value;
 }
 async function manual(name: string) {
-  return strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false, roles: [roleId] } });
+  return strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false, roles: [roleId] } as never });
 }
 before(async () => {
   Object.assign(process.env, environment);
@@ -42,10 +43,10 @@ before(async () => {
   const compiled = await runtime.compileStrapi({ appDir });
   assert.ok(compiled.distDir); compiledDir = compiled.distDir;
   strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  await strapi.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
-  roleId = (await strapi.documents("api::role.role").create({ data: { name: "Human role" } })).documentId;
+  await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
+  roleId = (await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Human role" } })).documentId;
   const { registerIdentitySource } = require(path.join(compiledDir, "src/iam/identity/source-registration")) as typeof import("../src/iam/identity/source-registration");
   const { resolveSourcePrincipal } = require(path.join(compiledDir, "src/iam/identity/source-principal")) as typeof import("../src/iam/identity/source-principal");
   for (const name of ["first", "second"]) {

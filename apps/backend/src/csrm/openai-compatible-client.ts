@@ -67,7 +67,83 @@ export function readCsrmAiOperationConfig(operation: CsrmAiOperation): CsrmAiOpe
   };
 }
 
-export async function requestJsonCompletion(input: { config: CsrmAiOperationConfig; systemPrompt: string; userPrompt: string; schemaName: string; jsonSchema: Record<string, unknown> }): Promise<unknown> {
+/**
+ * LMS writing-feedback call options (approved record lms-writing-feedback-provider.md). Present only for writing:
+ * it adds temperature, caller cancellation within a deadline, a response byte bound, strict completion checks
+ * and suppression of every diagnostic. Calls without it behave exactly as before.
+ */
+export type WritingCompletionOptions = { signal: AbortSignal; deadline: number; temperature: number; maxResponseBytes: number };
+/** Settlement time kept after the provider call for validation and the completion write. */
+const WRITING_SETTLEMENT_ALLOWANCE_MS = 5_000;
+
+class WritingResponseTooLarge extends Error {}
+
+/** Fetch that forwards the caller's signal, rejects an oversized declared length and stops reading past the byte bound. */
+function boundedWritingFetch(options: WritingCompletionOptions, stripAuthorization: boolean): typeof fetch {
+  return async (url, init) => {
+    const headers = new Headers(init?.headers);
+    if (stripAuthorization) headers.delete("authorization");
+    const signal = init?.signal ? AbortSignal.any([init.signal, options.signal]) : options.signal;
+    const response = await fetch(url, { ...init, headers, signal });
+    const declared = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > options.maxResponseBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new WritingResponseTooLarge();
+    }
+    if (!response.body) return response;
+    let seen = 0;
+    const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > options.maxResponseBytes) controller.error(new WritingResponseTooLarge());
+        else controller.enqueue(chunk);
+      },
+    }), { signal });
+    return new Response(bounded, { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+}
+
+async function requestWritingJsonCompletion(input: { config: CsrmAiOperationConfig; systemPrompt: string; userPrompt: string; schemaName: string; jsonSchema: Record<string, unknown>; writing: WritingCompletionOptions }): Promise<unknown> {
+  const { config, systemPrompt, userPrompt, schemaName, jsonSchema, writing } = input;
+  // No diagnostic sink is reached on any branch: prompts, outputs and provider messages stay out of logs.
+  const invalid = () => new CsrmAiProviderError("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+  const timeoutMs = Math.min(config.requestTimeoutMs, writing.deadline - Date.now() - WRITING_SETTLEMENT_ALLOWANCE_MS);
+  if (writing.signal.aborted || timeoutMs <= 0) throw new CsrmAiProviderError("PROVIDER_TIMEOUT", "Provider request timed out.");
+  try {
+    const apiKey = config.apiKey ?? "";
+    const client = new OpenAI({
+      baseURL: config.baseURL,
+      apiKey: apiKey || "unused",
+      timeout: timeoutMs,
+      maxRetries: 0,
+      fetch: boundedWritingFetch(writing, !apiKey),
+    });
+    const response = await client.chat.completions.create({
+      model: config.model,
+      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
+      ...outputTokenLimit(config),
+      temperature: writing.temperature,
+      response_format: { type: "json_schema", json_schema: { name: schemaName, strict: true, schema: jsonSchema } },
+    }, { signal: writing.signal, timeout: timeoutMs, maxRetries: 0 });
+    const choice = response.choices[0];
+    const rawText = choice?.message?.content;
+    // A refusal, any finish other than stop (including truncation that still parses) or empty content fails.
+    if (!choice || choice.message?.refusal || choice.finish_reason !== "stop" || typeof rawText !== "string" || !rawText.trim()) throw invalid();
+    if (Buffer.byteLength(rawText, "utf8") > writing.maxResponseBytes) throw invalid();
+    try { return JSON.parse(rawText); } catch { throw invalid(); }
+  } catch (error) {
+    if (error instanceof CsrmAiProviderError) throw error;
+    if (writing.signal.aborted || error instanceof OpenAI.APIUserAbortError || error instanceof OpenAI.APIConnectionTimeoutError) {
+      throw new CsrmAiProviderError("PROVIDER_TIMEOUT", "Provider request timed out.");
+    }
+    if (error instanceof OpenAI.AuthenticationError || error instanceof OpenAI.PermissionDeniedError) throw new CsrmAiProviderError("PROVIDER_AUTH_ERROR", "Provider authentication failed.");
+    if (error instanceof OpenAI.RateLimitError) throw new CsrmAiProviderError("PROVIDER_RATE_LIMITED", "Provider rate limit reached.");
+    throw invalid();
+  }
+}
+
+export async function requestJsonCompletion(input: { config: CsrmAiOperationConfig; systemPrompt: string; userPrompt: string; schemaName: string; jsonSchema: Record<string, unknown>; writing?: WritingCompletionOptions }): Promise<unknown> {
+  if (input.writing) return requestWritingJsonCompletion({ ...input, writing: input.writing });
   const { config, systemPrompt, userPrompt, schemaName, jsonSchema } = input;
   try {
     logCompletionDiagnostic(config, { event: "csrm.ai.completion.prompt", schemaName, systemPrompt, userPrompt });

@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   listControlImplementations: vi.fn(),
   listRiskTypes: vi.fn(),
   listRiskAiProposals: vi.fn(),
+  getMyResponse: vi.fn(),
   notFound: vi.fn(),
   viewerCapabilities: vi.fn(async () => new Set<string>()),
 }));
@@ -55,6 +56,17 @@ vi.mock('@/features/assessments/assessment-service', () => ({
 }));
 vi.mock('@/features/requests/request-service', () => ({ getRequest: mocks.getRequest }));
 vi.mock('@/features/risk-curation/risk-curation-service', () => ({ listRiskAiProposals: mocks.listRiskAiProposals }));
+// Phase 17 (§5.3; UL-07): an analyst who takes part reads their own response; the round panel's actions are mocked.
+vi.mock('@/features/responses/responses-service', () => ({ getMyResponse: mocks.getMyResponse }));
+vi.mock('@/features/responses/response-actions', () => ({
+  releaseForResponseAction: vi.fn(),
+  closeResponseRoundAction: vi.fn(),
+  nominateRiskOwnersAction: vi.fn(),
+  readResponseRoundsAction: vi.fn(async () => ({ ok: true, data: { rounds: [] } })),
+  decideResponseItemsAction: vi.fn(),
+  saveMyResponseAction: vi.fn(),
+  submitMyResponseAction: vi.fn(),
+}));
 vi.mock('@/lib/auth/development-session-adapter', () => ({
   getSessionAdapter: () => ({ current: async () => ({ displayName: 'Bob Doe', developmentRole: 'security-analyst' }) }),
 }));
@@ -77,6 +89,7 @@ vi.mock('@/features/assessments/assessment-actions', () => ({
 }));
 
 import { AssessmentEditorContent } from '../../../app/(app)/app/review/assessments/[documentId]/page';
+import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
 
 const props = () => ({ params: Promise.resolve({ documentId: 'assessment-1' }) });
 const analyst = { documentId: 'bob-id', displayName: 'Bob Doe' };
@@ -95,6 +108,8 @@ const risk = {
 const editable: AnalystAssessmentDetail = {
   actor: 'analyst',
   released: false,
+  // Plan 17-09 (D-06, D-10, D-13, D-37): the response stage, before any round.
+  stage: 'not-shared' as const, participants: [], responseRounds: { current: null, latest: null, earlier: [], undecidedCount: 0 }, releaseForResponseReadiness: { ready: false, requirements: [], undecidedFromEarlierRounds: 0 }, releaseForResponse: { viewerMayAct: false, assignedAnalyst: null }, viewerParticipation: { parts: [], ownRiskIds: [], namedOwner: false },
   documentId: 'assessment-1',
   assessmentNumber: 'ASM-0001',
   assessmentStatus: 'in-review',
@@ -111,11 +126,12 @@ const editable: AnalystAssessmentDetail = {
   generatedBy: analyst,
   reviewedBy: null,
   approvedBy: null,
-  risks: [risk],
+  risks: [withRiskAcceptance(risk)],
   ownerLabels: [analyst],
   generation: null,
   aiProvenance: null,
   releaseReadiness: { ready: false, requirements: [] },
+  ...analystAcceptanceFacts,
 };
 
 const released: AnalystAssessmentDetail = {
@@ -295,6 +311,50 @@ describe('the analyst assessment route’s AI proposals read (16-14)', () => {
  * analyst detail's server-computed `released` is true, Export only with released-assessment:export; the page reads the
  * flag and compares no status of its own.
  */
+/*
+ * UL-07 (17-UI-SPEC Review amendment R1 item 5; §15, round panel): an analyst who takes part and whose own response cannot
+ * be read is told so in the round panel, with Try again, never left with a page that silently drops their participation.
+ */
+describe('the analyst-participant’s own response read (UL-07)', () => {
+  const round = { number: 1, openedAt: '2026-11-07T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, askedCount: 2, submittedCount: 0 };
+  const taking: AnalystAssessmentDetail = {
+    ...editable,
+    stage: 'released-for-response',
+    responseRounds: { current: round, latest: round, earlier: [], undecidedCount: 0 },
+    viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.canViewerReviewAssessments.mockResolvedValue(true);
+    mocks.getAnalystAssessment.mockResolvedValue(ok(taking));
+    mocks.listRiskTypes.mockResolvedValue(ok([]));
+    mocks.listAssessmentRisks.mockResolvedValue(ok([riskListItem]));
+    mocks.getRequest.mockResolvedValue(ok(request));
+    mocks.listControlImplementations.mockResolvedValue(ok([]));
+    mocks.listRiskAiProposals.mockResolvedValue(failed(503));
+  });
+
+  it.each([500, 403])('reads We couldn’t load your response with Try again in the round panel when the read fails with %i', async (status) => {
+    mocks.getMyResponse.mockResolvedValue(failed(status));
+    render(await AssessmentEditorContent(props()));
+    expect(mocks.getMyResponse).toHaveBeenCalledWith('assessment-1');
+    const panel = screen.getByRole('region', { name: 'Round 1: your response' });
+    const alert = within(panel).getByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'We couldn’t load your response' })).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('raw internal detail')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit response' })).not.toBeInTheDocument();
+  });
+
+  it('reads no error for an analyst who does not take part, whose own response is never read', async () => {
+    mocks.getAnalystAssessment.mockResolvedValue(ok({ ...taking, viewerParticipation: { parts: [], ownRiskIds: [], namedOwner: false } }));
+    render(await AssessmentEditorContent(props()));
+    expect(mocks.getMyResponse).not.toHaveBeenCalled();
+    expect(screen.queryByText('We couldn’t load your response')).not.toBeInTheDocument();
+  });
+});
+
 describe('the analyst assessment route’s released header actions (19-12)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

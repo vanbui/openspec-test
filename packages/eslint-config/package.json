@@ -1,0 +1,16 @@
+{
+  "name": "@idambox/eslint-config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./semantic-styles": "./semantic-styles.mjs"
+  },
+  "scripts": {
+    "build": "node --check index.mjs",
+    "typecheck": "node --check index.mjs",
+    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/eslint-config",
+    "test": "node --test ../../scripts/lms/check-package-boundaries.test.mjs semantic-styles.test.mjs"
+  }
+}

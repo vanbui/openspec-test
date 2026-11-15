@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
@@ -12,7 +11,11 @@ import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
  * (`GET:/api/v1/risks/export?format={format}` and `POST:/api/v1/reports/{reportKey}/export`) under their old Functions.
  * Re-seeding with the current catalogue must leave exactly one FunctionAPI row per catalogued URL, held by its
  * catalogued Function alone: no orphaned or stale row carries an export URL. The pre-Phase-19 database is made by
- * seeding PHASE_19_BASE's catalogue (`git show bdd0f698:...`) through the same seeder, then the current one.
+ * seeding the pre-Phase-19 catalogue through the same seeder, then the current one.
+ *
+ * The pre-Phase-19 catalogue is a checked-in fixture, a byte-for-byte copy of
+ * `apps/backend/src/bootstrap/idambox-csrm-role-function-api-catalogue.json` at commit bdd0f698. It is not read
+ * with `git show`, because CI checks out a single commit and that history is not there.
  */
 
 type Document = { documentId: string; [key: string]: unknown };
@@ -20,11 +23,10 @@ type DocumentService = { findMany: (input: Record<string, unknown>) => Promise<D
 type RunningStrapi = { documents: (uid: string) => DocumentService; destroy: () => Promise<void> };
 type Catalogue = typeof catalogue;
 
-const PHASE_19_BASE = "bdd0f698";
 const MOVED_URLS = ["GET:/api/v1/risks/export?format={format}", "POST:/api/v1/reports/{reportKey}/export"] as const;
 
 const appDir = path.resolve(__dirname, "..", "..", "..");
-const repositoryDir = path.resolve(appDir, "..", "..");
+const baseCatalogueFile = path.join(appDir, "tests", "fixtures", "catalogue", "pre-phase-19-catalogue.json");
 const databaseDir = path.resolve(appDir, ".tmp", "catalogue-reseed");
 const databaseFilename = path.join(databaseDir, `catalogue-reseed-${process.pid}.sqlite`);
 const originalEnvironment = new Map(
@@ -68,10 +70,7 @@ async function functionsHolding(functionApiDocumentId: string): Promise<Document
 }
 
 before(async () => {
-  baseCatalogue = JSON.parse(execFileSync("git", ["show", `${PHASE_19_BASE}:apps/backend/src/bootstrap/idambox-csrm-role-function-api-catalogue.json`], {
-    cwd: repositoryDir,
-    encoding: "utf8",
-  })) as Catalogue;
+  baseCatalogue = JSON.parse(await readFile(baseCatalogueFile, "utf8")) as Catalogue;
 
   await mkdir(databaseDir, { recursive: true });
   await rm(databaseFilename, { force: true });

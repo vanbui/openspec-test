@@ -10,12 +10,13 @@ const mocks = vi.hoisted(() => ({
   granted: vi.fn(),
   can: vi.fn(),
   listMyQuestionnaires: vi.fn(),
-  listMyReleasedAssessments: vi.fn(),
+  listMyRiskAssessments: vi.fn(),
   listAssessmentRequests: vi.fn(),
   listAnalystAssessments: vi.fn(),
   listQuestionnairesForReview: vi.fn(),
   listAdministrationControls: vi.fn(),
   listAlerts: vi.fn(),
+  listNotifications: vi.fn(),
   listReportDefinitions: vi.fn(),
   getReport: vi.fn(),
   getAnalystDashboard: vi.fn(),
@@ -30,10 +31,11 @@ vi.mock('server-only', () => ({}));
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound, usePathname: () => '/app', useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/auth/development-session-adapter', () => ({ getSessionAdapter: () => ({ current: mocks.current, capabilitiesFor: () => ({ granted: mocks.granted }) }) }));
 vi.mock('@/lib/capabilities/capability-adapter', () => ({ can: mocks.can }));
-vi.mock('@/features/assessments/assessment-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/assessments/assessment-service')>(), listMyReleasedAssessments: mocks.listMyReleasedAssessments, listAssessmentRequests: mocks.listAssessmentRequests, listAnalystAssessments: mocks.listAnalystAssessments }));
+vi.mock('@/features/assessments/assessment-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/assessments/assessment-service')>(), listMyRiskAssessments: mocks.listMyRiskAssessments, listAssessmentRequests: mocks.listAssessmentRequests, listAnalystAssessments: mocks.listAnalystAssessments }));
 vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/questionnaires/questionnaire-service')>(), listMyQuestionnaires: mocks.listMyQuestionnaires, listQuestionnairesForReview: mocks.listQuestionnairesForReview }));
 vi.mock('@/features/administration/administration-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/administration/administration-service')>(), listAdministrationControls: mocks.listAdministrationControls }));
 vi.mock('@/features/alerts/alert-service', () => ({ listAlerts: mocks.listAlerts }));
+vi.mock('@/features/notifications/notifications-service', () => ({ listNotifications: mocks.listNotifications }));
 vi.mock('@/features/reports/report-service', () => ({ getReport: mocks.getReport, listReportDefinitions: mocks.listReportDefinitions }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
 vi.mock('@/features/home/requestor-home-service', () => ({ getRequestorHome: mocks.getRequestorHome }));
@@ -52,6 +54,7 @@ import { AssignedRequestListContent } from '../../../app/(app)/app/review/assign
 import QuestionnaireReviewsPage from '../../../app/(app)/app/review/questionnaires/page';
 import AdministrationCollectionPage from '../../../app/(app)/app/admin/[collection]/page';
 import { AlertsContent } from '../../../app/(app)/app/alerts/page';
+import { NotificationsContent } from '../../../app/(app)/app/notifications/page';
 import { ReportIndexContent } from '../../../app/(app)/app/reports/(report-index)/page';
 import ReportPage, { ReportDetailContent } from '../../../app/(app)/app/reports/[reportKey]/page';
 import HomePage from '../../../app/(app)/app/page';
@@ -62,6 +65,7 @@ import { emptyRequestorHome } from '../../features/home/requestor-home-presentat
 const params = Promise.resolve({ __e2eState: 'error' });
 const success = { data: { records: [], pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 } }, error: null };
 const alertSuccess = { data: { data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, today: '2026-09-24', dueSoonWindowDays: 14 } }, error: null };
+const notificationSuccess = { data: { items: [], pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, unread: 0, asOf: '2026-10-25T09:00:00.000Z' }, error: null };
 const reportDefinitionsSuccess = { data: [{ key: 'risk-exposure', title: 'Risk exposure', description: 'Open contextual Risks by rating.' }], error: null };
 const reportSuccess = {
   data: {
@@ -96,12 +100,13 @@ beforeEach(() => {
   mocks.granted.mockResolvedValue(new Set(['administration:manage']));
   mocks.can.mockImplementation(() => { calls.push('capability'); return true; });
   mocks.listMyQuestionnaires.mockImplementation(async () => { calls.push('my-questionnaires'); return { data: { questionnaires: [], pagination: success.data.pagination }, error: null }; });
-  mocks.listMyReleasedAssessments.mockImplementation(async () => { calls.push('my-assessments'); return success; });
+  mocks.listMyRiskAssessments.mockImplementation(async () => { calls.push('my-assessments'); return success; });
   mocks.listAssessmentRequests.mockImplementation(async () => { calls.push('review-requests'); return success; });
   mocks.listAnalystAssessments.mockImplementation(async () => { calls.push('assessments'); return success; });
   mocks.listQuestionnairesForReview.mockImplementation(async () => { calls.push('questionnaires'); return { data: { questionnaires: [], pagination: success.data.pagination }, error: null }; });
   mocks.listAdministrationControls.mockImplementation(async () => { calls.push('controls'); return { data: { data: [], meta: { pagination: success.data.pagination } }, error: null }; });
   mocks.listAlerts.mockImplementation(async () => { calls.push('alerts'); return alertSuccess; });
+  mocks.listNotifications.mockImplementation(async () => { calls.push('notifications'); return notificationSuccess; });
   mocks.listReportDefinitions.mockImplementation(async () => { calls.push('report-definitions'); return reportDefinitionsSuccess; });
   mocks.getReport.mockImplementation(async () => { calls.push('report'); return reportSuccess; });
   mocks.getAnalystDashboard.mockImplementation(async () => { calls.push('analyst-dashboard'); return { kind: 'ready', dashboard: emptyAnalystDashboard(14) }; });
@@ -122,6 +127,7 @@ describe('guarded route presentation fixtures', () => {
     ['questionnaire review', async () => QuestionnaireReviewsPage({ searchParams: params }), 'questionnaires'],
     ['administration', async () => AdministrationCollectionPage({ params: Promise.resolve({ collection: 'controls' }), searchParams: params }), 'controls'],
     ['alerts', async () => AlertsContent({ searchParams: params }), 'alerts'],
+    ['notifications', async () => NotificationsContent({ searchParams: params }), 'notifications'],
     ['reports index', async () => ReportIndexContent({ searchParams: params }), 'report-definitions'],
     ['report detail', async () => ReportDetailContent({ reportKey: 'control-effectiveness', searchParams: params }), 'report'],
     ['analyst Home', async () => AnalystHomeContent({ searchParams: params }), 'analyst-dashboard'],
@@ -134,13 +140,14 @@ describe('guarded route presentation fixtures', () => {
 
   it.each([
     ['my questionnaires', async () => QuestionnairesPage({ searchParams: params }), mocks.listMyQuestionnaires],
-    ['my released assessments', async () => AssessmentsPage({ searchParams: params }), mocks.listMyReleasedAssessments],
+    ['my released assessments', async () => AssessmentsPage({ searchParams: params }), mocks.listMyRiskAssessments],
     ['assessment request review', async () => AssessmentRequestListContent({ searchParams: params }), mocks.listAssessmentRequests],
     ['Assigned to me', async () => AssignedRequestListContent({ searchParams: params }), mocks.listAssessmentRequests],
     ['assessment review', async () => AssessmentListContent({ searchParams: params }), mocks.listAnalystAssessments],
     ['questionnaire review', async () => QuestionnaireReviewsPage({ searchParams: params }), mocks.listQuestionnairesForReview],
     ['administration', async () => AdministrationCollectionPage({ params: Promise.resolve({ collection: 'controls' }), searchParams: params }), mocks.listAdministrationControls],
     ['alerts', async () => AlertsContent({ searchParams: params }), mocks.listAlerts],
+    ['notifications', async () => NotificationsContent({ searchParams: params }), mocks.listNotifications],
     ['reports index', async () => ReportIndexContent({ searchParams: params }), mocks.listReportDefinitions],
     ['report detail', async () => ReportDetailContent({ reportKey: 'control-effectiveness', searchParams: params }), mocks.getReport],
   ] as const)('keeps authoritative %s denial outside a fixture boundary', async (_name, route, service) => {

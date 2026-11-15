@@ -64,6 +64,8 @@ const assessment: AssessmentSummary = {
   requestTitle: 'Customer portal assessment',
   riskCount: 3,
   highestResidualRating: 'Moderate',
+  stage: 'not-shared',
+  readyToReleaseAndClose: false,
 };
 
 function deferred<T>() {

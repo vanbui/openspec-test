@@ -1,5 +1,6 @@
 import {
   appendAiRunDecisionsWithinMutation,
+  loadRiskEditDescriptor,
   parseWritableControlImplementationFields,
   type AssessmentMutationStrapi,
   withMutableAssessmentMutation,
@@ -7,6 +8,7 @@ import {
 import { parseRiskAiProvenance, restoreSuggestionsOfRemovedImplementation } from "../../csrm-assessment/services/ai-provenance";
 import { projectControlImplementationControlSummary } from "../../csrm-assessment/services/assessment-scope";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { assertEligiblePersonOwner } from "../../csrm-assessment/services/risk-owner-nomination";
 import { assertRiskActive, historySourceFields, type HistorySource } from "../../csrm-risk/services/risk-workflow";
 import { controlImplementationChanges, type RiskHistoryControl } from "../../../csrm/risk-history-changes";
 import { recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
@@ -27,7 +29,6 @@ export type ControlImplementationWorkflowStrapi = {
 const IMPLEMENTATION_UID = "api::csrm-control-implementation.csrm-control-implementation";
 const RISK_UID = "api::csrm-risk.csrm-risk";
 const CONTROL_UID = "api::csrm-control.csrm-control";
-const USER_UID = "api::idambox-user.idambox-user";
 
 export class ControlImplementationWorkflowError extends Error {
   constructor(public readonly status: 400 | 404 | 409, message: string) {
@@ -119,13 +120,13 @@ async function resolveReferences(
   if ("controlOwner" in data && data.controlOwner !== null) {
     const ownerDocumentId = documentId(data.controlOwner);
     if (!ownerDocumentId) throw new ControlImplementationWorkflowError(400, "CSRM ControlImplementation owner is invalid.");
+    // iam's registered-service refusal stays first, with its 400 and message (decision 7).
     if (await isRegisteredSourceServiceUser(strapi, ownerDocumentId)) {
       throw new ControlImplementationWorkflowError(400, "CSRM ControlImplementation owner is invalid.");
     }
-    const owner = await strapi.documents(USER_UID).findOne({ documentId: ownerDocumentId });
-    if (!owner || owner.accountStatus !== "active") {
-      throw new ControlImplementationWorkflowError(400, "CSRM ControlImplementation owner is invalid.");
-    }
+    // Phase 17 (D-16): the one eligibility rule, Phase 19.1's isEligiblePerson; a missing user stays 400, an ineligible
+    // person (inactive, or holding the Security Analyst Agent role) is 409 OWNER_NOT_ELIGIBLE.
+    await assertEligiblePersonOwner({ strapi: strapi as never, ownerDocumentId, invalidMessage: "CSRM ControlImplementation owner is invalid." });
     data.controlOwner = ownerDocumentId;
   }
   return data;
@@ -359,6 +360,8 @@ export async function createRiskControlImplementation(input: {
     assessmentDocumentId,
     analystDocumentId: input.analystDocumentId,
     transition: (result) => result.changed ? "accepted-edit" : "none",
+    // Phase 17.1 (D-07): a control added to this Risk.
+    editDescriptor: () => loadRiskEditDescriptor(input.strapi, input.riskDocumentId, "control-added"),
     mutate: () => createControlImplementationWithinMutation(input.strapi, {
       riskDocumentId: input.riskDocumentId,
       assessmentDocumentId,
@@ -384,6 +387,8 @@ export async function updateControlImplementation(input: {
     analystDocumentId: input.analystDocumentId,
     // D-23: an edit that changes nothing withdraws no review.
     transition: (result) => result.changed ? "accepted-edit" : "none",
+    // Phase 17.1 (D-07): a control of this Risk changed.
+    editDescriptor: () => loadRiskEditDescriptor(input.strapi, candidate.riskDocumentId, "control-updated"),
     mutate: () => updateControlImplementationWithinMutation(input.strapi, {
       implementationDocumentId: input.implementationDocumentId,
       riskDocumentId: candidate.riskDocumentId,
@@ -430,6 +435,8 @@ export async function deleteControlImplementation(input: {
     assessmentDocumentId: candidate.assessmentDocumentId,
     analystDocumentId: input.analystDocumentId,
     transition: (result) => result.changed ? "accepted-edit" : "none",
+    // Phase 17.1 (D-07): a control removed from this Risk.
+    editDescriptor: () => loadRiskEditDescriptor(input.strapi, candidate.riskDocumentId, "control-removed"),
     mutate: async () => {
       const removed = await removeControlImplementationWithinMutation(input.strapi, {
         implementationDocumentId: input.implementationDocumentId,

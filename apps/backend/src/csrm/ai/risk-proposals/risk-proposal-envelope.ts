@@ -3,7 +3,8 @@
  * amendment to docs/contract-gaps/phase-12-ai-run-record-and-provenance.md, "Risk proposal envelope v1" and
  * "Decisions and item states").
  *
- * The two Risk operations, `risk-suggestions` and `risk-rewrite`, store this envelope once in the run's `proposal`.
+ * The three Risk operations, `risk-suggestions`, `risk-rewrite` and Phase 17's `residual-reassessment` (the Phase 17
+ * amendment of the same record, "The envelope's residual branch"), store this envelope once in the run's `proposal`.
  * Their decisions are Phase 15's decision event v2, folded by the one item core (`../proposal-items`): this module
  * supplies only the Risk item keys and payload parsers. No item state is stored; an item's state is always the fold
  * (Orchestrator Confirmation "One proposal model, Phase 15's").
@@ -19,12 +20,12 @@ import { deriveRating, isConsequence, isLikelihood } from "../../risk-scale";
 import { isRiskUnitKey, RISK_UNIT_DEFINITIONS, type RiskUnitKey } from "./field-units";
 
 export const RISK_PROPOSAL_SCHEMA_VERSION = 1;
-export const RISK_PROPOSAL_OPERATIONS = Object.freeze(["risk-suggestions", "risk-rewrite"] as const);
+export const RISK_PROPOSAL_OPERATIONS = Object.freeze(["risk-suggestions", "risk-rewrite", "residual-reassessment"] as const);
 export type RiskProposalOperation = (typeof RISK_PROPOSAL_OPERATIONS)[number];
 export const RISK_PROPOSAL_OUTCOMES = Object.freeze(["items", "no-change"] as const);
 export type RiskProposalOutcome = (typeof RISK_PROPOSAL_OUTCOMES)[number];
 
-/** The thirteen approved adjustment codes. */
+/** The fourteen approved adjustment codes: Phase 16's thirteen, then Phase 17's `residual-above-inherent-dropped`. */
 export const RISK_PROPOSAL_ADJUSTMENT_CODES = Object.freeze([
   "near-duplicate-active",
   "near-duplicate-withdrawn",
@@ -39,11 +40,27 @@ export const RISK_PROPOSAL_ADJUSTMENT_CODES = Object.freeze([
   "suggestions-capped",
   "outside-focus",
   "no-change",
+  "residual-above-inherent-dropped",
 ] as const);
 export type RiskProposalAdjustmentCode = (typeof RISK_PROPOSAL_ADJUSTMENT_CODES)[number];
 
 /** Suggestions kept per run (`s-1` to `s-8`). */
 export const RISK_SUGGESTIONS_MAX = 8;
+
+/** Phase 17 D-46 (the amendment's bound): the Risks one residual reassessment run holds, each a target of the run. */
+export const RESIDUAL_RISKS_PER_RUN_MAX = 50;
+/** The cited Planned control implementations a residual rationale unit lists (`plannedControlsCounted`). */
+export const PLANNED_CONTROLS_COUNTED_MAX = 100;
+/** A planned control's label: its control number and name, as 17-13's `controlLabel` writes them. */
+const PLANNED_CONTROL_LABEL_MAX = 600;
+/** The control implementations a residual rationale cites (`citedControls`; 17-16's execution amendment). */
+export const CITED_CONTROLS_MAX = 100;
+/** A control implementation's own status vocabulary (the JDL's `CsrmControlStatus`, the content type's enumeration). */
+export const CONTROL_IMPLEMENTATION_STATUSES = ["Existing", "Planned", "Implemented", "Retired"] as const;
+export type ControlImplementationStatus = (typeof CONTROL_IMPLEMENTATION_STATUSES)[number];
+/** The two units a residual reassessment proposes per Risk (D-49): the scores with their derived rating, and the rationale. */
+export const RESIDUAL_UNIT_KEYS = Object.freeze(["u-residual-rating", "u-residual-rating-rationale"] as const);
+export type ResidualUnitKey = (typeof RESIDUAL_UNIT_KEYS)[number];
 
 export const RISK_PROPOSAL_BOUNDS = Object.freeze({
   adjustments: 60,
@@ -74,8 +91,22 @@ export type RiskSuggestionItem = {
 export type RiskUnitValue = string | null;
 export type RiskUnitValues = Readonly<Record<string, RiskUnitValue>>;
 
+/** A cited Planned control implementation a residual rationale counts as in place (Phase 17 D-49, G-14). */
+export type PlannedControlCounted = { controlImplementationId: string; label: string };
+
+/**
+ * A control implementation a residual rationale cites, resolved by the server from the run's own short keys against the
+ * Risk's control implementations, with its stored status or null (17-16's execution amendment, approved 2026-11-07).
+ */
+export type CitedControl = { controlImplementationId: string; label: string; status: ControlImplementationStatus | null };
+
+/**
+ * One unit item. `key` is the unit's key (`u-{unit}`) on a rewrite run, and on a residual reassessment run the unit's
+ * key with its Risk's place in the run (`residualItemKey`), since one such run holds several Risks; `unitKeyOf` reads
+ * the unit back. `plannedControlsCounted` and `citedControls` are set only on a residual run's rationale unit.
+ */
 export type RiskChangeUnitItem = {
-  key: RiskUnitKey;
+  key: string;
   kind: "change";
   riskDocumentId: string;
   fields: readonly string[];
@@ -84,6 +115,8 @@ export type RiskChangeUnitItem = {
   sources?: readonly string[];
   uncited?: readonly string[];
   aiAccept?: true;
+  plannedControlsCounted?: readonly PlannedControlCounted[];
+  citedControls?: readonly CitedControl[];
 };
 
 export type RiskProposalItem = RiskSuggestionItem | RiskChangeUnitItem;
@@ -101,9 +134,10 @@ export type RiskProposalV1 = {
 /**
  * The adapter's gate: with these, every record a suggestion names must be one the context offered (Phase 12's
  * context-aware draft risk parser), every unit source must be a context source, and every unit must target
- * `riskDocumentId` when it is given.
+ * `riskDocumentId` when it is given. A residual reassessment's gate gives `riskDocumentIds`, the run's target Risks,
+ * and no context (its units cite no context source).
  */
-export type RiskProposalAllowedSets = { context: AssessmentContextAllowedSets; riskDocumentId?: string };
+export type RiskProposalAllowedSets = { context?: AssessmentContextAllowedSets; riskDocumentId?: string; riskDocumentIds?: readonly string[] };
 
 /** The `before` snapshot on the accept of a unit: the values and per-field facts an Undo restores. */
 export type RiskDecisionBefore = { riskDocumentId: string; values: RiskUnitValues; fieldFacts: Readonly<Record<string, AiFieldFact | null>> };
@@ -159,9 +193,41 @@ export function isRiskSuggestionKey(value: unknown): value is string {
   return typeof value === "string" && /^s-[1-8]$/.test(value);
 }
 
-/** A Risk proposal item key: a suggestion key or a unit key of `RISK_UNIT_DEFINITIONS`. */
+/*
+ * Phase 17 (D-49, D-50): a residual reassessment run holds up to 50 Risks, and the fold and the decision target name an
+ * item by its key alone, so each residual item key is the unit's key followed by its Risk's place in the run, in the
+ * order the run first names each Risk, as two letters: `-aa` the first Risk, `-ab` the second, to `-bx` the fiftieth.
+ * Letters keep the key inside the published decision target's `u-[a-z-]{3,40}`, and no suffix of two letters can be
+ * read as `-rationale`, so the two units never collide.
+ */
+function residualSuffix(position: number): string {
+  return `${String.fromCharCode(97 + Math.floor(position / 26))}${String.fromCharCode(97 + (position % 26))}`;
+}
+
+/** The item key of a residual unit for the Risk at `position` (0-based) of its run. */
+export function residualItemKey(unit: ResidualUnitKey, position: number): string {
+  if (!Number.isSafeInteger(position) || position < 0 || position >= RESIDUAL_RISKS_PER_RUN_MAX) throw new RangeError("CSRM residual item position is out of range.");
+  return `${unit}-${residualSuffix(position)}`;
+}
+
+/** A residual item key's unit and Risk position, or null for anything else. */
+export function parseResidualItemKey(value: unknown): { unit: ResidualUnitKey; position: number } | null {
+  if (typeof value !== "string") return null;
+  const match = /^(u-residual-rating(?:-rationale)?)-([a-z])([a-z])$/.exec(value);
+  if (!match) return null;
+  const position = (match[2].charCodeAt(0) - 97) * 26 + (match[3].charCodeAt(0) - 97);
+  return position < RESIDUAL_RISKS_PER_RUN_MAX ? { unit: match[1] as ResidualUnitKey, position } : null;
+}
+
+/** The unit an item key names: the key itself for a suggestion or a rewrite unit, a residual item key's unit, or null. */
+export function unitKeyOf(key: unknown): RiskUnitKey | null {
+  if (isRiskUnitKey(key)) return key;
+  return parseResidualItemKey(key)?.unit ?? null;
+}
+
+/** A Risk proposal item key: a suggestion key, a unit key of `RISK_UNIT_DEFINITIONS` or a residual item key. */
 export function isRiskProposalItemKey(value: unknown): boolean {
-  return isRiskSuggestionKey(value) || isRiskUnitKey(value);
+  return isRiskSuggestionKey(value) || isRiskUnitKey(value) || parseResidualItemKey(value) !== null;
 }
 
 function unitValue(value: unknown): RiskUnitValue {
@@ -237,29 +303,65 @@ function assertDerivedRating(proposed: RiskUnitValues, likelihood: string, conse
   }
 }
 
-function parseUnit(value: unknown, allowed?: RiskProposalAllowedSets): RiskChangeUnitItem {
-  const item = exactKeys(value, ["key", "kind", "riskDocumentId", "fields", "base", "proposed", "sources", "uncited", "aiAccept"], ["key", "kind", "riskDocumentId", "fields", "base", "proposed"]);
-  if (item.kind !== "change" || !isRiskUnitKey(item.key)) throw new MalformedRiskProposal();
-  const key = item.key;
-  const definition = RISK_UNIT_DEFINITIONS[key];
+function parsePlannedControls(value: unknown): readonly PlannedControlCounted[] {
+  return Object.freeze(boundedArray(value, PLANNED_CONTROLS_COUNTED_MAX).map((entry) => {
+    const planned = exactKeys(entry, ["controlImplementationId", "label"]);
+    const controlImplementationId = boundedString(planned.controlImplementationId, RISK_PROPOSAL_BOUNDS.documentId);
+    const label = boundedString(planned.label, PLANNED_CONTROL_LABEL_MAX);
+    if (controlImplementationId !== planned.controlImplementationId || label !== planned.label) throw new MalformedRiskProposal();
+    return Object.freeze({ controlImplementationId, label });
+  }));
+}
+
+function parseCitedControls(value: unknown): readonly CitedControl[] {
+  return Object.freeze(boundedArray(value, CITED_CONTROLS_MAX).map((entry) => {
+    const cited = exactKeys(entry, ["controlImplementationId", "label", "status"]);
+    const controlImplementationId = boundedString(cited.controlImplementationId, RISK_PROPOSAL_BOUNDS.documentId);
+    const label = boundedString(cited.label, PLANNED_CONTROL_LABEL_MAX);
+    if (controlImplementationId !== cited.controlImplementationId || label !== cited.label) throw new MalformedRiskProposal();
+    const status = cited.status;
+    if (status !== null && !(CONTROL_IMPLEMENTATION_STATUSES as readonly unknown[]).includes(status)) throw new MalformedRiskProposal();
+    return Object.freeze({ controlImplementationId, label, status: status as ControlImplementationStatus | null });
+  }));
+}
+
+/*
+ * One unit item. A rewrite unit is keyed by its unit; a residual unit (`residual`) by its residual item key, carries no
+ * context source, and only its rationale unit may list `plannedControlsCounted` (the Phase 17 amendment) and
+ * `citedControls` (17-16's execution amendment; optional, so a unit stored before it still parses at schemaVersion 1).
+ */
+function parseUnit(value: unknown, allowed?: RiskProposalAllowedSets, residual = false): RiskChangeUnitItem {
+  const item = exactKeys(value, ["key", "kind", "riskDocumentId", "fields", "base", "proposed", "sources", "uncited", "aiAccept", "plannedControlsCounted", "citedControls"], ["key", "kind", "riskDocumentId", "fields", "base", "proposed"]);
+  const unitKey = residual ? parseResidualItemKey(item.key)?.unit ?? null : isRiskUnitKey(item.key) ? item.key : null;
+  if (item.kind !== "change" || unitKey === null) throw new MalformedRiskProposal();
+  const key = item.key as string;
+  const definition = RISK_UNIT_DEFINITIONS[unitKey];
   const fields = boundedArray(item.fields, definition.fields.length);
   if (fields.length !== definition.fields.length || fields.some((field, index) => field !== definition.fields[index])) throw new MalformedRiskProposal();
   const riskDocumentId = boundedString(item.riskDocumentId, RISK_PROPOSAL_BOUNDS.documentId);
   if (allowed?.riskDocumentId !== undefined && riskDocumentId !== allowed.riskDocumentId) throw new MalformedRiskProposal();
+  if (allowed?.riskDocumentIds !== undefined && !allowed.riskDocumentIds.includes(riskDocumentId)) throw new MalformedRiskProposal();
   const base = parseUnitValues(item.base, definition.fields);
   const proposed = parseUnitValues(item.proposed, definition.fields);
-  if (key === "u-inherent-rating") assertDerivedRating(proposed, "inherentLikelihood", "highestInherentConsequence", "inherentRating");
-  if (key === "u-residual-rating") assertDerivedRating(proposed, "residualLikelihood", "highestResidualConsequence", "residualRating");
+  if (unitKey === "u-inherent-rating") assertDerivedRating(proposed, "inherentLikelihood", "highestInherentConsequence", "inherentRating");
+  if (unitKey === "u-residual-rating") assertDerivedRating(proposed, "residualLikelihood", "highestResidualConsequence", "residualRating");
   // A change to Accept travels with its plan as `u-treatment`, flagged `aiAccept`; the action alone only ever proposes Treat.
-  if (key === "u-treatment" && (proposed.treatmentAction !== "Accept" || item.aiAccept !== true)) throw new MalformedRiskProposal();
-  if (key === "u-treatment-action" && proposed.treatmentAction !== "Treat") throw new MalformedRiskProposal();
-  if (key !== "u-treatment" && item.aiAccept !== undefined) throw new MalformedRiskProposal();
+  if (unitKey === "u-treatment" && (proposed.treatmentAction !== "Accept" || item.aiAccept !== true)) throw new MalformedRiskProposal();
+  if (unitKey === "u-treatment-action" && proposed.treatmentAction !== "Treat") throw new MalformedRiskProposal();
+  if (unitKey !== "u-treatment" && item.aiAccept !== undefined) throw new MalformedRiskProposal();
+  // Phase 17: the planned controls a residual rationale counts, on that unit of that operation and nowhere else.
+  if (item.plannedControlsCounted !== undefined && !(residual && unitKey === "u-residual-rating-rationale")) throw new MalformedRiskProposal();
+  const plannedControlsCounted = item.plannedControlsCounted === undefined ? undefined : parsePlannedControls(item.plannedControlsCounted);
+  if (item.citedControls !== undefined && !(residual && unitKey === "u-residual-rating-rationale")) throw new MalformedRiskProposal();
+  const citedControls = item.citedControls === undefined ? undefined : parseCitedControls(item.citedControls);
   let sources: readonly string[] | undefined;
   if (item.sources !== undefined) {
-    if (!definition.fields.some(isStatementField)) throw new MalformedRiskProposal();
+    // A residual unit cites mitigation controls, never a context source.
+    if (residual || !definition.fields.some(isStatementField)) throw new MalformedRiskProposal();
+    const context = allowed?.context;
     sources = Object.freeze(boundedArray(item.sources, RISK_PROPOSAL_BOUNDS.sources).map((source) => {
       const ref = boundedString(source, RISK_PROPOSAL_BOUNDS.sourceKey);
-      if (ref !== source || (allowed && !allowed.context.sourceKeys.includes(ref))) throw new MalformedRiskProposal();
+      if (ref !== source || (allowed && (!context || !context.sourceKeys.includes(ref)))) throw new MalformedRiskProposal();
       return ref;
     }));
   }
@@ -278,7 +380,9 @@ function parseUnit(value: unknown, allowed?: RiskProposalAllowedSets): RiskChang
     proposed,
     ...(sources === undefined ? {} : { sources }),
     ...(uncited === undefined ? {} : { uncited }),
-    ...(key === "u-treatment" ? { aiAccept: true as const } : {}),
+    ...(unitKey === "u-treatment" ? { aiAccept: true as const } : {}),
+    ...(plannedControlsCounted === undefined ? {} : { plannedControlsCounted }),
+    ...(citedControls === undefined ? {} : { citedControls }),
   });
 }
 
@@ -295,6 +399,25 @@ function parseAdjustment(value: unknown): RiskProposalAdjustment {
   });
 }
 
+/*
+ * Phase 17 (the amendment's residual branch): unit items only, `u-residual-rating` and `u-residual-rating-rationale`,
+ * each at most once per Risk, on at most 50 Risks. Each key's Risk position is the place the run first names its Risk,
+ * so one Risk keeps one suffix and two Risks never share one.
+ */
+function parseResidualUnits(value: unknown, allowed?: RiskProposalAllowedSets): RiskChangeUnitItem[] {
+  const units = boundedArray(value, RESIDUAL_RISKS_PER_RUN_MAX * RESIDUAL_UNIT_KEYS.length).map((item) => parseUnit(item, allowed, true));
+  const positions = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const unit of units) {
+    if (!positions.has(unit.riskDocumentId)) positions.set(unit.riskDocumentId, positions.size);
+    const parsed = parseResidualItemKey(unit.key);
+    if (!parsed || parsed.position !== positions.get(unit.riskDocumentId) || seen.has(unit.key)) throw new MalformedRiskProposal();
+    seen.add(unit.key);
+  }
+  if (positions.size > RESIDUAL_RISKS_PER_RUN_MAX) throw new MalformedRiskProposal();
+  return units;
+}
+
 function parseEnvelope(value: unknown, allowed?: RiskProposalAllowedSets): RiskProposalV1 {
   const envelope = exactKeys(value, ["schemaVersion", "operation", "outcome", "items", "adjustments"]);
   if (envelope.schemaVersion !== RISK_PROPOSAL_SCHEMA_VERSION) throw new MalformedRiskProposal();
@@ -303,6 +426,8 @@ function parseEnvelope(value: unknown, allowed?: RiskProposalAllowedSets): RiskP
   let items: RiskProposalItem[];
   if (operation === "risk-suggestions") {
     items = boundedArray(envelope.items, RISK_SUGGESTIONS_MAX).map((item, index) => parseSuggestion(item, index, allowed));
+  } else if (operation === "residual-reassessment") {
+    items = parseResidualUnits(envelope.items, allowed);
   } else {
     const units = boundedArray(envelope.items, Object.keys(RISK_UNIT_DEFINITIONS).length).map((item) => parseUnit(item, allowed));
     // One Risk per rewrite, and no field in two units, so a run never makes its own units stale.

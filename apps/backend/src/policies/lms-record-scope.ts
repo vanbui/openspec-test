@@ -1,0 +1,90 @@
+import type { Core } from '@strapi/strapi';
+import { validateLmsInput } from '../lms/http/schemas';
+
+import { admittedFunctionApiGrants, type GateState } from '../platform/function-api-gate';
+import type { RoleGrant } from '../platform/effective-grants';
+import { resolveLmsMembership, strapiScopeReader } from '../lms/scope/membership';
+import { lmsOperationDescriptor, type LmsOperationDescriptor } from '../lms/scope/operations';
+import { decideLmsScope, type LmsBranch } from '../lms/scope/predicates';
+import type { LmsProjectionDecision } from '../lms/scope/projection';
+
+type PolicyContext = {
+  state: GateState & { [decisionSlot]?: LmsScopeDecision }; params?: Record<string, unknown>; request?: { body?: unknown };
+  forbidden?: (message: string) => unknown;
+};
+export type LmsScopeDecision = {
+  operation: string; resource: LmsOperationDescriptor['resource']; branches: LmsBranch[]; params: Readonly<Record<string, string>>;
+  /** The server collection filter, composed with any caller filter by the controller before pagination. */
+  filter?: Readonly<Record<string, unknown>>;
+  /** The projector and decision the controller must apply to every record it returns (record 03-14); null for self and aggregates. */
+  projection: { resource: string; decision: LmsProjectionDecision } | null;
+};
+
+// The response projector of each scope resource; access and progress responses are computed, not records.
+const PROJECTION_RESOURCES: Readonly<Record<LmsOperationDescriptor['resource'] | 'module' | 'class-recording' | 'homework-video', string | null>> = Object.freeze({
+  membership: null, access: null, progress: null, 'learner-profile': 'learner-profile', class: 'class', announcement: 'announcement', material: 'material', file: 'file',
+  'writing-homework': 'writing-homework', 'writing-submission': 'writing-submission', 'online-test': 'online-test', attempt: 'online-test-attempt',
+  'question-set': 'question-set', 'practice-attempt': 'question-attempt', job: 'job',
+  module: 'module', 'class-recording': 'class-recording', 'homework-video': 'homework-video',
+});
+
+const DENIED = 'LMS record access is denied.';
+// The framework's documentId form; numeric ids and anything else never reach a predicate.
+const DOCUMENT_ID = /^[a-z0-9]{24}$/;
+// Module-private: request input cannot reach a symbol-keyed slot.
+const decisionSlot: unique symbol = Symbol('idambox.lmsScopeDecision');
+
+const holds = (roles: RoleGrant[], operation: string) =>
+  roles.some((role) => role.functions?.some((fn) => fn.functionApis?.some((api) => api.url === operation)));
+
+/** The scope decision this policy stored for the current request, for the future controller. */
+export function lmsScopeDecision(state: PolicyContext['state']): LmsScopeDecision | null {
+  return state[decisionSlot] ?? null;
+}
+
+/**
+ * `global::lms-record-scope` with `{ operation }` (record 03-13), listed after `global::idambox-function-api` with
+ * `{ application: "lms", operation }`. It reuses only that admission, takes the Student branch from the birthright
+ * and the Tutor branch from an explicit LMS Role, and admits when any applicable branch's rule holds.
+ */
+export default async (policyContext: PolicyContext, config: { operation?: unknown } | undefined, { strapi }: { strapi: Core.Strapi }) => {
+  const deny = () => (policyContext.forbidden ? policyContext.forbidden(DENIED) : false);
+  delete policyContext.state[decisionSlot];
+  const operation = config?.operation;
+  if (typeof operation !== 'string') return deny();
+  const grants = admittedFunctionApiGrants(policyContext.state, 'lms', operation);
+  const descriptor = lmsOperationDescriptor(operation);
+  const identity = policyContext.state.idamboxUser as { documentId?: unknown } | undefined;
+  if (!grants || grants.registeredSourceService || !descriptor || typeof identity?.documentId !== 'string') return deny();
+
+  // The additive detail contract reports malformed documentIds before record lookup.
+  if (operation === 'GET:/api/v1/lms/online_tests/{testId}') {
+    validateLmsInput('lms/get-online-test', { params: { testId: policyContext.params?.testId } });
+  }
+  const params: Record<string, string> = {};
+  for (const name of descriptor.params) {
+    const value = policyContext.params?.[name];
+    if (typeof value !== 'string' || !DOCUMENT_ID.test(value)) return deny();
+    params[name] = value;
+  }
+  const applicable: LmsBranch[] = [];
+  if (descriptor.student && holds(grants.requestorRoles, operation)) applicable.push('student');
+  if (descriptor.tutor && holds(grants.explicitRoles, operation)) applicable.push('tutor');
+  if (!applicable.length) return deny();
+
+  // The body is read as data only (Strapi's { data } envelope); rules never take an owner, class or student from it.
+  const raw = policyContext.request?.body as { data?: unknown } | undefined;
+  const body = raw?.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data as Record<string, unknown> : null;
+  const membership = await resolveLmsMembership(strapi, { documentId: identity.documentId }).catch(error => {
+    if (descriptor.resource !== 'membership') throw error;
+    throw Object.assign(new Error('LMS membership is unavailable.'), { status: 503, name: 'ServiceUnavailableError', expose: true });
+  });
+  const outcome = await decideLmsScope(descriptor, applicable, { membership, params, body, now: new Date(), reader: strapiScopeReader(strapi) });
+  if (!outcome?.branches.length) return deny();
+  const projector = PROJECTION_RESOURCES[descriptor.resource];
+  const projection = projector ? Object.freeze({ resource: projector,
+    decision: Object.freeze({ branches: Object.freeze([...outcome.branches]), callerDocumentId: identity.documentId }) }) : null;
+  policyContext.state[decisionSlot] = Object.freeze({ operation, resource: descriptor.resource, branches: outcome.branches, params: Object.freeze(params),
+    ...(outcome.filter ? { filter: Object.freeze(outcome.filter) } : {}), projection });
+  return true;
+};

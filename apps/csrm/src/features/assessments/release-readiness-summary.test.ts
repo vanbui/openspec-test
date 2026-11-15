@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { ReleaseReadinessRequirement } from './assessment-schema';
-import { missingCaption, summarizeReleaseReadiness } from './release-readiness-summary';
+import { missingCaption, RESPONSES_DECIDED_KEY, summarizeReleaseReadiness } from './release-readiness-summary';
 
 /** The fourteen Risk-level requirements, in the order the server lists them for each Risk. */
 const riskRequirementLabels = [
@@ -77,8 +77,8 @@ describe('summarizeReleaseReadiness (D-35, UI-SPEC §14.1)', () => {
     const summary = summarizeReleaseReadiness({ ready: false, requirements });
 
     expect(summary.outstandingRisks).toEqual([
-      { riskNumber: 'RSK-0001', href: '#risk-a', outstanding: 14, missing: riskRequirementLabels.map(([, label]) => label) },
-      { riskNumber: 'RSK-0003', href: '#risk-c', outstanding: 2, missing: ['Risk owner', 'Target date'] },
+      { riskNumber: 'RSK-0001', href: '#risk-a', outstanding: 14, missing: riskRequirementLabels.map(([, label]) => label), waitingOn: [] },
+      { riskNumber: 'RSK-0003', href: '#risk-c', outstanding: 2, missing: ['Risk owner', 'Target date'], waitingOn: [] },
     ]);
   });
 
@@ -118,6 +118,23 @@ describe('summarizeReleaseReadiness (D-35, UI-SPEC §14.1)', () => {
 });
 
 /* IN-205: Strapi only bounds a Risk number, so two Risks can share one; each keeps its own row and link. */
+/* Phase 17.1 (17.1-10; D-41): release and close's outstanding decision carries who it waits on, as served, unrendered. */
+describe('release-and-close readiness', () => {
+  it('keeps Phase 17\'s responses row and passes each waiting risk\'s people through', () => {
+    const summary = summarizeReleaseReadiness({
+      ready: false,
+      requirements: [
+        { scope: 'assessment', key: 'acceptanceRoundOpen', label: 'Acceptance round open', state: 'met', destination: 'acceptance-round' },
+        { scope: 'assessment', key: RESPONSES_DECIDED_KEY, label: 'Responses decided', state: 'met' },
+        { scope: 'risk', key: 'decision', label: 'Valid decision', state: 'outstanding', riskNumber: 'RSK-0001', destination: 'risk-a', waitingOn: ['Risk Owner'] },
+        { scope: 'risk', key: 'decision', label: 'Valid decision', state: 'met', riskNumber: 'RSK-0002', destination: 'risk-b' },
+      ],
+    });
+    expect(summary.metAssessment.map((item) => item.key)).toEqual(['acceptanceRoundOpen', RESPONSES_DECIDED_KEY]);
+    expect(summary.outstandingRisks).toEqual([{ riskNumber: 'RSK-0001', href: '#risk-a', outstanding: 1, missing: ['Valid decision'], waitingOn: ['Risk Owner'] }]);
+  });
+});
+
 describe('Risks that share a number', () => {
   it('gives each Risk its own row, keyed by the Risk and not by its number', () => {
     const summary = summarizeReleaseReadiness({
@@ -129,8 +146,8 @@ describe('Risks that share a number', () => {
     });
 
     expect(summary.outstandingRisks).toEqual([
-      { riskNumber: 'RSK-0001', href: '#risk-first', outstanding: 1, missing: ['Risk statement'] },
-      { riskNumber: 'RSK-0001', href: '#risk-second', outstanding: 2, missing: ['Risk type', 'Risk owner'] },
+      { riskNumber: 'RSK-0001', href: '#risk-first', outstanding: 1, missing: ['Risk statement'], waitingOn: [] },
+      { riskNumber: 'RSK-0001', href: '#risk-second', outstanding: 2, missing: ['Risk type', 'Risk owner'], waitingOn: [] },
     ]);
     expect(summary.metRisks.map((row) => row.href)).toEqual(['#risk-first', '#risk-second']);
   });

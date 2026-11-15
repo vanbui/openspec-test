@@ -1,5 +1,6 @@
 import 'server-only';
-import createClient, { type Client } from 'openapi-fetch';
+import { createStrapiClient as createSharedStrapiClient, parseStrapiRestBase as parseSharedStrapiRestBase } from '@idambox/strapi-client';
+import type { Client } from 'openapi-fetch';
 import { resolveSessionRuntimeMode } from '@/lib/auth/development-runtime';
 import {
   developmentFixtureIdentityForRole,
@@ -50,34 +51,16 @@ export type TransportResult<T> = { data: T; error: null } | { data: null; error:
 
 const configurationErrorMessage = 'CSRM API configuration is invalid.';
 
+/**
+ * The shared package validates the REST base; CSRM keeps its own message. Client
+ * construction uses the shared package.
+ */
 function parseStrapiRestBase(value: string | undefined): string {
-  if (!value) {
-    throw new Error(configurationErrorMessage);
-  }
-
-  let url: URL;
   try {
-    url = new URL(value);
+    return parseSharedStrapiRestBase(value);
   } catch {
     throw new Error(configurationErrorMessage);
   }
-
-  if (
-    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error(configurationErrorMessage);
-  }
-
-  const pathname = url.pathname.replace(/\/+$/, '');
-  if (pathname !== '/api' && !pathname.endsWith('/api')) {
-    throw new Error(configurationErrorMessage);
-  }
-
-  return `${url.origin}${pathname}`;
 }
 
 async function developmentIdentityHeader(): Promise<Record<string, string> | undefined> {
@@ -103,44 +86,20 @@ function developmentIdentityBridgeEnabled(): boolean {
   return resolveSessionRuntimeMode(process.env) === 'development' && process.env.CSRM_DEV_IDENTITY === 'true';
 }
 
-/**
- * In OIDC mode the caller's own Keycloak access token goes to Strapi in its own
- * header, which Strapi verifies against the realm JWKS and maps to an IdamBox User
- * (docs/adr/0004). `Authorization` stays with the API token below. No session, no
- * token: the call carries no identity and Strapi refuses it.
- */
-async function oidcIdentityHeader(): Promise<Record<string, string> | undefined> {
-  if (!oidcIdentityEnabled()) {
-    return undefined;
+/** Resolve only the current request's human credential or guarded development identity. */
+async function identityHeaders(): Promise<Record<string, string> | undefined> {
+  if (resolveSessionRuntimeMode(process.env) === 'oidc') {
+    const token = await getSessionAdapter().identityToken();
+    return token ? { authorization: `Bearer ${token}` } : undefined;
   }
-
-  const token = await getSessionAdapter().identityToken();
-  return token ? { 'x-csrm-identity-token': token } : undefined;
-}
-
-function oidcIdentityEnabled(): boolean {
-  return resolveSessionRuntimeMode(process.env) === 'oidc';
-}
-
-function apiTokenHeader(required: boolean): Record<string, string> | undefined {
-  // Optional Strapi API token (admin panel > Settings > API Tokens). When
-  // configured it hardens the outer users-permissions gate; the identity
-  // header and the IdamBox authorization policy remain the per-user authority.
-  // Either identity path requires it, because every CSRM route sits behind it.
-  const token = process.env.CSRM_API_TOKEN?.trim();
-  if (required && !token) {
-    throw new Error(configurationErrorMessage);
-  }
-  return token ? { authorization: `Bearer ${token}` } : undefined;
+  return developmentIdentityHeader();
 }
 
 export async function createStrapiClient(): Promise<StrapiClient> {
-  const baseUrl = parseStrapiRestBase(process.env.CSRM_API_BASE_URL);
-  const token = apiTokenHeader(developmentIdentityBridgeEnabled() || oidcIdentityEnabled());
-  const identity = (await developmentIdentityHeader()) ?? (await oidcIdentityHeader());
-  const headers = identity || token ? { ...token, ...identity } : undefined;
-
-  return createClient<paths>({ baseUrl, ...(headers ? { headers } : {}) });
+  return createSharedStrapiClient<paths>({
+    baseUrl: parseStrapiRestBase(process.env.CSRM_API_BASE_URL),
+    getHeaders: identityHeaders,
+  });
 }
 
 /**

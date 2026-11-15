@@ -4,15 +4,17 @@ const changeRequestAssignee = vi.hoisted(() => vi.fn());
 const listAssignableAnalysts = vi.hoisted(() => vi.fn());
 const getRequest = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
+const getAnalystAssessment = vi.hoisted(() => vi.fn());
 
 vi.mock('./assignment-service', () => ({ changeRequestAssignee, listAssignableAnalysts }));
 vi.mock('@/features/requests/request-service', () => ({ getRequest }));
 vi.mock('next/cache', () => ({ revalidatePath }));
+vi.mock('@/features/assessments/assessment-service', () => ({ getAnalystAssessment }));
 
 import * as actions from './assignment-actions';
 
 afterEach(() => {
-  for (const mock of [changeRequestAssignee, listAssignableAnalysts, getRequest, revalidatePath]) mock.mockReset();
+  for (const mock of [changeRequestAssignee, listAssignableAnalysts, getRequest, revalidatePath, getAnalystAssessment]) mock.mockReset();
 });
 
 const bob = { documentId: 'u1', displayName: 'Bob Doe' };
@@ -153,7 +155,8 @@ describe('changeAssigneeAction', () => {
     });
     changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 404 } });
     await expect(actions.changeAssigneeAction(change)).resolves.toMatchObject({ kind: 'blocked', message: 'This request is no longer available.' });
-    expect(getRequest).not.toHaveBeenCalled();
+    /* U6: only ASSIGNEE_NOT_ELIGIBLE and ASSIGNMENT_REQUIRED read the request again, for their facts; an unread one is false. */
+    expect(getRequest).toHaveBeenCalledTimes(2);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -179,5 +182,79 @@ describe('changeAssigneeAction', () => {
       ok: false, kind: 'blocked', message: 'Keep the reason to 500 characters or fewer.',
     });
     expect(changeRequestAssignee).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * The pilot's open item 1, U6 (17-UI-SPEC §13; D-15, D-20): a refused change names why from facts the action reads again
+ * after the refusal: the request's lifecycle (shared with participants) and the analyst detail's participants (the
+ * chosen analyst owns a risk). Strapi already stops offering both acts, so these are the races.
+ */
+describe('U6: a refused change read from the facts after the refusal', () => {
+  const keys = ['draft', 'submitted', 'questionnaire-generated', 'questionnaire-released', 'questionnaire-submitted', 'assessment-drafted', 'released-for-response', 'assessment-reviewed', 'awaiting-acceptance', 'assessment-released'] as const;
+  const lifecycleAt = (currentKey: (typeof keys)[number]) => ({
+    currentKey,
+    currentLabel: currentKey,
+    terminal: false,
+    nextAction: null,
+    steps: keys.map((key, index) => ({ key, label: key, state: index < keys.indexOf(currentKey) ? 'completed' : key === currentKey ? 'current' : 'future' })),
+  });
+  const requestAt = (currentKey: (typeof keys)[number]) => ({ data: { documentId: 'r1', assessment: { documentId: 'a1', assessmentStatus: 'in-review' }, lifecycle: lifecycleAt(currentKey), assignment: null }, error: null });
+  const participantsOf = (participants: readonly { documentId: string; displayName: string; parts: string[] }[]) => ({ data: { documentId: 'a1', participants: participants.map((person) => ({ ...person, ownedRiskCount: person.parts.includes('risk-owner') ? 1 : 0, responseStatus: null })) }, error: null });
+  const unassign = { ...change, analyst: null, expectedAnalyst: 'u2' };
+
+  it('says participants are reading the assessment when the request was released for response', async () => {
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNMENT_REQUIRED' } });
+    getRequest.mockResolvedValueOnce(requestAt('released-for-response'));
+    await expect(actions.changeAssigneeAction(unassign)).resolves.toMatchObject({
+      ok: false, kind: 'blocked', reason: 'ASSIGNMENT_REQUIRED', message: 'Participants are reading this assessment, so the request keeps an assigned Security Analyst. Reassign it instead.',
+    });
+    expect(getRequest).toHaveBeenCalledWith('r1');
+  });
+
+  it('says participants are reading the assessment while an acceptance round is open (Phase 17.1 D-25)', async () => {
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNMENT_REQUIRED' } });
+    const atAcceptance = requestAt('awaiting-acceptance');
+    const steps = atAcceptance.data.lifecycle.steps.map((step) => (step.key === 'released-for-response' ? { ...step, state: 'skipped' } : step));
+    getRequest.mockResolvedValueOnce({ ...atAcceptance, data: { ...atAcceptance.data, lifecycle: { ...atAcceptance.data.lifecycle, steps } } });
+    await expect(actions.changeAssigneeAction(unassign)).resolves.toMatchObject({
+      message: 'Participants are reading this assessment, so the request keeps an assigned Security Analyst. Reassign it instead.',
+    });
+  });
+
+  it('keeps family K’s sentence once the request is closed (Phase 17.1 D-53)', async () => {
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNMENT_REQUIRED' } });
+    const closedKeys = [...keys.slice(0, -1), 'closed'];
+    const closed = { currentKey: 'closed', currentLabel: 'Closed', terminal: true, nextAction: null, steps: closedKeys.map((key) => ({ key, label: key, state: 'completed' })) };
+    getRequest.mockResolvedValueOnce({ data: { ...requestAt('released-for-response').data, lifecycle: closed }, error: null });
+    await expect(actions.changeAssigneeAction(unassign)).resolves.toMatchObject({ message: 'A released request keeps an assigned Security Analyst. Reassign it instead.' });
+  });
+
+  it('keeps family K’s sentence when the request is released, or its lifecycle can’t be read', async () => {
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNMENT_REQUIRED' } });
+    getRequest.mockResolvedValueOnce(requestAt('assessment-released'));
+    await expect(actions.changeAssigneeAction(unassign)).resolves.toMatchObject({ message: 'A released request keeps an assigned Security Analyst. Reassign it instead.' });
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNMENT_REQUIRED' } });
+    getRequest.mockResolvedValueOnce({ data: null, error: { message: 'unavailable' } });
+    await expect(actions.changeAssigneeAction(unassign)).resolves.toMatchObject({ message: 'A released request keeps an assigned Security Analyst. Reassign it instead.' });
+  });
+
+  it('says the chosen analyst owns a risk on the assessment when the analyst detail names them a risk owner', async () => {
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNEE_NOT_ELIGIBLE' } });
+    getRequest.mockResolvedValueOnce(requestAt('released-for-response'));
+    getAnalystAssessment.mockResolvedValueOnce(participantsOf([{ documentId: 'u2', displayName: 'Second Analyst', parts: ['risk-owner'] }]));
+    await expect(actions.changeAssigneeAction({ ...change, analystName: 'Second Analyst' })).resolves.toMatchObject({
+      ok: false, kind: 'blocked', reason: 'ASSIGNEE_NOT_ELIGIBLE', message: 'Second Analyst owns a risk on this assessment, so they can’t be assigned this request. Choose another Security Analyst.',
+    });
+    expect(getAnalystAssessment).toHaveBeenCalledWith('a1');
+  });
+
+  it('keeps family K’s sentence when the chosen analyst owns no risk there', async () => {
+    changeRequestAssignee.mockResolvedValueOnce({ data: null, error: { message: 'unavailable', status: 409, reason: 'ASSIGNEE_NOT_ELIGIBLE' } });
+    getRequest.mockResolvedValueOnce(requestAt('released-for-response'));
+    getAnalystAssessment.mockResolvedValueOnce(participantsOf([{ documentId: 'u2', displayName: 'Second Analyst', parts: ['requestor'] }]));
+    await expect(actions.changeAssigneeAction({ ...change, analystName: 'Second Analyst' })).resolves.toMatchObject({
+      message: 'Second Analyst can’t be assigned this request. Choose another Security Analyst.',
+    });
   });
 });

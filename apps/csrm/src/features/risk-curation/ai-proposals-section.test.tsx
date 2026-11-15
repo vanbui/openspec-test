@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const actions = vi.hoisted(() => ({
   startRiskSuggestionsAction: vi.fn(),
   startRiskRewriteAction: vi.fn(),
+  startResidualReassessmentAction: vi.fn(),
   readRiskProposalJobAction: vi.fn(),
   retryRiskProposalJobAction: vi.fn(),
   readRiskAiProposalsAction: vi.fn(),
@@ -237,19 +238,117 @@ describe('asking the AI for more risks (§2.2, §2.3, §2.7; D-30)', () => {
   });
 });
 
-describe('Open AI rewrites (§2.5; X-10)', () => {
-  it('indexes every Risk with open AI changes, so the list equals the status line’s figure', () => {
+describe('Open AI changes (§2.5; X-10; 17-UI-SPEC §10.2, UI-D18)', () => {
+  const residualRun = { ...rewriteRunFixture, runId: 'run-r', operation: 'residual-reassessment', riskId: null, instruction: null, focus: null } as unknown as RiskAiRunFacts;
+  const residualOpen = { ...statementChangeFixture, runId: 'run-r', riskId: 'r4', itemKey: 'u-residual-rating-aa', unitKey: 'u-residual-rating', fields: ['residualLikelihood', 'highestResidualConsequence', 'residualRating'] } as unknown as RiskAiProposalItem;
+
+  it('indexes every Risk with open AI changes, rewrites and reassessments, so the list equals the status line’s figure', () => {
     const changes = [statementChangeFixture, causeChangeFixture] as unknown as RiskAiProposalItem[];
-    renderClient(proposals({ openCount: 5, runs: [run, rewriteRunFixture as unknown as RiskAiRunFacts], items: [...items, ...changes], openByRisk: [{ riskId: 'r3', count: 2 }] }), { risks: [{ id: 'r3', riskNumber: 'R-3' }] });
-    expect(screen.getByText('5 open proposals')).toBeInTheDocument();
-    const index = screen.getByRole('heading', { level: 3, name: 'Open AI rewrites' }).closest('section')!;
-    const link = within(index).getByRole('link', { name: 'R-3 · 2 AI changes to review' });
-    expect(link).toHaveAttribute('href', '#risk-r3-rewrite');
+    renderClient(proposals({ openCount: 6, runs: [run, rewriteRunFixture as unknown as RiskAiRunFacts, residualRun], items: [...items, ...changes, residualOpen], openByRisk: [{ riskId: 'r3', count: 2 }, { riskId: 'r4', count: 1 }] }), { risks: [{ id: 'r3', riskNumber: 'R-3' }, { id: 'r4', riskNumber: 'R-4' }] });
+    expect(screen.getByText('6 open proposals')).toBeInTheDocument();
+    const index = screen.getByRole('heading', { level: 3, name: 'Open AI changes' }).closest('section')!;
+    expect(within(index).getByRole('link', { name: 'R-3 · 2 AI changes to review' })).toHaveAttribute('href', '#risk-r3-rewrite');
+    expect(within(index).getByRole('link', { name: 'R-4 · 1 AI change to review' })).toHaveAttribute('href', '#risk-r4-residual');
   });
 
   it('is not rendered when no Risk has open AI changes', () => {
     renderClient(withProposals);
-    expect(screen.queryByRole('heading', { name: 'Open AI rewrites' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Open AI changes' })).toBeNull();
+  });
+});
+
+describe('Reassess residual risk in the section (17-UI-SPEC §10.1; D-46, UI-D19)', () => {
+  it('offers the whole assessment’s control under the start form while the assessment is editable', async () => {
+    renderClient(proposals(), { reassess: { eligibleCount: 3 } });
+    expect(await screen.findByRole('button', { name: 'Reassess residual risk for 3 risks' })).toBeInTheDocument();
+    expect(screen.getByText('For every risk with inherent ratings and a mitigation control (3).')).toBeInTheDocument();
+  });
+
+  /* UR-19 (17-UI-SPEC R1 item 2): the whole run's job line reads `{e} risk` when one risk was asked for. */
+  it('words the whole run’s job line in the singular for one risk (UR-19)', async () => {
+    actions.startResidualReassessmentAction.mockResolvedValue({ ok: true, data: { ...queued, operation: 'residual-reassessment', riskId: null } });
+    actions.readRiskProposalJobAction.mockReturnValue(new Promise(() => undefined));
+    renderClient(proposals(), { reassess: { eligibleCount: 1 } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reassess residual risk for 1 risk' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Reassess residual risk for 1 risk' })).getByRole('button', { name: 'Reassess' }));
+    expect(await screen.findByText('The AI is reassessing residual risk for 1 risk')).toBeInTheDocument();
+  });
+
+  /*
+   * UR-19 (17-UI-SPEC R1 item 6): a whole run seeded from the server after a reload names no count, because the count it
+   * was asked for is not known: the job line is §10.2's without its count, never today's eligible count nor `0 risks`.
+   */
+  it('words a whole run shown after a reload without a count while its count is not known (UR-19)', async () => {
+    actions.readRiskProposalJobAction.mockReturnValue(new Promise(() => undefined));
+    const running = { ...queued, operation: 'residual-reassessment', riskId: null, status: 'running' } as unknown as RiskProposalJob;
+    for (const reassess of [{ eligibleCount: 3 }, null]) {
+      const { unmount } = renderClient(proposals({ jobs: [running] }), { reassess });
+      const status = await screen.findByText(/^The AI is reassessing residual risk/);
+      expect(status).toHaveTextContent(/^The AI is reassessing residual risk$/);
+      expect(screen.queryByText(/reassessing residual risk for/)).toBeNull();
+      unmount();
+    }
+  });
+
+  /*
+   * UR-12: the control loads through next/dynamic, so each render lets its module resolve before asserting absence, checks
+   * that no loading skeleton stands in for it, and is unmounted before the next.
+   */
+  it('is not offered when the assessment cannot change, or when no risk is eligible', async () => {
+    for (const [view, extra] of [
+      [proposals({ editable: false }), { reassess: { eligibleCount: 3 }, state: 'not-editable' }],
+      [proposals(), { reassess: { eligibleCount: 0 } }],
+    ] as const) {
+      const { unmount } = renderClient(view, extra);
+      await act(async () => { await import('./residual-reassessment-form'); });
+      expect(screen.queryByRole('status', { name: 'Loading Reassess residual risk' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Reassess residual risk/ })).toBeNull();
+      unmount();
+    }
+  });
+});
+
+/*
+ * UR-06 (17-UI-SPEC §10.2: focus follows 16 §4.4 and §5 verbatim): starting the whole-assessment reassessment lands focus
+ * on its job status line (FE4-03), and a status line that held focus hands it on when the job completes or fails (FE4-08).
+ */
+describe('focus around the whole-assessment reassessment (UR-06)', () => {
+  const residualJob = { ...queued, operation: 'residual-reassessment', riskId: null } as unknown as RiskProposalJob;
+  const fast = { pollIntervalMs: 40, timeoutMs: 60_000 };
+
+  async function start(timing = fast) {
+    actions.startResidualReassessmentAction.mockResolvedValue({ ok: true, data: residualJob });
+    actions.readRiskAiProposalsAction.mockResolvedValue({ ok: true, data: proposals() });
+    renderClient(proposals(), { reassess: { eligibleCount: 3 }, timing });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reassess residual risk for 3 risks' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Reassess residual risk for 3 risks' })).getByRole('button', { name: 'Reassess' }));
+  }
+
+  it('lands focus on the job status line once started', async () => {
+    actions.readRiskProposalJobAction.mockReturnValue(new Promise(() => undefined));
+    await start({ pollIntervalMs: 60_000, timeoutMs: 120_000 });
+    const status = await screen.findByText('The AI is reassessing residual risk for 3 risks');
+    await waitFor(() => expect(status).toHaveFocus());
+  });
+
+  it('moves focus the status line held to the section’s status line when the job completes', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    actions.readRiskProposalJobAction.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    await start();
+    const status = await screen.findByText('The AI is reassessing residual risk for 3 risks');
+    status.focus();
+    finish({ ok: true, data: { ...residualJob, status: 'completed', runId: 'run-r', completedAt: '2026-11-07T04:05:00.000Z' } });
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-ai-proposals-status'));
+  });
+
+  it('moves focus the status line held to the failure’s title when the job fails', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    actions.readRiskProposalJobAction.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    await start();
+    const status = await screen.findByText('The AI is reassessing residual risk for 3 risks');
+    status.focus();
+    finish({ ok: true, data: { ...residualJob, status: 'failed', failureCode: 'PROVIDER_UNAVAILABLE', failureMessage: null, canRetry: false } });
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-proposal-job-failed', 'residual-reassessment'));
   });
 });
 

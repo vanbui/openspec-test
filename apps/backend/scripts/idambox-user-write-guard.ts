@@ -7,8 +7,12 @@ const USER = "api::idambox-user.idambox-user";
 const mutations = new Set(["create", "update", "delete", "createMany", "updateMany", "deleteMany", "insert", "del", "truncate", "increment", "decrement", "attachRelations", "updateRelations", "deleteRelations"]);
 type Facts = Set<string>;
 type Bindings = Map<ts.Symbol, Facts>;
-const union = (...sets: Facts[]): Facts => new Set(sets.flatMap((set) => [...set]));
-const protectedTarget = (facts: Facts) => [...facts].some((v) => v === USER || /idambox_users|identity_sources_service_user_lnk|keycloak_sync_outboxes_idambox_user_lnk/.test(v) || v === "userTable" || v === "userRoleTable");
+const union = (...sets: Facts[]): Facts => {
+  const result: Facts = new Set();
+  for (const set of sets) for (const value of set) result.add(value);
+  return result;
+};
+const protectedTarget = (facts: Facts) => [...facts].some((v) => v === USER || /idambox_users|identity_sources_service_user_lnk|idambox_jobs_idambox_user_lnk/.test(v) || v === "userTable" || v === "userRoleTable");
 
 /** Semantic inventory: symbols, call arguments and return values carry receiver provenance. */
 export function findIdamboxWriteViolations(program: ts.Program, sources = program.getSourceFiles().filter((s) => !s.isDeclarationFile && !s.fileName.includes("node_modules"))): WriteViolation[] {
@@ -22,11 +26,16 @@ export function findIdamboxWriteViolations(program: ts.Program, sources = progra
   };
   // Stable bound-fact signatures distinguish call contexts without copying a path set per node.
   const contexts = new Map<string, number>();
+  const contextCache = new WeakMap<Bindings, number>();
   const context = (env: Bindings) => {
+    const cached = contextCache.get(env);
+    if (cached !== undefined) return cached;
     const signature = JSON.stringify([...env].map(([sym, values]) =>
       [id(sym), [...values].sort()] as const).sort((a, b) => a[0] - b[0]));
     if (!contexts.has(signature)) contexts.set(signature, contexts.size + 1);
-    return contexts.get(signature)!;
+    const result = contexts.get(signature)!;
+    contextCache.set(env, result);
+    return result;
   };
   const factCache = new Map<string, Facts>();
   const factActive = new Set<string>();
@@ -34,25 +43,36 @@ export function findIdamboxWriteViolations(program: ts.Program, sources = progra
   const inspectionActive = new Set<string>();
   const shapes = new Map<string, { node: ts.ObjectLiteralExpression; env: Bindings }>();
   const functions = new Map<string, { node: ts.FunctionLikeDeclaration; env: Bindings }>();
-  const scopeCache = new Map<ts.Node, Set<ts.Node>>();
-  function scopes(node: ts.Node): Set<ts.Node> {
-    if (!scopeCache.has(node)) {
-      const result = new Set<ts.Node>();
-      for (let current: ts.Node | undefined = node; current; current = current.parent) {
-        if (ts.isFunctionLike(current)) result.add(current);
-      }
-      scopeCache.set(node, result);
-    }
-    return scopeCache.get(node)!;
+  // All nodes with the same nearest function have the same lexical visibility.
+  const scopeCache = new Map<ts.Node, ts.FunctionLikeDeclaration | undefined>();
+  function scope(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
+    if (!scopeCache.has(node)) scopeCache.set(node, ts.isFunctionLike(node)
+      ? node as ts.FunctionLikeDeclaration : node.parent ? scope(node.parent) : undefined);
+    return scopeCache.get(node);
   }
+  const relevantCache = new WeakMap<Bindings, Map<ts.FunctionLikeDeclaration | undefined, Bindings>>();
   // Caller-local bindings cannot affect an unrelated callee. Retain lexical captures.
   function relevant(node: ts.Node, env: Bindings): Bindings {
-    const visible = scopes(node);
-    return new Map([...env].filter(([sym]) => {
-      const decl = sym.valueDeclaration;
-      const owner = decl && [...scopes(decl)][0];
-      return !owner || visible.has(owner);
-    }));
+    const owner = scope(node);
+    let cached = relevantCache.get(env);
+    if (!cached) relevantCache.set(env, cached = new Map());
+    const previous = cached.get(owner);
+    if (previous) return previous;
+    const visible = new Set<ts.FunctionLikeDeclaration>();
+    for (let current = owner; current; current = current.parent ? scope(current.parent) : undefined) visible.add(current);
+    // Keep the original map when filtering removes nothing. Returning a fresh
+    // equivalent map here would discard projection/context caches at each step
+    // of the recursive fact walk.
+    let result = env;
+    for (const [sym] of env) {
+      const declaringScope = sym.valueDeclaration && scope(sym.valueDeclaration);
+      if (declaringScope && !visible.has(declaringScope)) {
+        if (result === env) result = new Map(env);
+        result.delete(sym);
+      }
+    }
+    cached.set(owner, result);
+    return result;
   }
   function functionFacts(node: ts.FunctionLikeDeclaration, env: Bindings): Facts {
     env = relevant(node, env);
@@ -104,9 +124,13 @@ export function findIdamboxWriteViolations(program: ts.Program, sources = progra
     }
     return selected.length ? union(...selected) : undefined;
   }
+  const typeCache = new Map<ts.Node, ts.Type>();
+  const symbolCache = new Map<ts.Node, ts.Symbol | undefined>();
   const symbol = (node: ts.Node) => {
+    if (symbolCache.has(node)) return symbolCache.get(node);
     let result = checker.getSymbolAtLocation(node);
     if (result && result.flags & ts.SymbolFlags.Alias) result = checker.getAliasedSymbol(result);
+    symbolCache.set(node, result);
     return result;
   };
   function report(node: ts.Node, operation: string, reason: string) {
@@ -163,7 +187,8 @@ export function findIdamboxWriteViolations(program: ts.Program, sources = progra
       const sym = symbol(node);
       if (sym && env.has(sym)) return env.get(sym)!;
       const decl = sym?.valueDeclaration;
-      const type = checker.getTypeAtLocation(node);
+      let type = typeCache.get(node);
+      if (!type) typeCache.set(node, type = checker.getTypeAtLocation(node));
       if (["Transaction", "Knex"].includes(type.getSymbol()?.getName() ?? type.aliasSymbol?.getName() ?? "")) return new Set(["knexFactory"]);
       if (decl && ts.isVariableDeclaration(decl)) {
         if (decl.initializer) return facts(decl.initializer, env, depth);
@@ -256,7 +281,12 @@ export function findIdamboxWriteViolations(program: ts.Program, sources = progra
   }
   function inspect(node: ts.Node, env: Bindings, depth = 0) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
-      const sym = symbol(node.left); if (sym) env.set(sym, union(env.get(sym) ?? new Set(), facts(node.right, env)));
+      const sym = symbol(node.left);
+      if (sym) {
+        env.set(sym, union(env.get(sym) ?? new Set(), facts(node.right, env)));
+        contextCache.delete(env);
+        relevantCache.delete(env);
+      }
     }
     if (ts.isCallExpression(node)) {
       const receiver = ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression) ? facts(node.expression.expression, env) : facts(node.expression, env);
@@ -265,7 +295,7 @@ export function findIdamboxWriteViolations(program: ts.Program, sources = progra
         : [ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : receiver.has("documentFactory") ? "documents" : receiver.has("queryFactory") ? "query" : receiver.has("knexFactory") ? "connection" : [...receiver].find((fact) => mutations.has(fact)) ?? ""];
       const method = methods[0] ?? "";
       const args = node.arguments.map((arg) => facts(arg, env));
-      const inverse = [...receiver].some((v) => ["api::role.role", "api::identity-source.identity-source", "api::keycloak-sync-outbox.keycloak-sync-outbox"].includes(v))
+      const inverse = [...receiver].some((v) => ["api::role.role", "api::identity-source.identity-source", "api::idambox-job.idambox-job"].includes(v))
         && args.some((arg) => { const all = expanded(arg); return all.has("idamboxUsers") || all.has("serviceUser") || all.has("idamboxUser"); });
       for (const method of methods) if (mutations.has(method) && (protectedTarget(receiver) || inverse || ((receiver.has("entityService") || receiver.has("entityManager")) && args.some(protectedTarget)))) {
         if (!receiver.has("documentReceiver") || receiver.has("databaseReceiver") || receiver.has("entityService")) report(node, method, "User persistence requires Document Service");

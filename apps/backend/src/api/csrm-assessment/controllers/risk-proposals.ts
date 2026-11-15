@@ -1,6 +1,6 @@
 import { conflictDetails, type ConflictReason } from "../../../csrm/conflict-reasons";
 import { readRiskAiProposals } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
-import { getRiskProposalJob, retryRiskProposalJob, RiskProposalWorkflowError, startRiskRewrite, startRiskSuggestions, type RiskProposalStrapi, type RiskProposalViewer } from "../../../csrm/ai/risk-proposals/risk-proposal-workflow";
+import { getRiskProposalJob, retryRiskProposalJob, RiskProposalWorkflowError, startResidualReassessment, startRiskRewrite, startRiskSuggestions, type RiskProposalStrapi, type RiskProposalViewer } from "../../../csrm/ai/risk-proposals/risk-proposal-workflow";
 import { assertAnalystAssessmentScope, AssessmentScopeError } from "../services/assessment-scope";
 import { AssessmentWorkflowError } from "../services/assessment-workflow";
 
@@ -72,6 +72,19 @@ const riskProposalsController = {
       const riskId = routeId(ctx, "riskId");
       if (!riskId) return safeError(ctx, 404, "CSRM Risk was not found.");
       const data = await startRiskRewrite({ strapi: proposalStrapi(), riskId, body: requestBody(ctx), viewer: viewer(ctx) });
+      ctx.status = 202;
+      return { data };
+    } catch (error) {
+      return handleError(ctx, error);
+    }
+  },
+  /* Phase 17 (D-46, D-47; plan 17-14): "Reassess residual risk", a job in the risk proposal family (202). */
+  async startResidualReassessment(ctx: RecordValue) {
+    try {
+      assertAnalystAssessmentScope(ctx.state);
+      const assessmentId = routeId(ctx, "assessmentId");
+      if (!assessmentId) return safeError(ctx, 404, "CSRM assessment was not found.");
+      const data = await startResidualReassessment({ strapi: proposalStrapi(), assessmentId, body: requestBody(ctx), viewer: viewer(ctx) });
       ctx.status = 202;
       return { data };
     } catch (error) {

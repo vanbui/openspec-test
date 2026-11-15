@@ -5,12 +5,16 @@
  * boot. As with provisioning (config.ts), messages name the variable only and
  * never echo a value.
  */
+export type HumanApplication = "csrm" | "lms";
+
 export type KeycloakTokenVerificationConfig = {
   /** The realm issuer exactly as Keycloak writes it into `iss`, without a trailing slash. */
   issuer: string;
   /** The CSRM OIDC client: required in `aud` and equal to `azp`. */
   clientId: string;
   requestTimeoutMs: number;
+  clientIds?: string[];
+  clientApplications?: Record<string, HumanApplication>;
 };
 
 export class KeycloakTokenVerificationConfigurationError extends Error {
@@ -76,12 +80,41 @@ function parseTimeout(value: string | undefined): number {
 /** Returns null when verification is disabled; throws when it is enabled but incomplete. */
 export function readKeycloakTokenVerificationConfig(
   env: Environment = process.env,
+  warn: (message: string) => void = console.warn,
 ): KeycloakTokenVerificationConfig | null {
   if (!isKeycloakTokenVerificationEnabled(env)) return null;
 
+  const issuer = parseIssuer(requireValue(env, "KEYCLOAK_ISSUER"), env);
+  const requestTimeoutMs = parseTimeout(env.KEYCLOAK_REQUEST_TIMEOUT_MS);
+  const listKey = "KEYCLOAK_TOKEN_CLIENT_IDS";
+  const mappingKey = "KEYCLOAK_TOKEN_CLIENT_APPLICATIONS";
+  const legacyKey = "KEYCLOAK_TOKEN_CLIENT_ID";
+  const invalid = (key: string): never => {
+    throw new KeycloakTokenVerificationConfigurationError(`${key} is invalid.`);
+  };
+  if (env[listKey] === undefined) {
+    if (env[mappingKey] !== undefined) invalid(mappingKey);
+    return { issuer, clientId: requireValue(env, legacyKey), requestTimeoutMs };
+  }
+  const clientIds = env[listKey]!.split(",").map((entry) => entry.trim());
+  if (clientIds.some((id) => !/^[A-Za-z0-9._-]{1,255}$/.test(id)) || new Set(clientIds).size !== clientIds.length) {
+    invalid(listKey);
+  }
+  let mapping: unknown;
+  try { mapping = JSON.parse(requireValue(env, mappingKey)); } catch { invalid(mappingKey); }
+  if (typeof mapping !== "object" || mapping === null || Array.isArray(mapping) || Object.getPrototypeOf(mapping) !== Object.prototype) {
+    invalid(mappingKey);
+  }
+  const entries = Object.entries(mapping as Record<string, unknown>);
+  if (entries.length !== clientIds.length || entries.some(([id, app]) => !clientIds.includes(id) || (app !== "csrm" && app !== "lms"))) {
+    invalid(mappingKey);
+  }
+  if (env[legacyKey] !== undefined) {
+    if (!clientIds.includes(env[legacyKey]!.trim())) invalid(legacyKey);
+    warn("KEYCLOAK_TOKEN_CLIENT_ID is deprecated when KEYCLOAK_TOKEN_CLIENT_IDS is configured.");
+  }
   return {
-    issuer: parseIssuer(requireValue(env, "KEYCLOAK_ISSUER"), env),
-    clientId: requireValue(env, "KEYCLOAK_TOKEN_CLIENT_ID"),
-    requestTimeoutMs: parseTimeout(env.KEYCLOAK_REQUEST_TIMEOUT_MS),
+    issuer, requestTimeoutMs, clientId: clientIds[0], clientIds,
+    clientApplications: Object.fromEntries(entries) as Record<string, HumanApplication>,
   };
 }

@@ -212,3 +212,16 @@ export function optimisticAssignment(view: RequestAssignment, holder: Assignment
     ? { ...view, assignee: holder, assignedBy: view.viewer, assignedAt: now }
     : { ...view, assignee: null, assignedBy: null, assignedAt: null };
 }
+
+/** The lifecycle facts U6 reads: each step's key and state, as the request read serves them. */
+type LifecycleSteps = { readonly steps: readonly { readonly key: string; readonly state: string }[] } | null | undefined;
+
+/**
+ * U6 (17-UI-SPEC §13; D-15): participants read the assessment once it was released for response, or submitted for
+ * acceptance (Phase 17.1 D-25), until it is released or the request is closed, when family K's sentence stands. Read
+ * from the request's served lifecycle; an unknown lifecycle is not shared.
+ */
+export function assessmentSharedWithParticipants(lifecycle: LifecycleSteps): boolean {
+  const reached = (key: string) => lifecycle?.steps.some((step) => step.key === key && (step.state === 'current' || step.state === 'completed')) ?? false;
+  return (reached('released-for-response') || reached('awaiting-acceptance')) && !reached('assessment-released') && !reached('closed');
+}

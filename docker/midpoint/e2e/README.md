@@ -361,7 +361,7 @@ pnpm --dir apps/csrm exec playwright test --config playwright.iam-journey.config
 The orchestrator alone supplies the owner-only disposable environment and runs
 `journey.mjs --probe-keycloak`, `journey.mjs --run`, then
 `journey.mjs --verify-evidence`. Every run requires a fresh database, private
-run directory and reset of the exclusively owned `idp` stack. All compose calls
+run directory and reset of the exclusively owned `iam` stack. All compose calls
 use `IAM_JOURNEY_COMPOSE_ENV_FILE`; developer `docker/.env` is untouched.
 Compile/register/destroy and protected token rotation/destroy precede listener
 startup. Invitation acceptance is not delivery; uncertain mail requires explicit

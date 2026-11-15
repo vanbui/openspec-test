@@ -62,10 +62,14 @@ const deleteMitigationControlInputSchema = z.object({
   riskId: documentIdSchema,
   implementationId: documentIdSchema,
 }).strict();
+/*
+ * Phase 17 (D-52, D-55): the owners kind searches people, which needs two letters, as Strapi does; the assessment,
+ * system and asset searches keep their one-letter minimum.
+ */
 const relationSearchSchema = z.object({
   kind: z.enum(['owners', 'assessments', 'systems', 'assets']),
   search: z.string().trim().min(1).max(100),
-}).strict();
+}).strict().refine((value) => value.kind !== 'owners' || value.search.length >= 2, { path: ['search'] });
 
 export type RiskRelationSearchResult = { ok: true; data: readonly RiskPickerOption[] } | { ok: false; formError: string };
 

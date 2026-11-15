@@ -8,11 +8,12 @@
  * IAM_LIVE_FIXTURE_PREFIX (gate-owned username prefix), IAM_LIVE_FIXTURE_EMAIL_DOMAIN.
  * A random transient human password, cookies, codes and tokens stay in memory.
  * Uses authorization_code + S256 PKCE via the ordinary login form; never enables
- * direct grants or changes realm/client settings. Only compose project idp's
+ * direct grants or changes realm/client settings. Only compose project iam's
  * keycloak service is stopped/started, using docker/docker-compose.yaml.
  * Child flags and SQLite fixtures are disposable; parent/product flags are untouched.
  * Evidence/errors contain closed stage names and booleans only.
  */
+import { parseDeactivationPayload } from "../../src/iam/keycloak-sync/outbox";
 import assert from "node:assert/strict";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
@@ -21,6 +22,7 @@ import type { Core } from "@strapi/strapi";
 import { GateDeadline, GateFailure, evidenceLine, composeKeycloak, isolatedGateEnvironment,
   startIsolatedGateChild, cleanupGateResources } from "./iam-gate-harness";
 import { parseGateArgs } from "./iam-postgres-gate";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./lms-application-role-fixtures";
 
 export type LiveGateConfig = { baseUrl: string; realm: string; issuer: string; adminClientId: string;
   adminClientSecret: string; clientId: string; clientSecret: string; redirectUri: string; prefix: string; emailDomain: string };
@@ -275,14 +277,14 @@ function createLiveRuntime(config: LiveGateConfig, deadline: GateDeadline): Live
         ADMIN_JWT_SECRET: randomBytes(32).toString("hex"), API_TOKEN_SALT: randomBytes(32).toString("hex"),
         TRANSFER_TOKEN_SALT: randomBytes(32).toString("hex"), ENCRYPTION_KEY: randomBytes(32).toString("hex"),
         JWT_SECRET: randomBytes(32).toString("hex"), DATABASE_CLIENT: "sqlite", DATABASE_URL: "",
-        DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "data.db")), csrmAppIsEnabled: "true",
+        DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "data.db")), IDAMBOX_APP_CSRM_ENABLED: "true",
         IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_IAM: "false",
         IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "true",
         KEYCLOAK_BASE_URL: config.baseUrl, KEYCLOAK_REALM: config.realm, KEYCLOAK_ISSUER: config.issuer,
         KEYCLOAK_ADMIN_CLIENT_ID: config.adminClientId, KEYCLOAK_ADMIN_CLIENT_SECRET: config.adminClientSecret,
         KEYCLOAK_TOKEN_CLIENT_ID: config.clientId, KEYCLOAK_REQUEST_TIMEOUT_MS: "5000",
-        CSRM_DEV_IDENTITY: "false", CSRM_ATTACHMENT_STORAGE: "local", CSRM_ATTACHMENT_SCANNER: "development",
-        CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), IAM_LIVE_APP: appDir,
+        CSRM_DEV_IDENTITY: "false", IDAMBOX_PRIVATE_STORAGE: "local", CSRM_ATTACHMENT_SCANNER: "development",
+        IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), IAM_LIVE_APP: appDir,
         IAM_LIVE_FIXTURE_DIR: fixtureDir,
       }) }, deadline.remaining());
       await child.ready;
@@ -353,7 +355,7 @@ export async function runIamLiveKeycloakGate(args = process.argv.slice(2), env =
 }
 
 const USER = "api::idambox-user.idambox-user";
-const OUTBOX = "api::keycloak-sync-outbox.keycloak-sync-outbox";
+const JOB = "api::idambox-job.idambox-job";
 
 /** Dedicated real Strapi process; all user writes use Document Service and trusted linkage. */
 async function liveChild() {
@@ -378,33 +380,30 @@ async function liveChild() {
     const verification = load<typeof import("../../src/keycloak/access-token-verifier")>("keycloak/access-token-verifier");
     const verify = verification.createAccessTokenVerifier({ issuer: process.env.KEYCLOAK_ISSUER!,
       clientId: process.env.KEYCLOAK_TOKEN_CLIENT_ID!, requestTimeoutMs: 5000 });
-    let userId: string | undefined; let subject: string | undefined; let baseUrl: string | undefined; let apiToken: string | undefined;
+    let userId: string | undefined; let subject: string | undefined; let baseUrl: string | undefined;
     async function user() { assert.ok(userId); return instance.documents(USER).findOne({ documentId: userId }); }
-    async function work() { return instance.documents(OUTBOX).findFirst({ filters: { userDocumentId: userId! } }); }
+    async function work() { return instance.documents(JOB).findFirst({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: userId! } }); }
     async function access(token: string): Promise<number> {
-      assert.ok(baseUrl); assert.ok(apiToken);
+      assert.ok(baseUrl);
       const response = await http(`${baseUrl}/api/v1/me/access`, { headers: {
-        Authorization: `Bearer ${apiToken}`, "x-csrm-identity-token": token } });
+        Authorization: `Bearer ${token}` } });
       await response.arrayBuffer(); return response.status;
     }
     async function dispatch(command: Record<string, unknown>) {
       switch (command.op) {
         case "setup": {
           assert.equal(typeof command.username, "string"); assert.equal(typeof command.email, "string"); assert.equal(typeof command.subject, "string");
-          const app = await instance.documents("api::application.application").create({ data: { name: "Gate CSRM", slug: "idambox-csrm", applicationStatus: "active" } });
+          const app = await instance.documents("api::application.application").create({ data: { name: "Gate CSRM", slug: FIXTURE_APPLICATION_SLUGS.csrm, applicationStatus: "active" } });
           const api = await instance.documents("api::function-api.function-api").create({ data: { name: "Gate Access", url: "GET:/api/v1/me/access" } });
           const fn = await instance.documents("api::function.function").create({ data: { name: "Gate Access", application: app.documentId, functionApis: [api.documentId] } });
-          await instance.documents("api::role.role").create({ data: { name: "Requestor", functions: [fn.documentId] } });
+          await instance.documents("api::role.role").create({ data: { ...roleOwnership(instance, app.documentId), name: "Requestor", functions: [fn.documentId] } });
           const created = await instance.documents(USER).create({ data: { username: command.username as string,
-            email: command.email as string, displayName: "Gate Fixture", accountStatus: "active", protected: false } });
+            email: command.email as string, displayName: "Gate Fixture", accountStatus: "active", protected: false } as never });
           userId = created.documentId; subject = command.subject as string;
           await linkage.writeKeycloakLinkage(instance, userId, subject);
           // Fixture linking is done with provisioning off; all tested leaver writes run with it on.
           process.env.IDAMBOX_KEYCLOAK_PROVISIONING = "true";
           assert.equal(provisioning.registerIdamboxUserProvisioning(instance), true);
-          const tokenService = instance.service("admin::api-token-content-api") as {
-            create(input: { name: string; description: string; type: "full-access"; lifespan: null }): Promise<{ accessKey: string }> };
-          apiToken = (await tokenService.create({ name: "Gate Access", description: "Disposable live gate", type: "full-access", lifespan: null })).accessKey;
           await new Promise<void>((resolve, reject) => {
             instance.server.httpServer.once("error", reject); instance.server.httpServer.once("listening", resolve);
             instance.server.listen(0, "127.0.0.1");
@@ -425,19 +424,19 @@ async function liveChild() {
           const current = await user(); const pending = await work();
           // Verify the same still-valid signed token with cached JWKS during the real outage.
           const signedTokenValid = await verify(command.token as string) === subject;
-          return { inactive: current?.accountStatus === "inactive", pending: pending?.syncStatus === "pending"
-            && pending.externalSubject === subject && pending.attempts === 0,
+          return { inactive: current?.accountStatus === "inactive", pending: pending?.status === "pending"
+            && parseDeactivationPayload(pending.payload).externalSubject === subject && pending.attempts === 0,
             refused: await access(command.token as string) === 403, signedTokenValid };
         }
         case "retry": {
           const config = configModule.readKeycloakSyncConfig(); assert.ok(config);
           assert.equal(await worker.runOneDeactivation(instance, config), true);
           const pending = await work();
-          return pending?.syncStatus === "pending" && pending.attempts === 1
+          return pending?.status === "pending" && pending.attempts === 1
             && pending.lastErrorCode === "KEYCLOAK_UNAVAILABLE";
         }
         case "start-worker": worker.startKeycloakSyncWorker(instance); return true;
-        case "completed": return (await work())?.syncStatus === "completed";
+        case "completed": return (await work())?.status === "completed";
         case "shutdown": await instance.destroy(); return true;
         default: throw new GateFailure("live-command");
       }

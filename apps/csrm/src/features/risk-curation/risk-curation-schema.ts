@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   RISK_AI_ADJUSTMENT_CODES,
   RISK_HISTORY_KINDS,
+  RISK_HISTORY_SOURCES,
   RISK_REWRITE_FOCUS,
   type RiskAiProposalItem,
   type RiskAiProposals,
@@ -31,7 +32,8 @@ const countSchema = z.number().int().nonnegative();
 const riskIdSchema = z.string().min(1).max(255);
 /** ActiveUserSummary, which declares no bound. */
 const personSchema = z.object({ documentId: z.string(), displayName: z.string() }).strict();
-const operationSchema = z.enum(['risk-suggestions', 'risk-rewrite']);
+// Phase 17 (D-46): "Reassess residual risk" joins Phase 16's two operations.
+const operationSchema = z.enum(['risk-suggestions', 'risk-rewrite', 'residual-reassessment']);
 const focusSchema = z.enum(RISK_REWRITE_FOCUS);
 
 /** RiskCurationResponse: the Risks a withdrawal or reinstatement changed and the ones it left unchanged (D-09, D-10). */
@@ -63,7 +65,8 @@ export const riskHistoryEventSchema: z.ZodType<RiskHistoryEvent> = z.object({
   kind: z.enum(RISK_HISTORY_KINDS),
   occurredAt: timestampSchema.nullable(),
   actor: personSchema.nullable(),
-  sourceKind: z.enum(['analyst', 'ai-run']),
+  // Phase 17 (D-19): the owner nomination batch and an accepted response item are history sources too.
+  sourceKind: z.enum(RISK_HISTORY_SOURCES),
   aiRunId: z.string().nullable(),
   proposalItem: z.string().max(64).nullable(),
   reason: z.string().max(500).nullable(),
@@ -187,6 +190,14 @@ export const riskAiProposalItemSchema: z.ZodType<RiskAiProposalItem> = z.object(
   }).strict().nullable(),
   addedRisk: z.object({ riskId: z.string(), riskNumber: z.string().nullable() }).strict().nullable(),
   canUndo: z.boolean(),
+  // Phase 17 (D-49): optional, on a residual reassessment's rationale item only.
+  plannedControlsCounted: z.array(z.object({ controlImplementationId: z.string(), label: z.string() }).strict()).max(100).optional(),
+  // 17-16 (the execution amendment of 2026-11-07): every control the rationale cites, with its stored status or null.
+  citedControls: z.array(z.object({
+    controlImplementationId: z.string(),
+    label: z.string(),
+    status: z.enum(['Existing', 'Planned', 'Implemented', 'Retired']).nullable(),
+  }).strict()).max(100).optional(),
 }).strict();
 
 export const riskAiProposalsSchema: z.ZodType<RiskAiProposals> = z.object({

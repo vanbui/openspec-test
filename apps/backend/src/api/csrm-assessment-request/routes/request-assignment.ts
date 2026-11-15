@@ -16,7 +16,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/assignee",
       handler: "api::csrm-assessment-request.request-assignment.changeAssignee",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           {
@@ -31,7 +31,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/assignable_analysts",
       handler: "api::csrm-assessment-request.request-assignment.listAssignableAnalysts",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           {

@@ -61,7 +61,7 @@ Not yet defined. Run `/gsd-new-milestone --ws iam`. Candidates from v1.0 handoff
 - **Backward compatibility**: shared backend code, catalogue and OpenAPI changes keep existing endpoints and grants working for `csrm`.
 - **Licence**: midPoint 4.8 LTS (dual EUPL/Apache-2.0) chosen for a shipped product; no binaries committed.
 - **Secrets**: credentials only in git-ignored `docker/.env`; never committed.
-- **Gates**: `pnpm --dir apps/backend test` is part of every phase gate.
+- **Gates**: the backend tests a phase's changes reach are part of its gate (`SingleAgentPrompt.md`, "Validation scope"); the full suite (`pnpm --dir apps/backend test`) runs when the milestone closes or when the operator asks.
 
 ## Key Decisions
 

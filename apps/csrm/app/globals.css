@@ -1,396 +1,13 @@
 @import "tailwindcss";
+@import "@idambox/design-tokens/bproton.css";
+@import "@idambox/design-tokens/semantic.css";
 
 /*
- * CSRM semantic tokens — single source of truth for color, radius, and motion.
- * Values follow docs/design/csrm-design-direction.md, which adopts the BProton
- * design system (docs/adr/0001-adopt-bproton-design-system.md). BProton tokens
- * carry their exact published values; anything marked "CSRM extension" is a
- * decision the design system leaves to the product. Feature components must
- * consume tokens (or the Tailwind utilities mapped from them below), never raw
- * values.
+ * CSRM semantic tokens come from @idambox/design-tokens: bproton.css holds the
+ * values, scoped to html[data-theme="bproton"] (set in layout.tsx and
+ * global-error.tsx), and semantic.css maps them to Tailwind utilities. Feature
+ * components must consume tokens or those utilities, never raw values.
  */
-:root {
-  color-scheme: light;
-
-  /* BProton colour — exact values from the design system */
-  --background: #f6f5f2;
-  --foreground: #141413;
-  --card: #ffffff;
-  --muted: #eceae5;
-  --muted-foreground: #6b6962;
-  --border: #d8d5cd;
-  --surface-dark: #121211;
-  --surface-dark-muted: #a8a59c;
-  --accent: #141413;
-  --accent-foreground: #f6f5f2;
-  --line-ink-15: #14141326;
-  --line-ink-20: #14141333;
-  --grid-line: #1414130a;
-  --selection: #1414131f;
-  --line-on-dark: #ffffff1a;
-  --line-on-dark-strong: #ffffff26;
-  --line-on-dark-button: #ffffff33;
-  --fill-on-dark: #ffffff08;
-  --fill-on-dark-button: #ffffff0a;
-
-  /* Surfaces */
-  --surface: var(--card);
-  --surface-muted: var(--muted);
-  --surface-hover: var(--grid-line);
-  --surface-selected: var(--muted);
-  --overlay-background: rgb(18 18 17 / 50%); /* CSRM extension: surface-dark at 50% */
-
-  /* Text */
-  --foreground-secondary: var(--muted-foreground);
-  --text-link: var(--foreground);
-  --text-link-decoration: var(--muted-foreground);
-  --text-link-decoration-thickness: 1px;
-  --text-link-underline-offset: 3px;
-
-  /* Dense data typography */
-  --text-table-size: 13px;
-  --text-micro-size: 11px;
-  --tracking-micro: 0.14em;
-  --text-button-size: 14px;
-  --text-button-line-height: 20px;
-  --text-button-tracking: -0.025em;
-  --text-heading-sm-size: 16px;
-  --text-heading-sm-line-height: 24px;
-  --text-heading-sm-tracking: -0.01em;
-  --text-heading-md-size: 20px;
-  --text-heading-md-line-height: 28px;
-  --text-heading-md-tracking: -0.015em;
-  --text-wordmark-size: 20px;
-  --text-wordmark-line-height: 28px;
-  --text-wordmark-tracking: -0.02em;
-  --text-heading-lg-size: 28px;
-  --text-heading-lg-line-height: 32px;
-  --text-heading-lg-tracking: -0.02em;
-  --text-display-size: 30px;
-  --text-display-line-height: 36px;
-  --text-display-tracking: -0.02em;
-
-  /* Borders */
-  --border-strong: var(--muted-foreground); /* CSRM extension: 5.5:1 control boundary */
-
-  /* Primary — ink is the only interactive colour; hover lifts, never recolours */
-  --primary: var(--accent);
-  --primary-hover: var(--accent);
-  --primary-active: var(--accent);
-  --primary-subtle: var(--muted);
-  --primary-foreground: var(--accent-foreground);
-  --focus-ring: var(--foreground);
-
-  /* Sidebar — the one dark section */
-  --sidebar: var(--surface-dark);
-  --sidebar-foreground: var(--accent-foreground);
-  --sidebar-muted: var(--surface-dark-muted);
-  --sidebar-active: var(--fill-on-dark-button);
-  --sidebar-focus-ring: var(--accent-foreground);
-  --sidebar-border: var(--line-on-dark);
-
-  /* Status (CSRM extension): tinted bg + same-hue dark fg + soft border */
-  --info: #1d4ed8;
-  --info-bg: #eff6ff;
-  --info-border: #b2ccff;
-  --success: #067647;
-  --success-bg: #ecfdf3;
-  --success-border: #abefc6;
-  --warning: #b54708;
-  --warning-bg: #fffaeb;
-  --warning-border: #fedf89;
-  --destructive: #b42318;
-  --destructive-bg: #fef2f2;
-  --destructive-border: #fecdca;
-  --destructive-solid: #d92d20;
-  --destructive-foreground: #ffffff;
-
-  /* Risk severity ladder (CSRM extension; never rendered color-only) */
-  --risk-low: #067647;
-  --risk-low-bg: #ecfdf3;
-  --risk-medium: #b54708;
-  --risk-medium-bg: #fffaeb;
-  --risk-high: #b93815;
-  --risk-high-bg: #fff4ed;
-  --risk-critical: #912018;
-  --risk-critical-bg: #fee4e2;
-  --risk-critical-solid: #b42318;
-
-  /* Radii — BProton uses Tailwind's default scale unchanged */
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-2xl: 1rem;
-  --radius-full: 9999px;
-  --radius: 0.5rem; /* shadcn base, kept equal to radius-lg */
-
-  /* Spacing — BProton layout tokens */
-  --container-max: 72rem;
-  --grid-max: 90rem;
-  --gutter-xs: 1rem;
-  --gutter-sm: 1.5rem;
-  --gutter-md: 2.5rem;
-  --gutter-lg: 3.5rem;
-  --section-y-sm: 4rem;
-  --section-y-md: 5rem;
-  --section-y-lg: 7rem;
-  --section-y-xl: 8rem;
-  --header-h-sm: 3.5rem;
-  --header-h-md: 4rem;
-  --control-h: 3rem;
-
-  /* Motion */
-  --duration-micro: 80ms;
-  --duration-fast: 120ms;
-  --duration-base: 180ms;
-  --duration-slow: 220ms;
-  --duration-slower: 260ms;
-  --duration-shimmer: 1400ms;
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-standard: cubic-bezier(0.2, 0, 0.38, 0.9); /* CSRM extension */
-  --ease-in: cubic-bezier(0.2, 0, 1, 0.9); /* CSRM extension */
-
-  /*
-   * Chart geometry (CSRM extension, direction §3.14). Marks are thin and
-   * square-ended; the direct label carries every exact value.
-   */
-  --chart-bar-thickness: 0.5rem;
-  --chart-plot-height: 10rem;
-  --chart-column-max-width: 2.5rem;
-  --chart-bar-min-length: 2px;
-
-  /* Table scroll cue (CSRM extension, direction §4 DataTable, X-1) */
-  --table-scroll-fade-width: 1.5rem;
-
-  /* Shadows — the primary button pair and the one floating-layer shadow */
-  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-button-hover: 0 10px 30px rgba(0, 0, 0, 0.1);
-  --shadow-button-light: 0 1px 2px rgba(0, 0, 0, 0.08);
-  --shadow-button-light-hover: 0 10px 30px rgba(0, 0, 0, 0.15);
-  --shadow-overlay: var(--shadow-button-hover); /* CSRM extension role */
-
-  /* shadcn/ui compatibility aliases — keep stock components on our theme */
-  --card-foreground: var(--foreground);
-  --popover: var(--surface);
-  --popover-foreground: var(--foreground);
-  --secondary: var(--surface-muted);
-  --secondary-foreground: var(--foreground);
-  --input: var(--border-strong);
-  --ring: var(--focus-ring);
-  --chart-1: var(--foreground);
-  --chart-2: var(--muted-foreground);
-  --chart-grid: var(--border);
-}
-
-@theme inline {
-  /* Each family's companions come first, latin-ext then vietnamese (Plus Jakarta Sans
-     and IBM Plex Mono), then the latin face. Each companion's unicode-range claims
-     only its own characters, so its file downloads only when a page renders one
-     (G-10). Latin-ext comes before vietnamese because the two share letters such as
-     Ă, Đ, Ơ and Ư, so the vietnamese file then loads only for the Vietnamese tone
-     letters and combining marks no other subset covers. */
-  --font-sans:
-    var(--font-jakarta-latin-ext), var(--font-jakarta-vietnamese),
-    var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-display:
-    var(--font-instrument-latin-ext), var(--font-instrument), "Instrument Serif",
-    "Plus Jakarta Sans", system-ui, serif;
-  --font-mono:
-    var(--font-plex-mono-latin-ext), var(--font-plex-mono-vietnamese),
-    var(--font-plex-mono), "IBM Plex Mono", ui-monospace, monospace;
-
-  --color-background: var(--background);
-  --color-overlay: var(--overlay-background);
-  --color-foreground: var(--foreground);
-  --color-foreground-secondary: var(--foreground-secondary);
-  --color-surface: var(--surface);
-  --color-surface-muted: var(--surface-muted);
-  --color-surface-hover: var(--surface-hover);
-  --color-surface-selected: var(--surface-selected);
-  --color-surface-dark: var(--surface-dark);
-  --color-surface-dark-muted: var(--surface-dark-muted);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-hover: var(--primary-hover);
-  --color-primary-active: var(--primary-active);
-  --color-primary-subtle: var(--primary-subtle);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-text-link: var(--text-link);
-  --color-text-link-decoration: var(--text-link-decoration);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-  --color-line-ink-15: var(--line-ink-15);
-  --color-line-ink-20: var(--line-ink-20);
-  --color-grid-line: var(--grid-line);
-  --color-selection: var(--selection);
-  --color-line-on-dark: var(--line-on-dark);
-  --color-line-on-dark-strong: var(--line-on-dark-strong);
-  --color-line-on-dark-button: var(--line-on-dark-button);
-  --color-fill-on-dark: var(--fill-on-dark);
-  --color-fill-on-dark-button: var(--fill-on-dark-button);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-muted: var(--sidebar-muted);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-info: var(--info);
-  --color-info-subtle: var(--info-bg);
-  --color-info-border: var(--info-border);
-  --color-success: var(--success);
-  --color-success-subtle: var(--success-bg);
-  --color-success-border: var(--success-border);
-  --color-warning: var(--warning);
-  --color-warning-subtle: var(--warning-bg);
-  --color-warning-border: var(--warning-border);
-  --color-destructive: var(--destructive);
-  --color-destructive-subtle: var(--destructive-bg);
-  --color-destructive-border: var(--destructive-border);
-  --color-destructive-solid: var(--destructive-solid);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-risk-low: var(--risk-low);
-  --color-risk-low-subtle: var(--risk-low-bg);
-  --color-risk-medium: var(--risk-medium);
-  --color-risk-medium-subtle: var(--risk-medium-bg);
-  --color-risk-high: var(--risk-high);
-  --color-risk-high-subtle: var(--risk-high-bg);
-  --color-risk-critical: var(--risk-critical);
-  --color-risk-critical-subtle: var(--risk-critical-bg);
-  --color-risk-critical-solid: var(--risk-critical-solid);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-grid: var(--chart-grid);
-
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-2xl: var(--radius-2xl);
-  --radius-full: var(--radius-full);
-
-  --spacing-container-max: var(--container-max);
-  --spacing-grid-max: var(--grid-max);
-  --spacing-gutter-xs: var(--gutter-xs);
-  --spacing-gutter-sm: var(--gutter-sm);
-  --spacing-gutter-md: var(--gutter-md);
-  --spacing-gutter-lg: var(--gutter-lg);
-  --spacing-section-y-sm: var(--section-y-sm);
-  --spacing-section-y-md: var(--section-y-md);
-  --spacing-section-y-lg: var(--section-y-lg);
-  --spacing-section-y-xl: var(--section-y-xl);
-  --spacing-header-h-sm: var(--header-h-sm);
-  --spacing-header-h-md: var(--header-h-md);
-  --spacing-control-h: var(--control-h);
-  --spacing-chart-bar-thickness: var(--chart-bar-thickness);
-  --spacing-chart-plot-height: var(--chart-plot-height);
-  --spacing-chart-column-max-width: var(--chart-column-max-width);
-  --spacing-chart-bar-min-length: var(--chart-bar-min-length);
-
-  --ease-out-expo: var(--ease-out-expo);
-  --ease-out-soft: var(--ease-out-soft);
-  --ease-standard: var(--ease-standard);
-  --ease-exit: var(--ease-in);
-
-  --shadow-button: var(--shadow-button);
-  --shadow-button-hover: var(--shadow-button-hover);
-  --shadow-button-light: var(--shadow-button-light);
-  --shadow-button-light-hover: var(--shadow-button-light-hover);
-  --shadow-overlay: var(--shadow-overlay);
-
-  --text-button: var(--text-button-size);
-  --text-button--line-height: var(--text-button-line-height);
-  --text-button--letter-spacing: var(--text-button-tracking);
-  --text-button--font-weight: 500;
-  --text-heading-sm: var(--text-heading-sm-size);
-  --text-heading-sm--line-height: var(--text-heading-sm-line-height);
-  --text-heading-sm--letter-spacing: var(--text-heading-sm-tracking);
-  --text-heading-sm--font-weight: 600;
-  --text-heading-md: var(--text-heading-md-size);
-  --text-heading-md--line-height: var(--text-heading-md-line-height);
-  --text-heading-md--letter-spacing: var(--text-heading-md-tracking);
-  --text-heading-md--font-weight: 600;
-  --text-wordmark: var(--text-wordmark-size);
-  --text-wordmark--line-height: var(--text-wordmark-line-height);
-  --text-wordmark--letter-spacing: var(--text-wordmark-tracking);
-  --text-wordmark--font-weight: 400;
-  --text-heading-lg: var(--text-heading-lg-size);
-  --text-heading-lg--line-height: var(--text-heading-lg-line-height);
-  --text-heading-lg--letter-spacing: var(--text-heading-lg-tracking);
-  --text-heading-lg--font-weight: 400;
-  --text-display: var(--text-display-size);
-  --text-display--line-height: var(--text-display-line-height);
-  --text-display--letter-spacing: var(--text-display-tracking);
-  --text-display--font-weight: 600;
-
-  --animate-shimmer: shimmer var(--duration-shimmer) linear infinite;
-
-  @keyframes shimmer {
-    from {
-      background-position: 200% 0;
-    }
-    to {
-      background-position: -200% 0;
-    }
-  }
-
-  /*
-   * §5 "Drawer / side panel / route swap | 260ms | expo | Fade + short slide" (14-UI-REVIEW UI-02): a sheet enters
-   * with a short slide (the 16px the navigation drawer travels) and a fade at --duration-slower on the expo curve, and
-   * leaves at --duration-base on --ease-in, because exits are at least 25% shorter than entrances (§3.11). Under
-   * reduced motion a sheet takes only the fade, which the global rule shortens.
-   */
-  --animate-drawer-in-bottom: drawer-in-bottom var(--duration-slower) var(--ease-out-expo);
-  --animate-drawer-out-bottom: drawer-out-bottom var(--duration-base) var(--ease-in) forwards;
-  --animate-drawer-in-end: drawer-in-end var(--duration-slower) var(--ease-out-expo);
-  --animate-drawer-out-end: drawer-out-end var(--duration-base) var(--ease-in) forwards;
-  --animate-drawer-fade-in: drawer-fade-in var(--duration-slower) var(--ease-out-expo);
-  --animate-drawer-fade-out: drawer-fade-out var(--duration-base) var(--ease-in) forwards;
-
-  @keyframes drawer-in-bottom {
-    from {
-      opacity: 0;
-      transform: translateY(16px);
-    }
-  }
-  @keyframes drawer-out-bottom {
-    to {
-      opacity: 0;
-      transform: translateY(16px);
-    }
-  }
-  @keyframes drawer-in-end {
-    from {
-      opacity: 0;
-      transform: translateX(16px);
-    }
-  }
-  @keyframes drawer-out-end {
-    to {
-      opacity: 0;
-      transform: translateX(16px);
-    }
-  }
-  @keyframes drawer-fade-in {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes drawer-fade-out {
-    to {
-      opacity: 0;
-    }
-  }
-}
-
 
 /*
  * Tailwind's preflight leaves border colour as currentColor, so a bare
@@ -828,6 +445,196 @@ body {
   flex: none;
 }
 /*
+ * The header's notification control (X-33, Phase 19.1 D-24): an icon-only outline circle at the icon-button size from
+ * 768px (the touch-target size below, with Search's phone rule), which never shrinks, with the inset fill while its
+ * panel is open. Its unread count is the ink capsule over the circle's top end corner, 4px outside it: the full radius,
+ * the primary fill with its on-primary text in the caption size at 500 with tabular figures, at least 16px high and wide
+ * with 4px horizontal padding, and a 2px page-colour border that parts it from the circle. It takes no layout width.
+ */
+.header-notifications {
+  position: relative;
+  flex: none;
+}
+.header-notifications[aria-expanded="true"] {
+  background: var(--surface-muted);
+}
+.notification-count {
+  position: absolute;
+  top: -4px;
+  inset-inline-end: -4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0 4px;
+  border: 2px solid var(--background);
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  line-height: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/*
+ * The notification panel (X-35, Phase 19.1 D-26): from 768px a popover at the confirm dialog width (480px) bounded by
+ * the viewport less the page gutter, on the popover surface the shipped primitive gives it (surface, hairline, large
+ * radius, overlay shadow). The whole panel stays within the viewport height less the header and 48px, so its list
+ * scrolls inside it and the footer stays reachable. The title row, the 16px status row, the list padded 4px so no focus
+ * ring is clipped, and the footer above a hairline. Below 768px it is a full-screen sheet with the footer pinned at the
+ * bottom (the phone block below). Before its code arrives, the skeleton panel hangs under the control the same way.
+ */
+.notification-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, calc(100vw - 2 * var(--gutter-md)));
+  max-height: calc(100dvh - var(--header-h-md) - 48px);
+  padding: 0;
+  overflow: hidden;
+}
+.notification-panel-pending {
+  position: fixed;
+  z-index: 50;
+  top: calc(var(--header-h-md) + 8px);
+  inset-inline-end: var(--gutter-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+}
+.notification-panel-title-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 0;
+}
+.notification-panel-title {
+  outline: none;
+}
+.notification-panel-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+}
+.notification-panel-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.notification-panel-footer {
+  flex: none;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+/* The panel's error and refused states (UI-SPEC §4.3): the compact state's heading, line and ghost action. */
+.notification-panel-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+}
+/*
+ * The notification item (X-34): a 16px kind icon in the secondary text colour, then the server's sentence in the body
+ * size and the primary text colour, at 500 while unread and 400 once read, wrapping anywhere, and 4px below it the time
+ * in the caption size. The sentence and time are one block link with its trailing chevron in the muted text colour,
+ * padded 12px by 16px with 12px between icon and text, at least the touch-target height, with the hover fill, divided
+ * from the next item by a hairline. In the panel the sentence clamps to three lines, with the whole text in the DOM.
+ */
+.notification-item + .notification-item {
+  border-top: 1px solid var(--border);
+}
+.notification-item-link,
+.notification-item-skeleton {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 16px;
+}
+.notification-item-link {
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  text-decoration: none;
+}
+.notification-item-link:hover {
+  background: var(--surface-hover);
+}
+.notification-item-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--foreground-secondary);
+}
+.notification-item-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.notification-item-sentence {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.notification-item[data-unread] .notification-item-sentence {
+  font-weight: 500;
+}
+.notification-panel .notification-item-sentence {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.notification-item-meta {
+  display: block;
+}
+.notification-item-chevron {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+/*
+ * The notification panel's motion (Phase 19.1 D-29; UI-SPEC Motion; 19.1-REVIEW UI-06), from the direction's existing
+ * tokens only: from 768px the popover enters in --duration-base on --ease-out-expo and leaves in --duration-fast on
+ * --ease-in (§5 "Dropdown / popover / menu"), by opacity and a 4px translate from the control it hangs from; an item's
+ * hover fill eases in --duration-micro on --ease-standard (§5 list-item hover). All of it runs only without a
+ * reduced-motion preference. The phone sheet takes the drawer motion through sheet-motion.ts.
+ */
+@keyframes notification-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes notification-popover-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notification-panel-popover[data-state="open"] {
+    animation: notification-popover-in var(--duration-base) var(--ease-out-expo);
+  }
+  .notification-panel-popover[data-state="closed"] {
+    animation: notification-popover-out var(--duration-fast) var(--ease-in) forwards;
+  }
+  .notification-item-link {
+    transition: background-color var(--duration-micro) var(--ease-standard);
+  }
+}
+/*
  * A keyboard shortcut hint (X-7): each key a `kbd` in the micro-label lockup it carries as a class, in the secondary
  * text colour, with a hairline boundary, the small radius and 4px horizontal padding. The hint is aria-hidden.
  */
@@ -1224,6 +1031,11 @@ body {
     height: 44px;
     padding: 0;
   }
+  /* The notification control is the same touch-target circle (X-33). */
+  .header-notifications {
+    width: 44px;
+    height: 44px;
+  }
   .header-search-label {
     position: absolute;
     width: 1px;
@@ -1235,6 +1047,22 @@ body {
   }
   .header-search .shortcut-hint {
     display: none;
+  }
+}
+/*
+ * The phone header (X-33, UI-D4): below 768px every header control is an icon-only circle at the touch-target size,
+ * Menu included, its label visually hidden and its name unchanged, and the header's items are 8px apart, so Menu,
+ * Search, Notifications and the role tag fit at 375px. The role tag keeps Phase 13 D-31's rules above: it wraps from
+ * 375px to 767px and truncates only below 375px, the row's only shrinking item beside circles that never shrink.
+ */
+@media (max-width: 767px) {
+  .header {
+    gap: 8px;
+  }
+  .mobile-trigger {
+    width: 44px;
+    height: 44px;
+    padding: 0;
   }
 }
 @media (max-width: 767px) {
@@ -1258,6 +1086,44 @@ body {
   .quick-find-clear {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+/*
+ * Below 768px the notification panel is a full-screen sheet on the surface colour, as the popover and the skeleton
+ * panel are (X-35, UI-SPEC §4.1 and Color; 19.1-UI-REVIEW F4): the title row with the touch-target Close circle, the
+ * list filling the rest, and the footer pinned at the bottom with a full-width View all notifications at the
+ * touch-target height. The skeleton panel takes the same full screen.
+ */
+@media (max-width: 767px) {
+  .notification-panel-sheet,
+  .notification-panel-pending {
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    gap: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .notification-panel-close {
+    width: 44px;
+    height: 44px;
+  }
+  .notification-panel-view-all {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+/*
+ * Below 768px each notification on the Notifications page is its own card at 16px padding (UI-SPEC §5.3; 19.1-UI-REVIEW
+ * F6): its block link, and the link's skeleton while the page loads, is padded 16px on every side, not 12px by 16px.
+ */
+@media (max-width: 767px) {
+  .notification-item-card .notification-item-link,
+  .notification-item-card .notification-item-skeleton {
+    padding-block: 16px;
   }
 }
 

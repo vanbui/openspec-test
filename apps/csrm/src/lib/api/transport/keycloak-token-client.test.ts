@@ -1,66 +1,63 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { KeycloakRefreshError, refreshKeycloakTokens } from './keycloak-token-client';
+import { keycloakTokenTransport } from './keycloak-token-client';
 
-const params = {
-  issuer: 'http://localhost:8080/realms/idambox',
-  clientId: 'idambox-csrm',
-  clientSecret: 'sentinel-client-secret',
-  refreshToken: 'sentinel-refresh-token',
+const url = 'http://localhost:8080/realms/idambox/protocol/openid-connect/token';
+const init: RequestInit = {
+  method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams({
+    grant_type: 'refresh_token',
+    client_id: 'idambox-csrm',
+    client_secret: 'sentinel-client-secret',
+    refresh_token: 'sentinel-refresh-token',
+  }),
+  cache: 'no-store',
+  signal: AbortSignal.timeout(5000),
 };
-const now = () => 1_800_000_000_000;
 
-function respond(status: number, body: unknown) {
-  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'debug').mockImplementation(() => {});
+});
 
 afterEach(() => {
+  expect(console.error).not.toHaveBeenCalled();
+  expect(console.warn).not.toHaveBeenCalled();
+  expect(console.log).not.toHaveBeenCalled();
+  expect(console.debug).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-describe('refreshKeycloakTokens', () => {
-  it('posts the refresh_token grant to the realm token endpoint and returns the new token set', async () => {
-    const fetchMock = respond(200, { access_token: 'new-access', expires_in: 300, refresh_token: 'new-refresh', id_token: 'new-id' });
+describe('keycloakTokenTransport', () => {
+  it.each([
+    ['success', 200, { access_token: 'new-access', expires_in: 300, refresh_token: 'new-refresh', id_token: 'new-id' }],
+    ['no rotation', 200, { access_token: 'new-access', expires_in: 300 }],
+    ['refusal', 400, { error: 'invalid_grant', error_description: 'sentinel-reason' }],
+    ['malformed token set', 200, { access_token: 'new-access' }],
+  ])('passes the request and %s response through without reading or logging the body', async (_name, status, body) => {
+    const response = Response.json(body, { status });
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal('fetch', fetchMock);
 
-    await expect(refreshKeycloakTokens(params, now)).resolves.toEqual({
-      accessToken: 'new-access',
-      accessTokenExpiresAt: 1_800_000_300,
-      refreshToken: 'new-refresh',
-      idToken: 'new-id',
-    });
+    await expect(keycloakTokenTransport(url, init)).resolves.toBe(response);
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('http://localhost:8080/realms/idambox/protocol/openid-connect/token');
-    expect(init.method).toBe('POST');
-    expect(Object.fromEntries(new URLSearchParams(init.body as URLSearchParams))).toEqual({
-      grant_type: 'refresh_token',
-      client_id: 'idambox-csrm',
-      client_secret: 'sentinel-client-secret',
-      refresh_token: 'sentinel-refresh-token',
-    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(url, init);
+    expect(fetchMock.mock.calls[0]?.[1]).toBe(init);
+    expect(response.bodyUsed).toBe(false);
   });
 
-  it('omits a refresh token Keycloak did not rotate', async () => {
-    respond(200, { access_token: 'new-access', expires_in: 300 });
+  it('passes transport rejection through without logging its reason', async () => {
+    const error = new Error('sentinel-network-reason');
+    const fetchMock = vi.fn().mockRejectedValue(error);
+    vi.stubGlobal('fetch', fetchMock);
 
-    await expect(refreshKeycloakTokens(params, now)).resolves.toEqual({ accessToken: 'new-access', accessTokenExpiresAt: 1_800_000_300 });
-  });
-
-  it('rejects a refusal, a malformed body or a network failure without echoing anything', async () => {
-    respond(400, { error: 'invalid_grant', error_description: 'sentinel-reason' });
-    const refused = await refreshKeycloakTokens(params, now).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(KeycloakRefreshError);
-    expect((refused as KeycloakRefreshError).status).toBe(400);
-    expect(String((refused as Error).message)).not.toContain('sentinel');
-
-    respond(200, { access_token: 'new-access' });
-    await expect(refreshKeycloakTokens(params, now)).rejects.toBeInstanceOf(KeycloakRefreshError);
-
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('sentinel-network')));
-    await expect(refreshKeycloakTokens(params, now)).rejects.toThrow('Keycloak token refresh failed.');
+    await expect(keycloakTokenTransport(url, init)).rejects.toBe(error);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(url, init);
   });
 });

@@ -1,0 +1,721 @@
+{
+  "mode": "after",
+  "runId": "after-20261023T095919Z",
+  "beforeRun": "before-20261022T204343Z",
+  "gitHead": "472666ae501fe79d28c40f9241714c0bc1f2050e",
+  "treeDigest": "831f39f195d80cfee4024ae9ad9e6ba1b5d72541ccf949f1ff352e84e539db89",
+  "command": "PHASE2_VISUAL_MODE=after PHASE2_VISUAL_RUN=after-20261023T095919Z PHASE2_VISUAL_BEFORE=before-20261022T204343Z pnpm --dir apps/csrm exec playwright test e2e/phase2-visual.spec.ts --project=desktop",
+  "manifestDigest": "85fd5dd7ece0b769e004a14b8be70c32039eee3da33569ecdbd4d2a6c09ff9a8",
+  "inputDigests": {
+    "apps/backend/src/bootstrap/seed-questionnaire-workflow.ts": "66fcb624e77ff98688b53185fad637b390d9df31fe3d62faeffad0bf2d3282fc",
+    "apps/csrm/app/fonts.ts": "0eb6ce4887e3b3152716885c6b56e794829840037badf2572309baf094baecad",
+    "apps/csrm/app/fonts/ibm-plex-mono-latin-400-normal.woff2": "08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7",
+    "apps/csrm/app/fonts/ibm-plex-mono-latin-500-normal.woff2": "01d285447409c8a588692162439a038b8cbd7871309ee20267b0d2d91c6e8e22",
+    "apps/csrm/app/fonts/ibm-plex-mono-latin-ext-400-normal.woff2": "6bc0f226a5b7884a8170e3f62c63d7675609d4631bdc5931b5cdab81821f00eb",
+    "apps/csrm/app/fonts/ibm-plex-mono-latin-ext-500-normal.woff2": "6bb06407c97584b0867a959e05e8874693bfeb8c317de190811c51598f2d99ea",
+    "apps/csrm/app/fonts/ibm-plex-mono-vietnamese-400-normal.woff2": "62632b6375305e70ddcafdd895218e6ae41a184fcd280a69c739460604ca00a9",
+    "apps/csrm/app/fonts/ibm-plex-mono-vietnamese-500-normal.woff2": "781633d95de88040fb77141d1e65d928c87c0144691fbc74da5a64d137a7e910",
+    "apps/csrm/app/fonts/instrument-serif-latin-400-normal.woff2": "5eb09b5ac0e28b67c2f041c8ba6d244604ca0c0980d65912ab2d47fed84ddc31",
+    "apps/csrm/app/fonts/instrument-serif-latin-ext-400-normal.woff2": "290e6267dd833bf5f899eba4c29ad0a9b09dbe53f6075b18af38057159e1ff20",
+    "apps/csrm/app/fonts/plus-jakarta-sans-latin-400-normal.woff2": "221a4135d06a4b33abbd535e9a0da4e565d19545ddd9267c4e678a916d54d9b6",
+    "apps/csrm/app/fonts/plus-jakarta-sans-latin-500-normal.woff2": "bad081c8dbc15aed6c5e4cde5461914f7b3bdc295b7a7aed177e4beddb79bffa",
+    "apps/csrm/app/fonts/plus-jakarta-sans-latin-600-normal.woff2": "8872bb5c9111df9bd3162c2394aee6354d782b13408a4dd5bbf65c48207206e6",
+    "apps/csrm/app/fonts/plus-jakarta-sans-latin-ext-400-normal.woff2": "65b5680bf2ba9c6c42af74ddd2e8aadde93af7c523454ebb3d4e32fdba3f94db",
+    "apps/csrm/app/fonts/plus-jakarta-sans-latin-ext-500-normal.woff2": "d1584f50c388cae7e570bed35be331fa4a9afd6832ef45a32fa8bf81930e6db9",
+    "apps/csrm/app/fonts/plus-jakarta-sans-latin-ext-600-normal.woff2": "080a1fea8589c2bd4fa08750d0d99b3388be63df8c41a649de05cb2dda1ec007",
+    "apps/csrm/app/fonts/plus-jakarta-sans-vietnamese-400-normal.woff2": "89bca04c713c80fb9ec1c757c21b3ea1bcb46fe1612e11c21ca78db121003280",
+    "apps/csrm/app/fonts/plus-jakarta-sans-vietnamese-500-normal.woff2": "71b1934f88d0de7be49026dbd4dcea3347267b896255b3d6f68ab91ce336a939",
+    "apps/csrm/app/fonts/plus-jakarta-sans-vietnamese-600-normal.woff2": "a8443c4814ae569fb8170ed2d6175c077d3742e821d4986b0c2f6f1f452b1b09",
+    "apps/csrm/app/global-error.tsx": "737e2ac831d2f119f94f4a3397984fb2762f52a22a6358dde9bbeea60a85df20",
+    "apps/csrm/app/globals.css": "01f97e5ad767f80bfd7ecd49b5c8c7a60a43d3e31d8b6fe655444602a61f2b21",
+    "apps/csrm/app/layout.tsx": "09b9e63a20d764a9b305d3b5d0a4078688a655cb7a9e435cfe3cf319c6f102b5",
+    "apps/csrm/components.json": "060762649713523e82b4a1cf131fba79ab250407a109d7ae7dc045ff482ae36d",
+    "apps/csrm/e2e/design-system-conformance.spec.ts": "eda10a0b1dc6eb62d9efcf069b6aabf2323d4657352416ea2f36ddd6d336e9ed",
+    "apps/csrm/e2e/helpers/focus.ts": "578f9670b941adff00700bc29962b299bc60c89a849cabe8a340ee22169c67eb",
+    "apps/csrm/e2e/helpers/navigation.ts": "d9c4054cca279ba1b745a4b76cb14dbdc5a9c487f57d53871d7203203651b389",
+    "apps/csrm/e2e/phase2-visual.spec.ts": "c4734b58a559ca4ec60e1e48b885d74acbf6f70adf735f19bca329e37a67a479",
+    "apps/csrm/next.config.ts": "cd33f9c548f95c86f9df422b22ba13b992414a2fa4ef6d5c1c115a774cb9d490",
+    "apps/csrm/node_modules/tailwindcss/index.css": "175f88737ecb7e033059eac4a3b22a3b5f971d5a05d9fd50811610a0714633b2",
+    "apps/csrm/node_modules/tailwindcss/preflight.css": "ace8310eed6dc5568a56fc16e1d695cf58da7528d81d66d81649e93cce644df6",
+    "apps/csrm/node_modules/tailwindcss/theme.css": "443d7af364200f8ec8352dc78e39485a118a1840d498c97967bf0ae402b39167",
+    "apps/csrm/node_modules/tailwindcss/utilities.css": "0e5844ec75de2fb4a76097b26bb624bf8f9d9cf59f6d947855b743dd25f920fb",
+    "apps/csrm/playwright.config.ts": "4c26cef523704853122303ad3df5737a08ec736a6fb7008244e66479952ab749",
+    "apps/csrm/postcss.config.mjs": "3fc8d1c13ad963bbf7da04d59024d38cc2ad14563b36afd71bc8b43c7148dd25",
+    "apps/csrm/src/lib/testing/e2e-ui-state.ts": "edbe1cfebc0295cb7f06f3be45ee26ecd8fddba81c548c29e06c4e92584a0225",
+    "packages/design-tokens/bproton.css": "4363be7733c55aa946f16c324b7f5b1c99eb31f01fd3c994b30910f32df21212",
+    "packages/design-tokens/edbright.css": "9dbe4b1cf5f7f0d07f7de218db5137e6a7a46fd7aec1c47f56f71bd6ca497363",
+    "packages/design-tokens/semantic.css": "16b0685f945ad5d7cebf15cdf20aecd2762daccdfd0849a9cae4238b9e227de1",
+    "packages/design-tokens/theme.mjs": "cb6d02ec0fe83539a0e337c37f152a5bde1165642df165706967e7ef946bb5ef",
+    "scripts/lms/verify-visual-evidence.mjs": "16cf092d001776c3da12395ef4c239da76f73654aa04e6e47c33d09fb86f7ad5"
+  },
+  "browserName": "chromium",
+  "browserVersion": "145.0.7632.6",
+  "platform": {
+    "os": "darwin",
+    "architecture": "x64",
+    "release": "24.6.0"
+  },
+  "environment": {
+    "webBuild": "next build && next start",
+    "webNodeEnv": "production",
+    "backendNodeEnv": "development",
+    "CSRM_ENVIRONMENT": "development",
+    "CSRM_DEV_IDENTITY": "true",
+    "CSRM_AUTH_OIDC_ENABLED": "false",
+    "CSRM_E2E_UI_STATE_HARNESS": "1",
+    "runtime": "existing attested Playwright harness with isolated seeded SQLite",
+    "locale": "en-AU",
+    "timezoneId": "Australia/Melbourne",
+    "fixedBrowserTime": "2026-10-23T00:00:00.000Z"
+  },
+  "cells": [
+    {
+      "id": "requestor-shell-375x812-light",
+      "cell": {
+        "id": "requestor-shell-375x812-light",
+        "state": "requestor-shell",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "requestor-shell-375x812-light.png",
+      "sha256": "015074c8a789c2f18994fd56c2ca85f6c7747145521012627747b4c7708f4ae0",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "requestor-shell-375x812-dark",
+      "cell": {
+        "id": "requestor-shell-375x812-dark",
+        "state": "requestor-shell",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "requestor-shell-375x812-dark.png",
+      "sha256": "015074c8a789c2f18994fd56c2ca85f6c7747145521012627747b4c7708f4ae0",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "requestor-shell-1440x900-light",
+      "cell": {
+        "id": "requestor-shell-1440x900-light",
+        "state": "requestor-shell",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "requestor-shell-1440x900-light.png",
+      "sha256": "9aabfcc93e8c56025f807d0fa4f8e8d4ffa2f10b4524cf8409a72b78930a43b5",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "requestor-shell-1440x900-dark",
+      "cell": {
+        "id": "requestor-shell-1440x900-dark",
+        "state": "requestor-shell",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "requestor-shell-1440x900-dark.png",
+      "sha256": "9aabfcc93e8c56025f807d0fa4f8e8d4ffa2f10b4524cf8409a72b78930a43b5",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "analyst-shell-375x812-light",
+      "cell": {
+        "id": "analyst-shell-375x812-light",
+        "state": "analyst-shell",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "analyst-shell-375x812-light.png",
+      "sha256": "37203d4c6f4f9a7935aff841e5e94249b07362391344040a0ccf147ab3e57dac",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "analyst-shell-375x812-dark",
+      "cell": {
+        "id": "analyst-shell-375x812-dark",
+        "state": "analyst-shell",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "analyst-shell-375x812-dark.png",
+      "sha256": "37203d4c6f4f9a7935aff841e5e94249b07362391344040a0ccf147ab3e57dac",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "analyst-shell-1440x900-light",
+      "cell": {
+        "id": "analyst-shell-1440x900-light",
+        "state": "analyst-shell",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "analyst-shell-1440x900-light.png",
+      "sha256": "a4ce736107be57feb72803aa2083a0bc1ef71d31447c84245cad34846e9e45aa",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "analyst-shell-1440x900-dark",
+      "cell": {
+        "id": "analyst-shell-1440x900-dark",
+        "state": "analyst-shell",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "analyst-shell-1440x900-dark.png",
+      "sha256": "a4ce736107be57feb72803aa2083a0bc1ef71d31447c84245cad34846e9e45aa",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app"
+    },
+    {
+      "id": "list-375x812-light",
+      "cell": {
+        "id": "list-375x812-light",
+        "state": "list",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "list-375x812-light.png",
+      "sha256": "cfaa26993426cf463543ecc37438b14100b7073482e0e68cc3827529a9293575",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "list-375x812-dark",
+      "cell": {
+        "id": "list-375x812-dark",
+        "state": "list",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "list-375x812-dark.png",
+      "sha256": "e5732f459714722c4c37fc054d778302bcb6c29a4cc3c1694bc665292064f7a1",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "list-1440x900-light",
+      "cell": {
+        "id": "list-1440x900-light",
+        "state": "list",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "list-1440x900-light.png",
+      "sha256": "d452181a2200d45330c236100f22ac38fcc2536eb973b209454893b5894d7e6c",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "list-1440x900-dark",
+      "cell": {
+        "id": "list-1440x900-dark",
+        "state": "list",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "list-1440x900-dark.png",
+      "sha256": "717dc742bdaed82027bc9213b6a8fc69368cb8332adb4831e7f1862dfdd3dac1",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "form-375x812-light",
+      "cell": {
+        "id": "form-375x812-light",
+        "state": "form",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "form-375x812-light.png",
+      "sha256": "47cc43eff9ebea86c0d9631dc0d8523612d22079cf0f5064954aefe29a82f907",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests/new"
+    },
+    {
+      "id": "form-375x812-dark",
+      "cell": {
+        "id": "form-375x812-dark",
+        "state": "form",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "form-375x812-dark.png",
+      "sha256": "242c936ace690e51c1f5b0d1f63ba0a4ed0071777e566cbcc7f80dd467fb924c",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests/new"
+    },
+    {
+      "id": "form-1440x900-light",
+      "cell": {
+        "id": "form-1440x900-light",
+        "state": "form",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "form-1440x900-light.png",
+      "sha256": "d46fb7f16e342de9bdb39cec70afcaa328c91bfbd3429e77afd1b3401acf3629",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests/new"
+    },
+    {
+      "id": "form-1440x900-dark",
+      "cell": {
+        "id": "form-1440x900-dark",
+        "state": "form",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "form-1440x900-dark.png",
+      "sha256": "2b1ae9510839568689b48f91eb543b59181dcc05b1373a25ebd62f9556d5ec05",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests/new"
+    },
+    {
+      "id": "detail-375x812-light",
+      "cell": {
+        "id": "detail-375x812-light",
+        "state": "detail",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "detail-375x812-light.png",
+      "sha256": "0507b14a4c3297aaaed027b356aa50e9ae26020a61ec4f11297a5c0cf196325b",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "detail-375x812-dark",
+      "cell": {
+        "id": "detail-375x812-dark",
+        "state": "detail",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "detail-375x812-dark.png",
+      "sha256": "dd8a34bd986674fb68d90389c22260ceb96071c37c0db574f4bd8297bee93bac",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "detail-1440x900-light",
+      "cell": {
+        "id": "detail-1440x900-light",
+        "state": "detail",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "detail-1440x900-light.png",
+      "sha256": "eaa07ca90453437b236ebfb01e3ce35983df6ea26326a5f776d873a4a24b74f0",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "detail-1440x900-dark",
+      "cell": {
+        "id": "detail-1440x900-dark",
+        "state": "detail",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "detail-1440x900-dark.png",
+      "sha256": "ac6e0b942660bbedd82d48f0b6b33a9db22d87b273fdb6c846fd0686c47f9c8a",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "overlay-375x812-light",
+      "cell": {
+        "id": "overlay-375x812-light",
+        "state": "overlay",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "overlay-375x812-light.png",
+      "sha256": "7a3993c7447c8edcf5d1efdd8f842abc31895e48158cfbefbbe0598afbda1689",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "overlay-375x812-dark",
+      "cell": {
+        "id": "overlay-375x812-dark",
+        "state": "overlay",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "overlay-375x812-dark.png",
+      "sha256": "7a3993c7447c8edcf5d1efdd8f842abc31895e48158cfbefbbe0598afbda1689",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "overlay-1440x900-light",
+      "cell": {
+        "id": "overlay-1440x900-light",
+        "state": "overlay",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "overlay-1440x900-light.png",
+      "sha256": "4ca0c3992741b21a305d933e7a8863946f1bc4d8126f9489f0979f9d95c97682",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "overlay-1440x900-dark",
+      "cell": {
+        "id": "overlay-1440x900-dark",
+        "state": "overlay",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "overlay-1440x900-dark.png",
+      "sha256": "f4f7ecddca181ed27214f8fda86492ab83babf92692e8a4ba295890a170e2864",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "keyboard-focus-375x812-light",
+      "cell": {
+        "id": "keyboard-focus-375x812-light",
+        "state": "keyboard-focus",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "keyboard-focus-375x812-light.png",
+      "sha256": "e3b35ea163308e0d5ca1ded245daa2b831a9045a6adccdca6cf153d2e8184117",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "keyboard-focus-375x812-dark",
+      "cell": {
+        "id": "keyboard-focus-375x812-dark",
+        "state": "keyboard-focus",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "keyboard-focus-375x812-dark.png",
+      "sha256": "e3b35ea163308e0d5ca1ded245daa2b831a9045a6adccdca6cf153d2e8184117",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "keyboard-focus-1440x900-light",
+      "cell": {
+        "id": "keyboard-focus-1440x900-light",
+        "state": "keyboard-focus",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "keyboard-focus-1440x900-light.png",
+      "sha256": "76f520d716fe76745af41705a2c88ab0e627b78de9fb16b0060983ff79224b62",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "keyboard-focus-1440x900-dark",
+      "cell": {
+        "id": "keyboard-focus-1440x900-dark",
+        "state": "keyboard-focus",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "keyboard-focus-1440x900-dark.png",
+      "sha256": "a852b2a9e21704e6e3611ed2baaf73ba6e810365f6a8a1700d44509502363b5a",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires/ncg8r9cvh898fmuud43xb6ta"
+    },
+    {
+      "id": "refusal-375x812-light",
+      "cell": {
+        "id": "refusal-375x812-light",
+        "state": "refusal",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "refusal-375x812-light.png",
+      "sha256": "78463de3bd36ed3107f5d91b84ac26ced06dc59678f1110c99d55be60d4a2046",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires"
+    },
+    {
+      "id": "refusal-375x812-dark",
+      "cell": {
+        "id": "refusal-375x812-dark",
+        "state": "refusal",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "refusal-375x812-dark.png",
+      "sha256": "78463de3bd36ed3107f5d91b84ac26ced06dc59678f1110c99d55be60d4a2046",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires"
+    },
+    {
+      "id": "refusal-1440x900-light",
+      "cell": {
+        "id": "refusal-1440x900-light",
+        "state": "refusal",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "refusal-1440x900-light.png",
+      "sha256": "2ae3425bcc908db996d392ba612fd97f69385f9607831f33d57b82f1dc7b98cc",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires"
+    },
+    {
+      "id": "refusal-1440x900-dark",
+      "cell": {
+        "id": "refusal-1440x900-dark",
+        "state": "refusal",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "refusal-1440x900-dark.png",
+      "sha256": "10ecb031e0ac22982016696ffcbef99cedff7a2a35a602c0e4c861333ea1ddb5",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/review/questionnaires"
+    },
+    {
+      "id": "empty-375x812-light",
+      "cell": {
+        "id": "empty-375x812-light",
+        "state": "empty",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "light"
+      },
+      "image": "empty-375x812-light.png",
+      "sha256": "9e7bc03418b6f2a4b690fe933e7b2ebeddf282353eab30b3893c9801fc34a2e2",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "empty-375x812-dark",
+      "cell": {
+        "id": "empty-375x812-dark",
+        "state": "empty",
+        "viewport": {
+          "width": 375,
+          "height": 812
+        },
+        "colorPreference": "dark"
+      },
+      "image": "empty-375x812-dark.png",
+      "sha256": "29e26884f5b2687063551fbd3ad4024d925a96d88d067100d31ff9e48791c628",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "empty-1440x900-light",
+      "cell": {
+        "id": "empty-1440x900-light",
+        "state": "empty",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "light"
+      },
+      "image": "empty-1440x900-light.png",
+      "sha256": "40e2bba3497a5ff5578fcc8cb8a4aeb2691b1a773474e1edb82fdb4d3f6f1ca4",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    },
+    {
+      "id": "empty-1440x900-dark",
+      "cell": {
+        "id": "empty-1440x900-dark",
+        "state": "empty",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "colorPreference": "dark"
+      },
+      "image": "empty-1440x900-dark.png",
+      "sha256": "8ebeeeeeb14fb487f1dc42a6dde6c006a6ed486c874ded1f20e3770aff007cef",
+      "fontsReady": true,
+      "stable": true,
+      "colorScheme": "light",
+      "route": "/app/requests"
+    }
+  ]
+}

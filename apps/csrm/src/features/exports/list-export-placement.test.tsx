@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   listAnalystAssessments: vi.fn(),
   listAssessmentRequests: vi.fn(),
   listMyQuestionnaires: vi.fn(),
-  listMyReleasedAssessments: vi.fn(),
+  listMyRiskAssessments: vi.fn(),
   listMyRequests: vi.fn(),
   listQuestionnairesForReview: vi.fn(),
   resolveE2eUiState: vi.fn(),
@@ -42,7 +42,7 @@ vi.mock('@/features/assessments/assessment-service', async (importOriginal) => (
   ...await importOriginal<typeof import('@/features/assessments/assessment-service')>(),
   listAnalystAssessments: mocks.listAnalystAssessments,
   listAssessmentRequests: mocks.listAssessmentRequests,
-  listMyReleasedAssessments: mocks.listMyReleasedAssessments,
+  listMyRiskAssessments: mocks.listMyRiskAssessments,
 }));
 vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/features/questionnaires/questionnaire-service')>(),
@@ -72,7 +72,7 @@ import AssessmentsPage from '../../../app/(app)/app/assessments/page';
 import { AlertList } from '@/features/alerts/alert-list';
 import { alertFilterChips } from '@/features/alerts/alert-list-chips';
 import { AssessmentList, AssessmentRequestList } from '@/features/assessments/assessment-list';
-import { assessmentCollectionFilterChips, reviewQueueFilterChips } from '@/features/assessments/assessment-list-chips';
+import { assessmentCollectionFilterChips, myRiskAssessmentFilterChips, reviewQueueFilterChips } from '@/features/assessments/assessment-list-chips';
 import { ReleasedAssessmentList } from '@/features/assessments/released-assessment';
 import { QuestionnaireList } from '@/features/questionnaires/questionnaire-list';
 import { questionnaireFilterChips } from '@/features/questionnaires/questionnaire-list-chips';
@@ -237,11 +237,11 @@ const cases: ListCase[] = [
     capability: 'my-risk-assessments:export',
     readCapabilities: requestor,
     action: actions.exportMyRiskAssessmentsAction,
-    read: mocks.listMyReleasedAssessments,
+    read: mocks.listMyRiskAssessments,
     data: { records: [], pagination },
     render: (searchParams) => AssessmentsPage({ searchParams }),
-    searchParams: { q: 'portal' },
-    expected: { query: { q: 'portal', sort: 'generatedDate:desc' }, search: 'portal', searchActive: true, chips: [] },
+    searchParams: { q: 'portal', awaiting: 'me' },
+    expected: { query: { q: 'portal', sort: 'generatedDate:desc', awaiting: 'me' }, search: 'portal', searchActive: true, chips: [{ label: 'Response', value: 'Awaiting your response' }] },
     gated: false,
   },
 ];
@@ -379,8 +379,8 @@ describe('the header Export on every list (19-11)', () => {
     },
     {
       name: 'My risk assessments',
-      list: () => <ReleasedAssessmentList assessments={[]} query={{ q: 'portal', status: 'approved', overallRating: 'Low', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', sort: 'generatedDate:desc', page: 1, pageSize: 25 }} />,
-      chips: () => assessmentCollectionFilterChips({ q: 'portal', status: 'approved', overallRating: 'Low', approvedFrom: '2026-01-01', approvedTo: '2026-06-30' }),
+      list: () => <ReleasedAssessmentList assessments={[]} query={{ q: 'portal', status: 'approved', overallRating: 'Low', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me', sort: 'generatedDate:desc', page: 1, pageSize: 25 }} />,
+      chips: () => myRiskAssessmentFilterChips({ q: 'portal', status: 'approved', overallRating: 'Low', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' }),
     },
     {
       name: 'Questionnaires',

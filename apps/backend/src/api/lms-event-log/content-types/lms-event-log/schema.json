@@ -1,0 +1,21 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_event_logs",
+  "info": { "singularName": "lms-event-log", "pluralName": "lms-event-logs", "displayName": "LMS Event Log", "description": "Append-only LMS audit events" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "eventType": { "type": "string", "required": true },
+    "occurredAt": { "type": "datetime", "required": true },
+    "userId": { "type": "integer", "required": true },
+    "userDocumentId": { "type": "string", "required": true, "private": true },
+    "actor": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "private": true },
+    "actorRole": { "type": "string" },
+    "sourceType": { "type": "string", "required": true },
+    "sourceId": { "type": "integer" },
+    "sourceDocumentId": { "type": "string" },
+    "dedupeKey": { "type": "string", "required": true, "maxLength": 255, "column": { "notNullable": true } },
+    "payload": { "type": "json", "required": true, "default": {} },
+    "schemaVersion": { "type": "integer", "default": 1, "min": 1 }
+  }
+}

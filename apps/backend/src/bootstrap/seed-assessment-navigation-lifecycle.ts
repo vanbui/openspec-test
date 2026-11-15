@@ -1,6 +1,7 @@
 import type { Core } from "@strapi/strapi";
 
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { DEVELOPMENT_FIXTURE_SUBJECTS, developmentFixtureSubject } from "../keycloak/development-fixture-subjects";
+import { csrmUatFixturesEnabled } from "./seed-plan";
 import { seedRequestDetails } from "./seed-request-details";
 
 const OWNER_EMAIL = "jane.doe@idambox.com";
@@ -9,9 +10,23 @@ const NON_OWNER_EMAIL = "maya.requestor@idambox.com";
 /**
  * D-31: a second human Security Analyst for development and E2E only, so a request can be handed to a colleague and
  * a colleague can follow the work. It has no Keycloak fixture subject (ADR 0004): the development identity header
- * names it by email, and the gate below keeps it out of every other deployment.
+ * names it by email, and the gate below keeps it out of every deployment but development and the UAT stacks (IDAMBOX_SEED_CSRM_UAT).
  */
 export const SECOND_ANALYST_EMAIL = "sam.analyst@idambox.com";
+/**
+ * Phase 17 (D-67): a first-line risk owner who is not the Requestor, for development and E2E only. It holds no
+ * explicit role (the Requestor birthright only) and, unlike Maya and Sam, has a fixed Keycloak subject with the
+ * matching user in the local realm import (ADR 0004), so it is seeded with Jane's claimed-fixture logic.
+ */
+export const RISK_OWNER_PERSONA_EMAIL = "riley.chen@idambox.com";
+const RISK_OWNER_PERSONA = {
+  email: RISK_OWNER_PERSONA_EMAIL,
+  username: "riley.chen",
+  firstName: "Riley",
+  lastName: "Chen",
+  displayName: "Riley Chen",
+  accountStatus: "active",
+} as const;
 const SECURITY_ANALYST_ROLE_NAME = "Security Analyst";
 
 export const ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE = {
@@ -57,8 +72,46 @@ async function reconcile(
     : documentService.create({ data });
 }
 
+/*
+ * Jane's claimed-fixture logic (seed-csrm-data.ts): an identity source may move the email and the username, and the
+ * fixed subject still names the same person; two matches are a conflict the seed never resolves by picking one; and a
+ * user an identity source claims keeps its HR-owned values on every reseed.
+ */
+async function seedRiskOwnerPersona(userService: SeedDocumentService): Promise<void> {
+  const existing = await userService.findMany({
+    populate: { identitySource: { fields: ["documentId"] } },
+    filters: { $or: [
+      { email: { $eq: RISK_OWNER_PERSONA.email } }, { username: { $eq: RISK_OWNER_PERSONA.username } },
+      { externalSubject: { $eq: DEVELOPMENT_FIXTURE_SUBJECTS[RISK_OWNER_PERSONA_EMAIL] } },
+    ] },
+    limit: 2,
+  }) as Array<SeedDocument & { identitySource?: unknown }>;
+  if (existing.length > 1) throw new Error("CSRM_FIXTURE_IDENTITY_CONFLICT");
+
+  if (existing.length === 0) {
+    await userService.create({
+      data: {
+        ...RISK_OWNER_PERSONA,
+        ...developmentFixtureSubject("riley.chen@idambox.com"),
+        protected: false,
+        grantsGeneration: 0,
+        roles: [],
+      },
+    });
+  } else if (!existing[0].identitySource) {
+    await userService.update({
+      documentId: existing[0].documentId,
+      data: {
+        ...RISK_OWNER_PERSONA,
+        ...developmentFixtureSubject("riley.chen@idambox.com"),
+        roles: [],
+      },
+    });
+  }
+}
+
 export async function seedAssessmentNavigationLifecycle(strapi: Core.Strapi): Promise<void> {
-  if (process.env.IDAMBOX_SEED_CSRM !== "true" || !developmentIdentityEnabled()) return;
+  if (!csrmUatFixturesEnabled()) return;
 
   const userService = service(strapi, "api::idambox-user.idambox-user");
   const requestService = service(strapi, "api::csrm-assessment-request.csrm-assessment-request");
@@ -83,6 +136,7 @@ export async function seedAssessmentNavigationLifecycle(strapi: Core.Strapi): Pr
     accountStatus: "active",
     roles: [securityAnalystRole.documentId],
   });
+  await seedRiskOwnerPersona(userService);
   const [owner, analyst] = await Promise.all([
     requiredUser(userService, OWNER_EMAIL),
     requiredUser(userService, ANALYST_EMAIL),

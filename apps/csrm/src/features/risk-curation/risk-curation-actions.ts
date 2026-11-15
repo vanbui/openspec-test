@@ -27,6 +27,7 @@ import {
   listRiskAiProposals,
   reinstateRisks,
   retryRiskProposalJob,
+  startResidualReassessment,
   startRiskRewrite,
   startRiskSuggestions,
   withdrawRisks,
@@ -204,6 +205,41 @@ export async function startRiskRewriteAction(input: unknown): Promise<RiskCurati
   if (tooLong) return tooLong;
   const result = await startRiskRewrite(riskId, { ...(instruction === undefined ? {} : { instruction }), ...(focus === undefined ? {} : { focus }) });
   if (result.error) return failure(result.error, riskAiStartRefusal(result.error, { operation: 'rewrite', ...(instruction === undefined ? {} : { instructionLength: instruction.length }) }));
+  revalidatePath(assessmentPath(assessmentId));
+  return { ok: true, data: result.data };
+}
+
+const residualInputSchema = z.object({
+  assessmentId: documentIdSchema,
+  /* ResidualReassessmentRequest: 1 to 50 distinct Risks, or none for every eligible Risk. */
+  riskIds: z.array(documentIdSchema).min(1).max(50).refine((ids) => new Set(ids).size === ids.length).optional(),
+  instruction: instructionSchema,
+  /** The one Risk named, which U5's not-eligible sentence names; the page knows it. */
+  riskNumber: z.string().trim().min(1).max(255).optional(),
+  /** The open round, which U5's RESPONSE_ROUND_OPEN names, when the page knows one. */
+  roundNumber: z.number().int().min(1).max(20).optional(),
+}).strict();
+
+/**
+ * Phase 17 (17-UI-SPEC §10.1; D-46): asks the AI to reassess residual risk for one Risk or for every eligible Risk of
+ * the assessment. A refusal reads R2 with family U5's additions. Strapi refuses a round, a named owner, the analyst who
+ * raised the request and an ineligible Risk (17-14).
+ */
+export async function startResidualReassessmentAction(input: unknown): Promise<RiskCurationActionResult<RiskProposalJob>> {
+  const parsed = residualInputSchema.safeParse(input);
+  if (!parsed.success) return failure({ status: 400 }, riskAiStartRefusal({ status: 409 }, { operation: 'residual' }));
+  const { assessmentId, instruction, riskIds, riskNumber, roundNumber } = parsed.data;
+  const tooLong = instructionTooLong(instruction);
+  if (tooLong) return tooLong;
+  const result = await startResidualReassessment(assessmentId, { ...(riskIds === undefined ? {} : { riskIds }), ...(instruction === undefined ? {} : { instruction }) });
+  if (result.error) {
+    return failure(result.error, riskAiStartRefusal(result.error, {
+      operation: 'residual',
+      ...(instruction === undefined ? {} : { instructionLength: instruction.length }),
+      ...(riskNumber === undefined ? {} : { riskNumber }),
+      ...(roundNumber === undefined ? {} : { roundNumber }),
+    }));
+  }
   revalidatePath(assessmentPath(assessmentId));
   return { ok: true, data: result.data };
 }

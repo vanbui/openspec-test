@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T04:03:20.267Z",
+  "generatedAt": "2026-11-15T08:52:08.299Z",
   "served": [
     {
       "method": "DELETE",
@@ -8,7 +8,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.delete",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "DELETE:/api/csrm-assessment-requests/{id}",
       "policyConfig": {
         "operation": "DELETE:/api/csrm-assessment-requests/{id}",
@@ -30,7 +32,7 @@
       "routerFile": "csrm-control-implementation/routes/csrm-control-implementation.ts",
       "handler": "api::csrm-control-implementation.csrm-control-implementation.deleteControlImplementation",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "DELETE:/api/v1/control_implementations/{implementationId}",
       "policyConfig": {
@@ -55,7 +57,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.deleteQuestion",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "DELETE:/api/v1/questionnaires/{questionnaireId}/questions/{questionId}",
       "policyConfig": {
         "operation": "DELETE:/api/v1/questionnaires/{questionnaireId}/questions/{questionId}",
@@ -145,7 +149,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.find",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/csrm-assessment-requests",
       "policyConfig": {
         "operation": "GET:/api/csrm-assessment-requests",
@@ -167,7 +173,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.findOne",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/csrm-assessment-requests/{id}",
       "policyConfig": {
         "operation": "GET:/api/csrm-assessment-requests/{id}",
@@ -193,7 +201,7 @@
       "routerFile": "csrm-ai-run/routes/ai-runs.ts",
       "handler": "api::csrm-ai-run.csrm-ai-run.findRun",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/ai_runs/{runId}",
       "policyConfig": {
@@ -218,7 +226,7 @@
       "routerFile": "csrm-analyst-insight/routes/alerts.ts",
       "handler": "api::csrm-analyst-insight.alerts.list",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/alerts",
       "policyConfig": {
@@ -244,7 +252,7 @@
       "routerFile": "csrm-analyst-insight/routes/alerts.ts",
       "handler": "api::csrm-analyst-insight.alerts.exportAlerts",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/alerts/export",
       "policyConfig": {
@@ -271,7 +279,7 @@
       "routerFile": "csrm-analyst-insight/routes/alerts.ts",
       "handler": "api::csrm-analyst-insight.alerts.summary",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/alerts/summary",
       "policyConfig": {
@@ -297,7 +305,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.getDraftJob",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_draft_jobs/{jobId}",
       "policyConfig": {
@@ -321,7 +329,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.find",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/assessment_requests",
       "policyConfig": {
         "operation": "GET:/api/v1/assessment_requests",
@@ -347,7 +357,7 @@
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.exportReviewRequests",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_requests/export",
       "policyConfig": {
@@ -374,7 +384,7 @@
       "routerFile": "csrm-assessment-request/routes/request-assignment.ts",
       "handler": "api::csrm-assessment-request.request-assignment.listAssignableAnalysts",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_requests/{requestId}/assignable_analysts",
       "policyConfig": {
@@ -399,7 +409,7 @@
       "routerFile": "csrm-request-attachment/routes/request-attachments.ts",
       "handler": "api::csrm-request-attachment.request-attachments.list",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_requests/{requestId}/attachments",
       "policyConfig": {
@@ -425,7 +435,7 @@
       "routerFile": "csrm-request-attachment/routes/request-attachments.ts",
       "handler": "api::csrm-request-attachment.request-attachments.getAiText",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_requests/{requestId}/attachments/{attachmentId}/ai_text",
       "policyConfig": {
@@ -450,7 +460,7 @@
       "routerFile": "csrm-request-attachment/routes/request-attachments.ts",
       "handler": "api::csrm-request-attachment.request-attachments.download",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_requests/{requestId}/attachments/{attachmentId}/content",
       "policyConfig": {
@@ -475,7 +485,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.getRequestGenerationJobs",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/assessment_requests/{requestId}/generation_jobs",
       "policyConfig": {
         "operation": "GET:/api/v1/assessment_requests/{requestId}/generation_jobs",
@@ -500,7 +512,7 @@
       "routerFile": "csrm-request-note/routes/request-notes.ts",
       "handler": "api::csrm-request-note.request-notes.list",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/assessment_requests/{requestId}/notes",
       "policyConfig": {
@@ -526,7 +538,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.listControls",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/controls?picker=assessment",
       "policyConfig": {
@@ -556,7 +568,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.exportControls",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/controls/export?format={format}",
       "policyConfig": {
@@ -583,7 +595,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadControlsImportTemplate",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/controls/import/template",
       "policyConfig": {
@@ -609,7 +621,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.getControl",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/controls/{controlId}",
       "policyConfig": {
@@ -635,7 +647,7 @@
       "routerFile": "csrm-analyst-insight/routes/dashboard.ts",
       "handler": "api::csrm-analyst-insight.dashboard.summary",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/dashboard/summary",
       "policyConfig": {
@@ -661,7 +673,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.listInformationAssets",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_assets?q={q}&page={page}&pageSize={pageSize}",
       "policyConfig": {
@@ -691,7 +703,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.exportInformationAssets",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_assets/export?format={format}",
       "policyConfig": {
@@ -718,7 +730,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadInformationAssetsImportTemplate",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_assets/import/template",
       "policyConfig": {
@@ -744,7 +756,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.getInformationAsset",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_assets/{informationAssetId}",
       "policyConfig": {
@@ -770,7 +782,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.listInformationSystems",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_systems?q={q}&page={page}&pageSize={pageSize}",
       "policyConfig": {
@@ -800,7 +812,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.exportInformationSystems",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_systems/export?format={format}",
       "policyConfig": {
@@ -827,7 +839,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadInformationSystemsImportTemplate",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_systems/import/template",
       "policyConfig": {
@@ -853,7 +865,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.getInformationSystem",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/information_systems/{informationSystemId}",
       "policyConfig": {
@@ -879,11 +891,12 @@
       "routerFile": "csrm-current-user/routes/access.ts",
       "handler": "api::csrm-current-user.access.get",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/me/access",
       "policyConfig": {
-        "operation": "GET:/api/v1/me/access"
+        "operation": "GET:/api/v1/me/access",
+        "application": "requested"
       },
       "functionApiIds": [
         "function.current_user.access_api.api.01"
@@ -905,7 +918,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.listMine",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/my_questionnaires",
       "policyConfig": {
         "operation": "GET:/api/v1/my_questionnaires",
@@ -930,7 +945,7 @@
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.exportMyQuestionnaires",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_questionnaires/export",
       "policyConfig": {
@@ -956,7 +971,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.statusSummary",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/my_questionnaires/status_summary",
       "policyConfig": {
         "operation": "GET:/api/v1/my_questionnaires/status_summary",
@@ -981,7 +998,7 @@
       "routerFile": "csrm-assessment-request/routes/my-requests.ts",
       "handler": "api::csrm-assessment-request.my-requests.list",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_requests",
       "policyConfig": {
@@ -1007,7 +1024,7 @@
       "routerFile": "csrm-assessment-request/routes/my-requests.ts",
       "handler": "api::csrm-assessment-request.my-requests.exportMyRequests",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_requests/export",
       "policyConfig": {
@@ -1034,7 +1051,7 @@
       "routerFile": "csrm-assessment-request/routes/my-request-status-summary.ts",
       "handler": "api::csrm-assessment-request.my-request-status-summary.statusSummary",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_requests/status_summary",
       "policyConfig": {
@@ -1060,7 +1077,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.listMyReleasedAssessments",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_risk_assessments",
       "policyConfig": {
@@ -1086,7 +1103,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.exportMyAssessments",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_risk_assessments/export",
       "policyConfig": {
@@ -1113,7 +1130,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.myRatingSummary",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/my_risk_assessments/rating_summary",
       "policyConfig": {
@@ -1133,12 +1150,68 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/notifications",
+      "catalogueUrl": "GET:/api/v1/notifications",
+      "apiName": "csrm-notification",
+      "routerFile": "csrm-notification/routes/notifications.ts",
+      "handler": "api::csrm-notification.notifications.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/notifications",
+      "policyConfig": {
+        "operation": "GET:/api/v1/notifications",
+        "requireNotificationScope": true
+      },
+      "functionApiIds": [
+        "function.notifications.notifications_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "notifications/list-notifications",
+      "webCallers": [
+        "src/features/notifications/notifications-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/summary",
+      "catalogueUrl": "GET:/api/v1/notifications/summary",
+      "apiName": "csrm-notification",
+      "routerFile": "csrm-notification/routes/notifications.ts",
+      "handler": "api::csrm-notification.notifications.summary",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/notifications/summary",
+      "policyConfig": {
+        "operation": "GET:/api/v1/notifications/summary",
+        "requireNotificationScope": true
+      },
+      "functionApiIds": [
+        "function.notifications.notifications_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "notifications/get-notification-summary",
+      "webCallers": [
+        "src/features/notifications/notifications-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/questionnaire_generation_jobs/:jobId",
       "catalogueUrl": "GET:/api/v1/questionnaire_generation_jobs/{jobId}",
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.getGenerationJob",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaire_generation_jobs/{jobId}",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaire_generation_jobs/{jobId}"
@@ -1161,7 +1234,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.getProposalJob",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaire_proposal_jobs/{jobId}",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaire_proposal_jobs/{jobId}"
@@ -1184,7 +1259,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.listAll",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaires",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaires",
@@ -1211,7 +1288,7 @@
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.exportQuestionnaires",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/questionnaires/export",
       "policyConfig": {
@@ -1238,7 +1315,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.reviewSummary",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaires/review_summary",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaires/review_summary",
@@ -1264,7 +1343,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.findWorkflowOne",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaires/{questionnaireId}",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaires/{questionnaireId}",
@@ -1292,7 +1373,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.listAiProposals",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaires/{questionnaireId}/ai_proposals",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaires/{questionnaireId}/ai_proposals",
@@ -1316,7 +1399,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.listQuestions",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "GET:/api/v1/questionnaires/{questionnaireId}/questions",
       "policyConfig": {
         "operation": "GET:/api/v1/questionnaires/{questionnaireId}/questions",
@@ -1345,7 +1430,7 @@
       "routerFile": "csrm-analyst-insight/routes/reports.ts",
       "handler": "api::csrm-analyst-insight.reports.list",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/reports",
       "policyConfig": {
@@ -1371,7 +1456,7 @@
       "routerFile": "csrm-analyst-insight/routes/reports.ts",
       "handler": "api::csrm-analyst-insight.reports.get",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/reports/{reportKey}",
       "policyConfig": {
@@ -1397,7 +1482,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.listAssessments",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments",
       "policyConfig": {
@@ -1424,7 +1509,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.exportAssessments",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments/export",
       "policyConfig": {
@@ -1450,7 +1535,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.statusSummary",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments/status_summary",
       "policyConfig": {
@@ -1476,7 +1561,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.getAssessment",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}",
       "policyConfig": {
@@ -1498,13 +1583,36 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/acceptance_rounds",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.listAcceptanceRounds",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds"
+      },
+      "functionApiIds": [
+        "function.acceptance_rounds.read_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/get-acceptance-rounds"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/risk_assessments/:assessmentId/ai_proposals",
       "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/ai_proposals",
       "apiName": "csrm-assessment",
       "routerFile": "csrm-assessment/routes/risk-proposals.ts",
       "handler": "api::csrm-assessment.risk-proposals.listProposals",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/ai_proposals",
       "policyConfig": {
@@ -1529,7 +1637,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.exportReleasedAssessment",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/export",
       "policyConfig": {
@@ -1554,13 +1662,86 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/my_response",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/my_response",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.getMyResponse",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/my_response",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/my_response"
+      },
+      "functionApiIds": [
+        "function.response_rounds.my_response_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "response-rounds/get-my-response",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/peer_approvers",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/peer_approvers",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.listPeerApprovers",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/peer_approvers",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/peer_approvers"
+      },
+      "functionApiIds": [
+        "function.assessment_review.peer_approval_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/get-risk-assessment-peer-approvers"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/response_rounds",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.listResponseRounds",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/response_rounds"
+      },
+      "functionApiIds": [
+        "function.response_rounds.read_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "response-rounds/list-response-rounds",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/risk_assessments/:assessmentId/risks",
       "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/risks",
       "apiName": "csrm-assessment",
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.listAssessmentRisks",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/risks",
       "policyConfig": {
@@ -1588,7 +1769,7 @@
       "routerFile": "csrm-assessment/routes/risk-proposals.ts",
       "handler": "api::csrm-assessment.risk-proposals.getJob",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_proposal_jobs/{jobId}",
       "policyConfig": {
@@ -1613,7 +1794,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.listRiskTypes",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_types?picker=assessment",
       "policyConfig": {
@@ -1643,7 +1824,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.exportRiskTypes",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_types/export?format={format}",
       "policyConfig": {
@@ -1670,7 +1851,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadRiskTypesImportTemplate",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_types/import/template",
       "policyConfig": {
@@ -1696,7 +1877,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.getRiskType",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risk_types/{riskTypeId}",
       "policyConfig": {
@@ -1722,7 +1903,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.listRiskRegister",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risks",
       "policyConfig": {
@@ -1749,7 +1930,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.exportRiskRegister",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risks/export?format={format}",
       "policyConfig": {
@@ -1776,7 +1957,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.getRiskRegisterDetail",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risks/{riskId}",
       "policyConfig": {
@@ -1803,7 +1984,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.listRiskControlImplementations",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risks/{riskId}/control_implementations",
       "policyConfig": {
@@ -1831,7 +2012,7 @@
       "routerFile": "csrm-risk/routes/risk-curation.ts",
       "handler": "api::csrm-risk.risk-curation.history",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/risks/{riskId}/history",
       "policyConfig": {
@@ -1856,7 +2037,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.searchActiveUsers",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "GET:/api/v1/users?search={query}",
       "policyConfig": {
@@ -2083,7 +2264,7 @@
       "routerFile": "csrm-control-implementation/routes/csrm-control-implementation.ts",
       "handler": "api::csrm-control-implementation.csrm-control-implementation.updateControlImplementation",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/control_implementations/{implementationId}",
       "policyConfig": {
@@ -2109,7 +2290,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.updateControl",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/controls/{controlId}",
       "policyConfig": {
@@ -2135,7 +2316,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.updateInformationAsset",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/information_assets/{informationAssetId}",
       "policyConfig": {
@@ -2161,7 +2342,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.updateInformationSystem",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/information_systems/{informationSystemId}",
       "policyConfig": {
@@ -2186,7 +2367,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.findWorkflowOne",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "PATCH:/api/v1/questionnaires/{questionnaireId}/answers",
       "policyConfig": {
         "operation": "PATCH:/api/v1/questionnaires/{questionnaireId}/answers",
@@ -2211,7 +2394,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.editQuestion",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "PATCH:/api/v1/questionnaires/{questionnaireId}/questions/{questionId}",
       "policyConfig": {
         "operation": "PATCH:/api/v1/questionnaires/{questionnaireId}/questions/{questionId}",
@@ -2236,7 +2421,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.updateAssessment",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/risk_assessments/{assessmentId}",
       "policyConfig": {
@@ -2262,7 +2447,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.updateRiskType",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/risk_types/{riskTypeId}",
       "policyConfig": {
@@ -2288,7 +2473,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.updateRisk",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PATCH:/api/v1/risks/{riskId}",
       "policyConfig": {
@@ -2379,7 +2564,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.create",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/csrm-assessment-requests",
       "policyConfig": {
         "operation": "POST:/api/csrm-assessment-requests"
@@ -2404,7 +2591,7 @@
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.retryDraftJob",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/assessment_draft_jobs/{jobId}/retry",
       "policyConfig": {
@@ -2429,7 +2616,7 @@
       "routerFile": "csrm-request-attachment/routes/request-attachments.ts",
       "handler": "api::csrm-request-attachment.request-attachments.upload",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/assessment_requests/{requestId}/attachments",
       "policyConfig": {
@@ -2454,7 +2641,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.generateQuestionnaire",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/assessment_requests/{requestId}/generate_questionnaire",
       "policyConfig": {
         "operation": "POST:/api/v1/assessment_requests/{requestId}/generate_questionnaire",
@@ -2479,7 +2668,7 @@
       "routerFile": "csrm-request-note/routes/request-notes.ts",
       "handler": "api::csrm-request-note.request-notes.create",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/assessment_requests/{requestId}/notes",
       "policyConfig": {
@@ -2505,7 +2694,7 @@
       "routerFile": "csrm-request-note/routes/request-notes.ts",
       "handler": "api::csrm-request-note.request-notes.markRead",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/assessment_requests/{requestId}/notes/read",
       "policyConfig": {
@@ -2530,7 +2719,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.revertToDraft",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/assessment_requests/{requestId}/revert_to_draft",
       "policyConfig": {
         "operation": "POST:/api/v1/assessment_requests/{requestId}/revert_to_draft",
@@ -2556,7 +2747,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.createControl",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/controls",
       "policyConfig": {
@@ -2582,7 +2773,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.importControls",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/controls/import",
       "policyConfig": {
@@ -2608,7 +2799,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadControlsImportErrorReport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/controls/import/error_report",
       "policyConfig": {
@@ -2634,7 +2825,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.previewControlsImport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/controls/import/preview",
       "policyConfig": {
@@ -2660,7 +2851,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.createInformationAsset",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_assets",
       "policyConfig": {
@@ -2686,7 +2877,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.importInformationAssets",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_assets/import",
       "policyConfig": {
@@ -2712,7 +2903,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadInformationAssetsImportErrorReport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_assets/import/error_report",
       "policyConfig": {
@@ -2738,7 +2929,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.previewInformationAssetsImport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_assets/import/preview",
       "policyConfig": {
@@ -2764,7 +2955,7 @@
       "routerFile": "csrm-information-asset/routes/selected.ts",
       "handler": "api::csrm-information-asset.csrm-information-asset.selected",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_assets/selected",
       "policyConfig": {
@@ -2790,7 +2981,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.createInformationSystem",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_systems",
       "policyConfig": {
@@ -2816,7 +3007,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.importInformationSystems",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_systems/import",
       "policyConfig": {
@@ -2842,7 +3033,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadInformationSystemsImportErrorReport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_systems/import/error_report",
       "policyConfig": {
@@ -2868,7 +3059,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.previewInformationSystemsImport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_systems/import/preview",
       "policyConfig": {
@@ -2894,7 +3085,7 @@
       "routerFile": "csrm-information-system/routes/selected.ts",
       "handler": "api::csrm-information-system.csrm-information-system.selected",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/information_systems/selected",
       "policyConfig": {
@@ -2914,12 +3105,41 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/notifications/read",
+      "catalogueUrl": "POST:/api/v1/notifications/read",
+      "apiName": "csrm-notification",
+      "routerFile": "csrm-notification/routes/notifications.ts",
+      "handler": "api::csrm-notification.notifications.mark",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/notifications/read",
+      "policyConfig": {
+        "operation": "POST:/api/v1/notifications/read",
+        "requireNotificationScope": true
+      },
+      "functionApiIds": [
+        "function.notifications.notifications_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "notifications/mark-notifications",
+      "webCallers": [
+        "src/features/notifications/notifications-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/questionnaire_generation_jobs/:jobId/retry",
       "catalogueUrl": "POST:/api/v1/questionnaire_generation_jobs/{jobId}/retry",
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.retryGenerationJob",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaire_generation_jobs/{jobId}/retry",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaire_generation_jobs/{jobId}/retry"
@@ -2942,7 +3162,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.retryProposalJob",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaire_proposal_jobs/{jobId}/retry",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaire_proposal_jobs/{jobId}/retry"
@@ -2965,7 +3187,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.decideAiProposals",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/ai_proposal_decisions",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/ai_proposal_decisions",
@@ -2989,7 +3213,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.startAiProposals",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/ai_proposals",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/ai_proposals",
@@ -3014,7 +3240,7 @@
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.generateAssessment",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/generate_assessment",
       "policyConfig": {
@@ -3039,7 +3265,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.addQuestion",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/questions",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/questions",
@@ -3063,7 +3291,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.startQuestionRewrite",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/questions/{questionId}/rewrite",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/questions/{questionId}/rewrite",
@@ -3087,7 +3317,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.release",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/release",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/release",
@@ -3111,7 +3343,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.returnToReview",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/return_to_review",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/return_to_review",
@@ -3135,7 +3369,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.revertToDraft",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/revert_to_draft",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/revert_to_draft",
@@ -3161,7 +3397,9 @@
       "apiName": "csrm-questionnaire",
       "routerFile": "csrm-questionnaire/routes/csrm-questionnaire.ts",
       "handler": "api::csrm-questionnaire.csrm-questionnaire.findWorkflowOne",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/submit",
       "policyConfig": {
         "operation": "POST:/api/v1/questionnaires/{questionnaireId}/submit",
@@ -3187,7 +3425,7 @@
       "routerFile": "csrm-analyst-insight/routes/reports.ts",
       "handler": "api::csrm-analyst-insight.reports.export",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/reports/{reportKey}/export",
       "policyConfig": {
@@ -3208,13 +3446,57 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/acceptance_rounds",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.submitFinalAssessment",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds"
+      },
+      "functionApiIds": [
+        "function.acceptance_rounds.manage_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/submit-final-risk-assessment"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/acceptance_rounds/:roundNumber/recall",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.recallAcceptanceRound",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall"
+      },
+      "functionApiIds": [
+        "function.acceptance_rounds.manage_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/recall-acceptance-round"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/risk_assessments/:assessmentId/ai_proposal_decisions",
       "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/ai_proposal_decisions",
       "apiName": "csrm-assessment",
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.decideAiProposals",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/ai_proposal_decisions",
       "policyConfig": {
@@ -3234,13 +3516,60 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/my_response/submit",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/my_response/submit",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.submitMyResponse",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/my_response/submit",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/my_response/submit"
+      },
+      "functionApiIds": [
+        "function.response_rounds.my_response_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "response-rounds/submit-my-response",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/peer_approval",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/peer_approval",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.approveAsPeer",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/peer_approval",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/peer_approval"
+      },
+      "functionApiIds": [
+        "function.assessment_review.peer_approval_api.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/approve-risk-assessment-as-peer"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/risk_assessments/:assessmentId/release",
       "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/release",
       "apiName": "csrm-assessment",
       "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
       "handler": "api::csrm-assessment.csrm-assessment.releaseAssessment",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/release",
       "policyConfig": {
@@ -3260,13 +3589,179 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/residual_reassessments",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/residual_reassessments",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-proposals.ts",
+      "handler": "api::csrm-assessment.risk-proposals.startResidualReassessment",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/residual_reassessments",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/residual_reassessments"
+      },
+      "functionApiIds": [
+        "function.risk_ai_proposals.residual_reassessment_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-ai-proposals/start-residual-reassessment",
+      "webCallers": [
+        "src/features/risk-curation/risk-curation-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/response_decisions",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/response_decisions",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.decideResponseItems",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/response_decisions",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/response_decisions"
+      },
+      "functionApiIds": [
+        "function.response_rounds.decide_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "response-rounds/decide-response-items",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/response_rounds",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/response-rounds.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.openResponseRound",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds"
+      },
+      "functionApiIds": [
+        "function.response_rounds.manage_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "response-rounds/open-response-round",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/response_rounds/:roundNumber/close",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/response-rounds.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.closeResponseRound",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close"
+      },
+      "functionApiIds": [
+        "function.response_rounds.manage_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "response-rounds/close-response-round",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/review",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/review",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.markReviewed",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/review",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/review"
+      },
+      "functionApiIds": [
+        "function.assessment_review.review_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/mark-risk-assessment-reviewed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/review/undo",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/review/undo",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.undoReview",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/review/undo",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/review/undo"
+      },
+      "functionApiIds": [
+        "function.assessment_review.review_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/undo-risk-assessment-review"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_decisions",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.recordRiskDecisions",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions"
+      },
+      "functionApiIds": [
+        "function.risk_decisions.record_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "assessment-workflow/record-risk-decisions"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/risk_assessments/:assessmentId/risk_reinstatements",
       "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risk_reinstatements",
       "apiName": "csrm-risk",
       "routerFile": "csrm-risk/routes/risk-curation.ts",
       "handler": "api::csrm-risk.risk-curation.reinstate",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_reinstatements",
       "policyConfig": {
@@ -3291,7 +3786,7 @@
       "routerFile": "csrm-assessment/routes/risk-proposals.ts",
       "handler": "api::csrm-assessment.risk-proposals.startSuggestions",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_suggestions",
       "policyConfig": {
@@ -3316,7 +3811,7 @@
       "routerFile": "csrm-risk/routes/risk-curation.ts",
       "handler": "api::csrm-risk.risk-curation.withdraw",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_withdrawals",
       "policyConfig": {
@@ -3341,7 +3836,7 @@
       "routerFile": "csrm-risk/routes/csrm-risk.ts",
       "handler": "api::csrm-risk.csrm-risk.createAssessmentRisk",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risks",
       "policyConfig": {
@@ -3367,7 +3862,7 @@
       "routerFile": "csrm-assessment/routes/risk-proposals.ts",
       "handler": "api::csrm-assessment.risk-proposals.retryJob",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_proposal_jobs/{jobId}/retry",
       "policyConfig": {
@@ -3392,7 +3887,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.createRiskType",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_types",
       "policyConfig": {
@@ -3418,7 +3913,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.importRiskTypes",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_types/import",
       "policyConfig": {
@@ -3444,7 +3939,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.downloadRiskTypesImportErrorReport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_types/import/error_report",
       "policyConfig": {
@@ -3470,7 +3965,7 @@
       "routerFile": "csrm-administration/routes/csrm-administration.ts",
       "handler": "api::csrm-administration.csrm-administration.previewRiskTypesImport",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risk_types/import/preview",
       "policyConfig": {
@@ -3496,7 +3991,7 @@
       "routerFile": "csrm-control-implementation/routes/csrm-control-implementation.ts",
       "handler": "api::csrm-control-implementation.csrm-control-implementation.createRiskControlImplementation",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risks/{riskId}/control_implementations",
       "policyConfig": {
@@ -3522,7 +4017,7 @@
       "routerFile": "csrm-assessment/routes/risk-proposals.ts",
       "handler": "api::csrm-assessment.risk-proposals.startRewrite",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "POST:/api/v1/risks/{riskId}/rewrite",
       "policyConfig": {
@@ -3612,7 +4107,9 @@
       "apiName": "csrm-assessment-request",
       "routerFile": "csrm-assessment-request/routes/csrm-assessment-request.ts",
       "handler": "api::csrm-assessment-request.csrm-assessment-request.update",
-      "authStrategies": null,
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
       "policyOperation": "PUT:/api/csrm-assessment-requests/{id}",
       "policyConfig": {
         "operation": "PUT:/api/csrm-assessment-requests/{id}",
@@ -3638,7 +4135,7 @@
       "routerFile": "csrm-assessment-request/routes/request-assignment.ts",
       "handler": "api::csrm-assessment-request.request-assignment.changeAssignee",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PUT:/api/v1/assessment_requests/{requestId}/assignee",
       "policyConfig": {
@@ -3663,7 +4160,7 @@
       "routerFile": "csrm-request-attachment/routes/request-attachments.ts",
       "handler": "api::csrm-request-attachment.request-attachments.setAiInput",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PUT:/api/v1/assessment_requests/{requestId}/attachments/{attachmentId}/ai_input",
       "policyConfig": {
@@ -3688,7 +4185,7 @@
       "routerFile": "csrm-request-attachment/routes/request-attachments.ts",
       "handler": "api::csrm-request-attachment.request-attachments.setRemoval",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PUT:/api/v1/assessment_requests/{requestId}/attachments/{attachmentId}/removal",
       "policyConfig": {
@@ -3714,7 +4211,7 @@
       "routerFile": "csrm-request-note/routes/request-notes.ts",
       "handler": "api::csrm-request-note.request-notes.setAiInput",
       "authStrategies": [
-        "content-api-token"
+        "idambox-keycloak"
       ],
       "policyOperation": "PUT:/api/v1/assessment_requests/{requestId}/notes/{noteId}/ai_input",
       "policyConfig": {
@@ -3729,6 +4226,100 @@
       "specOperationId": "assessment-workflow/set-request-note-ai-input",
       "webCallers": [
         "src/features/request-notes/notes-service.ts"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/risk_assessments/:assessmentId/executive_approvers",
+      "catalogueUrl": "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.setExecutiveApprovers",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers"
+      },
+      "functionApiIds": [
+        "function.risk_owners.executive_approvers_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/set-risk-executive-approvers"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/risk_assessments/:assessmentId/my_response",
+      "catalogueUrl": "PUT:/api/v1/risk_assessments/{assessmentId}/my_response",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.saveMyResponse",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risk_assessments/{assessmentId}/my_response",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risk_assessments/{assessmentId}/my_response"
+      },
+      "functionApiIds": [
+        "function.response_rounds.my_response_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "response-rounds/save-my-response",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/risk_assessments/:assessmentId/peer_approver",
+      "catalogueUrl": "PUT:/api/v1/risk_assessments/{assessmentId}/peer_approver",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.setPeerApprover",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risk_assessments/{assessmentId}/peer_approver",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risk_assessments/{assessmentId}/peer_approver"
+      },
+      "functionApiIds": [
+        "function.assessment_review.peer_approval_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/set-risk-assessment-peer-approver"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_owners",
+      "catalogueUrl": "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.nominateRiskOwners",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners"
+      },
+      "functionApiIds": [
+        "function.risk_owners.nomination_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-owners/nominate-risk-owners",
+      "webCallers": [
+        "src/features/responses/responses-service.ts"
       ]
     },
     {
@@ -3994,7 +4585,7 @@
       "functionApiIds": [
         "function.risk_assessments.risk_assessment_details.api.07"
       ],
-      "reason": "reserved Phase 4 review intent: superseded by the served release triple (PATCH /api/v1/risk_assessments/{assessmentId} and POST /api/v1/risk_assessments/{assessmentId}/release)"
+      "reason": "reserved Phase 4 review intent: superseded by Submit final assessment (POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds) and release and close (POST /api/v1/risk_assessments/{assessmentId}/release); never served, because the product reserves the word (Phase 17.1 D-46)"
     },
     {
       "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/regenerate_draft",
@@ -4008,7 +4599,7 @@
       "functionApiIds": [
         "function.risk_assessments.risk_assessment_details.api.06"
       ],
-      "reason": "reserved Phase 4 review intent: superseded by the served release triple (PATCH /api/v1/risk_assessments/{assessmentId} and POST /api/v1/risk_assessments/{assessmentId}/release)"
+      "reason": "reserved Phase 4 review intent: superseded by Submit final assessment (POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds) and release and close (POST /api/v1/risk_assessments/{assessmentId}/release); never served, because the product reserves the word (Phase 17.1 D-46)"
     },
     {
       "catalogueUrl": "POST:/api/v1/risks/{riskId}/close",
@@ -4664,5 +5255,1004 @@
         "bodyShape": "data:null,error:object"
       }
     }
-  ]
+  ],
+  "lms": {
+    "served": [
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/announcements",
+        "catalogueUrl": "GET:/api/v1/lms/announcements",
+        "apiName": "lms-announcement",
+        "routerFile": "lms-announcement/routes/announcements.ts",
+        "handler": "api::lms-announcement.announcements.listAnnouncements",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.announcements.api.01"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/list-announcements"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/announcements/:announcementId",
+        "catalogueUrl": "GET:/api/v1/lms/announcements/{announcementId}",
+        "apiName": "lms-announcement",
+        "routerFile": "lms-announcement/routes/announcements.ts",
+        "handler": "api::lms-announcement.announcements.getAnnouncement",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.announcements.api.02"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-announcement"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/class_recordings/:recordingId",
+        "catalogueUrl": "GET:/api/v1/lms/class_recordings/{recordingId}",
+        "apiName": "lms-class-recording",
+        "routerFile": "lms-class-recording/routes/playback.ts",
+        "handler": "api::lms-class-recording.playback.getClassRecording",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.materials.api.04"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-class-recording"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/classes",
+        "catalogueUrl": "GET:/api/v1/lms/classes",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.listClasses",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.classes.api.01"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/list-classes"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/classes/:classId",
+        "catalogueUrl": "GET:/api/v1/lms/classes/{classId}",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.getClass",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.classes.api.02"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-class"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/exam/session",
+        "catalogueUrl": "GET:/api/v1/lms/exam/session",
+        "apiName": "lms-online-test-attempt",
+        "routerFile": "lms-online-test-attempt/routes/exam.ts",
+        "handler": "api::lms-online-test-attempt.exam.session",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/get-exam-session"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/files/:fileId",
+        "catalogueUrl": "GET:/api/v1/lms/files/{fileId}",
+        "apiName": "lms-material",
+        "routerFile": "lms-material/routes/private-files.ts",
+        "handler": "api::lms-material.private-files.getFile",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.materials.api.03"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-file"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/homework_videos/:videoId",
+        "catalogueUrl": "GET:/api/v1/lms/homework_videos/{videoId}",
+        "apiName": "lms-class-recording",
+        "routerFile": "lms-class-recording/routes/playback.ts",
+        "handler": "api::lms-class-recording.playback.getHomeworkVideo",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.materials.api.05"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-homework-video"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/materials",
+        "catalogueUrl": "GET:/api/v1/lms/materials",
+        "apiName": "lms-material",
+        "routerFile": "lms-material/routes/materials.ts",
+        "handler": "api::lms-material.materials.listMaterials",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.materials.api.01"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/list-materials"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/materials/:materialId",
+        "catalogueUrl": "GET:/api/v1/lms/materials/{materialId}",
+        "apiName": "lms-material",
+        "routerFile": "lms-material/routes/materials.ts",
+        "handler": "api::lms-material.materials.getMaterial",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.materials.api.02"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-material"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/me/membership",
+        "catalogueUrl": "GET:/api/v1/lms/me/membership",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.getMembership",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.profile.profile.api.03"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "getLmsMeMembership"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/me/profile",
+        "catalogueUrl": "GET:/api/v1/lms/me/profile",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.getProfile",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.profile.profile.api.01"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-profile"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/modules",
+        "catalogueUrl": "GET:/api/v1/lms/modules",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.listModules",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.classes.api.03"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/list-modules"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/modules/:moduleId",
+        "catalogueUrl": "GET:/api/v1/lms/modules/{moduleId}",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.getModule",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.classes.classes.api.04"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-module"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/online_tests",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.listOnlineTests",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tests.api.01"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/list-online-tests"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/online_tests/:testId",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.getOnlineTest",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.tests.getOnlineTest"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-online-test"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/online_tests/:testId/kp_cohort",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}/kp_cohort",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.getTestKpCohort",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tutor_insights.api.03"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-test-kp-cohort"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/online_tests/:testId/preview",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}/preview",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.previewOnlineTest",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tutor_insights.api.01"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/preview-online-test"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/online_tests/:testId/result",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}/result",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.getOnlineTestResult",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tests.api.05"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-online-test-result"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/online_tests/:testId/score_stats",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}/score_stats",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.getTestScoreStats",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tutor_insights.api.02"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-test-score-stats"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/practice/:subjectId",
+        "catalogueUrl": "GET:/api/v1/lms/practice/{subjectId}",
+        "apiName": "lms-question-set",
+        "routerFile": "lms-question-set/routes/practice.ts",
+        "handler": "api::lms-question-set.practice.getPractice",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.practice.practice.api.02"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-practice"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/progress/mastery",
+        "catalogueUrl": "GET:/api/v1/lms/progress/mastery",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/progress.ts",
+        "handler": "api::lms-learner-profile.progress.getMastery",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.progress.progress.api.01"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-mastery"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/progress/score_trend",
+        "catalogueUrl": "GET:/api/v1/lms/progress/score_trend",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/progress.ts",
+        "handler": "api::lms-learner-profile.progress.getScoreTrend",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.progress.progress.api.02"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-score-trend"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/progress/subject_level_stats",
+        "catalogueUrl": "GET:/api/v1/lms/progress/subject_level_stats",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/progress.ts",
+        "handler": "api::lms-learner-profile.progress.getSubjectLevelStats",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.progress.progress.api.03"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-subject-level-stats"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/public/campuses",
+        "catalogueUrl": "GET:/api/v1/lms/public/campuses",
+        "apiName": "lms-campus",
+        "routerFile": "lms-campus/routes/public-selection.ts",
+        "handler": "api::lms-campus.public-selection.listPublicCampuses",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/list-public-campuses"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/public/classes",
+        "catalogueUrl": "GET:/api/v1/lms/public/classes",
+        "apiName": "lms-campus",
+        "routerFile": "lms-campus/routes/public-selection.ts",
+        "handler": "api::lms-campus.public-selection.listPublicClasses",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/list-public-classes"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/question_sets",
+        "catalogueUrl": "GET:/api/v1/lms/question_sets",
+        "apiName": "lms-question-set",
+        "routerFile": "lms-question-set/routes/practice.ts",
+        "handler": "api::lms-question-set.practice.listQuestionSets",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.practice.practice.api.01"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/list-question-sets"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_homeworks",
+        "catalogueUrl": "GET:/api/v1/lms/writing_homeworks",
+        "apiName": "lms-writing-homework",
+        "routerFile": "lms-writing-homework/routes/homework.ts",
+        "handler": "api::lms-writing-homework.homework.listWritingHomeworks",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.homework.homework.api.01"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/list-writing-homeworks"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_homeworks/feed",
+        "catalogueUrl": "GET:/api/v1/lms/writing_homeworks/feed",
+        "apiName": "lms-writing-homework",
+        "routerFile": "lms-writing-homework/routes/homework.ts",
+        "handler": "api::lms-writing-homework.homework.getWritingHomeworkFeed",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.homework.homework.api.03"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-writing-homework-feed"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_homeworks/:homeworkId",
+        "catalogueUrl": "GET:/api/v1/lms/writing_homeworks/{homeworkId}",
+        "apiName": "lms-writing-homework",
+        "routerFile": "lms-writing-homework/routes/homework.ts",
+        "handler": "api::lms-writing-homework.homework.getWritingHomework",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.homework.homework.api.02"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/get-writing-homework"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_submissions",
+        "catalogueUrl": "GET:/api/v1/lms/writing_submissions",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/student-writing.ts",
+        "handler": "api::lms-writing-submission.student-writing.listWritingSubmissions",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.submissions.read.api.01"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/list-writing-submissions"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_submissions/counts",
+        "catalogueUrl": "GET:/api/v1/lms/writing_submissions/counts",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.getWritingSubmissionCounts",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.marking.queue.api.01"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-writing-submission-counts"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_submissions/:submissionId",
+        "catalogueUrl": "GET:/api/v1/lms/writing_submissions/{submissionId}",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/student-writing.ts",
+        "handler": "api::lms-writing-submission.student-writing.getWritingSubmission",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.submissions.read.api.02"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-writing-submission"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/ai_feedback_jobs/latest",
+        "catalogueUrl": "GET:/api/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs/latest",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.getLatestWritingFeedback",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.marking.workspace.api.03"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-latest-writing-feedback"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/enrolments",
+        "catalogueUrl": "POST:/api/v1/lms/enrolments",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/public-enrolment.ts",
+        "handler": "api::lms-enrolment.public-enrolment.createEnrolment",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/create-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/exam/attempt",
+        "catalogueUrl": "POST:/api/v1/lms/exam/attempt",
+        "apiName": "lms-online-test-attempt",
+        "routerFile": "lms-online-test-attempt/routes/exam.ts",
+        "handler": "api::lms-online-test-attempt.exam.start",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/start-exam-attempt"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/exam/attempt/submit",
+        "catalogueUrl": "POST:/api/v1/lms/exam/attempt/submit",
+        "apiName": "lms-online-test-attempt",
+        "routerFile": "lms-online-test-attempt/routes/exam.ts",
+        "handler": "api::lms-online-test-attempt.exam.submit",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/submit-exam-attempt"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/online_tests/:testId/attempts",
+        "catalogueUrl": "POST:/api/v1/lms/online_tests/{testId}/attempts",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.startOnlineTestAttempt",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tests.api.02"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/start-online-test-attempt"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/online_tests/:testId/attempts/:attemptId/submit",
+        "catalogueUrl": "POST:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.submitOnlineTestAttempt",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tests.api.04"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/submit-online-test-attempt"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/practice/:subjectId/attempts",
+        "catalogueUrl": "POST:/api/v1/lms/practice/{subjectId}/attempts",
+        "apiName": "lms-question-set",
+        "routerFile": "lms-question-set/routes/practice.ts",
+        "handler": "api::lms-question-set.practice.createPracticeAttempt",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.practice.practice.api.03"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/create-practice-attempt"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/question_sets/materialize",
+        "catalogueUrl": "POST:/api/v1/lms/question_sets/materialize",
+        "apiName": "lms-question-set",
+        "routerFile": "lms-question-set/routes/practice.ts",
+        "handler": "api::lms-question-set.practice.materializeQuestionSet",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.practice.practice.api.04"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/materialize-question-set"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/writing_submissions",
+        "catalogueUrl": "POST:/api/v1/lms/writing_submissions",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/student-writing.ts",
+        "handler": "api::lms-writing-submission.student-writing.createWritingSubmission",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.homework.submission.api.01"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/create-writing-submission"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/ai_feedback_jobs",
+        "catalogueUrl": "POST:/api/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.requestWritingFeedback",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.marking.workspace.api.02"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/request-writing-feedback"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/publish",
+        "catalogueUrl": "POST:/api/v1/lms/writing_submissions/{submissionId}/publish",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.publishWritingMark",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.marking.publish_api.api.01"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/publish-writing-mark"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/reset",
+        "catalogueUrl": "POST:/api/v1/lms/writing_submissions/{submissionId}/reset",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.resetWritingSubmission",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.marking.workspace.api.04"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/reset-writing-submission"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/submit",
+        "catalogueUrl": "POST:/api/v1/lms/writing_submissions/{submissionId}/submit",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/student-writing.ts",
+        "handler": "api::lms-writing-submission.student-writing.submitWritingSubmission",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.homework.submission.api.03"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/submit-writing-submission"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/exam/attempt",
+        "catalogueUrl": "PUT:/api/v1/lms/exam/attempt",
+        "apiName": "lms-online-test-attempt",
+        "routerFile": "lms-online-test-attempt/routes/exam.ts",
+        "handler": "api::lms-online-test-attempt.exam.save",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/save-exam-attempt"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/me/profile",
+        "catalogueUrl": "PUT:/api/v1/lms/me/profile",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/academic.ts",
+        "handler": "api::lms-class.academic.updateProfile",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.profile.profile.api.02"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/update-profile"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/online_tests/:testId/attempts/:attemptId",
+        "catalogueUrl": "PUT:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.saveOnlineTestAttempt",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.tests.tests.api.03"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/save-online-test-attempt"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/writing_submissions/:submissionId",
+        "catalogueUrl": "PUT:/api/v1/lms/writing_submissions/{submissionId}",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/student-writing.ts",
+        "handler": "api::lms-writing-submission.student-writing.updateWritingSubmission",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.homework.submission.api.02"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/update-writing-submission"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/marking",
+        "catalogueUrl": "PUT:/api/v1/lms/writing_submissions/{submissionId}/marking",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.updateWritingMarking",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "function.marking.workspace.api.01"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/update-writing-marking"
+      }
+    ],
+    "specOnly": []
+  }
 }

@@ -2,9 +2,9 @@ import type { Core } from "@strapi/strapi";
 
 import { KeycloakAdminClient } from "./admin-client";
 import { readKeycloakProvisioningConfig } from "./config";
-import { isInitialSourceServiceCreate, isRegisteredSourceService, isKeycloakLinkage } from "../iam/identity/write-context";
+import { isInitialSourceServiceCreate, isRegisteredSourceService, isKeycloakLinkage, isEnrolmentUserCreate } from "../iam/identity/write-context";
 import { writeKeycloakLinkage } from "../iam/identity/keycloak-linkage";
-import { IDAMBOX_USER_UID, type IdamBoxUserDocument, provisionIdamboxUser } from "./provision-idambox-user";
+import { IDAMBOX_USER_UID, type IdamBoxUserDocument, provisionIdamboxUser, provisionNewIdamboxUser } from "./provision-idambox-user";
 
 type DocumentMiddleware = Parameters<Core.Strapi["documents"]["use"]>[0];
 
@@ -45,8 +45,8 @@ export function registerIdamboxUserProvisioning(
  * share one database transaction: the document service joins it instead of
  * opening its own. Any Keycloak failure throws, which rolls the Strapi write
  * back, so neither a Strapi user without a Keycloak account nor a persisted
- * password hash is left behind. A Keycloak account created just before a
- * failed commit is adopted by email on the next attempt.
+ * password hash is left behind. Ordinary callers retain email adoption on
+ * retry; the trusted enrolment create intent keeps collisions for admin resolution.
  */
 export function createIdamboxUserProvisioningMiddleware(
   strapi: Core.Strapi,
@@ -60,6 +60,8 @@ export function createIdamboxUserProvisioningMiddleware(
     const data = readWriteData(context.params);
     if (isKeycloakLinkage(strapi, (context.params as { documentId?: string }).documentId, data)) return next();
     const initialServiceCreate = context.action === "create" && isInitialSourceServiceCreate(strapi, data);
+    const enrolmentCreate = isEnrolmentUserCreate(strapi, context.action,
+      (context.params as { documentId?: string }).documentId, data);
     const mirrorsChanged = PROVISIONED_FIELDS.some((field) => field in data);
     // Validate the original input before omitting it from Document Service persistence.
     if (data.password != null && (typeof data.password !== "string" || data.password.length < 6)) {
@@ -76,7 +78,7 @@ export function createIdamboxUserProvisioningMiddleware(
         return result;
       }
       if (context.action === "update" && (user.accountStatus === "inactive" || (user.externalSubject && !mirrorsChanged))) {
-        // The always-on outer ownership boundary commits inactive status and outbox
+        // The always-on outer ownership boundary commits inactive status and job-backed durable work
         // together under the user lock. Even lookup/token requests are forbidden here.
         if ((result as { password?: unknown }).password != null) {
           await writeKeycloakLinkage(strapi, user.documentId, user.externalSubject ?? null);
@@ -87,7 +89,8 @@ export function createIdamboxUserProvisioningMiddleware(
 
       let externalSubject: string;
       try {
-        externalSubject = await provisionIdamboxUser(client, user, password);
+        externalSubject = enrolmentCreate ? await provisionNewIdamboxUser(client, user)
+          : await provisionIdamboxUser(client, user, password);
       } catch (error) {
         strapi.log.error(
           `Keycloak provisioning failed for IdamBox user ${user.documentId}; the ${context.action} is rolled back.`,

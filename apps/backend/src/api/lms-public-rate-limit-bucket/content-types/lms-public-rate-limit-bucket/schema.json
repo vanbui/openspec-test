@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_public_rate_limit_buckets",
+  "info": { "singularName": "lms-public-rate-limit-bucket", "pluralName": "lms-public-rate-limit-buckets", "displayName": "LMS Public Rate Limit Bucket" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "bucketKey": { "type": "string", "required": true, "maxLength": 64, "private": true, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "count": { "type": "integer", "required": true, "default": 0, "min": 0, "private": true },
+    "windowStart": { "type": "datetime", "required": true, "private": true },
+    "expiresAt": { "type": "datetime", "required": true, "private": true }
+  }
+}

@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import path from "node:path";
+
+import { createPrivateFileStorage, PrivateStorageError } from "../../platform/files/storage-port";
+import { LEGACY_CSRM_STORAGE_KEY_PATTERN } from "../../platform/files/namespace";
 
 import { ATTACHMENT_DEFAULT_LOCAL_DIR, attachmentConfigOf } from "./attachment-config";
 import { ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES, ATTACHMENT_TYPES, storageExtensionFor, type AttachmentType } from "./attachment-policy";
@@ -22,7 +24,7 @@ import { ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES, ATTACHMENT_TYPES, storageExt
  * No storage URL leaves this module, and none is logged. Reversibility: costly (stored objects).
  */
 
-export const STORAGE_KEY_PATTERN = /^csrm_[0-9a-f]{32}$/;
+export const STORAGE_KEY_PATTERN = LEGACY_CSRM_STORAGE_KEY_PATTERN;
 
 const UPLOAD_FILE_UID = "plugin::upload.file";
 const STORAGE_EXTENSIONS: ReadonlySet<string> = new Set(ATTACHMENT_TYPES.map(storageExtensionFor));
@@ -91,10 +93,6 @@ export function uploadProviderName(strapi: { readonly config: { get: (key: strin
 export function attachmentLocalDirectoryOf(strapi: Pick<AttachmentStorageStrapi, "config" | "dirs">): string {
   const storage = attachmentConfigOf(strapi).storage;
   return storage?.kind === "local" ? storage.directory : path.resolve(strapi.dirs.app.root, ATTACHMENT_DEFAULT_LOCAL_DIR);
-}
-
-function bytesToKilobytes(bytes: number): number {
-  return Math.round((bytes / 1000) * 100) / 100;
 }
 
 /** A presigned S3 GetObject URL, or null: http(s) and carrying X-Amz-Signature. */
@@ -196,63 +194,42 @@ async function readLocal(location: string): Promise<Buffer> {
 }
 
 export function createAttachmentStorage(strapi: AttachmentStorageStrapi): AttachmentStorage {
-  const files = () => strapi.db.query(UPLOAD_FILE_UID) as UploadFileQuery;
   const provider = () => (strapi.plugin("upload") as { provider: UploadProvider }).provider;
+  // Server-owned compatibility context: no request field or persisted metadata can choose an application.
+  // Existing attachment operations enforce grants, record scope, scanning/quarantine and upload size first.
+  const storage = createPrivateFileStorage({
+    expectedApplication: "csrm",
+    kind: attachmentConfigOf(strapi).storage?.kind ?? "local",
+    legacyCsrm: true,
+    missingRemoval: "refuse",
+    extensions: STORAGE_EXTENSIONS,
+    files: () => strapi.db.query(UPLOAD_FILE_UID) as UploadFileQuery,
+    providerName: () => uploadProviderName(strapi),
+    transport: () => ({
+      async put(file, _objectKey, buffer) {
+        await provider().upload(Object.assign(file, { buffer }));
+      },
+      async read(record) {
+        const providerName = uploadProviderName(strapi).toLowerCase();
+        if (providerName === "aws-s3") return readPresigned(provider(), record, httpReadsAllowed(strapi));
+        if (providerName !== "local") throw new AttachmentStorageError("STORAGE_READ_FAILED");
+        return readLocal(path.join(attachmentLocalDirectoryOf(strapi), `${record.hash}${record.ext}`));
+      },
+      async remove(record) {
+        await provider().delete(record);
+      },
+    }),
+  });
 
-  async function storedRecord(fileId: number): Promise<ProviderFile> {
-    const record = Number.isSafeInteger(fileId) && fileId > 0 ? await files().findOne({ where: { id: fileId } }) : null;
-    if (!record) throw new AttachmentStorageError("STORAGE_FILE_MISSING");
-    const { hash, ext } = record;
-    if (typeof hash !== "string" || !STORAGE_KEY_PATTERN.test(hash) || typeof ext !== "string" || !STORAGE_EXTENSIONS.has(ext)) {
-      throw new AttachmentStorageError("STORAGE_KEY_INVALID");
+  async function compatible<T>(action: () => Promise<T>): Promise<T> {
+    try { return await action(); } catch (error) {
+      if (error instanceof PrivateStorageError) throw new AttachmentStorageError(error.code);
+      throw error;
     }
-    return { ...record, hash, ext };
   }
-
   return {
-    async put(bytes, { type }) {
-      const buffer = Buffer.from(bytes);
-      const hash = `csrm_${randomUUID().replace(/-/g, "")}`;
-      const ext = storageExtensionFor(type);
-      const name = `${hash}${ext}`;
-      const mime = ATTACHMENT_MEDIA_TYPES[type];
-      const size = bytesToKilobytes(buffer.length);
-      const file: ProviderFile = { name, hash, ext, mime, buffer, size, sizeInBytes: buffer.length };
-      await provider().upload(file);
-      try {
-        const record = await files().create({
-          data: {
-            name,
-            hash,
-            ext,
-            mime,
-            size,
-            url: file.url,
-            provider: uploadProviderName(strapi),
-            provider_metadata: file.provider_metadata ?? null,
-            folderPath: "/",
-          },
-        });
-        return { fileId: record.id, hash, ext };
-      } catch (error) {
-        // Bytes without a record would be unreachable and never removed.
-        await Promise.resolve(provider().delete(file)).catch(() => undefined);
-        throw error;
-      }
-    },
-
-    async read(fileId) {
-      const record = await storedRecord(fileId);
-      const providerName = uploadProviderName(strapi).toLowerCase();
-      if (providerName === "aws-s3") return readPresigned(provider(), record, httpReadsAllowed(strapi));
-      if (providerName !== "local") throw new AttachmentStorageError("STORAGE_READ_FAILED");
-      return readLocal(path.join(attachmentLocalDirectoryOf(strapi), `${record.hash}${record.ext}`));
-    },
-
-    async remove(fileId) {
-      const record = await storedRecord(fileId);
-      await provider().delete(record);
-      await files().delete({ where: { id: fileId } });
-    },
+    put: (bytes, { type }) => compatible(() => storage.put(bytes, { ext: storageExtensionFor(type), mime: ATTACHMENT_MEDIA_TYPES[type] })),
+    read: (fileId) => compatible(() => storage.read(fileId)),
+    remove: (fileId) => compatible(() => storage.remove(fileId)),
   };
 }

@@ -16,9 +16,14 @@ export const AI_PROPOSALS_REGION_ID = 'ai-proposals';
 
 export const AI_PROPOSALS_DESCRIPTION = 'Ask the AI for risks this assessment is missing. Nothing changes until you add a proposed risk or confirm a change, and every proposal needs your decision before release.';
 
-export function AiProposalsSection({ assessmentId, children, state, viewerRaisedRequest = false }: {
+export function AiProposalsSection({ assessmentId, children, line: pausedLine, state, viewerRaisedRequest = false }: {
   assessmentId: string;
   state: ProposalsAssessmentState;
+  /**
+   * Phase 17 (17-UI-SPEC §5.1, §5.2): the line that says why the section is paused, in place of §2.4's not-editable
+   * line: the open round's line, or null for an analyst who is a named risk owner, whose one line sits under the header.
+   */
+  line?: string | null;
   /** The page passes it when the proposals read answers OWN_REQUEST (§12.3). */
   viewerRaisedRequest?: boolean;
   /** The body: `AiProposalsSectionLoader`, or the compact read error. Not rendered for the analyst who raised the request. */
@@ -27,7 +32,7 @@ export function AiProposalsSection({ assessmentId, children, state, viewerRaised
   const headingId = `${AI_PROPOSALS_REGION_ID}-heading`;
   /* §2.4: the requesting analyst's row takes precedence until release; once released the released row applies to them. */
   const lineState: ProposalsAssessmentState = viewerRaisedRequest && state !== 'released' ? 'own-request' : state;
-  const line = assessmentStateLine(lineState);
+  const line = pausedLine !== undefined && lineState === 'not-editable' ? pausedLine : assessmentStateLine(lineState);
   return (
     <section
       aria-describedby={viewerRaisedRequest ? undefined : `${headingId}-description`}

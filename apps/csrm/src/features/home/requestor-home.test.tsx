@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   listMyRequests: vi.fn(),
   getMyRequestStatusSummary: vi.fn(),
   listMyReleasedAssessments: vi.fn(),
+  listMyRiskAssessments: vi.fn(),
+  countMyRiskAssessments: vi.fn(),
   getMyAssessmentRatingSummary: vi.fn(),
   listAssessmentRequests: vi.fn(),
   listAnalystAssessments: vi.fn(),
@@ -40,6 +42,8 @@ vi.mock('@/features/requests/request-service', () => ({
 }));
 vi.mock('@/features/assessments/assessment-service', () => ({
   listMyReleasedAssessments: mocks.listMyReleasedAssessments,
+  listMyRiskAssessments: mocks.listMyRiskAssessments,
+  countMyRiskAssessments: mocks.countMyRiskAssessments,
   getMyAssessmentRatingSummary: mocks.getMyAssessmentRatingSummary,
   listAssessmentRequests: mocks.listAssessmentRequests,
   listAnalystAssessments: mocks.listAnalystAssessments,
@@ -120,7 +124,7 @@ const waitingSentence = 'Your request is waiting for a Security Analyst to pick 
 
 /** A parsed status summary whose only figure that matters here is the requests with new notes (D-24). */
 function summaryWith(withUnreadNotes: number) {
-  return { data: { statuses: [], byHolder: { requestor: 0, analyst: 0, none: 0 }, withUnreadNotes }, error: null };
+  return { data: { statuses: [], byHolder: { requestor: 0, participants: 0, analyst: 0, none: 0 }, withUnreadNotes }, error: null };
 }
 
 function withSummary(summary: unknown) {
@@ -155,8 +159,42 @@ function releasedAssessment(overrides: Partial<ReleasedAssessmentSummary> = {}):
     requestTitle: 'Payments gateway replacement',
     riskCount: 3,
     highestResidualRating: 'High',
+    stage: 'released',
+    parts: ['requestor'],
+    ownRiskCount: 0,
+    roundNumber: null,
+    awaitingYourResponse: false,
+    roundOpenedAt: null,
+    yourResponseDraft: false,
+    pendingDecideCount: 0,
+    pendingApproveCount: 0,
     ...overrides,
   };
+}
+
+/* Plan 17-18 (D-28): a participation whose open round awaits the viewer's response, as the full My list serves it. */
+function awaitedResponse(overrides: Partial<ReleasedAssessmentSummary> = {}): ReleasedAssessmentSummary {
+  return releasedAssessment({
+    documentId: 'asm-awaited',
+    assessmentNumber: 'ASM-2026-000401',
+    assessmentStatus: 'in-review',
+    approvalDate: null,
+    requestTitle: 'Payments gateway risk review',
+    stage: 'released-for-response',
+    parts: ['risk-owner'],
+    ownRiskCount: 1,
+    roundNumber: 1,
+    awaitingYourResponse: true,
+    // 20:00 UTC on 4 November is 5 November in Sydney (X-3).
+    roundOpenedAt: '2026-11-04T20:00:00.000Z',
+    yourResponseDraft: false,
+    ...overrides,
+  });
+}
+
+function withAwaited(records: readonly ReleasedAssessmentSummary[], total = records.length, participations = total) {
+  mocks.listMyRiskAssessments.mockImplementation(async () => { calls.push('awaited'); return releasedPage(records, total); });
+  mocks.countMyRiskAssessments.mockImplementation(async () => { calls.push('participations'); return { data: participations, error: null }; });
 }
 
 function releasedPage(records: readonly ReleasedAssessmentSummary[], total = records.length) {
@@ -168,10 +206,24 @@ function withReleased(released: unknown, ratings: unknown = noRatings) {
   mocks.getMyAssessmentRatingSummary.mockImplementation(async () => { calls.push('ratings'); return ratings; });
 }
 
-function withHolders(requestor: ReturnType<typeof page>, analyst: ReturnType<typeof page> = page([])) {
+function withHolders(requestor: ReturnType<typeof page>, analyst: ReturnType<typeof page> = page([]), participants: ReturnType<typeof page> = page([])) {
   mocks.listMyRequests.mockImplementation(async (query: { holder?: string }) => {
     calls.push(`my-requests:${query.holder}`);
-    return query.holder === 'requestor' ? requestor : analyst;
+    return query.holder === 'requestor' ? requestor : query.holder === 'participants' ? participants : analyst;
+  });
+}
+
+/* Phase 17 D-08: a request whose open round waits on a risk owner, which the Requestor reads in With others. */
+function withParticipantsItem(overrides: Partial<MyRequestItem> = {}): MyRequestItem {
+  return withAnalystItem({
+    documentId: 'req-participants',
+    requestNumber: 'RAR-2026-000401',
+    title: 'Payments gateway risk review',
+    requestStatus: 'under-review',
+    holder: 'participants',
+    stage: { key: 'released-for-response', label: 'Released for response' },
+    nextAction: { summary: 'Waiting for Riley Chen to respond to round 1.' },
+    ...overrides,
   });
 }
 
@@ -190,16 +242,19 @@ beforeEach(() => {
   withHolders(page([myRequest()]));
   mocks.listMyReleasedAssessments.mockImplementation(async () => { calls.push('released'); return noReleased; });
   mocks.getMyAssessmentRatingSummary.mockImplementation(async () => { calls.push('ratings'); return noRatings; });
+  withAwaited([]);
   withSummary(summaryWith(0));
   mocks.resolveE2eUiState.mockImplementation(() => { calls.push('fixture'); return undefined; });
   mocks.resolveE2eRequestorHomePartial.mockImplementation(() => { calls.push('partial'); return false; });
 });
 
 describe('getRequestorHome', () => {
-  it('reads the Requestor’s own requests by holder, ten held by them and those with the Security Analyst, beside the released reads', async () => {
+  it('reads the Requestor’s own requests by holder, ten held by them and those with others, beside the released reads', async () => {
     await getRequestorHome();
 
-    expect(mocks.listMyRequests).toHaveBeenCalledTimes(2);
+    expect(mocks.listMyRequests).toHaveBeenCalledTimes(3);
+    // Phase 17 D-08: With others reads the requests with other participants and those with the Security Analyst.
+    expect(mocks.listMyRequests).toHaveBeenCalledWith(expect.objectContaining({ holder: 'participants', sort: 'updatedAt:desc', page: 1 }));
     expect(mocks.listMyRequests).toHaveBeenCalledWith({ q: '', status: undefined, holder: 'requestor', sort: 'updatedAt:desc', page: 1, pageSize: 10 });
     expect(mocks.listMyRequests).toHaveBeenCalledWith(expect.objectContaining({ holder: 'analyst', sort: 'updatedAt:desc', page: 1 }));
     expect(mocks.listMyReleasedAssessments).toHaveBeenCalledTimes(1);
@@ -221,7 +276,7 @@ describe('Requestor Home: Needs your action', () => {
     await renderHome();
 
     expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Needs your action');
-    expect(within(section('Needs your action')).getByText('Requests and questionnaires waiting for you.')).toBeInTheDocument();
+    expect(within(section('Needs your action')).getByText('Requests, questionnaires and risk assessments waiting for you.')).toBeInTheDocument();
   });
 
   it('lists a draft by its title, its number and due date, and the server’s next step as plain text', async () => {
@@ -287,16 +342,114 @@ describe('Requestor Home: Needs your action', () => {
   });
 });
 
-describe('Requestor Home: With the Security Analyst', () => {
+/*
+ * Plan 17-18 (D-28; 17-UI-SPEC §14.2; UI-D13): the awaited responses lead Needs your action, read from the full My list
+ * with awaiting=me; the footer opens that list, and a person who takes part in an assessment never sees No requests yet.
+ */
+describe('Requestor Home: awaited responses in Needs your action (17-18)', () => {
+  it('reads the awaited responses from the full My list with awaiting=me, beside the released-only read', async () => {
+    await getRequestorHome();
+
+    expect(mocks.listMyRiskAssessments).toHaveBeenCalledTimes(1);
+    expect(mocks.listMyRiskAssessments).toHaveBeenCalledWith(expect.objectContaining({ awaiting: 'me', page: 1, pageSize: 10 }));
+    expect(mocks.listMyReleasedAssessments).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the awaited response first with its number and title, round and release date, and the next step', async () => {
+    withHolders(page([myRequest()]));
+    withAwaited([awaitedResponse()]);
+
+    await renderHome();
+
+    const items = within(section('Needs your action')).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    const [first] = items;
+    expect(within(first).getByRole('link', { name: 'ASM-2026-000401 · Payments gateway risk review' })).toHaveAttribute('href', '/app/assessments/asm-awaited#your-response');
+    const lines = [...first.querySelectorAll('p')].map((line) => line.textContent);
+    expect(lines).toEqual(['Round 1 · Released for response 5 Nov 2026', 'Respond to round 1.']);
+    expect(first.querySelector('time')).not.toBeNull();
+    expect(within(first).queryByRole('link', { name: 'Respond to round 1.' })).toBeNull();
+    expect(within(items[1]).getByRole('link', { name: 'Payroll cloud migration' })).toBeInTheDocument();
+  });
+
+  it('ends line 2 with Draft saved only when the viewer’s response is a draft', async () => {
+    withAwaited([awaitedResponse({ documentId: 'asm-draft', assessmentNumber: 'ASM-2026-000402', roundNumber: 2, yourResponseDraft: true }), awaitedResponse()]);
+
+    await renderHome();
+
+    const items = within(section('Needs your action')).getAllByRole('listitem');
+    expect(items[0].querySelector('p')?.textContent).toBe('Round 2 · Released for response 5 Nov 2026 · Draft saved');
+    expect(items[1].querySelector('p')?.textContent).toBe('Round 1 · Released for response 5 Nov 2026');
+  });
+
+  it('adds View all in My risk assessments, opening the awaited list whose total equals it, and counts both in the note', async () => {
+    const requests = Array.from({ length: 9 }, (_, index) => myRequest({ documentId: `req-${index}`, title: `Request ${index + 1}` }));
+    withHolders(page(requests, 9));
+    withAwaited([awaitedResponse(), awaitedResponse({ documentId: 'asm-2', assessmentNumber: 'ASM-2026-000402' })], 3);
+
+    await renderHome();
+
+    const needs = section('Needs your action');
+    expect(within(needs).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(needs).getByText('Showing 10 of 12')).toBeInTheDocument();
+    expect(within(needs).getByRole('link', { name: 'View all 9 in My requests' })).toHaveAttribute('href', '/app/requests?holder=requestor');
+    expect(within(needs).getByRole('link', { name: 'View all 3 in My risk assessments' })).toHaveAttribute('href', '/app/assessments?awaiting=me');
+  });
+
+  /* UL-02: a Requestor's own awaited response is one piece of work, listed and counted once (§14.2). */
+  it('lists the Requestor’s own awaited response once, as the awaited row, and counts it once in the note', async () => {
+    const ownRound = myRequest({
+      documentId: 'req-own-round', requestNumber: 'RAR-2026-000150', title: 'Payments gateway risk review', requestStatus: 'approved',
+      stage: { key: 'released-for-response', label: 'Released for response' },
+      nextAction: { summary: 'Respond to round 1.', href: '/app/assessments/asm-awaited#your-response' },
+    });
+    const others = Array.from({ length: 9 }, (_, index) => myRequest({ documentId: `req-${index}`, title: `Request ${index + 1}` }));
+    withHolders(page([ownRound, ...others], 10));
+    withAwaited([awaitedResponse({ parts: ['requestor'], ownRiskCount: 0 })]);
+
+    await renderHome();
+
+    const needs = section('Needs your action');
+    expect(within(needs).getAllByRole('link', { name: /Payments gateway risk review/ })).toHaveLength(1);
+    expect(within(needs).getAllByText('Respond to round 1.')).toHaveLength(1);
+    expect(within(needs).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(needs).queryByText(/^Showing /)).not.toBeInTheDocument();
+    expect(within(needs).getByRole('link', { name: 'View all 10 in My requests' })).toHaveAttribute('href', '/app/requests?holder=requestor');
+    expect(within(needs).getByRole('link', { name: 'View all 1 in My risk assessments' })).toHaveAttribute('href', '/app/assessments?awaiting=me');
+  });
+
+  it('shows No work waiting for you, never No requests yet, to a person who takes part in an assessment but has no request', async () => {
+    withHolders(page([]), page([]));
+    withAwaited([], 0, 1);
+
+    await renderHome();
+
+    const needs = section('Needs your action');
+    expect(within(needs).getByRole('heading', { name: 'No work waiting for you' })).toBeInTheDocument();
+    expect(within(needs).queryByRole('heading', { name: 'No requests yet' })).toBeNull();
+    expect(within(needs).queryByRole('link', { name: 'New request' })).toBeNull();
+  });
+
+  it('fails Needs your action on its own when the awaited read fails', async () => {
+    mocks.listMyRiskAssessments.mockResolvedValue(failed);
+
+    await renderHome();
+
+    expect(within(section('Needs your action')).getByRole('alert')).toHaveTextContent('We couldn’t load requests waiting for you');
+    expect(within(section('With others')).queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Requestor Home: With others', () => {
   it('follows Needs your action, then Released assessments, in DOM order', async () => {
     await renderHome();
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Needs your action',
-      'With the Security Analyst',
+      'With others',
       'Released assessments',
     ]);
-    expect(within(section('With the Security Analyst')).getByText('Requests a Security Analyst is working on.')).toBeInTheDocument();
+    expect(within(section('With others')).getByText('Requests a Security Analyst or another participant is working on.')).toBeInTheDocument();
   });
 
   it('names how long each request has been submitted and shows the server’s sentence naming the Security Analyst', async () => {
@@ -308,7 +461,7 @@ describe('Requestor Home: With the Security Analyst', () => {
 
     await renderHome();
 
-    const withAnalyst = section('With the Security Analyst');
+    const withAnalyst = section('With others');
     expect(within(withAnalyst).getByRole('link', { name: 'Identity platform renewal' })).toHaveAttribute('href', '/app/requests/req-analyst');
     expect(within(withAnalyst).getByText('RAR-2026-000211 · Submitted today')).toBeInTheDocument();
     expect(within(withAnalyst).getByText('RAR-2026-000212 · Submitted 1 day ago')).toBeInTheDocument();
@@ -325,10 +478,42 @@ describe('Requestor Home: With the Security Analyst', () => {
 
     await renderHome();
 
-    const withAnalyst = section('With the Security Analyst');
+    const withAnalyst = section('With others');
     expect(within(withAnalyst).getAllByRole('listitem')).toHaveLength(5);
     expect(within(withAnalyst).getByText('Showing 5 of 6')).toBeInTheDocument();
-    expect(within(withAnalyst).getByRole('link', { name: 'View all 6 in My requests' })).toHaveAttribute('href', '/app/requests?holder=analyst');
+    expect(within(withAnalyst).getByRole('link', { name: 'View 6 with the Security Analyst' })).toHaveAttribute('href', '/app/requests?holder=analyst');
+    // No request waits on another participant, so that link is absent rather than a zero.
+    expect(within(withAnalyst).queryByRole('link', { name: /with other participants/ })).toBeNull();
+    expect(within(withAnalyst).queryByRole('link', { name: /^View all/ })).toBeNull();
+  });
+
+  /* Phase 17 D-08 (17-UI-SPEC §14.2): the requests waiting on other participants come first, then the analyst's. */
+  it('lists the requests with other participants first, then the Security Analyst’s, up to five, with a link to each list', async () => {
+    const analysts = Array.from({ length: 4 }, (_, index) => withAnalystItem({ documentId: `analyst-${index}`, requestNumber: `RAR-2026-0005${index}0`, title: `With analyst ${index + 1}` }));
+    withHolders(page([myRequest()]), page(analysts), page([withParticipantsItem(), withParticipantsItem({ documentId: 'req-participants-2', requestNumber: 'RAR-2026-000402', title: 'Second participant request' })]));
+
+    await renderHome();
+
+    const withOthers = section('With others');
+    const titles = within(withOthers).getAllByRole('listitem').map((item) => within(item).getAllByRole('link')[0]?.textContent);
+    expect(titles).toEqual(['Payments gateway risk review', 'Second participant request', 'With analyst 1', 'With analyst 2', 'With analyst 3']);
+    expect(within(withOthers).getAllByText('Waiting for Riley Chen to respond to round 1.')).toHaveLength(2);
+    for (const sentence of within(withOthers).getAllByText('Waiting for Riley Chen to respond to round 1.')) expect(sentence.closest('a')).toBeNull();
+    expect(within(withOthers).getByText('Showing 5 of 6')).toBeInTheDocument();
+    const links = within(withOthers).getAllByRole('link', { name: /^View / }).map((link) => [link.textContent, link.getAttribute('href')]);
+    expect(links).toEqual([
+      ['View 4 with the Security Analyst', '/app/requests?holder=analyst'],
+      ['View 2 with other participants', '/app/requests?holder=participants'],
+    ]);
+  });
+
+  it('fails With others on its own when the participants read fails', async () => {
+    withHolders(page([myRequest()]), page([withAnalystItem()]), failed as unknown as ReturnType<typeof page>);
+
+    await renderHome();
+
+    expect(within(section('With others')).getByRole('alert')).toHaveTextContent('We couldn’t load requests with others');
+    expect(within(section('Needs your action')).getByRole('link', { name: 'Payroll cloud migration' })).toBeInTheDocument();
   });
 });
 
@@ -344,6 +529,8 @@ describe('Requestor Home: Released assessments', () => {
     // The visible rating and count read as words, so the link's name contains its visible text (WCAG 2.5.3; axe
     // label-content-name-mismatch): a flex row draws no word break between the badge and the count.
     expect(chips.map((chip) => chip.textContent)).toEqual(['Low 0', 'Moderate 0', 'High 2', 'Critical 1']);
+    // UL-01, the pilot's revised fix: a chip opens the list filtered by its rating alone, which matches released
+    // assessments only, so its total equals the chip (X-10); the frozen conformance spec pins this href.
     expect(within(chips[2]!).getByRole('link', { name: 'High: 2 released risk assessments' })).toHaveAttribute('href', '/app/assessments?overallRating=High');
     expect(within(chips[3]!).getByRole('link', { name: 'Critical: 1 released risk assessment' })).toHaveAttribute('href', '/app/assessments?overallRating=Critical');
     // A zero is plain (X-10).
@@ -373,7 +560,8 @@ describe('Requestor Home: Released assessments', () => {
     expect(within(items[1]!).getByText('Not rated')).toBeInTheDocument();
     expect(within(released).queryByText('Sixth, not shown')).toBeNull();
     expect(within(released).getByText('Showing 5 of 7')).toBeInTheDocument();
-    expect(within(released).getByRole('link', { name: 'View all 7 in My risk assessments' })).toHaveAttribute('href', '/app/assessments');
+    // UL-01: the released figures open the released stage of the list, whose total equals them (X-10).
+    expect(within(released).getByRole('link', { name: 'View all 7 in My risk assessments' })).toHaveAttribute('href', '/app/assessments?stage=released');
   });
 });
 
@@ -439,7 +627,7 @@ describe('Requestor Home: new notes and the assigned Security Analyst (D-17, D-2
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Needs your action',
-      'With the Security Analyst',
+      'With others',
       'Released assessments',
     ]);
     expect(view.container.innerHTML).toBe(atZero);
@@ -471,7 +659,7 @@ describe('Requestor Home: new notes and the assigned Security Analyst (D-17, D-2
     const needs = section('Needs your action');
     expect(within(needs).getByText('RAR-2026-000101 · Due 12 Sept 2026 · Assigned to Bob Doe')).toBeInTheDocument();
     expect(within(needs).getByText('RAR-2026-000104 · No due date')).toBeInTheDocument();
-    const withAnalyst = section('With the Security Analyst');
+    const withAnalyst = section('With others');
     expect(within(withAnalyst).getByText('RAR-2026-000201 · Submitted 13 days ago · Assigned to Bob Doe')).toBeInTheDocument();
     expect(within(withAnalyst).getByText('Bob Doe is reviewing your request and will send you a questionnaire to answer.')).toBeInTheDocument();
     expect(within(withAnalyst).getByText('RAR-2026-000202 · Submitted 1 day ago')).toBeInTheDocument();
@@ -490,7 +678,7 @@ describe('Requestor Home: new notes and the assigned Security Analyst (D-17, D-2
 
     await renderHome();
 
-    const one = within(section('With the Security Analyst')).getByRole('link', { name: '1 new note on RAR-2026-000201' });
+    const one = within(section('With others')).getByRole('link', { name: '1 new note on RAR-2026-000201' });
     expect(one).toHaveTextContent(/^1 new note$/);
     expect(one).toHaveAttribute('href', '/app/requests/req-analyst#notes');
     // The marker is the item's last line.
@@ -513,8 +701,8 @@ describe('Requestor Home: empty states', () => {
     expect(within(needs).getByRole('heading', { name: 'No requests yet' })).toBeInTheDocument();
     expect(within(needs).getByText('Start a request when you plan a change that needs a cyber risk assessment.')).toBeInTheDocument();
     expect(within(needs).getByRole('link', { name: 'New request' })).toHaveAttribute('href', '/app/requests/new');
-    expect(within(section('With the Security Analyst')).getByRole('heading', { name: 'No requests with the Security Analyst' })).toBeInTheDocument();
-    expect(within(section('With the Security Analyst')).getByText('Requests appear here while a Security Analyst works on them.')).toBeInTheDocument();
+    expect(within(section('With others')).getByRole('heading', { name: 'No requests with others' })).toBeInTheDocument();
+    expect(within(section('With others')).getByText('Requests appear here while a Security Analyst or another participant works on them.')).toBeInTheDocument();
     const released = section('Released assessments');
     expect(within(released).getByRole('heading', { name: 'No released risk assessments yet' })).toBeInTheDocument();
     expect(within(released).getByText('Assessments appear here after a Security Analyst releases them.')).toBeInTheDocument();
@@ -531,8 +719,8 @@ describe('Requestor Home: empty states', () => {
     await renderHome();
 
     const needs = section('Needs your action');
-    expect(within(needs).getByRole('heading', { name: 'No requests waiting for you' })).toBeInTheDocument();
-    expect(within(needs).getByText('When a request or questionnaire needs you, it appears here.')).toBeInTheDocument();
+    expect(within(needs).getByRole('heading', { name: 'No work waiting for you' })).toBeInTheDocument();
+    expect(within(needs).getByText('When a request, questionnaire or risk assessment needs you, it appears here.')).toBeInTheDocument();
     expect(within(needs).queryByRole('link')).toBeNull();
   });
 });
@@ -540,7 +728,7 @@ describe('Requestor Home: empty states', () => {
 describe('Requestor Home: errors, permission and loading', () => {
   it.each([
     ['Needs your action', 'requestor', 'We couldn’t load requests waiting for you'],
-    ['With the Security Analyst', 'analyst', 'We couldn’t load requests with the Security Analyst'],
+    ['With others', 'analyst', 'We couldn’t load requests with others'],
   ] as const)('fails %s on its own with a compact error and Try again', async (name, holder, message) => {
     mocks.listMyRequests.mockImplementation(async (query: { holder?: string }) => (query.holder === holder ? failed : page([myRequest()])));
 
@@ -603,7 +791,7 @@ describe('Requestor Home: errors, permission and loading', () => {
 });
 
 describe('Requestor Home: guarded fixtures', () => {
-  it('fails With the Security Analyst alone under the partial selector, resolved only after the real reads succeeded', async () => {
+  it('fails With others alone under the partial selector, resolved only after the real reads succeeded', async () => {
     withHolders(page([myRequest()]), page([withAnalystItem()]));
     withReleased(releasedPage([releasedAssessment()]), { data: { Low: 0, Moderate: 0, High: 1, Critical: 0, total: 1 }, error: null });
     mocks.resolveE2eUiState.mockImplementation(() => { calls.push('fixture'); return 'populated'; });
@@ -611,9 +799,9 @@ describe('Requestor Home: guarded fixtures', () => {
 
     await renderHome({ __e2eState: 'populated', __e2ePartial: 'requestor-home-with-analyst-error' });
 
-    expect(calls.indexOf('partial')).toBeGreaterThan(Math.max(calls.indexOf('my-requests:requestor'), calls.indexOf('my-requests:analyst'), calls.indexOf('released'), calls.indexOf('ratings')));
-    const withAnalyst = section('With the Security Analyst');
-    expect(within(withAnalyst).getByRole('alert')).toHaveTextContent('We couldn’t load requests with the Security Analyst');
+    expect(calls.indexOf('partial')).toBeGreaterThan(Math.max(calls.indexOf('my-requests:requestor'), calls.indexOf('my-requests:participants'), calls.indexOf('my-requests:analyst'), calls.indexOf('released'), calls.indexOf('ratings')));
+    const withAnalyst = section('With others');
+    expect(within(withAnalyst).getByRole('alert')).toHaveTextContent('We couldn’t load requests with others');
     expect(within(withAnalyst).queryByRole('link', { name: 'Identity platform renewal' })).toBeNull();
     expect(within(section('Needs your action')).getByRole('link', { name: 'Payroll cloud migration' })).toBeInTheDocument();
     expect(within(section('Released assessments')).getByRole('link', { name: 'ASM-2026-000301' })).toBeInTheDocument();

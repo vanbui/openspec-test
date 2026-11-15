@@ -1,6 +1,9 @@
+import { registeredSourceServiceUserDocumentIds } from "../../iam/identity/source-principal";
+
 /**
- * The automation identity's analyst-shaped role (G-1: never assignable, never a human analyst). Defined here, the leaf, so
- * the authorisation policy can apply this predicate without a module cycle; csrm-authorization re-exports it.
+ * The automation identity's analyst-shaped role (G-1: never assignable, never a human analyst). Defined here, so the
+ * authorisation policy can apply this predicate without a module cycle (this module imports only iam's source-principal
+ * read, which imports no CSRM module); csrm-authorization re-exports it.
  */
 export const SECURITY_ANALYST_AGENT_ROLE_NAME = "Security Analyst Agent";
 
@@ -24,4 +27,76 @@ export type EligiblePersonUser = {
 export function isEligiblePerson(user: EligiblePersonUser | null | undefined): boolean {
   if (!user || user.registeredSourceService === true || user.accountStatus !== "active" || !Array.isArray(user.roles)) return false;
   return !user.roles.some((role) => role?.name === SECURITY_ANALYST_AGENT_ROLE_NAME);
+}
+
+type EligiblePeopleReader = {
+  documents(uid: string): {
+    findOne(params: unknown): Promise<unknown>;
+    findMany(params: unknown): Promise<unknown[]>;
+  };
+  /* The one call the literal name match makes on the knex connection (17-REVIEW BA-03). */
+  db: { connection: { raw(sql: string, bindings: readonly unknown[]): PromiseLike<unknown> } };
+};
+
+const USER = "api::idambox-user.idambox-user";
+
+/*
+ * The people search's one read of the IdamBox User table (`idambox_users`, its schema's collectionName; draft and
+ * publish off, so every row is the document), as one constant SELECT (17-REVIEW BA-03). The name is matched literally
+ * under `ESCAPE '!'` with both sides lower-cased, as `$containsi` does. It is a statement, not a builder chain, because
+ * iam's user write guard (`scripts/idambox-user-write-guard.ts`, run by `iam-write-discipline.unit.test.ts`) reads a
+ * literal SELECT of that table as a read, and refuses any builder method beyond `select`, `where` and `whereRaw` on it.
+ * Its bindings: the account status, the literal pattern and the row bound.
+ */
+const PEOPLE_BY_NAME_SQL = "SELECT document_id, display_name FROM idambox_users WHERE account_status = ? AND LOWER(display_name) LIKE LOWER(?) ESCAPE '!' ORDER BY display_name ASC LIMIT ?";
+
+/** The rows a raw SELECT answers: an array on SQLite (better-sqlite3), `{ rows }` on PostgreSQL; anything else, none. */
+function selectedRows(result: unknown): Array<Record<string, unknown>> {
+  const rows: unknown = Array.isArray(result) ? result
+    : typeof result === "object" && result !== null ? (result as { rows?: unknown }).rows : undefined;
+  return Array.isArray(rows)
+    ? rows.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null && !Array.isArray(row))
+    : [];
+}
+
+/** The agent-role read's cap: reaching it fails the search closed, so an unread holder can never be returned. */
+const AGENT_ROLE_HOLDERS_CAP = 1000;
+/** The people search returns at most this many people (D-52); assessment-scope re-exports it beside its parser. */
+export const PEOPLE_SEARCH_LIMIT = 20;
+
+export type EligiblePersonSummary = { documentId: string; displayName: string };
+
+/**
+ * A contains pattern that matches `term` literally under `ESCAPE '!'`: `!`, `%` and `_` are escaped with `!`, as the
+ * review queue's literalContains does (17-REVIEW BA-03), so a wildcard can never widen the search.
+ */
+export function literalNamePattern(term: string): string {
+  return `%${term.replace(/[!%_]/g, "!$&")}%`;
+}
+
+/*
+ * Phase 17 (D-16, D-52; 17-PLAN-CHECK decision 7, iam's position (1)): the set-level form of isEligiblePerson for the
+ * people search. A positive id set and one exclusion, never `$not` over roles, which Strapi applies to joined rows
+ * (research Pitfall 4): first the holders of the agent role and iam's registered source services, then the active
+ * people whose display name contains the term, without them, by display name, at most 20, as documentId and
+ * displayName only. Protected people stay searchable. The name is matched literally (17-REVIEW BA-03): Strapi's
+ * `$containsi` binds the term as a LIKE pattern with no escape, so `%` and `_` would be wildcards and `__` would list
+ * everyone; the match is PEOPLE_BY_NAME_SQL. The statement over-fetches by the excluded count and the exclusion is
+ * applied here, in its display-name order, so 20 eligible people still come back when excluded people match first.
+ */
+export async function findEligiblePeopleByName(strapi: EligiblePeopleReader, term: string): Promise<EligiblePersonSummary[]> {
+  const agentHolders = await strapi.documents(USER).findMany({
+    filters: { roles: { name: { $eq: SECURITY_ANALYST_AGENT_ROLE_NAME } } },
+    fields: ["documentId"],
+    limit: AGENT_ROLE_HOLDERS_CAP,
+  }) as Array<{ documentId?: unknown }>;
+  if (agentHolders.length >= AGENT_ROLE_HOLDERS_CAP) throw new Error("PEOPLE_SEARCH_AGENT_ROLE_CAP");
+  const excluded = new Set<string>();
+  for (const holder of agentHolders) if (typeof holder.documentId === "string") excluded.add(holder.documentId);
+  for (const id of await registeredSourceServiceUserDocumentIds(strapi)) excluded.add(id);
+  const result = await strapi.db.connection.raw(PEOPLE_BY_NAME_SQL, ["active", literalNamePattern(term), PEOPLE_SEARCH_LIMIT + excluded.size]);
+  return selectedRows(result)
+    .filter((row) => typeof row.document_id === "string" && typeof row.display_name === "string" && !excluded.has(row.document_id))
+    .slice(0, PEOPLE_SEARCH_LIMIT)
+    .map((row) => ({ documentId: row.document_id as string, displayName: row.display_name as string }));
 }

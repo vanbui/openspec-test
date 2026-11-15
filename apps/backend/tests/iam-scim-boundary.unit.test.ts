@@ -11,6 +11,7 @@ import { hashSourceToken } from "../src/iam/scim/token-service";
 import { readScimConfig } from "../src/iam/scim/config";
 import { scimFailure, ERROR_URN } from "../src/iam/scim/errors";
 import middlewareConfig from "../config/middlewares";
+import { FIXTURE_APPLICATION_SLUGS, unitRoleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const coreRequire = createRequire(createRequire(require.resolve("@strapi/strapi")).resolve("@strapi/core"));
 const Koa = coreRequire("koa");
@@ -22,10 +23,10 @@ const token = `idb_scim_v1.${sourceId}.${Buffer.alloc(32, 8).toString("base64url
 function fixture() {
   const events: string[] = [];
   const logs: Array<Record<string, unknown>> = [];
-  const fn = { name: "Identity Provisioning", menuPath: null, application: { slug: "idambox-iam", applicationStatus: "active" },
+  const fn = { name: "Identity Provisioning", menuPath: null, application: { slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" },
     functionApis: [{ url: "POST:/scim/v2/Users" }] };
   const user = { documentId: "service", accountStatus: "active", protected: true, password: null, externalSubject: null,
-    identitySource: null, sourceExternalId: null, sourceIdentityKey: null, roles: [{ name: "Identity Provisioning", functions: [fn] }] };
+    identitySource: null, sourceExternalId: null, sourceIdentityKey: null, roles: [{ name: "Identity Provisioning", ...unitRoleOwnership(FIXTURE_APPLICATION_SLUGS.iam), functions: [fn] }] };
   const source = { documentId: sourceId, sourceStatus: "active", tokenHash: hashSourceToken(token), serviceUser: { documentId: "service" } };
   let activityFailure = false;
   const strapi = { middleware: () => bodyFactory, plugin: () => undefined,
@@ -66,11 +67,15 @@ async function errorResponse(response: Response, expected: number) {
   assert.equal(JSON.stringify(body).includes("private"), false);
   return body;
 }
-test("middleware order wraps identities, security, query and existing parser without changing CSRM limits", () => {
+test("middleware order wraps security, query and the route identity strategy without changing CSRM limits", () => {
   const env = ((_: string, fallback: unknown) => fallback) as Core.Config.Shared.ConfigParams["env"];
   const config = middlewareConfig({ env });
   const names = config.map(entry => typeof entry === "string" ? entry : entry.name);
-  assert.ok(names.indexOf("global::scim-boundary") < names.indexOf("global::csrm-development-identity"));
+  assert.ok(names.indexOf("global::scim-boundary") >= 0);
+  assert.ok(names.indexOf("global::scim-boundary") < names.indexOf("strapi::security"));
+  // Human identity is resolved by route authentication, after the global SCIM boundary.
+  assert.equal(names.includes("global::csrm-development-identity"), false);
+  assert.equal(names.includes("global::csrm-keycloak-identity"), false);
   assert.ok(names.indexOf("global::scim-boundary") < names.indexOf("strapi::body"));
   const parser = config.find(entry => typeof entry !== "string" && entry.name === "strapi::body");
   assert.deepEqual(parser, { name: "strapi::body", config: { formLimit: "6mb", formidable: { maxFileSize: 52_428_800, maxTotalFileSize: 262_144_000 } } });

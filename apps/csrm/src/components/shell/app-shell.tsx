@@ -3,11 +3,13 @@ import { NavigationGuardProvider } from '@/components/csrm/navigation-guard';
 import type { DevelopmentRole } from '@/lib/auth/session-adapter';
 import { can, type Capability } from '@/lib/capabilities/capability-adapter';
 import type { NavigationCounts } from '@/config/navigation/navigation';
+import type { NotificationSummary } from '@/features/notifications/notifications-domain';
 import { quickFindViewer } from '@/features/quick-find/quick-find-domain';
 import { AttachmentFileStoreProvider } from '@/features/attachments/file-store';
 export { PageHeader, type PageHeaderProps } from '@/components/csrm/page-header';
 import { AccountMenu } from './account-menu';
 import { CapabilityNavigation, MobileNavigation } from './capability-navigation';
+import { NotificationTrigger } from './notification-trigger';
 import { QuickFindTrigger } from './quick-find-trigger';
 import { RoleSwitcher } from './role-switcher';
 import { Wordmark } from './wordmark';
@@ -17,6 +19,11 @@ interface AppShellProps {
   granted: ReadonlySet<Capability>;
   /** The navigation's counts, started by the layout and never awaited there, so no page waits (D-11). */
   counts: Promise<NavigationCounts>;
+  /**
+   * The viewer's unread notification summary, started by the layout and never awaited there, or null when it is not read
+   * or the read fails; only the header control's count waits for it (D-25).
+   */
+  notificationSummary: Promise<NotificationSummary | null>;
   role?: DevelopmentRole;
   /** An OIDC-mode session (ADR 0003). Mutually exclusive with `role`: never both. */
   account?: { displayName: string; email?: string };
@@ -26,7 +33,7 @@ interface AppShellProps {
   identityKey?: string;
 }
 
-export function AppShell({ children, granted, counts, role, account, timeZone, identityKey }: AppShellProps) {
+export function AppShell({ children, granted, counts, notificationSummary, role, account, timeZone, identityKey }: AppShellProps) {
   const footer = role ? <RoleSwitcher role={role} /> : undefined;
   const searchKey = JSON.stringify([identityKey ?? role, [...granted].sort()]);
   /*
@@ -51,9 +58,15 @@ export function AppShell({ children, granted, counts, role, account, timeZone, i
             <header className="header">
               <MobileNavigation counts={counts} footer={footer} granted={granted} />
               <span className="header-title">Cyber Risk Manager</span>
-              {/* Quick find's control sits immediately before the role tag or the account menu (D-15, UI-SPEC §3). */}
+              {/*
+                * Quick find's control, then the notification control (Phase 19.1 D-24, X-33), then the role tag or the
+                * account menu (D-15, UI-SPEC §3). The notification control is keyed by the viewer like quick find's, so it
+                * remounts for another person; each key names its control, because siblings sharing one key would leave a
+                * stale control behind when the viewer changes in place.
+                */}
               <div className="header-actions">
-                {can('assessment-request:read', granted) ? <QuickFindTrigger key={searchKey} viewer={quickFindViewer(granted)} /> : null}
+                {can('assessment-request:read', granted) ? <QuickFindTrigger key={`quick-find:${searchKey}`} viewer={quickFindViewer(granted)} /> : null}
+                {can('notification:read', granted) ? <NotificationTrigger key={`notifications:${searchKey}`} summary={notificationSummary} /> : null}
                 {role ? <span className="header-role micro-label">{role}</span> : null}
                 {account ? <AccountMenu displayName={account.displayName} email={account.email} /> : null}
               </div>

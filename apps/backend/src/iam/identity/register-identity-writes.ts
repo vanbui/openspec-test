@@ -5,13 +5,16 @@ import { identityWriteAuthority, isInitialSourceServiceCreate, isRegisteredSourc
   isSourceRegistrationBinding, isSourceRegistrationGrant, isKeycloakLinkage } from "./write-context";
 import { registeredSourceServiceUserDocumentIds, validateSourcePrincipal } from "./source-principal";
 import { enqueueDeactivation, cancelPendingDeactivation } from "../keycloak-sync/outbox";
+import { APPLICATION_SLUGS } from "../../platform/application-slugs";
+import { bumpGrantsGenerationOnDisable, guardGrantsGenerationInput, guardRoleOwnershipWrite, isGrantsGenerationBackfill, isRoleOwnershipMigrationWrite,
+  translateRoleWriteError, verifyRoleOwnershipWrite } from "../../platform/register-role-invariants";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
 const ROLE = "api::role.role";
 const FUNCTION = "api::function.function";
 const APPLICATION = "api::application.application";
-const OUTBOX = "api::keycloak-sync-outbox.keycloak-sync-outbox";
+const OUTBOX = "api::idambox-job.idambox-job";
 const SERVER_FIELDS = ["identitySource", "sourceExternalId", "sourceIdentityKey", "sourceDeletedAt", "lastSyncedAt", "protected"];
 const READS = new Set(["findOne", "findFirst", "findMany", "count"]);
 type IdentityUser = NonNullable<Awaited<ReturnType<typeof readUser>>>;
@@ -70,7 +73,7 @@ async function effectiveRelations(strapi: Core.Strapi, uid: typeof USER | typeof
 
 async function dedicatedRoles(strapi: Core.Strapi) {
   // Identify the capability through its Function, rather than trusting a submitted Role name.
-  return strapi.documents(ROLE).findMany({ filters: { functions: { name: "Identity Provisioning", application: { slug: "idambox-iam" } } } });
+  return strapi.documents(ROLE).findMany({ filters: { functions: { name: "Identity Provisioning", application: { slug: APPLICATION_SLUGS.IAM } } } });
 }
 
 async function guardUser(strapi: Core.Strapi, action: string, target: string | undefined, data: Record<string, unknown>,
@@ -163,22 +166,33 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
   strapi.documents.use(async (context, next) => {
     if (![USER, SOURCE, ROLE, FUNCTION, APPLICATION].includes(context.uid) || READS.has(context.action)) return next();
     const params = context.params as { documentId?: string; data?: Record<string, unknown> };
-    const data = { ...params.data };
+    const input = { ...params.data };
+    let data = { ...input };
     // Normalization belongs to this operation, not to a caller's reusable DTO.
     if (params.data) params.data = data;
     if (context.uid === USER) {
       if (!["create", "update", "delete"].includes(context.action)) forbidden();
       if (context.action !== "create" && !params.documentId) forbidden();
       return withIdentityUserLock(strapi, params.documentId, async (trx) => {
+        // Each whole-transaction retry starts from caller input, before server-owned bumps.
+        data = { ...input };
+        if (params.data) params.data = data;
         const user = params.documentId ? await readUser(strapi, params.documentId) : null;
+        // Record 5: the migration-only NULL -> 0 backfill writes nothing else and enqueues nothing.
+        if (isGrantsGenerationBackfill({ uid: context.uid, action: context.action, params }, user as { grantsGeneration?: unknown } | null)) return next();
+        guardGrantsGenerationInput(strapi, context.action, data, user as { grantsGeneration?: unknown } | null);
         if (context.action === "delete") {
           if (user?.identitySource || user?.sourceExternalId != null || user?.sourceIdentityKey != null
             || user?.protected || (params.documentId && await isRegisteredSourceService(strapi, params.documentId))) forbidden();
           // Durable work must retain its required matching user, including after completion/cancellation.
-          if (params.documentId && await strapi.documents(OUTBOX).findFirst({ filters: { userDocumentId: params.documentId } })) forbidden();
+          if (params.documentId && await strapi.documents(OUTBOX).findFirst({ filters: { $or: [
+            { userDocumentId: params.documentId }, { idamboxUser: { documentId: params.documentId } },
+          ] } })) forbidden();
           return next();
         }
         const { grant } = await guardUser(strapi, context.action, params.documentId, data, user);
+        // Record 5: the disable and its grantsGeneration bump commit together, under this lock and transaction.
+        bumpGrantsGenerationOnDisable(strapi, user as { accountStatus?: unknown; grantsGeneration?: unknown } | null, data);
         const linkage = isKeycloakLinkage(strapi, params.documentId, data);
         const service = params.documentId && !grant ? await isRegisteredSourceService(strapi, params.documentId) : false;
         // Refused here, before an inner middleware can strip a transient password.
@@ -193,7 +207,7 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
         if (id && (service || grant) && !await isRegisteredSourceService(strapi, id)) forbidden();
         // Nested cleanup remains guarded but is not a separate lifecycle transition.
         if (user && id && context.action === "update" && !linkage) {
-          const updated = result as { documentId: string; accountStatus?: string; externalSubject?: string | null };
+          const updated = result as { documentId: string; accountStatus?: string; externalSubject?: string | null; grantsGeneration?: number };
           if (updated.accountStatus === "inactive") {
             await enqueueDeactivation(strapi, trx, updated, user.accountStatus !== "inactive");
           }
@@ -214,11 +228,17 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
         return next();
       }
       // Inverse membership and catalogue changes must preserve every bound service.
+      const write = { uid: context.uid, action: context.action, params };
+      // The ownership migration's first write gives the IAM service Role the owner its service checks require, so those
+      // services are validated after that write instead (records 1 and 4). No request can enter this scope.
+      const migrationWrite = isRoleOwnershipMigrationWrite(write);
       const ids = (await registeredSourceServiceUserDocumentIds(strapi)).sort();
       for (const id of ids) {
         await lockIdentityUser(strapi, id, trx);
-        await isRegisteredSourceService(strapi, id);
+        if (!migrationWrite) await isRegisteredSourceService(strapi, id);
       }
+      // Records 1-3: lock the affected Applications, derive the birthright key, refuse what fails up front.
+      await guardRoleOwnershipWrite(strapi, trx, write);
       if (context.uid === ROLE && "idamboxUsers" in data) {
         const reserved = await dedicatedRoles(strapi);
         if (reserved.some((role) => role.documentId === params.documentId)) {
@@ -230,7 +250,7 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
           }
         }
       }
-      const result = await next();
+      const result = await next().catch((error: unknown) => { throw translateRoleWriteError(strapi, error); });
       // Also covers creating a dedicated Role, or turning an existing Role into one.
       if (context.uid === ROLE && ["create", "update"].includes(context.action)) {
         for (const role of await dedicatedRoles(strapi)) {
@@ -241,6 +261,8 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
         }
       }
       for (const id of ids) await isRegisteredSourceService(strapi, id);
+      // Records 1-3, after the IAM boundary's own checks so its refusals keep their codes; the transaction rolls back.
+      await verifyRoleOwnershipWrite(strapi, write, result);
       return result;
     });
   });

@@ -1,16 +1,22 @@
+import { requestedAccessApplication } from "../api/csrm-current-user/routes/access";
 import type { Core } from "@strapi/strapi";
 import { CSRM_ANALYST_INSIGHT_OPERATIONS } from "../api/csrm-analyst-insight/operations";
-import { CSRM_ASSESSMENT_OPERATIONS } from "../api/csrm-assessment/operations";
+import { CSRM_ASSESSMENT_OPERATIONS, CSRM_RESPONSE_OPERATIONS } from "../api/csrm-assessment/operations";
 import { CSRM_REQUEST_ASSIGNMENT_OPERATIONS, listAnalystReviewRequests } from "../api/csrm-assessment-request/operations";
 import { CSRM_QUESTIONNAIRE_OPERATIONS } from "../api/csrm-questionnaire/operations";
 import { CSRM_REQUEST_ATTACHMENT_OPERATIONS } from "../api/csrm-request-attachment/operations";
 import { CSRM_REQUEST_NOTE_OPERATIONS } from "../api/csrm-request-note/operations";
 import { CSRM_RISK_OPERATIONS } from "../api/csrm-risk/operations";
+import { NOTIFICATION_KINDS, notificationKindSpec, type NotificationKind } from "../api/csrm-notification/notification-kinds";
+import { CSRM_NOTIFICATION_OPERATIONS } from "../api/csrm-notification/operations";
 import { isEligiblePerson, SECURITY_ANALYST_AGENT_ROLE_NAME } from "../csrm/people/eligible-person";
 import { isSelectorQuery } from "../utils/selector-query";
-import { isRegisteredSourceServiceUser } from "../iam/identity/source-principal";
+import { APPLICATION_SLUGS } from "../platform/application-slugs";
+import { admitEffectiveGrants, loadEffectiveGrants as loadApplicationGrants, type GrantReader } from "../platform/effective-grants";
+import { evaluateFunctionApiGate, type GateState } from "../platform/function-api-gate";
 
-const REQUESTOR_ROLE_NAME = "Requestor";
+export { admitEffectiveGrants };
+
 /** The human Security Analyst role (Phase 13 eligibility reads it from here, never from a duplicated literal). */
 export const HUMAN_SECURITY_ANALYST_ROLE_NAME = "Security Analyst";
 export { SECURITY_ANALYST_AGENT_ROLE_NAME };
@@ -72,6 +78,8 @@ const RISK_AI_PROPOSAL_OPERATIONS: ReadonlySet<string> = new Set([
   "GET:/api/v1/risk_proposal_jobs/{jobId}",
   "POST:/api/v1/risk_proposal_jobs/{jobId}/retry",
   "GET:/api/v1/risk_assessments/{assessmentId}/ai_proposals",
+  // Phase 17 (D-46; plan 17-14): "Reassess residual risk" is the same human analyst work, refused to automation in this sentence.
+  "POST:/api/v1/risk_assessments/{assessmentId}/residual_reassessments",
 ]);
 
 /*
@@ -138,6 +146,71 @@ export const HUMAN_ONLY_EXPORT_OPERATIONS: ReadonlySet<string> = new Set([
  * choose what file content reaches the AI provider, so they are a human analyst's alone: the catalogue grants them to
  * `role.security_analyst` alone, and this set refuses automation again. Both are listed as literals, as the note mark is.
  */
+/*
+ * Phase 17 (D-09, D-12, D-64; 17-PLAN-CHECK decision 5, W3): opening and closing a response round, granted to
+ * role.security_analyst alone (function.response_rounds.manage_api) and refused to automation here again, in their own
+ * sentence; deciding the responses (17-13; function.response_rounds.decide_api) joins them. Listed as literals, each with
+ * the handler it guards.
+ */
+export const RESPONSE_ROUND_CONTROL_OPERATIONS: ReadonlySet<string> = new Set([
+  // 17-09: release for response (openResponseRound).
+  "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+  // 17-09: close round {n} (closeResponseRound).
+  "POST:/api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close",
+  // 17-13: the decisions on the submitted responses (decideResponseItems).
+  "POST:/api/v1/risk_assessments/{assessmentId}/response_decisions",
+]);
+
+/*
+ * Phase 17 (D-32, D-36, D-37; 17-PLAN-CHECK decision 5, W3): a participant's own response (read, save and submit) and
+ * the rounds read, granted through the Requestor birthright (and the rounds read to role.security_analyst as well): a
+ * response is a human act, so SERVICE_IDENTITY_REFUSED_OPERATIONS spreads this set and the service identity is refused
+ * every member whatever it holds, in the responses' own sentence. Listed as literals, each with the handler it guards.
+ */
+export const RESPONSE_READ_OPERATIONS: ReadonlySet<string> = new Set([
+  // 17-11: every round with its submitted responses, for analysts and participants (listResponseRounds).
+  "GET:/api/v1/risk_assessments/{assessmentId}/response_rounds",
+  // 17-11: the caller's own response in the open or latest round (getMyResponse).
+  "GET:/api/v1/risk_assessments/{assessmentId}/my_response",
+  // 17-11: autosave of the caller's own draft (saveMyResponse).
+  "PUT:/api/v1/risk_assessments/{assessmentId}/my_response",
+  // 17-11: submission of the caller's own response (submitMyResponse).
+  "POST:/api/v1/risk_assessments/{assessmentId}/my_response/submit",
+]);
+
+/*
+ * Phase 17.1 (D-02, D-05, D-59; docs/contract-gaps/phase-17.1-review-and-peer-approval.md "Operations, Functions,
+ * Reasons and Bounds"; 17.1-PLAN-CHECK new decision 15): the explicit review, its Undo and peer approval, granted to
+ * role.security_analyst alone (function.assessment_review.review_api and
+ * function.assessment_review.peer_approval_api) and refused to automation here again, in their own sentence. Listed as
+ * literals, each with the handler it guards.
+ */
+export const ASSESSMENT_REVIEW_OPERATIONS: ReadonlySet<string> = new Set([
+  // 17.1-05: "Mark reviewed" (markReviewed).
+  "POST:/api/v1/risk_assessments/{assessmentId}/review",
+  // 17.1-05: its Undo (undoReview).
+  "POST:/api/v1/risk_assessments/{assessmentId}/review/undo",
+  // 17.1-05: the eligible-colleague read (listPeerApprovers).
+  "GET:/api/v1/risk_assessments/{assessmentId}/peer_approvers",
+  // 17.1-05: asking a named colleague (setPeerApprover).
+  "PUT:/api/v1/risk_assessments/{assessmentId}/peer_approver",
+  // 17.1-05: the named colleague's approval (approveAsPeer).
+  "POST:/api/v1/risk_assessments/{assessmentId}/peer_approval",
+]);
+
+/*
+ * Phase 17.1 (D-19 to D-25, D-59; docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md "Operations,
+ * Functions, Reasons and Bounds"; 17.1-PLAN-CHECK new decision 15): submitting the final assessment and recalling its
+ * acceptance round, granted to role.security_analyst alone (function.acceptance_rounds.manage_api) and refused to
+ * automation here again, in their own sentence. Listed as literals, each with the handler it guards.
+ */
+export const ACCEPTANCE_ROUND_OPERATIONS: ReadonlySet<string> = new Set([
+  // 17.1-07: "Submit final assessment", opening acceptance round n (submitFinalAssessment).
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+  // 17.1-07: "Recall round {n}", closing the open acceptance round with a reason (recallAcceptanceRound).
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
+]);
+
 export const HUMAN_ANALYST_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   ...AI_ASSISTANCE_OPERATIONS,
   ...QUESTIONNAIRE_AI_OPERATIONS,
@@ -158,6 +231,38 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   // Phase 19 (D-13): the human-only analyst exports (HUMAN_ONLY_EXPORT_OPERATIONS above).
   ...HUMAN_ONLY_EXPORT_OPERATIONS,
   ...ANALYST_INSIGHT_OPERATIONS,
+  // Phase 17 (D-17, D-64; 17-PLAN-CHECK decision 5): risk owner nomination (nominateRiskOwners), granted to
+  // role.security_analyst alone and refused to automation here again, in its own sentence.
+  "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners",
+  // Phase 17 (D-09, D-12, D-64): response round control (RESPONSE_ROUND_CONTROL_OPERATIONS above).
+  ...RESPONSE_ROUND_CONTROL_OPERATIONS,
+  // Phase 17.1 (D-05, D-59): the explicit review and peer approval (ASSESSMENT_REVIEW_OPERATIONS above).
+  ...ASSESSMENT_REVIEW_OPERATIONS,
+  // Phase 17.1 (D-15, D-59; 17.1-06; new decision 15): executive approver naming (setExecutiveApprovers), granted to
+  // role.security_analyst alone (function.risk_owners.executive_approvers_api) and refused to automation here again,
+  // in its own sentence.
+  "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers",
+  // Phase 17.1 (D-19 to D-25, D-59; 17.1-07): the acceptance rounds (ACCEPTANCE_ROUND_OPERATIONS above).
+  ...ACCEPTANCE_ROUND_OPERATIONS,
+]);
+
+/* Phase 17 (17-PLAN-CHECK decision 5): risk owner nomination, which refuses automation in its own sentence. */
+const RISK_OWNER_NOMINATION_OPERATION = CSRM_RESPONSE_OPERATIONS.nominateRiskOwners;
+
+/* Phase 17.1 (17.1-06; new decision 15): executive approver naming, which refuses automation in its own sentence. */
+const EXECUTIVE_APPROVER_NAMING_OPERATION = "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers";
+
+/*
+ * Phase 17.1 (D-02, D-59; record 2's "Operations, Functions, Reasons and Bounds"; 17.1-PLAN-CHECK new decision 15): the
+ * risk acceptance operations granted through the Requestor birthright (and the analyst role), every person's and never
+ * the service identity's: SERVICE_IDENTITY_REFUSED_OPERATIONS spreads this set, refused in their own sentence. 17.1-08
+ * added the decision operation. Listed as literals, each with the handler it guards.
+ */
+export const RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS: ReadonlySet<string> = new Set([
+  // 17.1-07: every acceptance round and decision row, for analysts and participants (listAcceptanceRounds).
+  "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
+  // 17.1-08: each named decider's decisions, never the service identity's, whatever it holds (recordRiskDecisions).
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
 ]);
 
 /*
@@ -195,10 +300,40 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: ReadonlySet<string> = new Set(
   "GET:/api/v1/controls/export?format={format}",
   "GET:/api/v1/information_systems/export?format={format}",
   "GET:/api/v1/information_assets/export?format={format}",
+  // Phase 19.1 (D-35, D-36; G-1): the caller's own unread count (notifications.summary), granted through the Requestor
+  // birthright and the Security Analyst role: every person's, never the service identity's.
+  "GET:/api/v1/notifications/summary",
+  // 19.1-04: the caller's own notification list (notifications.list), granted as the summary is.
+  "GET:/api/v1/notifications",
+  // 19.1-04: the caller's own read marks, by id, all and their Undo (notifications.mark), granted as the summary is.
+  "POST:/api/v1/notifications/read",
+  // Phase 17 (D-53; G-17): the people search (searchActiveUsers), under the policy operation the route compares, granted
+  // through the Requestor birthright and the Security Analyst role: every person's, never the service identity's.
+  "GET:/api/v1/users?search={query}",
+  // Phase 17 (D-32, D-37): the responses and the rounds read (RESPONSE_READ_OPERATIONS above), every person's, never the
+  // service identity's.
+  ...RESPONSE_READ_OPERATIONS,
+  // Phase 17.1 (D-59; 17.1-07): the risk acceptance operations (RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS above).
+  ...RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS,
 ]);
 
-/** The service identity's refusal on a SERVICE_IDENTITY_REFUSED_OPERATIONS member; a later non-export member adds its branch first. */
-function serviceIdentityDenialMessage(_operation: string): string {
+/* Phase 19.1 (pilot ruling 1 on lane B B1): the notification operations, which refuse automation in their own sentence. */
+const NOTIFICATION_OPERATION_URLS: ReadonlySet<string> = new Set(Object.values(CSRM_NOTIFICATION_OPERATIONS));
+
+/* Phase 17 (D-53; 17-PLAN-CHECK decision 5): the people search, which refuses automation in its own sentence. */
+const PEOPLE_SEARCH_OPERATIONS: ReadonlySet<string> = new Set([CSRM_RISK_OPERATIONS.searchActiveUsers]);
+
+/**
+ * The service identity's refusal on a SERVICE_IDENTITY_REFUSED_OPERATIONS member, in its family's own sentence. Each
+ * non-export family adds its branch ahead of the export fallback (Phase 19.1's notifications and Phase 17's people
+ * search and responses here), so a refusal never reads as export wording (BE2-06).
+ */
+function serviceIdentityDenialMessage(operation: string): string {
+  if (NOTIFICATION_OPERATION_URLS.has(operation)) return "CSRM notifications are refused to automation identities.";
+  if (PEOPLE_SEARCH_OPERATIONS.has(operation)) return "CSRM people search is refused to automation identities.";
+  if (RESPONSE_READ_OPERATIONS.has(operation)) return "CSRM responses are refused to automation identities.";
+  // Phase 17.1 (record 2's approved sentence; 17.1-07): risk acceptance, never the exports' wording.
+  if (RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS.has(operation)) return "CSRM risk acceptance is refused to automation identities.";
   return "CSRM exports are refused to automation identities.";
 }
 
@@ -229,10 +364,19 @@ function humanAnalystDenialMessage(operation: string): string {
   // Phase 19: a human-only analyst export refuses in the exports' own words. The branch reads the export set, never the
   // service-identity refusal set, so the non-export members Phases 17 and 19.1 add there keep their own wording (BE2-06).
   if (HUMAN_ONLY_EXPORT_OPERATIONS.has(operation)) return "CSRM analyst exports require a human Security Analyst.";
+  if (operation === RISK_OWNER_NOMINATION_OPERATION) return "CSRM risk owner nomination requires a human Security Analyst.";
+  if (RESPONSE_ROUND_CONTROL_OPERATIONS.has(operation)) return "CSRM response rounds require a human Security Analyst.";
+  // Phase 17.1 (record 1's approved sentence): the review and peer approval refuse automation in their own words.
+  if (ASSESSMENT_REVIEW_OPERATIONS.has(operation)) return "CSRM assessment review requires a human Security Analyst.";
+  // Phase 17.1 (record 2's approved sentence; 17.1-06): executive approver naming, never the governance fallback.
+  if (operation === EXECUTIVE_APPROVER_NAMING_OPERATION) return "CSRM executive approver naming requires a human Security Analyst.";
+  // Phase 17.1 (record 2's approved sentence; 17.1-07): submitting and recalling, never the governance fallback.
+  if (ACCEPTANCE_ROUND_OPERATIONS.has(operation)) return "CSRM acceptance rounds require a human Security Analyst.";
   return "CSRM questionnaire governance requires a human Security Analyst.";
 }
 
 type AuthorizationConfig = {
+  application?: "requested";
   operation: string;
   administrationListOperation?: string;
   requireReferenceDataScope?: boolean;
@@ -266,6 +410,11 @@ type AuthorizationConfig = {
    * implementations read, so it names all three (D-13, D-21).
    */
   additionalUnderlyingReads?: readonly string[];
+  /*
+   * Phase 19.1 (D-36): set on every notification route. The caller's scope is the resolved IdamBox User alone
+   * (`notificationRecipientId`) with the kinds their human Security Analyst role reads (`notificationAnalystKinds`).
+   */
+  requireNotificationScope?: boolean;
 };
 
 export type IdamBoxIdentity = { documentId: string; id?: number };
@@ -322,6 +471,12 @@ type AuthorizationContext = {
        * changed or previewed, on this fact alone, never on the attachments grant.
        */
       canUseAttachmentAiInputs?: boolean;
+      /*
+       * Phase 19.1 (D-36): the resolved IdamBox User's documentId, the only recipient a notification operation reads or
+       * marks, and the kinds whose analyst read the caller holds through the human Security Analyst role.
+       */
+      notificationRecipientId?: string;
+      notificationAnalystKinds?: NotificationKind[];
     };
   };
 };
@@ -330,7 +485,7 @@ type DocumentService = {
   findMany: (params: unknown) => Promise<RoleGrant[]>;
   findOne: (params: unknown) => Promise<IdamBoxUser | AssessmentRequest | null>;
 };
-export type AuthorizationStrapi = { documents: (uid: string) => DocumentService };
+export type AuthorizationStrapi = GrantReader & { documents: (uid: string) => DocumentService };
 export type EffectiveGrants = {
   registeredSourceService: boolean;
   displayName: string;
@@ -360,34 +515,16 @@ function hasExplicitAnalystOperation(roles: RoleGrant[], operation: string): boo
   );
 }
 
+/**
+ * App-scoped grants (ADR 0007, P1-18): the caller's explicit Roles and the birthright Role of `applicationSlug` only,
+ * each with only that application's Functions. CSRM's callers pass `csrm` explicitly.
+ */
 export async function loadEffectiveGrants(
   strapi: AuthorizationStrapi,
   identity: IdamBoxIdentity,
+  applicationSlug: string,
 ): Promise<EffectiveGrants | null> {
-  const userService = strapi.documents("api::idambox-user.idambox-user");
-  const roleService = strapi.documents("api::role.role");
-  const user = (await userService.findOne({
-    documentId: identity.documentId,
-    populate: { roles: { populate: { functions: { populate: { functionApis: true } } } } },
-  })) as IdamBoxUser | null;
-
-  if (!user || user.accountStatus !== "active") {
-    return null;
-  }
-
-  const registeredSourceService = await isRegisteredSourceServiceUser(strapi, identity.documentId);
-  const requestorRoles = registeredSourceService ? [] : await roleService.findMany({
-    filters: { name: { $eq: REQUESTOR_ROLE_NAME } },
-    populate: { functions: { populate: { functionApis: true } } },
-    limit: 1,
-  });
-
-  if (typeof user.id !== "number") return null;
-  // A malformed service grant must never become human access through a catalogue edit.
-  const explicitRoles = registeredSourceService
-    ? (user.roles ?? []).filter((role) => role.name === "Identity Provisioning")
-    : user.roles ?? [];
-  return { displayName: user.displayName ?? "", explicitRoles, requestorRoles, requestorId: user.id, registeredSourceService };
+  return loadApplicationGrants(strapi, identity, applicationSlug);
 }
 
 function setCollectionScope(context: AuthorizationContext, scope: CollectionScope, requestorId?: number): void {
@@ -429,8 +566,16 @@ export function hasHumanAnalystOperation(roles: RoleGrant[], operation: string):
  */
 export async function isHumanSecurityAnalyst(strapi: AuthorizationStrapi, identity: unknown, operation: string): Promise<boolean> {
   if (!isIdamBoxIdentity(identity)) return false;
-  const grants = await loadEffectiveGrants(strapi, identity);
+  const grants = await admitEffectiveGrants(strapi, identity, APPLICATION_SLUGS.CSRM);
   return grants !== null && !grants.registeredSourceService && hasHumanAnalystOperation(grants.explicitRoles, operation);
+}
+
+/** The notification kinds whose analyst read operation `roles` hold through the human Security Analyst role (D-13). */
+function notificationAnalystKinds(roles: RoleGrant[]): NotificationKind[] {
+  return NOTIFICATION_KINDS.filter((kind) => {
+    const operation = notificationKindSpec(kind)?.analystReadOperation ?? null;
+    return operation !== null && hasHumanAnalystOperation(roles, operation);
+  });
 }
 
 function isCanonicalPickerPaginationQuery(query: Record<string, unknown>): boolean {
@@ -467,23 +612,60 @@ function setQuestionnaireDecision(
   };
 }
 
+function routeOperation(policyContext: AuthorizationContext, config: AuthorizationConfig): string | undefined {
+  const requestQuery = policyContext.query ?? policyContext.request?.query ?? {};
+  return config.administrationListOperation && !isSelectorQuery(requestQuery)
+    ? config.administrationListOperation
+    : config.operation;
+}
+
+/*
+ * The CSRM composite every CSRM route registers (record 10, option A): the generic grant gate for `csrm`, the same
+ * function `global::idambox-function-api` runs (client binding, record 5 admission, the operation held through a csrm
+ * Role), then CSRM record scope. Route configs, denial sentences and `state.csrmAuthorization` are unchanged.
+ */
 export default async function csrmAuthorization(
   policyContext: AuthorizationContext,
   config: AuthorizationConfig,
   { strapi }: { strapi: Core.Strapi },
 ): Promise<boolean> {
+  const operation = routeOperation(policyContext, config);
+  const requested = config.application === "requested";
+  if (requested && operation !== "GET:/api/v1/me/access") return deny(policyContext, "CSRM FunctionAPI access is denied.");
+  const application = requested ? requestedAccessApplication(policyContext) : APPLICATION_SLUGS.CSRM;
+  const refuse = () => {
+    if (requested) throw Object.assign(new Error("CSRM FunctionAPI access is denied."), { status: 403, name: "ForbiddenError", expose: true });
+    return deny(policyContext, "CSRM FunctionAPI access is denied.");
+  };
+  if (application === APPLICATION_SLUGS.IAM) return refuse();
+  if (!isIdamBoxIdentity(policyContext.state.idamboxUser) || !operation) return refuse();
+  const gate = await evaluateFunctionApiGate(strapi as unknown as GrantReader, policyContext.state as GateState,
+    { application, operation });
+  if (!gate.ok) return requested ? refuse() : deny(policyContext, gate.message);
+  if (application !== APPLICATION_SLUGS.CSRM) return true;
+  return applyCsrmRecordScope(policyContext, config, { strapi }, gate.grants);
+}
+
+/*
+ * CSRM record scope (record 10): everything CSRM decides once the generic gate has admitted the caller with the
+ * operation. Ownership, collection scopes, release and closed rules, human-only and service-identity restrictions,
+ * underlying reads and eligibility; `global::csrm-record-scope` runs it on its own.
+ */
+export async function applyCsrmRecordScope(
+  policyContext: AuthorizationContext,
+  config: AuthorizationConfig,
+  { strapi }: { strapi: Core.Strapi },
+  grants: EffectiveGrants,
+): Promise<boolean> {
   const identity = policyContext.state.idamboxUser;
   const requestQuery = policyContext.query ?? policyContext.request?.query ?? {};
-  const operation = config.administrationListOperation && !isSelectorQuery(requestQuery)
-    ? config.administrationListOperation
-    : config.operation;
+  const operation = routeOperation(policyContext, config);
   if (!isIdamBoxIdentity(identity) || !operation) {
     return deny(policyContext, "CSRM FunctionAPI access is denied.");
   }
 
   const authorizationStrapi = strapi as unknown as AuthorizationStrapi;
-  const grants = await loadEffectiveGrants(authorizationStrapi, identity);
-  if (!grants || grants.registeredSourceService) {
+  if (grants.registeredSourceService) {
     return deny(policyContext, "CSRM FunctionAPI access is denied.");
   }
 
@@ -526,6 +708,18 @@ export default async function csrmAuthorization(
     canUseAttachmentAiInputs: eligiblePerson && hasHumanAnalystOperation(grants.explicitRoles, ATTACHMENT_AI_INPUT_OPERATION),
     viewerId: grants.requestorId,
   };
+
+  // Phase 19.1 (D-36): the caller's own notifications only. The recipient is the resolved IdamBox User, never a query or
+  // body value, and an analyst part is readable only for the kinds whose analyst read the human Security Analyst role
+  // grants (D-13). The service identity never reaches here: the refusal set above refused it.
+  if (config.requireNotificationScope) {
+    policyContext.state.csrmAuthorization = {
+      ...policyContext.state.csrmAuthorization,
+      notificationRecipientId: identity.documentId,
+      notificationAnalystKinds: notificationAnalystKinds(grants.explicitRoles),
+    };
+    return true;
+  }
 
   // A bounded reference-data read (the selector hydration routes) is authorised
   // by its own FunctionAPI grant and nothing wider. The option was declared here

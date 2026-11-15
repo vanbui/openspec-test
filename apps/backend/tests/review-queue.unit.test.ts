@@ -46,6 +46,8 @@ const analyst = { csrmAuthorization: { assessmentReviewCollectionScope: "all" as
 /** The queue's viewer (13-12): Bob, a human Security Analyst, with no new notes anywhere. */
 const bob = { documentId: "bob", humanAnalyst: true, eligibleHumanAnalyst: true };
 const noUnread: ReadonlyMap<string, number> = new Map();
+/* Every row's assessment as one with no named owner and no gate (17-REVIEW open item 1's facts, read for each row). */
+const unowned = { get: () => ({ namedOwnerDocumentIds: new Set<string>(), namedExecutiveApproverDocumentIds: new Set<string>(), sharedWithParticipants: false }) } as unknown as ReadonlyMap<string, { namedOwnerDocumentIds: ReadonlySet<string>; namedExecutiveApproverDocumentIds: ReadonlySet<string>; sharedWithParticipants: boolean }>;
 
 function request(overrides: Record<string, unknown> = {}) {
   return {
@@ -225,7 +227,7 @@ test("a queue item carries the requestor's name, type, criticality, due date and
     requestor: { displayName: "Jane Requestor" },
   };
 
-  assert.deepEqual(projectAnalystReviewRequest(document, "2026-10-01", bob, noUnread), {
+  assert.deepEqual(projectAnalystReviewRequest(document, "2026-10-01", bob, noUnread, unowned), {
     documentId: "request-1",
     requestNumber: "RAR-2026-TRIAGE",
     title: "Customer portal",
@@ -243,8 +245,8 @@ test("a queue item carries the requestor's name, type, criticality, due date and
 
   // Submitted today reads zero days; the count is never negative, even for a
   // submission stamped after the server's today.
-  assert.equal(projectAnalystReviewRequest({ ...document, submittedDate: "2026-10-01T00:00:00.000Z" }, "2026-10-01", bob, noUnread).daysSinceSubmission, 0, "SUBMITTED_TODAY_NOT_ZERO");
-  assert.equal(projectAnalystReviewRequest({ ...document, submittedDate: "2026-10-02T01:00:00.000Z" }, "2026-10-01", bob, noUnread).daysSinceSubmission, 0, "FUTURE_SUBMISSION_NEGATIVE");
+  assert.equal(projectAnalystReviewRequest({ ...document, submittedDate: "2026-10-01T00:00:00.000Z" }, "2026-10-01", bob, noUnread, unowned).daysSinceSubmission, 0, "SUBMITTED_TODAY_NOT_ZERO");
+  assert.equal(projectAnalystReviewRequest({ ...document, submittedDate: "2026-10-02T01:00:00.000Z" }, "2026-10-01", bob, noUnread, unowned).daysSinceSubmission, 0, "FUTURE_SUBMISSION_NEGATIVE");
 });
 
 test("a queue item reads null for each triage fact the request does not record", () => {
@@ -253,7 +255,7 @@ test("a queue item reads null for each triage fact the request does not record",
     requestNumber: "RAR-2026-BARE",
     title: "Bare request",
     requestStatus: "submitted",
-  }, "2026-10-01", bob, noUnread);
+  }, "2026-10-01", bob, noUnread, unowned);
 
   assert.deepEqual(projected, {
     documentId: "request-2",
@@ -278,13 +280,13 @@ test("a queue item reads null for each triage fact the request does not record",
     title: "Who asked",
     requestStatus: "submitted",
     requestor: { id: 7, documentId: "jane", email: "jane.doe@idambox.com", displayName: "Jane Doe" },
-  }, "2026-10-01", bob, noUnread);
+  }, "2026-10-01", bob, noUnread, unowned);
   assert.equal(withRequestor.requestorName, "Jane Doe", "REQUESTOR_NAME_NOT_PROJECTED");
   assert.equal(JSON.stringify(withRequestor).includes("jane.doe@idambox.com"), false, "REQUESTOR_EMAIL_PROJECTED");
   assert.equal("requestor" in withRequestor, false, "REQUESTOR_RELATION_PROJECTED");
-  assert.equal(projectAnalystReviewRequest({ ...withRequestor, requestor: { displayName: "" } }, "2026-10-01", bob, noUnread).requestorName, null, "BLANK_REQUESTOR_NAME_NOT_NULL");
-  assert.equal(projectAnalystReviewRequest({ ...withRequestor, requestor: { displayName: "x".repeat(255) } }, "2026-10-01", bob, noUnread).requestorName, "x".repeat(255), "BOUNDED_REQUESTOR_NAME_DROPPED");
-  assert.equal(projectAnalystReviewRequest({ ...withRequestor, requestor: { displayName: "x".repeat(256) } }, "2026-10-01", bob, noUnread).requestorName, null, "OVERLONG_REQUESTOR_NAME_NOT_NULL");
+  assert.equal(projectAnalystReviewRequest({ ...withRequestor, requestor: { displayName: "" } }, "2026-10-01", bob, noUnread, unowned).requestorName, null, "BLANK_REQUESTOR_NAME_NOT_NULL");
+  assert.equal(projectAnalystReviewRequest({ ...withRequestor, requestor: { displayName: "x".repeat(255) } }, "2026-10-01", bob, noUnread, unowned).requestorName, "x".repeat(255), "BOUNDED_REQUESTOR_NAME_DROPPED");
+  assert.equal(projectAnalystReviewRequest({ ...withRequestor, requestor: { displayName: "x".repeat(256) } }, "2026-10-01", bob, noUnread, unowned).requestorName, null, "OVERLONG_REQUESTOR_NAME_NOT_NULL");
 });
 
 /*
@@ -299,24 +301,24 @@ test("a queue item names its assignee, whether the viewer may pick it up, and th
     ...base,
     requestor: { documentId: "jane", displayName: "Jane Doe" },
     assignedAnalyst: { id: 9, documentId: "second", displayName: "Second Analyst", email: "second.analyst@example.test", username: "second-analyst" },
-  }, "2026-10-01", bob, unread);
+  }, "2026-10-01", bob, unread, unowned);
   assert.deepEqual(held.assignee, { documentId: "second", displayName: "Second Analyst" }, "ASSIGNEE_NOT_PROJECTED_AS_PERSON");
   assert.equal(held.pickUp, "not-offered", "HELD_REQUEST_OFFERED");
   assert.equal(held.unreadNotes, 3, "UNREAD_COUNT_NOT_READ_FROM_THE_MAP");
   assert.equal(JSON.stringify(held).includes("example.test"), false, "ASSIGNEE_EMAIL_PROJECTED");
   assert.equal(JSON.stringify(held).includes("second-analyst"), false, "ASSIGNEE_USERNAME_PROJECTED");
 
-  const own = projectAnalystReviewRequest({ ...base, requestor: { documentId: "bob", displayName: "Bob Doe" } }, "2026-10-01", bob, noUnread);
+  const own = projectAnalystReviewRequest({ ...base, requestor: { documentId: "bob", displayName: "Bob Doe" } }, "2026-10-01", bob, noUnread, unowned);
   assert.equal(own.assignee, null, "UNASSIGNED_NOT_NULL");
   assert.equal(own.pickUp, "own-request", "OWN_REQUEST_NOT_NAMED");
   assert.equal(own.unreadNotes, 0, "MISSING_UNREAD_NOT_ZERO");
 
-  const open = projectAnalystReviewRequest({ ...base, requestor: { documentId: "jane", displayName: "Jane Doe" } }, "2026-10-01", bob, noUnread);
+  const open = projectAnalystReviewRequest({ ...base, requestor: { documentId: "jane", displayName: "Jane Doe" } }, "2026-10-01", bob, noUnread, unowned);
   assert.equal(open.pickUp, "allowed", "UNASSIGNED_NOT_OFFERED");
-  const toAgent = projectAnalystReviewRequest({ ...base, requestor: { documentId: "jane", displayName: "Jane Doe" } }, "2026-10-01", { documentId: "agent", humanAnalyst: false, eligibleHumanAnalyst: false }, noUnread);
+  const toAgent = projectAnalystReviewRequest({ ...base, requestor: { documentId: "jane", displayName: "Jane Doe" } }, "2026-10-01", { documentId: "agent", humanAnalyst: false, eligibleHumanAnalyst: false }, noUnread, unowned);
   assert.equal(toAgent.pickUp, "not-offered", "NON_HUMAN_VIEWER_OFFERED");
   // WR-101: a human analyst who also holds the Agent role is not an eligible person, so nothing is offered to them.
-  const toDualRole = projectAnalystReviewRequest({ ...base, requestor: { documentId: "jane", displayName: "Jane Doe" } }, "2026-10-01", { documentId: "dual", humanAnalyst: true, eligibleHumanAnalyst: false }, noUnread);
+  const toDualRole = projectAnalystReviewRequest({ ...base, requestor: { documentId: "jane", displayName: "Jane Doe" } }, "2026-10-01", { documentId: "dual", humanAnalyst: true, eligibleHumanAnalyst: false }, noUnread, unowned);
   assert.equal(toDualRole.pickUp, "not-offered", "DUAL_ROLE_VIEWER_OFFERED");
   assert.equal("requestor" in open || "assignedAnalyst" in open, false, "PERSON_RELATION_PROJECTED");
 });

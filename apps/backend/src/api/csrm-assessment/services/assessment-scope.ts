@@ -1,8 +1,13 @@
-import { composeAssessmentFilters, isReadableReleasedAssessment, readableAssessmentFilters, RELEASED_ASSESSMENT_FILTERS } from "./released-assessment-read";
-import { parseAssessmentAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, type AiProvenanceLookups } from "./ai-provenance";
+import { isReleasedAssessment, type ReadableAssessment } from "./released-assessment-read";
+import { deriveAssessmentStage, participantsOf, participationOf, type AssessmentStage, type ParticipantPart, type ParticipationFacts } from "./assessment-participation";
+import { ASSESSMENT_AI_FIELDS, parseAssessmentAiProvenance, parseRiskAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, proposedFieldsOf, type AiProvenanceLookups } from "./ai-provenance";
 import { loadAiInputsChanged, type AiInputsChanged, type AiInputsSignalStrapi } from "../../../csrm/ai/ai-inputs-signal";
 import type { RequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
 import { isActiveRisk } from "../../../csrm/active-risk";
+import type { PeopleSearchSecurityEventReason } from "../../../csrm/audit/security-event-log";
+import { projectDecisionOutlook, projectParticipantAcceptanceRound, projectRiskDecisionBlock, projectViewerActs } from "./acceptance-projection";
+import type { AcceptanceReadFacts, AnalystAcceptanceDetail } from "./acceptance-rounds";
+import type { ProjectedReadiness } from "../../../csrm/acceptance/readiness";
 
 type RecordValue = Record<string, unknown>;
 
@@ -68,19 +73,24 @@ export type AssessmentPagination = { page: number; pageSize: number };
  * closed included, is within the analyst assessment scope: its unfiltered
  * collection adds no status predicate of its own, and an analyst may read any
  * assessment. The approved filter presents Released records, so it requires
- * the complete release triple also counted by throughput reports. The owner
- * collection shares this filter but always adds its
- * released-owner predicate, so there a status can narrow the scope but never
- * widen it, and anything other than approved selects nothing.
+ * the complete release triple also counted by throughput reports. My risk
+ * assessments (Phase 17 D-28, assessment-participation-repository.ts) shares
+ * these values, always inside its participant scope, so there a status can
+ * narrow the scope but never widen it.
  */
 const ASSESSMENT_STATUSES = ["draft", "in-review", "approved", "closed"] as const;
 
-const COLLECTION_KEYS = ["q", "status", "overallRating", "approvedFrom", "approvedTo", "sort", "page", "pageSize"];
+/*
+ * Phase 17.1 (UI-D14): `filters` is a shared key: the analyst list and its export read `filters[peer]` from it
+ * (assessmentCollectionFilters), and My risk assessments its own three (parseMyRiskAssessmentFilters); each list refuses
+ * any other member.
+ */
+const COLLECTION_KEYS = ["q", "status", "overallRating", "approvedFrom", "approvedTo", "filters", "sort", "page", "pageSize"];
 /* D-02 item 2: the overall rating filter's closed vocabulary, the AssessmentRating ladder. */
 const OVERALL_RATINGS = ["Low", "Moderate", "High", "Critical"] as const;
 
-function assertCollectionKeys(query: RecordValue): void {
-  if (Object.keys(query).some((key) => !COLLECTION_KEYS.includes(key))) {
+function assertCollectionKeys(query: RecordValue, extraKeys: readonly string[] = []): void {
+  if (Object.keys(query).some((key) => !COLLECTION_KEYS.includes(key) && !extraKeys.includes(key))) {
     throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
   }
 }
@@ -124,6 +134,60 @@ function approvalDatePredicates(from: unknown, to: unknown): RecordValue[] {
   ];
 }
 
+/**
+ * The values of the filters both assessment lists share, each validated as the analyst list validates it: the search
+ * term, the status, the overall rating and the release range, whose bounds are the UTC instants the range covers
+ * ([from at 00:00 UTC, the day after to at 00:00 UTC)). A refusal is the list's 400. Phase 17 (D-28): My risk
+ * assessments reads them through its own repository (assessment-participation-repository.ts).
+ */
+export type AssessmentCollectionValues = {
+  readonly q: string | undefined;
+  readonly status: (typeof ASSESSMENT_STATUSES)[number] | undefined;
+  readonly overallRating: string | undefined;
+  readonly approvedFrom: string | undefined;
+  readonly approvedTo: string | undefined;
+  readonly approvedFromInstant: Date | undefined;
+  readonly approvedBeforeInstant: Date | undefined;
+};
+
+export function parseAssessmentCollectionValues(query: RecordValue): AssessmentCollectionValues {
+  const q = collectionText(query.q);
+  const overallRating = collectionRating(query.overallRating);
+  if (query.status !== undefined && (typeof query.status !== "string" || !ASSESSMENT_STATUSES.includes(query.status as typeof ASSESSMENT_STATUSES[number]))) {
+    throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
+  }
+  const start = collectionDate(query.approvedFrom);
+  const end = collectionDate(query.approvedTo);
+  if (start !== undefined && end !== undefined && start > end) {
+    throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
+  }
+  return {
+    q,
+    status: query.status as (typeof ASSESSMENT_STATUSES)[number] | undefined,
+    overallRating,
+    // collectionDate has proven each an existing YYYY-MM-DD date.
+    approvedFrom: query.approvedFrom as string | undefined,
+    approvedTo: query.approvedTo as string | undefined,
+    approvedFromInstant: start === undefined ? undefined : new Date(start),
+    approvedBeforeInstant: end === undefined ? undefined : new Date(end + DAY_MS),
+  };
+}
+
+/** A list's keys: the shared collection keys and the list's own `extraKeys`; any other key is the list's 400. */
+export function assertAssessmentCollectionKeys(query: RecordValue, extraKeys: readonly string[] = []): void {
+  assertCollectionKeys(query, extraKeys);
+}
+
+/** A list's page and page size (1 to 100, 25 by default); anything else is the list's 400. */
+export function parseAssessmentCollectionPage(query: RecordValue): AssessmentPagination {
+  return { page: collectionInteger(query.page, 1, 1_000_000), pageSize: collectionInteger(query.pageSize, 25, 100) };
+}
+
+/** A list's order: the chosen sort field and direction, then the assessment number; anything else is the list's 400. */
+export function parseAssessmentCollectionSort(value: unknown): string[] {
+  return collectionSort(value);
+}
+
 function collectionInteger(value: unknown, fallback: number, maximum: number): number {
   if (value === undefined) return fallback;
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
@@ -148,9 +212,33 @@ function collectionSort(value: unknown): string[] {
   return [`${field}:${direction}`, "assessmentNumber:asc"];
 }
 
+/**
+ * Phase 17.1 (UI-D14; D-50): the analyst list's `filters[peer]`, closed to `me`: the assessments whose peer approval is
+ * asked of the viewer and not yet given. A `filters` object with any other member or value is a 400; absent reads every
+ * assessment. My risk assessments reads its own `filters` members and never this one.
+ */
+export function parseAnalystPeerFilter(query: RecordValue): "me" | undefined {
+  const own = query.filters;
+  if (own === undefined) return undefined;
+  if (!isRecord(own) || Object.keys(own).some((key) => key !== "peer")) throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
+  if (own.peer === undefined) return undefined;
+  if (own.peer !== "me") throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
+  return "me";
+}
+
+/** The analyst viewer's IdamBox User documentId, as the identity middleware resolved it (never a query value). */
+export function analystViewerDocumentId(state: unknown): string {
+  assertAnalystAssessmentScope(state);
+  const identity = isRecord(state) && isRecord(state.idamboxUser) ? state.idamboxUser : null;
+  if (!identity || typeof identity.documentId !== "string" || identity.documentId.length === 0) throw new AssessmentScopeError(403);
+  return identity.documentId;
+}
+
 /** The parsed filters both assessment lists and their exports share, with the scope's own predicate composed in. */
 type AssessmentCollectionFilters = {
   readonly filters: RecordValue;
+  /** Phase 17.1 (UI-D14): `filters[peer]=me`, whose assessments the caller resolved (peerApprovalsAskedOf). */
+  readonly peer: "me" | undefined;
   readonly q: string | undefined;
   readonly status: string | undefined;
   readonly overallRating: string | undefined;
@@ -158,14 +246,15 @@ type AssessmentCollectionFilters = {
   readonly approvedTo: string | undefined;
 };
 
-function assessmentCollectionFilters(query: RecordValue, state: unknown, scope: "owner" | "analyst"): AssessmentCollectionFilters {
-  const q = collectionText(query.q);
-  const overallRating = collectionRating(query.overallRating);
-  if (query.status !== undefined && (typeof query.status !== "string" || !ASSESSMENT_STATUSES.includes(query.status as typeof ASSESSMENT_STATUSES[number]))) {
-    throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
-  }
-  // D-02 item 2: q matches the number, the summary or the request's title. Every filter joins one conjunction with
-  // the owner's released predicate below, so on the owner list a filter only ever narrows it (T-11-04).
+/**
+ * `peerAskedIds` are the documentIds of the assessments whose peer approval is asked of the viewer (assessment-review.ts's
+ * peerApprovalsAskedOf), which the caller reads before the list when `filters[peer]=me`; the filter then matches exactly
+ * those, so the list, its count and its export agree.
+ */
+function assessmentCollectionFilters(query: RecordValue, state: unknown, peerAskedIds?: readonly string[]): AssessmentCollectionFilters {
+  const { q, overallRating } = parseAssessmentCollectionValues(query);
+  const peer = parseAnalystPeerFilter(query);
+  // D-02 item 2: q matches the number, the summary or the request's title.
   const predicates: RecordValue[] = [
     ...(q ? [{ $or: [
       { assessmentNumber: { $containsi: q } },
@@ -176,21 +265,21 @@ function assessmentCollectionFilters(query: RecordValue, state: unknown, scope: 
     ...(overallRating ? [{ overallRating: { $eq: overallRating } }] : []),
     ...approvalDatePredicates(query.approvedFrom, query.approvedTo),
   ];
-  if (scope === "owner") {
-    // D-14: My risk assessments lists exactly what the one record-read check lets its owner read.
-    const ownerDocumentId = assessmentOwnerCollectionDocumentId(state);
-    predicates.push(composeAssessmentFilters(readableAssessmentFilters({ kind: "requestor", documentId: ownerDocumentId }), RELEASED_ASSESSMENT_FILTERS));
-  } else {
-    assertAnalystAssessmentScope(state);
-    // The UI calls approved "Released". Match the report's complete release
-    // triple, excluding dated legacy approvals without an approver. Partial
-    // records remain available in the analyst's unfiltered review collection.
-    if (query.status === "approved") {
-      predicates.push({ approvalDate: { $notNull: true }, approvedBy: { documentId: { $notNull: true } } });
-    }
+  assertAnalystAssessmentScope(state);
+  // The UI calls approved "Released". Match the report's complete release
+  // triple, excluding dated legacy approvals without an approver. Partial
+  // records remain available in the analyst's unfiltered review collection.
+  if (query.status === "approved") {
+    predicates.push({ approvalDate: { $notNull: true }, approvedBy: { documentId: { $notNull: true } } });
+  }
+  if (peer === "me") {
+    if (peerAskedIds === undefined) throw new TypeError("CSRM assessment peer filter was not resolved.");
+    // No ask stands: a documentId is never null, so the list is empty.
+    predicates.push(peerAskedIds.length > 0 ? { documentId: { $in: [...peerAskedIds] } } : { documentId: { $null: true } });
   }
   return {
     filters: predicates.length === 1 ? predicates[0] : { $and: predicates },
+    peer,
     q,
     status: query.status as string | undefined,
     overallRating,
@@ -200,12 +289,16 @@ function assessmentCollectionFilters(query: RecordValue, state: unknown, scope: 
   };
 }
 
-/** D-23: the Requestor's own list never names who generated a draft, so it does not load the generator. */
-function collectionPopulate(scope: "owner" | "analyst"): RecordValue {
-  return { assessmentRequest: { populate: { requestor: true } }, ...(scope === "analyst" ? { generatedBy: true } : {}), reviewedBy: true, approvedBy: true };
+/** The analyst list's populate. Phase 17 (D-28): My risk assessments has its own, which never loads the generator (D-23). */
+function collectionPopulate(): RecordValue {
+  return { assessmentRequest: { populate: { requestor: true } }, generatedBy: true, reviewedBy: true, approvedBy: true };
 }
 
-export function buildAssessmentCollectionQuery(query: unknown, state: unknown, scope: "owner" | "analyst"): {
+/**
+ * The analyst Risk assessments list's query (D-02 item 2). Phase 17 (D-28): My risk assessments reads its own repository.
+ * Phase 17.1 (UI-D14): `peerAskedIds` resolves `filters[peer]=me` (assessmentCollectionFilters).
+ */
+export function buildAssessmentCollectionQuery(query: unknown, state: unknown, peerAskedIds?: readonly string[]): {
   dataQuery: RecordValue;
   countQuery: RecordValue;
   pagination: AssessmentPagination;
@@ -214,13 +307,13 @@ export function buildAssessmentCollectionQuery(query: unknown, state: unknown, s
   assertCollectionKeys(query);
   const page = collectionInteger(query.page, 1, 1_000_000);
   const pageSize = collectionInteger(query.pageSize, 25, 100);
-  const { filters } = assessmentCollectionFilters(query, state, scope);
+  const { filters } = assessmentCollectionFilters(query, state, peerAskedIds);
   const countQuery = { filters };
   return {
     countQuery,
     dataQuery: {
       ...countQuery,
-      populate: collectionPopulate(scope),
+      populate: collectionPopulate(),
       sort: collectionSort(query.sort),
       start: (page - 1) * pageSize,
       limit: pageSize,
@@ -231,7 +324,6 @@ export function buildAssessmentCollectionQuery(query: unknown, state: unknown, s
 
 /** A list's parsed export query (19-10; D-04, D-05): its filters and order, never a page. */
 export type AssessmentExportQuery = AssessmentCollectionFilters & {
-  readonly scope: "owner" | "analyst";
   /** The list's own count query: its filters, in its scope. */
   readonly countQuery: RecordValue;
   /** The list's order: the chosen sort, then the assessment number. */
@@ -245,12 +337,12 @@ export type AssessmentExportQuery = AssessmentCollectionFilters & {
  * values, scope and order) except that a page or pageSize is refused, because an export holds the list whole. A
  * refusal is the list's AssessmentScopeError: 400 for the query, 403 for the scope.
  */
-export function buildAssessmentExportQuery(query: unknown, state: unknown, scope: "owner" | "analyst"): AssessmentExportQuery {
+export function buildAssessmentExportQuery(query: unknown, state: unknown, peerAskedIds?: readonly string[]): AssessmentExportQuery {
   if (!isRecord(query)) throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
   assertCollectionKeys(query);
   if (query.page !== undefined || query.pageSize !== undefined) throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
-  const parsed = assessmentCollectionFilters(query, state, scope);
-  return { ...parsed, scope, countQuery: { filters: parsed.filters }, sort: collectionSort(query.sort), populate: collectionPopulate(scope) };
+  const parsed = assessmentCollectionFilters(query, state, peerAskedIds);
+  return { ...parsed, countQuery: { filters: parsed.filters }, sort: collectionSort(query.sort), populate: collectionPopulate() };
 }
 
 export const ASSESSMENT_DETAIL_QUERY = {
@@ -285,8 +377,8 @@ function projectRequestTitle(value: unknown): string | null {
   return title.trim().length > 0 && title.length <= REQUEST_TITLE_MAX_LENGTH ? title : null;
 }
 
-/** D-02 item 2: the list item both assessment lists serve, its request title and its Risk summary included. */
-export function projectAssessmentSummary(document: RecordValue, riskSummary?: AssessmentRiskSummary): RecordValue {
+/* The fields both assessment lists' items share (D-02 item 2; Phase 17 D-06). */
+function assessmentSummaryFields(document: RecordValue, riskSummary: AssessmentRiskSummary | undefined, stage: AssessmentStage): RecordValue {
   return {
     documentId: document.documentId,
     assessmentNumber: document.assessmentNumber,
@@ -299,15 +391,56 @@ export function projectAssessmentSummary(document: RecordValue, riskSummary?: As
     requestTitle: projectRequestTitle(document.assessmentRequest),
     riskCount: riskSummary?.riskCount ?? 0,
     highestResidualRating: riskSummary?.highestResidualRating ?? null,
+    stage,
   };
 }
 
 /**
- * The Requestor's own list item (D-23, WR-304, D10): the shared AssessmentSummary of Phase 11 D-02 item 2, whose
- * generatedBy is nullable, served as null. Only the analyst list's "Draft initiated by" names who generated a draft.
+ * D-02 item 2: the analyst list item (AssessmentSummary), its request title and its Risk summary included. Phase 17
+ * (D-06): with the assessment's derived stage, which the caller reads for the page (assessmentStagesFor). Phase 17.1
+ * (UI-D14): with readyToReleaseAndClose, an open acceptance round with every active risk decided
+ * (readyToReleaseAndCloseIds), the caption fact of the list's Status cell.
  */
-export function projectRequestorAssessmentSummary(document: RecordValue, riskSummary?: AssessmentRiskSummary): RecordValue {
-  return { ...projectAssessmentSummary(document, riskSummary), generatedBy: null };
+export function projectAssessmentSummary(document: RecordValue, riskSummary: AssessmentRiskSummary | undefined, stage: AssessmentStage, readyToReleaseAndClose: boolean): RecordValue {
+  return { ...assessmentSummaryFields(document, riskSummary, stage), readyToReleaseAndClose };
+}
+
+/** Phase 17 (D-28; RD-B1): the viewer's own facts on one My risk assessments item. */
+export type MyRiskAssessmentFacts = {
+  readonly stage: AssessmentStage;
+  readonly parts: readonly ParticipantPart[];
+  readonly ownRiskCount: number;
+  readonly roundNumber: number | null;
+  readonly awaitingYourResponse: boolean;
+  readonly roundOpenedAt: string | null;
+  readonly yourResponseDraft: boolean;
+  /** Phase 17.1 (D-50; UI-D13): the viewer's pending acts in the open acceptance round (loadPendingAcceptanceActs). */
+  readonly pendingActs: { readonly decide: number; readonly approve: number };
+};
+
+/**
+ * My risk assessments' item (MyRiskAssessmentSummary; Phase 17 D-28): the shared AssessmentSummary with its stage, whose
+ * generatedBy is served as null (D-23, WR-304, D10: only the analyst list's "Draft initiated by" names who generated a
+ * draft), and the viewer's parts, owned Risks, round and awaited response. Its highestResidualRating is null until the
+ * assessment is released (17-REVIEW BA-02; D-26): between rounds a Risk being prepared may hold an AI-proposed residual
+ * rating the Risks read masks, and the list and its export show ratings only once released.
+ */
+export function projectMyRiskAssessmentSummary(document: RecordValue, riskSummary: AssessmentRiskSummary | undefined, facts: MyRiskAssessmentFacts): RecordValue {
+  // Open item 2: the assessment's own AI values a participant may not read yet are null (unconfirmedAssessmentFields).
+  const summary = withoutFields(assessmentSummaryFields(document, riskSummary, facts.stage), unconfirmedAssessmentFields(document, facts.stage));
+  return {
+    ...summary,
+    highestResidualRating: facts.stage === "released" ? summary.highestResidualRating : null,
+    generatedBy: null,
+    parts: [...facts.parts],
+    ownRiskCount: facts.ownRiskCount,
+    roundNumber: facts.roundNumber,
+    awaitingYourResponse: facts.awaitingYourResponse,
+    roundOpenedAt: facts.roundOpenedAt,
+    yourResponseDraft: facts.yourResponseDraft,
+    pendingDecideCount: facts.pendingActs.decide,
+    pendingApproveCount: facts.pendingActs.approve,
+  };
 }
 
 export function projectAssessmentDetail(document: RecordValue, requestFacts?: RequestSummaryFacts): RecordValue {
@@ -426,7 +559,146 @@ export async function assessmentAiInputsChanged(strapi: AiInputsSignalStrapi, do
  */
 export function projectReleasedAssessmentDetail(document: RecordValue): RecordValue {
   const { generatedBy: _analystOnly, ...released } = projectAssessmentDetail(document);
-  return { actor: "requestor", ...released, aiAssisted: isAiAssistedAssessment(document) };
+  return { ...released, aiAssisted: isAiAssistedAssessment(document) };
+}
+
+/**
+ * Phase 17 (D-25): what the participant detail loads beside the participation facts: the request's requestor, assigned
+ * analyst and the systems and assets in scope (named), and who reviewed and released the assessment. Never the
+ * generating analyst, the questionnaire, notes or attachments.
+ */
+export const PARTICIPANT_DETAIL_POPULATE = {
+  assessmentRequest: { populate: { requestor: true, assignedAnalyst: true, informationSystems: true, informationAssets: true } },
+  reviewedBy: true,
+  approvedBy: true,
+} as const;
+
+const PARTICIPANT_NAMES_LIMIT = 1_000;
+
+function displayNameOf(value: unknown): string | null {
+  return isRecord(value) && typeof value.displayName === "string" && value.displayName.length > 0 ? value.displayName : null;
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/* The related records' names, in their stored order, at most PARTICIPANT_NAMES_LIMIT; a nameless record is left out. */
+function namesOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => (isRecord(entry) && typeof entry.name === "string" && entry.name.length > 0 ? [entry.name] : [])).slice(0, PARTICIPANT_NAMES_LIMIT);
+}
+
+/*
+ * Phase 17 (D-25, G-12): the request summary participants read: what the request is about, never its questionnaire,
+ * notes, attachments, assignment log or third-party and regulatory working facts.
+ */
+function projectParticipantRequestSummary(value: unknown): RecordValue {
+  const request = isRecord(value) ? value : {};
+  return {
+    requestNumber: request.requestNumber,
+    title: request.title,
+    description: textOrNull(request.description),
+    assessmentType: textOrNull(request.assessmentType),
+    division: textOrNull(request.division),
+    businessUnit: textOrNull(request.businessUnit),
+    businessCriticality: textOrNull(request.businessCriticality),
+    informationSystems: namesOf(request.informationSystems),
+    informationAssets: namesOf(request.informationAssets),
+  };
+}
+
+/**
+ * Phase 17 (D-25, D-27; docs/contract-gaps/phase-17-participant-read.md "The Participant Projection"): the closed
+ * participant detail every non-analyst reader gets, the legacy Requestor's released read included. It keeps every field
+ * of the released detail and adds the stage, the viewer's parts and own Risks, the Requestor's and the assigned
+ * analyst's names, the request summary, the release facts once released and the round summary: the open round, or else
+ * the latest one, with the viewer's own response status (plan 17-09; null before the first round). The release facts
+ * (approval date, approver) are served only once released, so a partial legacy fact never shows early.
+ */
+/**
+ * Phase 17 post-execution (the pilot's open item 2; D-26's pattern for the assessment itself): the assessment's own AI
+ * values (ASSESSMENT_AI_FIELDS) a participant may not read yet. Before release, a value whose fact is `proposed`, as
+ * Phase 12's field restore can leave one between rounds, is not served until an analyst confirms it again; a provenance
+ * that does not parse fails closed (every AI value). Once released, release readiness has confirmed every value, so
+ * nothing is withheld; a confirmed value is never withheld.
+ */
+export function unconfirmedAssessmentFields(document: RecordValue, stage: AssessmentStage): ReadonlySet<string> {
+  const stored = document.aiProvenance;
+  if (stage === "released" || stored === null || stored === undefined) return new Set();
+  const provenance = parseAssessmentAiProvenance(stored);
+  return new Set(provenance === null ? ASSESSMENT_AI_FIELDS : proposedFieldsOf(provenance));
+}
+
+/* `record` with each of `fields` it carries served as null. */
+function withoutFields(record: RecordValue, fields: ReadonlySet<string>): RecordValue {
+  return fields.size === 0 ? record : Object.fromEntries(Object.entries(record).map(([key, value]) => [key, fields.has(key) ? null : value]));
+}
+
+/** An instant's epoch milliseconds, or null when it is not a readable instant. */
+function epochOf(value: unknown): number | null {
+  const at = value instanceof Date ? value.getTime() : typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
+/**
+ * Phase 17.1 (17.1-09; record 2 "What Participants Read": Phase 12's participant disclosure; 17.1-UI-SPEC §6.2): the
+ * only review facts a participant reads (ParticipantReviewDisclosure): that a Security Analyst reviewed the
+ * assessment (a review is recorded and not withdrawn), and that a second approved that review (the peer approval is
+ * at or after it). Who reviewed and approved, when, the review's currency, what changed and the peer approval's
+ * request stay analyst-only (D-26).
+ */
+export function projectParticipantReviewDisclosure(document: RecordValue): { reviewed: boolean; peerApproved: boolean } {
+  const reviewedAt = epochOf(document.reviewedAt);
+  const withdrawn = document.reviewWithdrawnAt !== null && document.reviewWithdrawnAt !== undefined;
+  const reviewed = reviewedAt !== null && !withdrawn;
+  const approvedAt = epochOf(document.peerApprovedAt);
+  return { reviewed, peerApproved: reviewed && approvedAt !== null && reviewedAt !== null && approvedAt >= reviewedAt };
+}
+
+/** The participant reads' acceptance facts (acceptance-rounds.ts's loadAcceptanceReadFacts) and who reads them. */
+export type ParticipantAcceptanceInput = { facts: AcceptanceReadFacts; viewerId: string };
+
+/* How many acts the viewer's decision waits on now, over the assessment's active risks (17.1-UI-SPEC §6.1). */
+function viewerPendingActCount(acceptance: ParticipantAcceptanceInput | null): number {
+  if (acceptance === null) return 0;
+  const { facts, viewerId } = acceptance;
+  let count = 0;
+  for (const risk of facts.risks) {
+    const rows = facts.rows.filter((row) => row.riskId === risk.documentId);
+    count += projectViewerActs({ viewerId, risk, rows, openRoundNumber: facts.openRoundNumber, today: facts.today }).filter((act) => act.pending).length;
+  }
+  return count;
+}
+
+export function projectParticipantAssessmentDetail(input: ReadableAssessment, responseRound: RecordValue | null = null, acceptance: ParticipantAcceptanceInput | null = null): RecordValue {
+  const { document, participation, stage } = input;
+  const released = stage === "released";
+  const detail = withoutFields(projectReleasedAssessmentDetail(document), unconfirmedAssessmentFields(document, stage));
+  const request = isRecord(document.assessmentRequest) ? document.assessmentRequest : {};
+  return {
+    actor: "participant",
+    ...detail,
+    approvalDate: released ? detail.approvalDate : null,
+    approvedBy: released ? detail.approvedBy : null,
+    // Phase 17.1 (17.1-09; D-26, D-47 as amended): who reviewed is a review fact, analyst-only until release; before it
+    // a participant reads only that a Security Analyst reviewed (`review`).
+    reviewedBy: released ? detail.reviewedBy : null,
+    stage,
+    parts: [...participation.parts],
+    ownRiskIds: [...participation.ownRiskIds],
+    requestorName: displayNameOf(request.requestor),
+    assignedAnalystName: displayNameOf(request.assignedAnalyst),
+    request: projectParticipantRequestSummary(document.assessmentRequest),
+    releasedAt: released ? detail.approvalDate ?? null : null,
+    releasedByName: released ? displayNameOf(document.approvedBy) : null,
+    responseRound,
+    // Phase 17.1 (17.1-09; D-47 as amended): the latest acceptance round with its recall reason, the review disclosure,
+    // and how many of the viewer's acts the round waits on.
+    acceptanceRound: acceptance === null ? null : projectParticipantAcceptanceRound(acceptance.facts.rounds),
+    review: projectParticipantReviewDisclosure(document),
+    viewerPendingActCount: viewerPendingActCount(acceptance),
+  };
 }
 
 function projectRelationDocumentId(value: unknown): string | null {
@@ -501,6 +773,170 @@ export function projectAnalystRiskDetail(document: RecordValue, aiLookups?: AiPr
   return result;
 }
 
+/** One person as a response round and the assignee are named (ActiveUserSummary). */
+type NamedPerson = { documentId: string; displayName: string };
+
+/**
+ * What the analyst detail's response stage is projected from (plan 17-09; D-06, D-10, D-13, D-37), read by
+ * response-rounds.ts's loadAnalystResponseStage: the participation facts with the people's names, the rounds newest
+ * first (each a ResponseRound), each participant's response in the open or else the latest round, the closed rounds'
+ * undecided items, release-for-response readiness, the assigned analyst, and the viewer.
+ */
+export type AnalystResponseStageFacts = {
+  facts: ParticipationFacts;
+  names: ReadonlyMap<string, string>;
+  released: boolean;
+  responseRoundOpen: boolean;
+  /** Phase 17.1 (D-47): whether an acceptance round is open, for the stage. */
+  acceptanceRoundOpen: boolean;
+  rounds: readonly RecordValue[];
+  focusResponses: ReadonlyMap<string, { status: string | null; submittedAt: string | null }>;
+  undecidedCount: number;
+  releaseForResponseReadiness: unknown;
+  assignedAnalyst: NamedPerson | null;
+  viewerId: string | null;
+  viewerMayAct: boolean;
+};
+
+/**
+ * The analyst detail's response stage (D-06, D-10, D-13, D-37): the derived stage; the current participants from the
+ * one enumeration (participantsOf), the Requestor's entry first and then the risk owners by display name (the re-sort
+ * is deliberate: participantsOf orders owners by their first owned Risk, and this panel lists them by name); the rounds
+ * (current, latest, earlier and the undecided count); readiness; who may release and close; and the viewer's own part.
+ */
+export function projectAnalystResponseStage(input: AnalystResponseStageFacts): RecordValue {
+  const nameOf = (personId: string) => input.names.get(personId) ?? "";
+  const people = participantsOf(input.facts);
+  const holdsRequest = (parts: readonly ParticipantPart[]) => parts.includes("requestor");
+  const ordered = [...people].sort((left, right) => {
+    if (holdsRequest(left.parts) !== holdsRequest(right.parts)) return holdsRequest(left.parts) ? -1 : 1;
+    return nameOf(left.personId).localeCompare(nameOf(right.personId)) || left.personId.localeCompare(right.personId);
+  });
+  const viewer = input.viewerId === null ? null : participationOf(input.viewerId, input.facts);
+  const [latest = null, ...earlier] = input.rounds;
+  return {
+    stage: deriveAssessmentStage({
+      released: input.released, responseRoundOpen: input.responseRoundOpen, acceptanceRoundOpen: input.acceptanceRoundOpen, sharedWithParticipantsAt: input.facts.sharedWithParticipantsAt,
+    }),
+    participants: ordered.map((person) => {
+      const response = input.focusResponses.get(person.personId);
+      return {
+        documentId: person.personId,
+        displayName: nameOf(person.personId),
+        parts: [...person.parts],
+        ownedRiskCount: person.ownRiskIds.length,
+        responseStatus: response?.status ?? null,
+        submittedAt: response?.submittedAt ?? null,
+      };
+    }),
+    responseRounds: { current: input.responseRoundOpen ? latest : null, latest, earlier, undecidedCount: input.undecidedCount },
+    releaseForResponseReadiness: input.releaseForResponseReadiness,
+    releaseForResponse: { viewerMayAct: input.viewerMayAct, assignedAnalyst: input.assignedAnalyst },
+    viewerParticipation: {
+      parts: viewer ? [...viewer.parts] : [],
+      ownRiskIds: viewer ? [...viewer.ownRiskIds] : [],
+      namedOwner: viewer !== null && viewer.ownRiskIds.length > 0,
+    },
+  };
+}
+
+/** The analyst's acts the detail reports (AssessmentAllowedAction), in their order. */
+export const ASSESSMENT_ACTIONS = ["mark-reviewed", "ask-peer", "approve-as-peer", "submit", "recall", "release-and-close"] as const;
+export type AssessmentAction = (typeof ASSESSMENT_ACTIONS)[number];
+export type AssessmentAllowedAction = { action: AssessmentAction; allowed: boolean; reason: string | null };
+
+/**
+ * What allowedAcceptanceActions decides from, each read by the operation's own rule in its non-throwing form
+ * (acceptance-rounds.ts's loadAnalystAcceptanceDetail): the assigned-analyst rules, the guard and its recall variant,
+ * the G-11 rules alone, the record facts, the readiness projections and the review and peer facts.
+ */
+export type AcceptanceActionFacts = {
+  /** OWN_REQUEST, REQUEST_UNASSIGNED or NOT_ASSIGNED_ANALYST for the viewer, or null. */
+  controllerRefusal: string | null;
+  ownRequest: boolean;
+  editableRefusal: string | null;
+  recallGuardRefusal: string | null;
+  namedRefusal: string | null;
+  mutable: boolean;
+  responseRoundOpen: boolean;
+  acceptanceRoundOpen: boolean;
+  forReview: ProjectedReadiness;
+  submission: ProjectedReadiness;
+  releaseAndClose: ProjectedReadiness;
+  historyTakesEntry: boolean;
+  reviewCurrent: boolean;
+  peerRequired: boolean;
+  viewerIsNamedPeer: boolean;
+  viewerPeerEligible: boolean;
+  peerAskedForCurrentReview: boolean;
+  roundCount: number;
+  roundLimit: number;
+};
+
+/* The first refusal, in the operation's order. */
+function firstRefusal(...reasons: ReadonlyArray<string | null>): string | null {
+  return reasons.find((reason): reason is string => reason !== null) ?? null;
+}
+
+/**
+ * Phase 17.1 (17.1-09; D-48; UX-06 criterion 1; research Pattern 2): the analyst detail's allowed actions, each with
+ * the reason the operation would refuse it first, in the operation's own order: Mark reviewed (markReviewed), asking a
+ * colleague (setPeerApprover, naming someone), approving as peer (approveAsPeer), Submit final assessment
+ * (submitFinalAssessment), Recall (recallAcceptanceRound) and Release and close (record 3's order, through
+ * release-and-close readiness). The page offers exactly what Strapi would take.
+ */
+export function allowedAcceptanceActions(facts: AcceptanceActionFacts): AssessmentAllowedAction[] {
+  const entry = (action: AssessmentAction, reason: string | null): AssessmentAllowedAction => ({ action, allowed: reason === null, reason });
+  const history = facts.historyTakesEntry ? null : "HISTORY_UNAVAILABLE";
+  const outstanding = facts.submission.requirements.filter((requirement) => requirement.state === "outstanding");
+  const submissionRefusal = facts.submission.ready
+    ? null
+    : outstanding.length > 0 && outstanding.every((requirement) => requirement.scope === "assessment" && requirement.key === "peerApproval")
+      ? "PEER_APPROVAL_REQUIRED"
+      : "SUBMISSION_NOT_READY";
+  return [
+    entry("mark-reviewed", firstRefusal(facts.controllerRefusal, facts.editableRefusal, facts.forReview.ready ? null : "REVIEW_NOT_READY", history)),
+    entry("ask-peer", firstRefusal(facts.controllerRefusal, facts.editableRefusal, facts.reviewCurrent && facts.peerRequired ? null : "REVIEW_NOT_READY", history)),
+    entry("approve-as-peer", firstRefusal(
+      facts.ownRequest ? "OWN_REQUEST" : null,
+      facts.viewerIsNamedPeer ? null : "NOT_PEER_APPROVER",
+      facts.viewerPeerEligible ? null : "PEER_APPROVER_NOT_ELIGIBLE",
+      facts.mutable ? null : "ASSESSMENT_NOT_MUTABLE",
+      facts.responseRoundOpen ? "RESPONSE_ROUND_OPEN" : null,
+      facts.reviewCurrent && facts.peerAskedForCurrentReview ? null : "REVIEW_NOT_CURRENT",
+      history,
+    )),
+    entry("submit", firstRefusal(facts.controllerRefusal, facts.editableRefusal, submissionRefusal, facts.roundCount >= facts.roundLimit ? "ACCEPTANCE_ROUND_LIMIT" : null)),
+    entry("recall", firstRefusal(facts.controllerRefusal, facts.recallGuardRefusal, facts.acceptanceRoundOpen ? null : "ACCEPTANCE_ROUND_NOT_OPEN")),
+    entry("release-and-close", firstRefusal(
+      facts.controllerRefusal,
+      facts.mutable ? null : "ASSESSMENT_NOT_MUTABLE",
+      facts.namedRefusal,
+      facts.releaseAndClose.ready ? null : "RELEASE_NOT_READY",
+    )),
+  ];
+}
+
+/**
+ * Phase 17.1 (17.1-09; D-08, D-40, D-48): each analyst risk's decision facts: the executive approver (named), the
+ * decision state, the authority, every decision row (withdrawal voids included: the withdrawn risks are the analyst's),
+ * the between-rounds outlook and the viewer's own acts where the analyst is named on the risk.
+ */
+function projectAnalystRiskAcceptance(document: RecordValue, acceptance: AnalystAcceptanceDetail, viewerId: string | null, released: boolean): RecordValue {
+  const { facts } = acceptance;
+  const scoped = facts.risks.find((risk) => risk.documentId === document.documentId) ?? document;
+  const rows = facts.rows.filter((row) => row.riskId === document.documentId);
+  const block = projectRiskDecisionBlock({ viewer: "analyst", viewerId, risk: scoped, rows, openRoundNumber: facts.openRoundNumber, today: facts.today });
+  return {
+    executiveApprover: block.executiveApprover,
+    acceptanceState: block.acceptanceState,
+    authority: block.authority,
+    decisions: block.decisions,
+    decisionOutlook: projectDecisionOutlook({ risk: scoped, rows, openRoundNumber: facts.openRoundNumber, released }),
+    viewerActs: block.viewerActs,
+  };
+}
+
 export function projectAnalystAssessmentDetail(input: {
   assessment: RecordValue;
   risks: RecordValue[];
@@ -511,6 +947,10 @@ export function projectAnalystAssessmentDetail(input: {
   aiInputsChanged?: AiInputsChanged | null;
   /** Phase 13 D-16, D-25: the request summary's assignee and notes figures the caller loaded. */
   requestFacts?: RequestSummaryFacts;
+  /** Phase 17 (plan 17-09): the response stage's facts, read by loadAnalystResponseStage. */
+  responseStage: AnalystResponseStageFacts;
+  /** Phase 17.1 (17.1-09): the review, readiness, round and allowed actions, read by loadAnalystAcceptanceDetail. */
+  acceptance: AnalystAcceptanceDetail;
 }): RecordValue {
   const { assessment, risks, ownerLabels, releaseReadiness, aiLookups } = input;
   if (risks.length > MAX_ASSESSMENT_RISKS) throw new AssessmentScopeError(400, "CSRM assessment Risk limit is exceeded.");
@@ -522,12 +962,22 @@ export function projectAnalystAssessmentDetail(input: {
     ...projectAssessmentDetail(assessment, input.requestFacts),
     // D-14: whether the assessment is released, by the one record-read check, so the analyst page offers its export and
     // print report from the server's rule, never a copy of it.
-    released: isReadableReleasedAssessment(assessment, { kind: "analyst" }),
+    released: isReleasedAssessment(assessment),
     generation: projectAssessmentGenerationFacts(assessment, input.aiInputsChanged ?? null),
     aiProvenance: aiLookups ? projectAssessmentAiProvenance(assessment.aiProvenance, aiLookups) : null,
-    risks: risks.map((risk) => projectAnalystRiskDetail(risk, aiLookups)),
+    risks: risks.map((risk) => ({
+      ...projectAnalystRiskDetail(risk, aiLookups),
+      ...projectAnalystRiskAcceptance(risk, input.acceptance, input.responseStage.viewerId, isReleasedAssessment(assessment)),
+    })),
     ownerLabels,
     releaseReadiness,
+    ...projectAnalystResponseStage(input.responseStage),
+    // Phase 17.1 (17.1-09; D-08, D-09, D-40, D-48): the review block, submission readiness, the acceptance round and
+    // the viewer's allowed actions. `releaseReadiness` (17.1-10) is release-and-close readiness, from the same facts.
+    review: input.acceptance.review,
+    submissionReadiness: input.acceptance.submissionReadiness,
+    acceptanceRound: input.acceptance.acceptanceRound,
+    actions: input.acceptance.actions,
   };
 }
 
@@ -608,7 +1058,89 @@ export function projectAssessmentRiskListItem(document: RecordValue): RecordValu
   };
 }
 
+/**
+ * Phase 17 (D-26; T-17-17): whether a Risk is still being prepared for participants: it holds an AI-proposed value a
+ * Security Analyst has not confirmed (Phase 12's per-field state), or an open AI proposal item (Phase 15's fold, as
+ * openRiskProposalSummary reads it; `openProposalRiskIds`). A stored provenance that does not read fails closed: the
+ * Risk stays masked until an administrator repairs it, as release readiness keeps it outstanding (CR-01).
+ */
+export function isRiskBeingPrepared(document: RecordValue, openProposalRiskIds: ReadonlySet<string>): boolean {
+  if (typeof document.documentId === "string" && openProposalRiskIds.has(document.documentId)) return true;
+  const stored = document.aiProvenance;
+  if (stored === null || stored === undefined) return false;
+  const provenance = parseRiskAiProvenance(stored);
+  return provenance === null || proposedFieldsOf(provenance).length > 0;
+}
+
+const PARTICIPANT_RISK_FACTS = ["issueStatement", "riskCause", "potentialImpact", "inherentRatingRationale", "residualRatingRationale"] as const;
+
+/**
+ * Phase 17 (D-25, D-26; W9): one Risk in a participant's risk list (ParticipantRiskListItem): Phase 10 D-34's released
+ * fields, the issue statement, cause, impact and rating rationales, and `beingPrepared`. A Risk being prepared projects
+ * as its id and number with every other field null, so no unreviewed AI value reaches a participant. Analyst working
+ * facts (escalation, comments, classification, exemption, provenance, withdrawal) never cross.
+ */
+export function projectParticipantRisk(document: RecordValue, options: { beingPrepared: boolean }): RecordValue {
+  const item: RecordValue = { ...projectAssessmentRiskListItem(document) };
+  for (const field of PARTICIPANT_RISK_FACTS) item[field] = typeof document[field] === "string" ? document[field] : null;
+  if (!options.beingPrepared) return { ...item, beingPrepared: false };
+  const masked: RecordValue = {};
+  for (const key of Object.keys(item)) masked[key] = null;
+  return { ...masked, documentId: document.documentId, riskNumber: document.riskNumber, beingPrepared: true };
+}
+
 /** D-31: at most this many applicable controls cross on one picker Risk Type (the Administration relation bound). */
+/* A stored `date` column as `YYYY-MM-DD`, or null. */
+function calendarDateOrNull(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : null;
+}
+
+/**
+ * Phase 17.1 (17.1-09; D-20, D-34; ASSESS-20 criterion 1): the Security Analyst's recommendation a decider's form is
+ * pre-filled from (RiskRecommendation): the action, its advice, the suggested treatment owner and resolve date, before
+ * release only (release writes each risk's decision into these fields). Null with no recommended action.
+ */
+export function projectRiskRecommendation(document: RecordValue): RecordValue | null {
+  if (document.treatmentAction !== "Accept" && document.treatmentAction !== "Treat") return null;
+  return {
+    treatmentAction: document.treatmentAction,
+    advice: typeof document.treatmentPlan === "string" ? document.treatmentPlan : null,
+    suggestedTreatmentOwner: projectUser(document.treatmentOwner),
+    suggestedResolveDate: calendarDateOrNull(document.treatmentResolveDate),
+  };
+}
+
+/**
+ * Phase 17.1 (17.1-09; D-26, D-36, D-47 as amended; record 2 "What Participants Read"): one active Risk in a participant's
+ * risk list with what its deciders read: Phase 17's item (projectParticipantRisk, unchanged, so the decision
+ * fingerprint's allowlist still equals it), the analyst's recommendation before release, and the decision block
+ * (the executive approver's name, the decision state, the authority, the standing acts and their trail without a
+ * withdrawal's void, and the viewer's own acts) from the one projector. A Risk being prepared reads no recommendation,
+ * no decision and no act. The decision scope's fingerprints and snapshots are never projected.
+ */
+export function projectParticipantRiskWithDecision(document: RecordValue, options: {
+  beingPrepared: boolean;
+  released: boolean;
+  acceptance: ParticipantAcceptanceInput;
+}): RecordValue {
+  const item = projectParticipantRisk(document, { beingPrepared: options.beingPrepared });
+  if (options.beingPrepared) {
+    return { ...item, recommendation: null, executiveApprover: null, acceptanceState: null, authority: null, decisions: [], viewerActs: [] };
+  }
+  const { facts, viewerId } = options.acceptance;
+  const scoped = facts.risks.find((risk) => risk.documentId === document.documentId) ?? document;
+  const block = projectRiskDecisionBlock({
+    viewer: "participant",
+    viewerId,
+    risk: scoped,
+    rows: facts.rows.filter((row) => row.riskId === document.documentId),
+    openRoundNumber: facts.openRoundNumber,
+    today: facts.today,
+  });
+  return { ...item, recommendation: options.released ? null : projectRiskRecommendation(document), ...block };
+}
+
 const RISK_TYPE_APPLICABLE_CONTROL_LIMIT = 1_000;
 
 /**
@@ -688,13 +1220,40 @@ export function projectControlImplementationSummary(document: RecordValue): Reco
   };
 }
 
-export function parseActiveUserSearchQuery(query: unknown): string {
-  if (!isRecord(query) || Object.keys(query).length !== 1 || typeof query.search !== "string") {
-    throw new AssessmentScopeError(400, "CSRM active-user search is invalid.");
-  }
-  const search = query.search.trim();
-  if (search.length < 1 || search.length > 100) {
-    throw new AssessmentScopeError(400, "CSRM active-user search is invalid.");
-  }
-  return search;
+/*
+ * Phase 17 (D-52; ASSESS-23 criteria 1 and 2; docs/contract-gaps/phase-17-participant-read.md "The People Search"): the
+ * one hardened people search, for every caller. A term of 2 to 100 characters after trimming, and no other query key;
+ * at most 20 eligible people. A refusal names its closed reason, which the people.search line logs (D-54).
+ */
+export const PEOPLE_SEARCH_MIN_LENGTH = 2;
+export const PEOPLE_SEARCH_MAX_LENGTH = 100;
+export { PEOPLE_SEARCH_LIMIT } from "../../../csrm/people/eligible-person";
+
+/** The closed refusal reasons, one vocabulary with the people.search line's. */
+export type PeopleSearchRefusalReason = PeopleSearchSecurityEventReason;
+
+export type PeopleSearchQuery = { ok: true; term: string } | { ok: false; reason: PeopleSearchRefusalReason };
+
+export function parsePeopleSearchQuery(query: unknown): PeopleSearchQuery {
+  if (!isRecord(query) || Object.keys(query).some((key) => key !== "search")) return { ok: false, reason: "UNKNOWN_PARAMETER" };
+  if (query.search === undefined) return { ok: false, reason: "TERM_MISSING" };
+  // A repeated or structured `search` is not a term.
+  if (typeof query.search !== "string") return { ok: false, reason: "UNKNOWN_PARAMETER" };
+  const term = query.search.trim();
+  if (term.length === 0) return { ok: false, reason: "TERM_MISSING" };
+  if (term.length < PEOPLE_SEARCH_MIN_LENGTH) return { ok: false, reason: "TERM_TOO_SHORT" };
+  if (term.length > PEOPLE_SEARCH_MAX_LENGTH) return { ok: false, reason: "TERM_TOO_LONG" };
+  return { ok: true, term };
+}
+
+/**
+ * The term a people.search line records (research A6): the trimmed term for a search, a short term and an unknown
+ * parameter beside a term within the bound; null for an over-long, missing or malformed term, which is never echoed.
+ */
+export function peopleSearchLogTerm(query: unknown, parsed: PeopleSearchQuery): string | null {
+  if (parsed.ok) return parsed.term;
+  if (parsed.reason !== "TERM_TOO_SHORT" && parsed.reason !== "UNKNOWN_PARAMETER") return null;
+  if (!isRecord(query) || typeof query.search !== "string") return null;
+  const term = query.search.trim();
+  return term.length > 0 && term.length <= PEOPLE_SEARCH_MAX_LENGTH ? term : null;
 }

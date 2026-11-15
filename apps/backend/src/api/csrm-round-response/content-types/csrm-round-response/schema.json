@@ -1,0 +1,24 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_round_responses",
+  "info": {
+    "singularName": "csrm-round-response",
+    "pluralName": "csrm-round-responses",
+    "displayName": "CSRM Round Response",
+    "description": "One participant's answer in one round (Phase 17, docs/contract-gaps/phase-17-response-rounds.md). The draft is private to its author until submitted, then frozen; written only by its author's save and submit and by the open and close operations."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "round": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment-round.csrm-assessment-round" },
+    "assessment": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment.csrm-assessment" },
+    "responder": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "partsAtOpening": { "type": "json" },
+    "status": { "type": "string", "required": true, "maxLength": 32 },
+    "draft": { "type": "json" },
+    "nothingToAdd": { "type": "boolean", "default": false },
+    "savedAt": { "type": "datetime" },
+    "submittedAt": { "type": "datetime" },
+    "carriedFromRound": { "type": "integer" }
+  }
+}

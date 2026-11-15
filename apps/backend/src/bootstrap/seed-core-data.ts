@@ -1,5 +1,7 @@
 import type { Core } from "@strapi/strapi";
 
+import { APPLICATION_SLUGS } from "../platform/application-slugs";
+
 type ApplicationSeed = {
   name: string;
   slug?: string;
@@ -9,6 +11,7 @@ type ApplicationSeed = {
 const applications: ApplicationSeed[] = [
   {
     name: "IdamBox IAM",
+    slug: APPLICATION_SLUGS.IAM,
     description: "Identity and access management module.",
   },
   {
@@ -25,11 +28,12 @@ const applications: ApplicationSeed[] = [
   },
   {
     name: "IdamBox LMS",
+    slug: APPLICATION_SLUGS.LMS,
     description: "Learning management module.",
   },
   {
     name: "IdamBox CSRM",
-    slug: "idambox-csrm",
+    slug: APPLICATION_SLUGS.CSRM,
     description:
       "Cybersecurity Risk Manager module for automating cybersecurity risk management processes.",
   },
@@ -72,5 +76,5 @@ export async function seedCoreData(strapi: Core.Strapi) {
       }));
   }
 
-  strapi.log.info("IdamBox core sample data seed complete");
+  strapi.log.info(`IdamBox core sample data seed complete: ${applications.length} Applications (${applications.map((app) => app.name).join(", ")})`);
 }

@@ -141,6 +141,31 @@ export async function startRiskRewrite(
   );
 }
 
+/* ResidualReassessmentRequest: 1 to 50 distinct Risks of the assessment, or none for every eligible Risk. */
+const residualRiskIdsSchema = z.array(documentIdSchema).min(1).max(50).refine((ids) => new Set(ids).size === ids.length);
+
+/**
+ * Phase 17 (D-46): asks the AI to reassess residual risk for the named Risks, or for every eligible Risk of the
+ * assessment, with an optional instruction. The job is Phase 16's risk proposal job and is followed the same way.
+ */
+export async function startResidualReassessment(
+  assessmentId: string,
+  input: { readonly riskIds?: readonly string[]; readonly instruction?: string },
+): Promise<TransportResult<RiskProposalJob>> {
+  const id = documentIdSchema.safeParse(assessmentId);
+  const riskIds = input.riskIds === undefined ? undefined : residualRiskIdsSchema.safeParse(input.riskIds);
+  if (!id.success || (riskIds !== undefined && !riskIds.success)) return normalizeTransportError(undefined, 400);
+  const body = {
+    ...(riskIds === undefined ? {} : { riskIds: [...riskIds.data!] }),
+    ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
+  };
+  return call(
+    'startResidualReassessment',
+    (client) => client.POST('/v1/risk_assessments/{assessmentId}/residual_reassessments', { params: { path: { assessmentId: id.data } }, body }),
+    parseJob,
+  );
+}
+
 /** One suggestion or rewrite job, as the section or the Risk card follows it (D-26). */
 export async function getRiskProposalJob(jobId: string): Promise<TransportResult<RiskProposalJob>> {
   const id = documentIdSchema.safeParse(jobId);
@@ -200,6 +225,7 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   { label: 'getRiskHistory', component: 'RiskHistoryResponse', parser: riskHistoryResponseSchema },
   { label: 'startRiskSuggestions', component: 'RiskProposalJobResponse', parser: riskProposalJobResponseSchema },
   { label: 'startRiskRewrite', component: 'RiskProposalJobResponse', parser: riskProposalJobResponseSchema },
+  { label: 'startResidualReassessment', component: 'RiskProposalJobResponse', parser: riskProposalJobResponseSchema },
   { label: 'getRiskProposalJob', component: 'RiskProposalJobResponse', parser: riskProposalJobResponseSchema },
   { label: 'retryRiskProposalJob', component: 'RiskProposalJobResponse', parser: riskProposalJobResponseSchema },
   { label: 'listRiskAiProposals', component: 'RiskAiProposalsResponse', parser: riskAiProposalsResponseSchema },

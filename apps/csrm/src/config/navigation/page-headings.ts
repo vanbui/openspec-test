@@ -17,6 +17,8 @@ export const pageHeadings = {
   riskRegister: 'Risk register',
   alerts: 'Alerts',
   reports: 'Reports',
+  /* Phase 19.1 (D-27): not a sidebar item; the header control and the panel's footer open it. */
+  notifications: 'Notifications',
 } as const;
 
 export type PageHeadingKey = keyof typeof pageHeadings;

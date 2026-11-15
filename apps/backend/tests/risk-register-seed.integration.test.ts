@@ -23,6 +23,7 @@ type DocumentService = {
   create: (input: { data: Record<string, unknown> }) => Promise<Document>;
   findMany: (input: Record<string, unknown>) => Promise<Document[]>;
   update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Document>;
+  delete: (input: { documentId: string }) => Promise<unknown>;
 };
 type RunningStrapi = {
   dirs: { app: { root: string } };
@@ -190,7 +191,7 @@ test("Risk Register workflow seed requires the seed flag and every exact develop
   assert.equal(await snapshotReleasedFixture(), releasedSnapshot);
 });
 
-test("Risk Register workflow seed creates one stable Bob-owned mutable aggregate and repeat is idempotent", async () => {
+test("Risk Register workflow seed creates one stable mutable aggregate whose risk Jane owns, and repeat is idempotent (G-11)", async () => {
   await withSeedEnvironment(enabled, () => Promise.all([
     seedRiskRegisterWorkflow(strapi as never),
     seedRiskRegisterWorkflow(strapi as never),
@@ -219,8 +220,9 @@ test("Risk Register workflow seed creates one stable Bob-owned mutable aggregate
   assert.equal(assessment.assessmentStatus, "in-review");
   assert.equal((assessment.assessmentRequest as Document).documentId, request.documentId);
   assert.equal((risk.assessment as Document).documentId, assessment.documentId);
-  assert.equal((risk.riskOwner as Document).email, "bob.doe@idambox.com");
-  assert.equal((risk.treatmentOwner as Document).email, "bob.doe@idambox.com");
+  // G-11 (research Pitfall 1): no seed names a Security Analyst as the owner of a risk on a mutable assessment.
+  assert.equal((risk.riskOwner as Document).email, "jane.doe@idambox.com");
+  assert.equal((risk.treatmentOwner as Document).email, "jane.doe@idambox.com");
   assert.equal((risk.riskType as Document).name, "Internet Exposure");
   assert.match(String(risk.riskStatement), /mutable/i);
   const implementations = risk.controlImplementations as Document[];
@@ -299,4 +301,52 @@ test("Risk Register reseed preserves analyst-owned Risk and mitigation relations
   assert.equal(repairedImplementation.controlOwner, null);
   assert.equal(await snapshotControls(), controlsSnapshot);
   assert.equal(await snapshotReleasedFixture(), releasedSnapshot);
+});
+
+test("Risk Register reseed repairs the stale seeded owner, Bob, back to Jane on the mutable risk, and still preserves an analyst's owner choice (G-11)", async () => {
+  const bob = await singleBy("api::idambox-user.idambox-user", { email: { $eq: "bob.doe@idambox.com" } });
+  const risk = await singleBy("api::csrm-risk.csrm-risk", { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.riskNumber } });
+  // The row an earlier seed left: the analyst named as risk and treatment owner on a mutable assessment.
+  await strapi.documents("api::csrm-risk.csrm-risk").update({ documentId: risk.documentId, data: { riskOwner: bob.documentId, treatmentOwner: bob.documentId } });
+  await withSeedEnvironment(enabled, () => seedRiskRegisterWorkflow(strapi as never));
+  const repaired = await singleBy("api::csrm-risk.csrm-risk", { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.riskNumber } }, { riskOwner: true, treatmentOwner: true });
+  assert.equal((repaired.riskOwner as Document).email, "jane.doe@idambox.com", "STALE_RISK_OWNER_NOT_REPAIRED");
+  assert.equal((repaired.treatmentOwner as Document).email, "jane.doe@idambox.com", "STALE_TREATMENT_OWNER_NOT_REPAIRED");
+
+  // An owner choice the running workflow made, anything but the stale seed value, is the analyst's and stays.
+  const jane = await singleBy("api::idambox-user.idambox-user", { email: { $eq: "jane.doe@idambox.com" } });
+  await strapi.documents("api::csrm-risk.csrm-risk").update({ documentId: risk.documentId, data: { riskOwner: jane.documentId, treatmentOwner: null } });
+  await withSeedEnvironment(enabled, () => seedRiskRegisterWorkflow(strapi as never));
+  const preserved = await singleBy("api::csrm-risk.csrm-risk", { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.riskNumber } }, { riskOwner: true, treatmentOwner: true });
+  assert.equal((preserved.riskOwner as Document).email, "jane.doe@idambox.com", "ANALYST_OWNER_CHOICE_OVERWRITTEN");
+  assert.equal(preserved.treatmentOwner, null, "ANALYST_TREATMENT_OWNER_CHOICE_OVERWRITTEN");
+  assert.equal(await snapshotReleasedFixture(), releasedSnapshot);
+});
+
+test("Risk Register workflow seed names Jane, not an analyst, as owner of the released fixture risk it creates (G-11)", async () => {
+  // The released fixture is created only when absent, so the canonical one is set aside for this case and restored.
+  const held = await singleBy("api::csrm-assessment.csrm-assessment", { assessmentNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.releasedAssessmentNumber } }, { assessmentRequest: true });
+  const heldRequestId = (held.assessmentRequest as Document).documentId;
+  await strapi.documents("api::csrm-assessment.csrm-assessment").update({ documentId: held.documentId, data: { assessmentNumber: "ASM-2026-33SAEN-HELD" } });
+  await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({ documentId: heldRequestId, data: { requestNumber: "RAR-RELEASED-33SAEN-HELD" } });
+  try {
+    await withSeedEnvironment(enabled, () => seedRiskRegisterWorkflow(strapi as never));
+    const created = await singleBy("api::csrm-risk.csrm-risk", { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.releasedRiskNumber } }, { riskOwner: true, treatmentOwner: true });
+    assert.equal((created.riskOwner as Document).email, "jane.doe@idambox.com", "RELEASED_RISK_OWNER");
+    assert.equal((created.treatmentOwner as Document).email, "jane.doe@idambox.com", "RELEASED_TREATMENT_OWNER");
+  } finally {
+    // Whatever the outcome, the fixture this case created goes before the canonical one returns, so its numbers are free.
+    for (const [uid, filters] of [
+      ["api::csrm-risk.csrm-risk", { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.releasedRiskNumber } }],
+      ["api::csrm-assessment.csrm-assessment", { assessmentNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.releasedAssessmentNumber } }],
+      ["api::csrm-assessment-request.csrm-assessment-request", { requestNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.releasedRequestNumber } }],
+    ] as const) {
+      for (const document of await findBy(uid, filters)) await strapi.documents(uid).delete({ documentId: document.documentId });
+    }
+    await strapi.documents("api::csrm-assessment.csrm-assessment").update({ documentId: held.documentId, data: { assessmentNumber: RISK_REGISTER_FIXTURE_KEYS.releasedAssessmentNumber } });
+    await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({ documentId: heldRequestId, data: { requestNumber: RISK_REGISTER_FIXTURE_KEYS.releasedRequestNumber } });
+  }
+  // Setting the canonical fixture aside and back moves only its update and publish times.
+  const withoutUpdateTimes = (json: string): unknown => JSON.parse(json, (key, value) => (key === "updatedAt" || key === "publishedAt" ? undefined : value));
+  assert.deepEqual(withoutUpdateTimes(await snapshotReleasedFixture()), withoutUpdateTimes(releasedSnapshot));
 });

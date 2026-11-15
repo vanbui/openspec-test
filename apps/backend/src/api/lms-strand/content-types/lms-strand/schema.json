@@ -1,0 +1,12 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_strands",
+  "info": { "singularName": "lms-strand", "pluralName": "lms-strands", "displayName": "LMS Strand", "description": "Curriculum strand within a subject" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "name": { "type": "string", "required": true, "maxLength": 200, "column": { "notNullable": true } },
+    "uniqueKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "subject": { "type": "relation", "relation": "manyToOne", "target": "api::lms-subject.lms-subject", "required": true }
+  }
+}

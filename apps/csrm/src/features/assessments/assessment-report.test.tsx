@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
 
 import type {
   AnalystAssessmentDetail,
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   canViewerReviewAssessments: vi.fn(),
   exportReleasedAssessmentAction: vi.fn(),
   getAnalystAssessment: vi.fn(),
-  getReleasedAssessment: vi.fn(),
+  getParticipantAssessment: vi.fn(),
   listAssessmentRisks: vi.fn(),
   listControlImplementations: vi.fn(),
   listReleasedAssessmentRisks: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/features/assessments/assessment-service', () => ({
   getAnalystAssessment: mocks.getAnalystAssessment,
-  getReleasedAssessment: mocks.getReleasedAssessment,
+  getParticipantAssessment: mocks.getParticipantAssessment,
   listAssessmentRisks: mocks.listAssessmentRisks,
   listControlImplementations: mocks.listControlImplementations,
   listReleasedAssessmentRisks: mocks.listReleasedAssessmentRisks,
@@ -72,9 +73,10 @@ const mismatch = { data: null, error: { message: 'The response did not match the
 
 const analystPerson = { documentId: 'analyst-1', displayName: 'Bob Doe' };
 
-const releasedDetail: Extract<ReleasedAssessmentDetailForActor, { actor: 'requestor' }> = {
-  actor: 'requestor',
+const releasedDetail: Extract<ReleasedAssessmentDetailForActor, { actor: 'participant' }> = {
+  actor: 'participant',
   aiAssisted: true,
+  stage: 'released',
   assessmentNumber: 'ASM-0042',
   assessmentStatus: 'approved',
   assessmentDate: '2026-08-30T01:00:00.000Z',
@@ -135,7 +137,7 @@ const implementation: ControlImplementation = {
 
 /** The released reads for Jane's assessment: the risks arrive out of number order. */
 function readsReturnReleasedAssessment() {
-  mocks.getReleasedAssessment.mockResolvedValue(ok(releasedDetail));
+  mocks.getParticipantAssessment.mockResolvedValue(ok(releasedDetail));
   mocks.listReleasedAssessmentRisks.mockResolvedValue(ok([riskTwo, riskOne]));
   mocks.listReleasedControlImplementations.mockImplementation(async (riskId: string) => ok(riskId === 'risk-1' ? [implementation] : []));
 }
@@ -198,7 +200,7 @@ describe('the released page reads through the shared loader', () => {
   });
 
   it.each([
-    ['the detail', () => mocks.getReleasedAssessment.mockResolvedValue(failed(404))],
+    ['the detail', () => mocks.getParticipantAssessment.mockResolvedValue(failed(404))],
     ['the risks', () => mocks.listReleasedAssessmentRisks.mockResolvedValue(failed(404))],
     ['a control-implementation read', () => mocks.listReleasedControlImplementations.mockResolvedValue(failed(404))],
   ])('renders the in-shell not-found when %s answers 404', async (_read, refuse) => {
@@ -209,23 +211,30 @@ describe('the released page reads through the shared loader', () => {
     await expect(route.default(props())).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
-  it.each([
-    [403, 'permission'],
-    [500, 'error'],
-  ])('renders a %s from a read as the %s state', async (status, state) => {
+  it('renders a 500 from a read as the error state', async () => {
     readsReturnReleasedAssessment();
-    mocks.listReleasedControlImplementations.mockResolvedValue(failed(status));
+    mocks.listReleasedControlImplementations.mockResolvedValue(failed(500));
     const page = await (await load<PageModule>(releasedPagePath)).default(props());
-    expect(page.props.state).toBe(state);
+    expect(page.props.state).toBe('error');
 
-    mocks.getReleasedAssessment.mockResolvedValue(failed(status));
+    mocks.getParticipantAssessment.mockResolvedValue(failed(500));
     const fromDetail = await (await load<PageModule>(releasedPagePath)).default(props());
-    expect(fromDetail.props.state).toBe(state);
+    expect(fromDetail.props.state).toBe('error');
+  });
+
+  /* UL-04 (17-UI-SPEC §6.5, D-24): a refused reader gets the in-shell not-found at every stage, as a missing record does. */
+  it('renders the in-shell not-found for a 403 from a read', async () => {
+    readsReturnReleasedAssessment();
+    mocks.listReleasedControlImplementations.mockResolvedValue(failed(403));
+    await expect((await load<PageModule>(releasedPagePath)).default(props())).rejects.toThrow('NEXT_NOT_FOUND');
+
+    mocks.getParticipantAssessment.mockResolvedValue(failed(403));
+    await expect((await load<PageModule>(releasedPagePath)).default(props())).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
   it('renders a contract mismatch as its state and logs the same line', async () => {
     readsReturnReleasedAssessment();
-    mocks.getReleasedAssessment.mockResolvedValue(mismatch);
+    mocks.getParticipantAssessment.mockResolvedValue(mismatch);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const page = await (await load<PageModule>(releasedPagePath)).default(props());
@@ -234,13 +243,14 @@ describe('the released page reads through the shared loader', () => {
     expect(log).toHaveBeenCalledWith('[csrm-contract] response contract mismatch: GET /v1/risk_assessments/{assessmentId}');
   });
 
-  it('renders risks without data as unavailable', async () => {
+  /* UL-04, UL-05 (17-UI-SPEC §15): a read that answers no data is a failed read, §15's error with Try again. */
+  it('renders risks without data as the error state', async () => {
     readsReturnReleasedAssessment();
     mocks.listReleasedAssessmentRisks.mockResolvedValue({ data: null, error: null });
 
     const page = await (await load<PageModule>(releasedPagePath)).default(props());
 
-    expect(page.props.state).toBe('unavailable');
+    expect(page.props.state).toBe('error');
   });
 
   it('shares one cached detail read between generateMetadata and the page', () => {
@@ -250,7 +260,7 @@ describe('the released page reads through the shared loader', () => {
     expect(page).not.toContain('cache(');
     expect(page).toContain('readReleasedAssessment(');
     expect(page).toContain('loadRequestorReleasedAssessment(');
-    expect(loader.match(/cache\(getReleasedAssessment\)/g)).toHaveLength(1);
+    expect(loader.match(/cache\(getParticipantAssessment\)/g)).toHaveLength(1);
     expect(loader).toMatch(/await readReleasedAssessment\(/);
   });
 });
@@ -280,9 +290,9 @@ describe('the released view’s header actions', () => {
     expect(screen.queryByRole('button', { name: /^Export/ })).not.toBeInTheDocument();
   });
 
-  it('renders neither action in a refused or failed state', async () => {
+  it('renders neither action in a failed state', async () => {
     readsReturnReleasedAssessment();
-    mocks.getReleasedAssessment.mockResolvedValue(failed(403));
+    mocks.getParticipantAssessment.mockResolvedValue(failed(500));
     render(await (await load<PageModule>(releasedPagePath)).default(props()));
 
     expect(screen.queryByRole('link', { name: 'Print report' })).not.toBeInTheDocument();
@@ -296,15 +306,31 @@ describe('the Requestor’s report route', () => {
     ['refused', 403],
   ])('renders the in-shell not-found for a %s assessment', async (_case, status) => {
     readsReturnReleasedAssessment();
-    mocks.getReleasedAssessment.mockResolvedValue(failed(status));
+    mocks.getParticipantAssessment.mockResolvedValue(failed(status));
     const route = await load<PageModule>(requestorReportPath);
 
     await expect(route.default(props())).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
+  /* Phase 17 (17-UI-SPEC §6.6, U7; D-29, UI-D20): a participant who reads the assessment but not yet its report. */
+  it('tells a participant before release that the report isn’t available yet, never the not-found', async () => {
+    readsReturnReleasedAssessment();
+    mocks.getParticipantAssessment.mockResolvedValue(ok({ ...releasedDetail, stage: 'with-security-analyst', assessmentStatus: 'in-review', assessmentDate: null, approvalDate: null, approvedBy: null }));
+    const route = await load<PageModule>(requestorReportPath);
+
+    render(await route.default(props()));
+
+    // UL-12: the state is the page's only heading, so it is the page's h1.
+    expect(screen.getByRole('heading', { level: 1, name: 'This report isn’t available yet' })).toBeInTheDocument();
+    expect(screen.getByText('You can print it once the risk assessment is released.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the risk assessment' })).toHaveAttribute('href', '/app/assessments/assessment-1');
+    expect(mocks.notFound).not.toHaveBeenCalled();
+    expect(mocks.listReleasedAssessmentRisks).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['a failed read', () => mocks.getReleasedAssessment.mockResolvedValue(failed(500))],
-    ['a contract mismatch', () => mocks.getReleasedAssessment.mockResolvedValue(mismatch)],
+    ['a failed read', () => mocks.getParticipantAssessment.mockResolvedValue(failed(500))],
+    ['a contract mismatch', () => mocks.getParticipantAssessment.mockResolvedValue(mismatch)],
     ['risks without data', () => mocks.listReleasedAssessmentRisks.mockResolvedValue({ data: null, error: null })],
   ])('lets %s reach the route’s error boundary', async (_case, fail) => {
     readsReturnReleasedAssessment();
@@ -359,7 +385,7 @@ describe('the Requestor’s report route', () => {
     const route = await load<{ generateMetadata: (props: RouteProps) => Promise<{ title?: unknown }> }>(requestorReportPath);
 
     await expect(route.generateMetadata(props())).resolves.toEqual({ title: 'Print report ASM-0042 | IdamBox CSRM' });
-    mocks.getReleasedAssessment.mockResolvedValue(failed(404));
+    mocks.getParticipantAssessment.mockResolvedValue(failed(404));
     await expect(route.generateMetadata(props())).rejects.toThrow('NEXT_NOT_FOUND');
   });
 });
@@ -562,17 +588,20 @@ describe('the analyst’s released assessment', () => {
     };
   }
 
-  const { actor: _actor, aiAssisted: _aiAssisted, ...releasedFacts } = releasedDetail;
+  const { actor: _actor, aiAssisted: _aiAssisted, stage: _stage, ...releasedFacts } = releasedDetail;
   const analystDetail: AnalystAssessmentDetail = {
     ...releasedFacts,
     actor: 'analyst',
     released: true,
+    // Plan 17-09 (D-06): the response stage of an assessment released without a round.
+    stage: 'released' as const, participants: [], responseRounds: { current: null, latest: null, earlier: [], undecidedCount: 0 }, releaseForResponseReadiness: { ready: false, requirements: [], undecidedFromEarlierRounds: 0 }, releaseForResponse: { viewerMayAct: false, assignedAnalyst: null }, viewerParticipation: { parts: [], ownRiskIds: [], namedOwner: false },
     documentId: 'assessment-1',
     generatedDate: '2026-08-29T23:00:00.000Z',
     generatedBy: generator,
-    risks: [analystRisk('risk-1', 'RSK-0001'), analystRisk('risk-2', 'RSK-0002')],
+    risks: [withRiskAcceptance(analystRisk('risk-1', 'RSK-0001')), withRiskAcceptance(analystRisk('risk-2', 'RSK-0002'))],
     ownerLabels: [analystPerson],
     releaseReadiness: { ready: true, requirements: [] },
+    ...analystAcceptanceFacts,
     generation: { generatedAt: '2026-08-29T23:00:00.000Z', generatedBy: generator, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null },
     aiProvenance: null,
   };
@@ -622,7 +651,7 @@ describe('the analyst’s released assessment', () => {
 
   it('drops a withdrawn Risk, so its count and paper equal the Requestor’s', async () => {
     const { loadAnalystReleasedAssessment, releasedAssessmentScopeSentence, toAssessmentReportModel } = await loadModel();
-    const detail = { ...analystDetail, risks: [...analystDetail.risks, analystRisk('risk-3', 'RSK-0003', withdrawal)] };
+    const detail = { ...analystDetail, risks: [...analystDetail.risks, withRiskAcceptance(analystRisk('risk-3', 'RSK-0003', withdrawal))] };
     // Defensive: even a list read that returned the withdrawn Risk gives a report without it.
     analystReadsReturn(detail, [riskTwo, withdrawnRisk, riskOne]);
 
@@ -651,8 +680,9 @@ describe('the analyst’s released assessment', () => {
    */
   it('carries the AI notice on the My route’s paper when the analyst’s own released assessment was AI assisted (FE4-01)', async () => {
     const { releasedAssessmentDetailForActorSchema } = await import('./assessment-server-schema');
-    mocks.getReleasedAssessment.mockResolvedValue(ok(releasedAssessmentDetailForActorSchema.parse(analystDetail)));
-    mocks.listReleasedAssessmentRisks.mockResolvedValue(ok([riskTwo, riskOne]));
+    mocks.getParticipantAssessment.mockResolvedValue(ok(releasedAssessmentDetailForActorSchema.parse(analystDetail)));
+    // WD-01: an analyst's risks are read with the analyst's risk list, which Strapi serves them.
+    mocks.listAssessmentRisks.mockResolvedValue(ok([riskTwo, riskOne]));
     mocks.listReleasedControlImplementations.mockImplementation(async (riskId: string) => ok(riskId === 'risk-1' ? [implementation] : []));
     const route = await load<PageModule>(requestorReportPath);
 

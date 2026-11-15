@@ -75,8 +75,9 @@ export function exportRefusal(failure: ExportFailure): ExportRefusalCopy {
       ? warning('This export would hold more rows than the 10,000 limit. Narrow the search or filters, then export again.')
       : warning(`This export would hold ${rows.format(rowCount)} rows, more than the 10,000 limit. Narrow the search or filters, then export again.`);
   }
+  /* Phase 17 (17-UI-SPEC §13 U7): blocked, so no `Try again`; its tone stays warning. */
   if (reason === 'ASSESSMENT_NOT_RELEASED') {
-    return warning('This risk assessment can be exported once it’s released. Refresh the page to see its current state.');
+    return warning('This risk assessment isn’t released yet, so it can’t be exported. You can once it’s released.');
   }
   if (status === 400) return warning('The current search or filters can’t be exported. Clear the filters, then export again.');
   if (status === 403) return danger(accessRefusal[view]);

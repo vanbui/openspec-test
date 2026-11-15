@@ -168,7 +168,8 @@ export function createIdentityService(strapi: Core.Strapi) {
           displayName: parsed.value.displayName, accountStatus: parsed.value.accountStatus,
           identitySource: principal.sourceDocumentId, lastSyncedAt: new Date().toISOString(), protected: false, roles: [],
         };
-        const user = await runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data }));
+        // grantsGeneration takes its schema default 0 (record 5); a source never supplies it.
+        const user = await runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data: data as never }));
         await registerPasswordSetupAfterCommit(strapi, { userDocumentId: user.documentId, sourceDocumentId: principal.sourceDocumentId });
         return { ok: true as const, value: project({ ...user, identitySource: { documentId: principal.sourceDocumentId } } as User) };
       });

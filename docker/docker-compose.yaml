@@ -1,4 +1,4 @@
-name: idp
+name: iam
 
 # Local-only identity platform for IdamBox development. Credentials come from the
 # git-ignored docker/.env (copy docker/.env.example). See docker/README.md.
@@ -87,9 +87,11 @@ services:
       # The dev Identity Source's SCIM token, rendered into the IdamBox SCIM
       # resource when the objects are seeded (docker/midpoint/render.sh).
       MIDPOINT_SCIM_TOKEN: ${MIDPOINT_SCIM_TOKEN:-}
+      IDAMBOX_SCIM_URL: ${IDAMBOX_SCIM_URL:-}
     volumes:
       - midpoint_home:/opt/midpoint/var
       - ./midpoint/objects:/opt/midpoint/objects-src:ro
+      - ./midpoint/render.sh:/opt/midpoint/bin/idambox-render.sh:ro
       - ./midpoint/hr:/opt/midpoint/hr-src:ro
       - ./midpoint/schema:/opt/midpoint/schema-src:ro
 
@@ -114,6 +116,7 @@ services:
       MP_NO_ENV_COMPAT: "1"
       # Rendered into the IdamBox SCIM resource by reload.sh / reload.ps1.
       MIDPOINT_SCIM_TOKEN: ${MIDPOINT_SCIM_TOKEN:-}
+      IDAMBOX_SCIM_URL: ${IDAMBOX_SCIM_URL:-}
     # midPoint reaches Strapi on the host at http://host.docker.internal:1337.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -126,6 +129,7 @@ services:
     volumes:
       - midpoint_home:/opt/midpoint/var
       - ./midpoint/objects:/opt/midpoint/objects-src:ro
+      - ./midpoint/render.sh:/opt/midpoint/bin/idambox-render.sh:ro
       - ./midpoint/hr:/opt/midpoint/hr-src:ro
 
   # Local mail catcher for Keycloak's set-password email (iam Phase 5).
@@ -134,6 +138,115 @@ services:
     container_name: mailpit
     ports:
       - "127.0.0.1:8025:8025"
+
+  # The production application images, off by default so a plain `docker compose up`
+  # stays infrastructure-only for apps run on the host: docker compose --profile apps up -d
+  # PostgreSQL for idambox-backend. Internal only; never shares midPoint's repository.
+  backend_data:
+    image: postgres:16-alpine
+    profiles: ["apps"]
+    environment:
+      POSTGRES_DB: ${BACKEND_DB_NAME:-}
+      POSTGRES_USER: ${BACKEND_DB_USER:-}
+      POSTGRES_PASSWORD: ${BACKEND_DB_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - backend_data:/var/lib/postgresql/data
+
+  idambox-backend:
+    build:
+      context: ..
+      dockerfile: docker/idambox-backend/Dockerfile
+    image: idambox-backend:local
+    profiles: ["apps"]
+    depends_on:
+      backend_data:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:1337:1337"
+    environment:
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: backend_data
+      DATABASE_NAME: ${BACKEND_DB_NAME:-}
+      DATABASE_USERNAME: ${BACKEND_DB_USER:-}
+      DATABASE_PASSWORD: ${BACKEND_DB_PASSWORD:-}
+      # The image's entrypoint refuses an empty secret, so nothing runs on a missing value.
+      APP_KEYS: ${APP_KEYS:-}
+      API_TOKEN_SALT: ${API_TOKEN_SALT:-}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      IDAMBOX_APP_CSRM_ENABLED: "true"
+      IDAMBOX_APP_LMS_ENABLED: "true"
+      IDAMBOX_SEED_CORE: ${IDAMBOX_SEED_CORE:-false}
+      IDAMBOX_SEED_CSRM: ${IDAMBOX_SEED_CSRM:-false}
+      IDAMBOX_SEED_LMS: ${IDAMBOX_SEED_LMS:-false}
+      # UAT sample data on top of the CSRM and LMS seeds; the backend loads it under NODE_ENV=production only with
+      # IDAMBOX_STACK local or demo (the showcase and Demo stacks).
+      IDAMBOX_SEED_CSRM_UAT: ${IDAMBOX_SEED_CSRM_UAT:-false}
+      IDAMBOX_SEED_LMS_UAT: ${IDAMBOX_SEED_LMS_UAT:-false}
+      # Empty leaves LMS's public (signed-out) endpoints unavailable; the rest of LMS runs.
+      LMS_PUBLIC_RATE_LIMIT_SECRET: ${LMS_PUBLIC_RATE_LIMIT_SECRET:-}
+      IDAMBOX_MAIL_PROVIDER: stub
+      CSRM_ENVIRONMENT: production
+      CSRM_DEV_IDENTITY: "false"
+      IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: ${IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION:-false}
+      IDAMBOX_KEYCLOAK_PROVISIONING: ${IDAMBOX_KEYCLOAK_PROVISIONING:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1337/_health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 30
+
+  idambox-csrm:
+    build:
+      context: ..
+      dockerfile: docker/idambox-csrm/Dockerfile
+    image: idambox-csrm:local
+    profiles: ["apps"]
+    depends_on:
+      idambox-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      CSRM_API_BASE_URL: http://idambox-backend:1337/api
+      CSRM_DEV_IDENTITY: "false"
+      CSRM_AUTH_OIDC_ENABLED: ${CSRM_AUTH_OIDC_ENABLED:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+
+  idambox-lms:
+    build:
+      context: ..
+      dockerfile: docker/idambox-lms/Dockerfile
+    image: idambox-lms:local
+    profiles: ["apps"]
+    depends_on:
+      idambox-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      LMS_API_BASE_URL: http://idambox-backend:1337/api
+      LMS_DEV_IDENTITY: "false"
+      LMS_AUTH_OIDC_ENABLED: ${LMS_AUTH_OIDC_ENABLED:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/').then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
 
   # Phase 1 connector spike only: docker compose --profile scim-spike up -d
   scim_stub:
@@ -150,3 +263,4 @@ volumes:
     name: clamav-db
   midpoint_data:
   midpoint_home:
+  backend_data:

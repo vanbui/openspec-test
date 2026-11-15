@@ -1,0 +1,42 @@
+[
+  {
+    "text": "The LMS entities from `lms-datamodel.draft.jdl` are merged into `docs/references/idambox-datamodel.jdl` with a contract-gap record naming `csrm` and `lms`",
+    "id": "DOM-01"
+  },
+  {
+    "text": "Academic structure content types exist: academic period, subject, level, subject-level, strand, knowledge point, campus, class (Students and Tutors as separate relations) and module",
+    "id": "DOM-02"
+  },
+  {
+    "text": "Content content types exist: announcement, material, class recording and homework video",
+    "id": "DOM-03"
+  },
+  {
+    "text": "Writing content types exist: writing homework, criterion with rubric-tier component, writing submission, and the writing AI settings single type",
+    "id": "DOM-04"
+  },
+  {
+    "text": "Online-test content types exist: test, question with option component, passage, attempt, answer, assignment and exam-attempt token",
+    "id": "DOM-05"
+  },
+  {
+    "text": "Practice, audit and people content types exist: question set, question set item, question attempt, event log, learner profile (1:1 with IdamBox User) and enrolment (D-16)",
+    "id": "DOM-06"
+  },
+  {
+    "text": "With `IDAMBOX_SEED_LMS` set, Strapi seeds Application `lms`, Student (birthright), Tutor, and the catalogue's 15 Functions and 38 FunctionAPIs",
+    "id": "DOM-07"
+  },
+  {
+    "text": "With `IDAMBOX_SEED_LMS` set, Strapi seeds LMS reference data, the KP catalogue, and the development people with fixed Keycloak subjects: two Students in different classes, a Tutor for one class, and one person who is both Tutor and CSRM Security Analyst (D-27)",
+    "id": "DOM-08"
+  },
+  {
+    "text": "The `lms-record-scope` policy limits Students to their own records and enrolled classes, limits Tutors to their linked classes, and strips `ai*`/`tutor*`/`finalScore` from unpublished submissions for Students, with unit tests",
+    "id": "DOM-09"
+  },
+  {
+    "text": "LMS indexes a known query needs are created by one idempotent Postgres-only bootstrap (skipped on SQLite), and LMS lifecycle logic lives in `src/lms/` services; ADR 0010 is Accepted (D-24)",
+    "id": "DOM-10"
+  }
+]

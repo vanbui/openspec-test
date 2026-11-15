@@ -1,4 +1,5 @@
 import { CSRM_ASSESSMENT_REQUEST_OPERATIONS } from "../../src/api/csrm-assessment-request/operations";
+import { withScopedGrantReads } from "../helpers/scoped-grant-reads";
 
 export const FUNCTION_API_OPERATIONS = {
   getAssessmentRequest: CSRM_ASSESSMENT_REQUEST_OPERATIONS.findOne,
@@ -114,7 +115,7 @@ export function createAuthorizationStrapi(options?: {
     ...(options?.assessmentRequests ?? []),
   ];
 
-  return {
+  return withScopedGrantReads({
     documents(uid: string) {
       if (uid === "api::identity-source.identity-source") {
         return { findMany: async () => [] };
@@ -145,7 +146,7 @@ export function createAuthorizationStrapi(options?: {
 
       throw new Error(`Unexpected Strapi document service: ${uid}`);
     },
-  };
+  });
 }
 
 export function createPolicyContext(

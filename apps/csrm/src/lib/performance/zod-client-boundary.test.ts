@@ -148,6 +148,8 @@ const routesWithoutClientValidation = [
   ['/app/risks', '(app)/app/risks/(register)'],
   ['/app/risks/{documentId}', '(app)/app/risks/[documentId]'],
   ['/app/alerts', '(app)/app/alerts'],
+  // Phase 19.1 (D-27, D-32; plan 19.1-10): the Notifications page parses its URL on the server; its list is zod-free.
+  ['/app/notifications', '(app)/app/notifications'],
   ['/app/reports', '(app)/app/reports/(report-index)'],
   ['/app/reports/risk-exposure', '(app)/app/reports/[reportKey]'],
   ['/app/admin/controls', '(app)/app/admin/[collection]'],
@@ -488,5 +490,189 @@ describe('the AI proposals and rewrite client modules (Phase 16 plan 16-13; D-48
     const reached = valueImportClosure(curationModule(name));
     expect(reached).not.toContain('src/features/risk-curation/risk-curation-refusal-copy.ts');
     expect(reached).not.toContain('src/lib/api/refusal-copy.ts');
+  });
+});
+
+/*
+ * Phase 19.1's notification centre (D-32; UI-SPEC §4.6; pilot ruling 2026-10-18, C-B5). The header control and the
+ * bell's count load on every route, so they ship only themselves: neither reaches zod, the Popover or Sheet primitives,
+ * the panel, the item or any refusal copy module through a static value import. The frame and the panel load only
+ * through import() from the trigger, with a loading option so the body has a Suspense boundary of its own, and the panel
+ * module, walked as a client entry here because the route walks stop at import(), reaches no zod either.
+ */
+describe('the notification centre’s first load (Phase 19.1; D-32, C-B5)', () => {
+  const firstLoad = ['src/components/shell/notification-trigger.tsx', 'src/features/notifications/notification-count.tsx'];
+  const onDemandOnly = [
+    'src/components/ui/popover.tsx',
+    'src/components/ui/sheet.tsx',
+    'src/features/notifications/notification-panel.tsx',
+    'src/features/notifications/notification-item.tsx',
+    'src/features/notifications/notification-refusal-copy.ts',
+    'src/lib/api/refusal-copy.ts',
+  ];
+  const trigger = resolve(webRoot, firstLoad[0]);
+
+  /** Every application module the entry reaches through static value imports; a 'use server' module's code stays on the server. */
+  function valueImportClosure(entry: string): string[] {
+    const reached = new Set<string>();
+    const visit = (file: string): void => {
+      if (reached.has(file)) return;
+      reached.add(file);
+      const source = readFileSync(file, 'utf8');
+      if (hasDirective(source, 'use server')) return;
+      for (const specifier of valueImports(source)) {
+        const target = resolveModule(file, specifier);
+        if (target) visit(target);
+      }
+    };
+    visit(entry);
+    return [...reached].map(display).sort();
+  }
+
+  it('reaches no zod from the trigger, the count or the on-demand panel', () => {
+    expect(clientChainsToZodFrom(firstLoad.map((path) => resolve(webRoot, path)), true)).toEqual([]);
+    expect(clientChainsToZodFrom([resolve(webRoot, 'src/features/notifications/notification-panel.tsx')], true)).toEqual([]);
+  });
+
+  it.each(firstLoad)('%s reaches none of the on-demand modules through a static import', (path) => {
+    const reached = valueImportClosure(resolve(webRoot, path));
+    for (const module of onDemandOnly) expect(reached, module).not.toContain(module);
+  });
+
+  it('loads the panel only through import() from the trigger', () => {
+    expect(readFileSync(trigger, 'utf8')).toContain("import('@/features/notifications/notification-panel')");
+    const staticImporters = [resolve(webRoot, 'app'), resolve(webRoot, 'src')].flatMap(sourceModules)
+      .filter((file) => valueImports(readFileSync(file, 'utf8')).some((specifier) => /(^|\/)notification-panel(\.tsx)?$/.test(specifier)))
+      .map(display);
+    expect(staticImporters).toEqual([]);
+  });
+
+  /** The whole call that opens at `start`, up to its balancing parenthesis. */
+  function callAt(source: string, start: number): string {
+    let depth = 0;
+    for (let index = source.indexOf('(', start); index < source.length; index += 1) {
+      if (source[index] === '(') depth += 1;
+      if (source[index] === ')') depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+    return '';
+  }
+
+  it('gives the panel a Suspense boundary of its own (a loading option on its dynamic call)', () => {
+    const source = readFileSync(trigger, 'utf8');
+    const start = source.indexOf('dynamic(');
+    expect(start, 'the trigger calls next/dynamic').toBeGreaterThan(-1);
+    const call = callAt(source, start);
+    expect(call).toContain("import('@/features/notifications/notification-panel')");
+    expect(call).toContain('ssr: false');
+    expect(call).toContain('loading:');
+  });
+
+  /*
+   * UI-08 (node_modules/next/dist/docs/01-app/02-guides/lazy-loading.md): "`dynamic()` can't be used inside of React
+   * rendering as it needs to be marked in the top level of the module for preloading to work", and "the `import()` has
+   * to be inside the `dynamic()` call". So the trigger makes one call, as a top-level declaration.
+   */
+  it('creates its one next/dynamic at the top level of the module, with the import inside the call (UI-08)', () => {
+    const source = readFileSync(trigger, 'utf8');
+    expect([...source.matchAll(/\bdynamic\(/g)], 'one next/dynamic call').toHaveLength(1);
+    const declaration = /^const \w+ = dynamic\(/m.exec(source);
+    expect(declaration, 'a top-level declaration, not a call made while rendering').not.toBeNull();
+    expect(callAt(source, declaration!.index)).toMatch(/^const \w+ = dynamic\(\s*\(\) => import\('@\/features\/notifications\/notification-panel'\)/);
+  });
+});
+
+/*
+ * Phase 17 (17-15; D-72; cross-lane revision, item 3): the response stage's bodies the assessment editor loads with
+ * next/dynamic. The route walk stops at a dynamic import(), so each body is walked here as a client entry, as Phases 12,
+ * 13 and 16 walk theirs: none reaches zod, none is imported statically by any module of the app, and each loader's
+ * dynamic call has a loading option, so a body first rendered after an interaction never suspends the editor's boundary
+ * (16-15's rule). 17-16 and 17-17 append their bodies to the same list. Paths are relative to apps/csrm.
+ */
+describe('the response stage’s lazily loaded bodies (Phase 17; D-72)', () => {
+  const responseStageLazyBodies = [
+    {
+      body: 'src/features/responses/release-for-response-card.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/responses/release-for-response-card',
+    },
+    {
+      body: 'src/features/responses/nomination-sheet.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/responses/nomination-sheet',
+    },
+    /* 17-16 (§8, §9): a Risk card's `Responses`, and the decision form it loads in turn. */
+    {
+      body: 'src/features/responses/response-items.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/responses/response-items',
+    },
+    {
+      body: 'src/features/responses/decision-form.tsx',
+      loader: 'src/features/responses/response-items.tsx',
+      specifier: './decision-form',
+    },
+    /* 17-16 (§10.1): Reassess residual risk, from the editor's Risk card and from the AI proposals section. */
+    {
+      body: 'src/features/risk-curation/residual-reassessment-form.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/risk-curation/residual-reassessment-form',
+    },
+    {
+      body: 'src/features/risk-curation/residual-reassessment-form.tsx',
+      loader: 'src/features/risk-curation/ai-proposals-section-client.tsx',
+      specifier: './residual-reassessment-form',
+    },
+    /* 17-17 (§6.1, §7; D-72): `Your response` and a Risk's `Responses`, from the participant page's view. */
+    {
+      body: 'src/features/responses/response-form.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/responses/response-form',
+    },
+    {
+      body: 'src/features/responses/response-items.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/responses/response-items',
+    },
+    /* 17-17 (§5.3; D-37): `Your response` for an analyst who takes part, from the editor. */
+    {
+      body: 'src/features/responses/response-form.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/responses/response-form',
+    },
+  ] as const;
+
+  /** The whole call that opens at `start`, up to its balancing parenthesis. */
+  function balancedCall(source: string, start: number): string {
+    let depth = 0;
+    for (let index = source.indexOf('(', start); index < source.length; index += 1) {
+      if (source[index] === '(') depth += 1;
+      if (source[index] === ')') depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+    return '';
+  }
+
+  it('reaches no zod from any body, each walked as a client entry', () => {
+    expect(clientChainsToZodFrom(responseStageLazyBodies.map(({ body }) => resolve(webRoot, body)), true)).toEqual([]);
+  });
+
+  it.each(responseStageLazyBodies)('loads $body only through import() from its loader', ({ body, loader, specifier }) => {
+    expect(readFileSync(resolve(webRoot, loader), 'utf8')).toContain(`import('${specifier}')`);
+    const name = body.slice(body.lastIndexOf('/') + 1).replace(/[.]tsx$/, '');
+    const namesBody = (imported: string) => imported === specifier || imported.endsWith(`/${name}`) || imported.endsWith(`/${name}.tsx`);
+    const staticImporters = [resolve(webRoot, 'app'), resolve(webRoot, 'src')].flatMap(sourceModules)
+      .filter((file) => valueImports(readFileSync(file, 'utf8')).some(namesBody))
+      .map(display);
+    expect(staticImporters).toEqual([]);
+  });
+
+  it.each(responseStageLazyBodies)('gives $body a Suspense boundary of its own (a loading option on its dynamic call)', ({ loader, specifier }) => {
+    const source = readFileSync(resolve(webRoot, loader), 'utf8');
+    const at = source.indexOf(`import('${specifier}')`);
+    expect(at, 'the loader names the body through import()').toBeGreaterThan(-1);
+    const start = source.lastIndexOf('dynamic(', at);
+    expect(start, 'inside a dynamic() call').toBeGreaterThan(-1);
+    expect(balancedCall(source, start)).toContain('loading:');
   });
 });

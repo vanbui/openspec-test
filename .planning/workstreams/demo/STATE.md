@@ -1,0 +1,115 @@
+---
+gsd_state_version: "1.0"
+milestone: v1.0
+milestone_name: Demo Environment
+status: planning
+stopped_at: "Phase 5 complete 2026-11-04; Phase 6 discuss is next"
+last_updated: "2026-11-04T00:00:00.000Z"
+last_activity: 2026-11-04
+progress:
+  total_phases: 6
+  completed_phases: 5
+  total_plans: 5
+  completed_plans: 5
+  percent: 83
+current_phase: 6
+current_phase_name: CI/CD and post-deploy smoke test
+---
+
+# Project State
+
+## Project Reference
+
+See: `.planning/workstreams/demo/PROJECT.md` (updated 2026-11-02)
+
+**Core value:** A presenter can bring up a known-good IdamBox, locally or on AWS, and walk through the same Showcase scenarios with real sign-in and real authorisation.
+**Current focus:** Phase 6: CI/CD and post-deploy smoke test
+
+## Current Position
+
+**Shared platform notice (2026-11-08, from the csrm pilot, on the operator's delegation):** csrm Phase 17 (response rounds and the participant read) is complete on the working branch.
+- **The realm import** gains one development user, `riley.chen`, with a local-only password, and csrm Phase 17.1 adds `morgan.lee`. (Corrected the same day: neither enters the rendered realm, whose people come from `personas.json` alone; `renderRealm` keeps only the realm's service accounts.)
+- **Fixed Keycloak ids (2026-11-08, from the csrm pilot, at the operator's instruction):** `personas.json` gave `sam.reyes` `…5e03`, the id csrm's realm and `DEVELOPMENT_FIXTURE_SUBJECTS` have given `riley.chen` since csrm 17-02, so one id named two people. Sam now has `…5e21`, the first id of a demo-only range, clear of csrm's people (from `…5e01`) and lms's (from `…5e11`). Nothing else reads Sam's id: the showcase specs find personas by username, and the bootstrap adopts accounts by email. The new `apps/backend/tests/fixed-keycloak-ids.unit.test.ts`, in every workstream's Strapi gate, fails if one fixed id names two people, or one person has two ids, across the realm, the fixture subjects and `personas.json`. If the showcase adds `morgan.lee`, he keeps the realm's `…5e04`. `docker/README.md` (Signing in) records the ranges.
+- **`apps/csrm/e2e/showcase/02-assessment.spec.ts`** walks surfaces Phase 17 changed: release readiness, Home's Released assessments and the participant page. It was checked statically:
+  - it compiles under the web typecheck;
+  - the CSRM helpers it imports are unchanged;
+  - the strings it asserts still hold.
+
+  It was not run, because it needs the stack. Re-run the showcase after integrating.
+- **csrm Phase 17.1** replaces the v1 release with submit-for-acceptance and release-and-close. Its plan 17.1-18 therefore updates `02-assessment.spec.ts` to the new flow, in which Jane owns and accepts every risk before Bob releases and closes. Re-run the showcase once that phase lands.
+- The demo's CI tests pass at HEAD (47/47).
+
+Phase: 6 of 6 (CI/CD and post-deploy smoke test)
+Plan: Not started
+Status: Ready to discuss
+Last activity: 2026-11-04 — Phase 5 complete: the operator gate passed, and the Showcase scenarios pass 14/14 against the Demo environment with the real AI provider (`05-VERIFICATION.md`)
+
+Progress: [████████░░] 83%
+
+## Performance Metrics
+
+**Velocity:**
+- Total plans completed: 5
+
+**By Phase:**
+
+| Phase | Plans | Total | Avg/Plan |
+|-------|-------|-------|----------|
+| 1 | 1 | 1 | - |
+| 2 | 1 | 1 | - |
+| 3 | 1 | 1 | - |
+| 4 | 1 | 1 | - |
+| 5 | 1 | 1 | - |
+
+*Updated after each plan completion*
+
+## Accumulated Context
+
+### Decisions
+
+Decisions are logged in the Key Decisions table in `.planning/workstreams/demo/PROJECT.md`.
+Recent decisions affecting current work:
+
+- [Roadmap]: Terraform and the AWS demo are split into Phases 4 and 5, with the manual Squarespace A records between them.
+- [Roadmap]: Everything is proven locally (Phases 1-3) before any AWS spend.
+- [Phase 2]: The local stack serves https through a Caddy edge with its own root under `idambox.localhost`, and Keycloak runs in production mode locally as well (`02-CONTEXT.md`).
+- [Phase 2]: The full stack measured 3.8-3.9 GiB in use, which Phase 4 uses to size the instance.
+- [Phase 3]: Operator actions in the scenarios go through one seam (`apps/csrm/e2e/showcase/lib/operator.ts`); the Demo operator arrives with Phase 5.
+- [Phase 3]: `demo:bootstrap` gained an additive `reference-data` command that loads the CSRM Risk Types.
+- [Phase 4]: The instance is `t3.large` (8 GiB), not 16 GB, following the measured stack; `instance_type` is one variable if Phase 5 measures otherwise (`04-CONTEXT.md`, D-04).
+- [Phase 4]: Terraform lives in `infra/demo/`, with the state bucket in its own stack `infra/demo/state/` and S3-native locking. ECR, the attachment bucket, SSM parameters and GitHub OIDC join the same stack in Phases 5 and 6.
+- [Phase 4]: The instance role grants Session Manager and Run Command only, without the managed policy's read of every SSM parameter; metadata hop limit 1 (`04-REVIEW.md`).
+- [Phase 5]: The Demo environment is base + local + `docker-compose.demo.yaml`, run by the same `showcase.mjs` on the instance over Run Command; `demo.mjs` publishes SHA-tagged images and deploys releases from a private bucket (`05-CONTEXT.md`, D-01 to D-03).
+- [Phase 5]: Secrets are SSM SecureStrings under `/idambox/demo/secrets/` written by `demo.mjs`; Terraform writes only `config/` Strings (D-04).
+- [Phase 5]: The console gate also covers Keycloak's `/admin`; under `/admin` a Bearer request passes to the console (D-05, `05-REVIEW.md` CR-01).
+- [Phase 5]: Strapi trusts the edge through `IDAMBOX_TRUST_PROXY` (default off), the one shared backend change (D-06).
+- [Phase 5]: Hop limit 2 so the backend container reaches the role for S3; the role may list the attachments prefix for the Demo reset (D-07, D-08).
+
+### Pending Todos
+
+- `docker/midpoint/reload.sh` and `reload.ps1` pass midPoint's administrator password on curl's command line inside the container. They belong to the IAM workstream (`02-REVIEW.md`, CR-02).
+
+### Blockers/Concerns
+
+- [csrm]: `apps/csrm/src/components/shell/notification-trigger.test.tsx` fails without this workstream's changes (recorded in Phase 1 verification).
+- [Backend]: The full backend suite runs for over five hours on this host, and one long test can pass the 600-second limit when the machine is busy. Run alone, it passes (`02-VERIFICATION.md`).
+- [Assessment]: No risk owner decision step is merged in CSRM; the scenario records it as not covered. Extend it when CSRM Phase 17 lands.
+- [Operator follow-up]: `bc3e4f2e` carries a `Co-Authored-By` trailer; reword it before pushing. `apps/backend/.env.example` holds the first characters of a real OpenAI key (since `8495a372`, also on `main`); revoke and replace it in the owning workstream (`05-VERIFICATION.md`, "Operator follow-ups").
+- [Phase 6]: The Windows fixes in `demo.mjs` (UTF-8 AWS CLI output, the temporary Docker config for ECR) do not apply on a Linux CI runner, but the same commands should run there unchanged.
+- [Phase 6]: The smoke set is the `@browser-only` scenarios (Assessment, Access refused).
+- [Phase 6]: The OIDC trust must follow the repository's real GitHub location, which the brief leaves open.
+
+## Deferred Items
+
+Items acknowledged and deferred at milestone close, most recent first:
+
+| Category | Item | Status | Deferred At | Milestone |
+|----------|------|--------|-------------|-----------|
+| *(none)* | | | | |
+
+## Session Continuity
+
+Last session: 2026-11-03
+Stopped at: Phase 5 complete
+Resume file: None
+Resume with: `/gsd-discuss-phase 6 --ws demo`

@@ -246,6 +246,38 @@ describe('marking the thread read (13-UI-SPEC §9.2; D-24)', () => {
     expect(container.innerHTML).toBe(before);
   });
 
+  /* 19.1-09 (D-22, D-25): the read also reads the person's note-added notifications, so the header's count may change. */
+  describe('the signal to the header’s count', () => {
+    const heard = vi.fn();
+    beforeEach(() => window.addEventListener('csrm:notifications-stale', heard));
+    afterEach(() => {
+      window.removeEventListener('csrm:notifications-stale', heard);
+      heard.mockReset();
+    });
+
+    it('signals that the count may have changed once the read resolves ok', async () => {
+      thread({ notes: [note(1), note(2, { unread: true })] });
+      expect(heard).not.toHaveBeenCalled();
+      await act(async () => TestIntersectionObserver.intersect(document.getElementById('note-n2')!));
+      expect(mocks.markRequestNotesReadAction).toHaveBeenCalledTimes(1);
+      expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends no signal when the read is refused or fails', async () => {
+      mocks.markRequestNotesReadAction.mockResolvedValueOnce({ ok: false, kind: 'retryable', message: 'We couldn’t mark the notes read.' });
+      const { unmount } = thread({ notes: [note(1, { unread: true })] });
+      await act(async () => TestIntersectionObserver.intersect(document.getElementById('note-n1')!));
+      expect(mocks.markRequestNotesReadAction).toHaveBeenCalledTimes(1);
+      unmount();
+
+      mocks.markRequestNotesReadAction.mockRejectedValueOnce(new Error('offline'));
+      thread({ notes: [note(1, { unread: true })] });
+      await act(async () => TestIntersectionObserver.intersect(document.getElementById('note-n1')!));
+      expect(mocks.markRequestNotesReadAction).toHaveBeenCalledTimes(2);
+      expect(heard).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps New for this view when the page re-renders the note as read', async () => {
     const { rerender } = thread({ notes: [note(1, { unread: true })] });
     await act(async () => TestIntersectionObserver.intersect(document.getElementById('note-n1')!));

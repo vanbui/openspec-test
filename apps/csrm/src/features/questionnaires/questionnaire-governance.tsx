@@ -144,6 +144,17 @@ export function useOpenQuestionForm(): OpenQuestionForm {
   return useContext(QuestionFormContext);
 }
 
+/*
+ * Phase 15 D3 (15-PILOT-RULINGS): a release, a return to analyst review and a return to draft each remove their dialog's
+ * trigger, so once the dialog closes focus lands on the AI proposals panel's status line, the review's stable place, which
+ * stays mounted across all three (quick 261026-9wd). Returns the status line it focused, or null when the review has none.
+ */
+export function focusAiProposalsStatus(): HTMLElement | null {
+  const status = document.querySelector<HTMLElement>('[data-ai-proposals-status]');
+  status?.focus();
+  return status;
+}
+
 /** A question's text and captions, as the editor rows show them. A focusable row takes focus after a save. */
 function QuestionSummary({ question, focusable = false, showOrigin = false }: { question: QuestionnaireQuestion; focusable?: boolean; showOrigin?: boolean }) {
   const choices = questionChoices(question);
@@ -192,7 +203,8 @@ export function QuestionnaireGovernance({ questionnaire, definition, placements,
   const containerRef = useRef<HTMLElement>(null);
   const pendingFocus = useRef<FocusTarget | null>(null);
   const savingRef = useRef(false);
-  const returnedToReview = useRef(false);
+  /* A release or a return succeeded, so its dialog's trigger is gone once the page re-renders (D3). */
+  const triggerReplaced = useRef(false);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [cleared, setCleared] = useState<readonly { questionKey: string; explanation: string }[]>([]);
@@ -295,17 +307,17 @@ export function QuestionnaireGovernance({ questionnaire, definition, placements,
   }
 
   // Release and return show a refusal only inside their own dialog (D-06), and only for the latest attempt (WR-308).
-  async function release() { setEditorError(null); const result = await releaseQuestionnaireAction({ documentId: questionnaire.documentId }); if (!result.ok) { setEditorError(result.formError); if (result.reason === 'AI_PROPOSALS_OPEN') pendingGateLine.current = true; throw new Error('Release failed'); } router.refresh(); }
+  async function release() { setEditorError(null); const result = await releaseQuestionnaireAction({ documentId: questionnaire.documentId }); if (!result.ok) { setEditorError(result.formError); if (result.reason === 'AI_PROPOSALS_OPEN') pendingGateLine.current = true; throw new Error('Release failed'); } triggerReplaced.current = true; router.refresh(); }
   /* The countless line waits until the dialog that showed the refusal closes. */
   const pendingGateLine = useRef(false);
   function dismissRelease() { setEditorError(null); if (pendingGateLine.current) { pendingGateLine.current = false; setProposalsRefusedRelease(true); } }
-  async function returnToReview(reason?: string) { setEditorError(null); const result = await returnQuestionnaireToAnalystReviewAction({ documentId: questionnaire.documentId, reason }); if (!result.ok) { setEditorError(result.formError); throw new Error('Return failed'); } returnedToReview.current = true; router.refresh(); }
-  function returnFocus(event: Event) {
-    if (!returnedToReview.current) return;
-    returnedToReview.current = false;
+  async function returnToReview(reason?: string) { setEditorError(null); const result = await returnQuestionnaireToAnalystReviewAction({ documentId: questionnaire.documentId, reason }); if (!result.ok) { setEditorError(result.formError); throw new Error('Return failed'); } triggerReplaced.current = true; router.refresh(); }
+  /* After a release or a return: the AI proposals panel's status line, else this panel's heading. A dismiss keeps Radix's return to the trigger. */
+  function landFocus(event: Event) {
+    if (!triggerReplaced.current) return;
+    triggerReplaced.current = false;
     event.preventDefault();
-    const target = document.querySelector<HTMLElement>('[data-ai-proposals-status]') ?? containerRef.current?.querySelector<HTMLElement>('h2');
-    target?.focus();
+    if (!focusAiProposalsStatus()) containerRef.current?.querySelector<HTMLElement>('h2')?.focus();
   }
   async function remove(question: QuestionnaireQuestion, siblings: readonly QuestionnaireQuestion[]) {
     const id = questionId(question);
@@ -371,7 +383,7 @@ export function QuestionnaireGovernance({ questionnaire, definition, placements,
       <div className="grid justify-items-start gap-2">
         {gate
           ? <p className="flex flex-wrap items-start gap-x-1.5 gap-y-1 text-sm text-foreground-secondary"><Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span>{gate.text}</span>{gate.link ? <RecordLink className="text-sm" href={gate.link.href}>{gate.link.label}</RecordLink> : null}</p>
-          : <ConfirmDialog confirmLabel="Release questionnaire" confirmVariant="default" description={releaseDescriptionFor(definition.filter((question) => question.aiOrigin === 'generated').length)} errorMessage={editorError} onConfirm={release} onDismiss={dismissRelease} pendingLabel="Releasing questionnaire…" title="Release this questionnaire?" trigger={<Button data-print="hidden" disabled={formOpen} type="button"><CheckCircle2 aria-hidden="true" />Release questionnaire</Button>} />}
+          : <ConfirmDialog confirmLabel="Release questionnaire" confirmVariant="default" description={releaseDescriptionFor(definition.filter((question) => question.aiOrigin === 'generated').length)} errorMessage={editorError} onCloseAutoFocus={landFocus} onConfirm={release} onDismiss={dismissRelease} pendingLabel="Releasing questionnaire…" title="Release this questionnaire?" trigger={<Button data-print="hidden" disabled={formOpen} type="button"><CheckCircle2 aria-hidden="true" />Release questionnaire</Button>} />}
         {formOpen && !gate ? <p className="text-xs text-foreground-secondary">Save or discard the open question before you release the questionnaire.</p> : null}
       </div>
       <div className="grid gap-3">
@@ -409,7 +421,7 @@ export function QuestionnaireGovernance({ questionnaire, definition, placements,
           </div>;
         })}
       </div>
-    </> : returnable ? <ConfirmDialog confirmLabel="Return to analyst review" confirmVariant="default" description="Editing requires returning this questionnaire to review first." errorMessage={editorError} onCloseAutoFocus={returnFocus} onConfirm={returnToReview} onDismiss={() => setEditorError(null)} pendingLabel="Returning to analyst review…" reasonRequired title="Return questionnaire to analyst review?" trigger={<Button data-print="hidden" type="button"><RotateCcw aria-hidden="true" />Return to analyst review</Button>} /> : null}
+    </> : returnable ? <ConfirmDialog confirmLabel="Return to analyst review" confirmVariant="default" description="Editing requires returning this questionnaire to review first." errorMessage={editorError} onCloseAutoFocus={landFocus} onConfirm={returnToReview} onDismiss={() => setEditorError(null)} pendingLabel="Returning to analyst review…" reasonRequired title="Return questionnaire to analyst review?" trigger={<Button data-print="hidden" type="button"><RotateCcw aria-hidden="true" />Return to analyst review</Button>} /> : null}
     <p aria-live="polite" className="sr-only">{announcement}</p>
   </section>;
 }

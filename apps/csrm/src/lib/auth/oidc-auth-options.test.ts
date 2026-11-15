@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-const refreshKeycloakTokensMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/api/transport/keycloak-token-client', () => ({ refreshKeycloakTokens: refreshKeycloakTokensMock }));
+const keycloakTokenTransportMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api/transport/keycloak-token-client', () => ({ keycloakTokenTransport: keycloakTokenTransportMock }));
 
 import { ACCESS_TOKEN_REFRESH_MARGIN_SECONDS, oidcAuthOptions } from './oidc-auth-options';
 import type { OidcConfiguration } from './oidc-configuration';
@@ -20,6 +20,7 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 let warnSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  keycloakTokenTransportMock.mockReset();
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -74,7 +75,7 @@ describe('oidcAuthOptions', () => {
       refreshToken: 'sentinel-refresh-token',
       accessTokenExpiresAt: 1_900_000_000,
     });
-    expect(refreshKeycloakTokensMock).not.toHaveBeenCalled();
+    expect(keycloakTokenTransportMock).not.toHaveBeenCalled();
   });
 
   describe('jwt callback refresh', () => {
@@ -88,7 +89,7 @@ describe('oidcAuthOptions', () => {
     };
 
     beforeEach(() => {
-      refreshKeycloakTokensMock.mockReset();
+      keycloakTokenTransportMock.mockReset();
     });
 
     it('leaves a token that is not about to expire untouched', async () => {
@@ -96,31 +97,38 @@ describe('oidcAuthOptions', () => {
       const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
 
       expect(result).toEqual(token);
-      expect(refreshKeycloakTokensMock).not.toHaveBeenCalled();
+      expect(keycloakTokenTransportMock).not.toHaveBeenCalled();
     });
 
     it('refreshes a token inside the margin and keeps the refresh token Keycloak did not rotate', async () => {
-      refreshKeycloakTokensMock.mockResolvedValue({ accessToken: 'sentinel-new-access', accessTokenExpiresAt: nowSeconds + 300 });
+      keycloakTokenTransportMock.mockResolvedValue(Response.json({ access_token: 'sentinel-new-access', expires_in: 300 }));
       const token = { ...signedIn, accessTokenExpiresAt: nowSeconds + ACCESS_TOKEN_REFRESH_MARGIN_SECONDS };
 
       const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
 
-      expect(refreshKeycloakTokensMock).toHaveBeenCalledWith({
-        issuer: config.issuer,
-        clientId: config.clientId,
-        clientSecret: config.clientSecret,
-        refreshToken: 'sentinel-refresh-token',
-      }, now);
+      expect(keycloakTokenTransportMock).toHaveBeenCalledTimes(1);
+      expect(keycloakTokenTransportMock).toHaveBeenCalledWith(`${config.issuer}/protocol/openid-connect/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: config.clientId,
+          client_secret: config.clientSecret,
+          refresh_token: 'sentinel-refresh-token',
+        }),
+        cache: 'no-store',
+        signal: expect.any(AbortSignal),
+      });
       expect(result).toEqual({ ...signedIn, accessToken: 'sentinel-new-access', accessTokenExpiresAt: nowSeconds + 300 });
     });
 
     it('takes a rotated refresh token and a new id token', async () => {
-      refreshKeycloakTokensMock.mockResolvedValue({
-        accessToken: 'sentinel-new-access',
-        accessTokenExpiresAt: nowSeconds + 300,
-        refreshToken: 'sentinel-new-refresh',
-        idToken: 'sentinel-new-id',
-      });
+      keycloakTokenTransportMock.mockResolvedValue(Response.json({
+        access_token: 'sentinel-new-access',
+        expires_in: 300,
+        refresh_token: 'sentinel-new-refresh',
+        id_token: 'sentinel-new-id',
+      }));
       const token = { ...signedIn, accessTokenExpiresAt: nowSeconds - 10 };
 
       const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
@@ -128,8 +136,8 @@ describe('oidcAuthOptions', () => {
       expect(result).toMatchObject({ refreshToken: 'sentinel-new-refresh', idToken: 'sentinel-new-id' });
     });
 
-    it('drops every Keycloak token and flags the session when the refresh fails', async () => {
-      refreshKeycloakTokensMock.mockRejectedValue(Object.assign(new Error('sentinel-reason'), { name: 'KeycloakRefreshError' }));
+    it('drops access and refresh credentials and flags the session when Keycloak refuses refresh', async () => {
+      keycloakTokenTransportMock.mockResolvedValue(Response.json({ error: 'invalid_grant', error_description: 'sentinel-reason' }, { status: 400 }));
       const token = { ...signedIn, accessTokenExpiresAt: nowSeconds - 10 };
 
       const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
@@ -139,20 +147,51 @@ describe('oidcAuthOptions', () => {
       expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('sentinel');
     });
 
+    it.each([
+      ['malformed JSON', () => new Response('sentinel-invalid-json')],
+      ['missing expiry', () => Response.json({ access_token: 'sentinel-new-access' })],
+      ['invalid access token', () => Response.json({ access_token: 42, expires_in: 300 })],
+      ['invalid expiry', () => Response.json({ access_token: 'sentinel-new-access', expires_in: '300' })],
+    ])('drops credentials and logs only the error name for %s', async (_name, response) => {
+      keycloakTokenTransportMock.mockResolvedValue(response());
+      const token = { ...signedIn, accessTokenExpiresAt: nowSeconds - 10 };
+
+      const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
+
+      expect(result).toEqual({ name: 'Jane Doe', idToken: 'sentinel-id-token', error: 'RefreshTokenError' });
+      expect(warnSpy.mock.calls).toEqual([['[csrm-auth] KeycloakRefreshError']]);
+      expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('sentinel');
+    });
+
+    it('logs no reason text when the token transport rejects', async () => {
+      keycloakTokenTransportMock.mockRejectedValue(Object.assign(new Error('sentinel-network-reason'), {
+        name: 'sentinel-provider-error',
+        cause: { token: 'sentinel-secret' },
+      }));
+      const token = { ...signedIn, accessTokenExpiresAt: nowSeconds - 10 };
+
+      const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
+
+      expect(result).toEqual({ name: 'Jane Doe', idToken: 'sentinel-id-token', error: 'RefreshTokenError' });
+      expect(warnSpy.mock.calls).toEqual([['[csrm-auth] KeycloakRefreshError']]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('sentinel');
+    });
+
     it('flags the session without calling Keycloak when there is no refresh token', async () => {
       const token = { name: 'Jane Doe', accessToken: 'sentinel-access-token', accessTokenExpiresAt: nowSeconds - 10 };
 
       const result = await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never);
 
       expect(result).toEqual({ name: 'Jane Doe', error: 'RefreshTokenError' });
-      expect(refreshKeycloakTokensMock).not.toHaveBeenCalled();
+      expect(keycloakTokenTransportMock).not.toHaveBeenCalled();
     });
 
     it('never retries a session whose refresh already failed', async () => {
       const token = { name: 'Jane Doe', error: 'RefreshTokenError' };
 
       expect(await oidcAuthOptions(config, now).callbacks!.jwt!({ token, account: null } as never)).toEqual(token);
-      expect(refreshKeycloakTokensMock).not.toHaveBeenCalled();
+      expect(keycloakTokenTransportMock).not.toHaveBeenCalled();
     });
   });
 

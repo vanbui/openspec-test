@@ -1,6 +1,7 @@
 import type { Core } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { identityDatabaseLayout } from "./database-invariants";
+import { jobDatabaseLayout } from "../../platform/jobs/database-invariants";
 
 /** Worker-only bounds. Ordinary identity writes never supply this option. */
 export type IdentityCoordination = { timeoutMs: number; signal?: AbortSignal };
@@ -26,7 +27,8 @@ export async function lockIdentityUser(strapi: Core.Strapi, documentId: string |
   const layout = identityDatabaseLayout(strapi);
   if (strapi.db.dialect.client === "sqlite") {
     // Even an empty-table UPDATE acquires SQLite's RESERVED write lock.
-    await trx(layout.outboxTable).whereRaw("1 = 0").update({ [layout.outboxId]: trx.ref(layout.outboxId) });
+    const job = jobDatabaseLayout(strapi);
+    await trx(job.table).whereRaw("1 = 0").update({ [job.columns.id]: trx.ref(job.columns.id) });
   } else if (documentId) {
     await trx(layout.userTable).select(layout.userId).where(layout.userDocumentId, documentId).forUpdate();
   }

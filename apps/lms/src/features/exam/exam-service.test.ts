@@ -1,0 +1,68 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('server-only', () => ({}));
+import { createExamService } from './exam-service';
+import { examScope } from './exam-schema';
+import { testDefinition, testId, attemptId } from '@/features/tests/test-data';
+import { completeSnapshot } from '@/features/tests/answer-snapshot';
+const token = 'e'.repeat(43);
+const attempt = { documentId: attemptId, attemptStatus: 'IN_PROGRESS', startedAt: '2026-11-15T09:00:00Z', elapsedSeconds: 150, answers: [] };
+const session = { data: { test: testDefinition, attempt: null, expiresAt: '2026-11-16T09:00:00Z' } };
+function fixture(bodies: unknown[], status = 200) {
+  const requests: Request[] = [];
+  const fetch = vi.fn(async (request: Request) => { requests.push(request); return Response.json(bodies.shift(), { status }); });
+  return { service: createExamService(token, { baseUrl: 'http://strapi.test/prefix/api', fetch }), requests, fetch };
+}
+describe('exam transport', () => {
+  it('reads the safe introduction without starting and rejects malformed tokens before a request', async () => {
+    const { service, requests } = fixture([session]);
+    const result = await service.session(); expect(result.status).toBe('available'); expect(requests.map(r => r.method)).toEqual(['GET']);
+    const fetch = vi.fn();
+    for (const invalid of ['', 'bad', token + '\n', token + '?other=1']) {
+      const api = createExamService(invalid, { baseUrl: 'http://strapi.test/api', fetch });
+      expect((await api.session()).status).toBe('not-found'); expect((await api.start()).status).toBe('not-found'); expect((await api.submit()).status).toBe('not-found');
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('start and resume use the server elapsed time and strip every credential except the header', async () => {
+    const { service, requests } = fixture([session, { data: attempt }]);
+    const result = await service.start(); expect(result.status).toBe('available');
+    if (result.status !== 'available') throw new Error('Expected admission');
+    expect(result.data.elapsedSeconds).toBe(150); expect(result.data.answers).toEqual(completeSnapshot(testDefinition, []));
+    expect(await requests[1].json()).toEqual({ data: {} });
+    for (const request of requests) {
+      expect(request.headers.get('x-lms-exam-token')).toBe(token);
+      expect(request.url).not.toContain(token); expect(request.url).not.toContain(testId); expect(request.url).not.toContain(attemptId);
+      expect(request.url).toMatch(/^http:\/\/strapi.test\/prefix\/api\/v1\/lms\/exam\//);
+      expect(request.cache).toBe('no-store'); expect(request.credentials).toBe('omit'); expect(request.redirect).toBe('error');
+      for (const header of ['cookie', 'authorization', 'x-lms-dev-identity']) expect(request.headers.has(header)).toBe(false);
+    }
+  });
+  it('PUT saves a complete replacement and submit carries only an empty data object', async () => {
+    const answers = completeSnapshot(testDefinition, []); answers[0].selectedOptionIndices = [1];
+    const accepted = answers.map(a => ({ question: { documentId: a.questionId }, selectedOptionIndices: a.selectedOptionIndices }));
+    const { service, requests } = fixture([{ data: { ...session.data, attempt } }, { data: { ...attempt, answers: accepted } }, { data: { attemptStatus: 'SUBMITTED', submittedAt: '2026-11-15T09:10:00Z' } }]);
+    expect(await service.save({ testId, attemptId, scope: examScope, answers, revision: 1 })).toEqual({ status: 'available', data: answers });
+    expect((await service.submit()).status).toBe('available');
+    expect(requests.map(r => r.method)).toEqual(['GET', 'PUT', 'POST']);
+    expect(await requests[1].json()).toEqual({ data: { answers } }); expect(await requests[2].json()).toEqual({ data: {} });
+  });
+  it('does not acknowledge mismatched saves or metadata for a different attempt', async () => {
+    const answers = completeSnapshot(testDefinition, []);
+    const { service, requests } = fixture([{ data: { ...session.data, attempt } }]);
+    expect((await service.save({ testId, attemptId: 'z'.repeat(24), scope: examScope, answers, revision: 1 })).status).toBe('unavailable');
+    expect(requests).toHaveLength(1);
+  });
+  it.each([404, 429, 503])('fails closed on status %i without reflecting errors', async status => {
+    const { service } = fixture([{ token, message: token }], status);
+    expect(JSON.stringify(await service.session())).not.toContain(token);
+  });
+  it('refuses result fields even when the backend mistakenly includes them', async () => {
+    const { service } = fixture([{ data: { ...session.data, test: { ...testDefinition, score: 100 } } }, { data: { attemptStatus: 'SUBMITTED', submittedAt: '2026-11-15T09:10:00Z', score: 100 } }]);
+    expect((await service.session()).status).toBe('unavailable'); expect((await service.submit()).status).toBe('unavailable');
+  });
+  it('sanitizes thrown transport errors containing the token', async () => {
+    const service = createExamService(token, { baseUrl: 'http://strapi.test/api', fetch: async () => { throw new Error(token); } });
+    expect(JSON.stringify(await service.session())).not.toContain(token); expect(JSON.stringify(await service.submit())).not.toContain(token);
+  });
+});

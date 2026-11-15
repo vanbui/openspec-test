@@ -26,6 +26,11 @@ export type RiskCardActionsProps = {
   riskNumber: string;
   /** Rewrite this risk, when the card offers it; null on a released or withdrawn Risk, or while it cannot be asked. */
   rewrite: RiskCardRewrite | null;
+  /**
+   * 17-UI-SPEC §10.1: `Reassess residual risk`, beside Rewrite this risk, when the card offers it. One control at every
+   * width (it carries its own popover or sheet), so it sits before the pills and the phone menu.
+   */
+  reassess?: ReactNode;
   /** Opens the history; receives the control that opened it, so focus returns there when it closes. */
   onHistory: (opener: HTMLElement | null) => void;
   /** Opens the withdraw form; receives the control that opened it, so Keep risk returns focus there. */
@@ -36,7 +41,7 @@ export type RiskCardActionsProps = {
   withdrawOpen?: boolean;
 };
 
-export function RiskCardActions({ onHistory, onWithdraw, requestingAnalyst = false, rewrite, riskId, riskNumber, withdrawOpen }: RiskCardActionsProps) {
+export function RiskCardActions({ onHistory, onWithdraw, reassess = null, requestingAnalyst = false, rewrite, riskId, riskNumber, withdrawOpen }: RiskCardActionsProps) {
   const menuTrigger = useRef<HTMLButtonElement>(null);
   /* An item that opens a form or a sheet takes focus there, so the menu does not hand it back to its button. */
   const handedOn = useRef(false);
@@ -50,7 +55,8 @@ export function RiskCardActions({ onHistory, onWithdraw, requestingAnalyst = fal
   }
 
   return (
-    <div className="flex items-center" data-risk-actions={riskId}>
+    <div className="flex flex-wrap items-center gap-2" data-risk-actions={riskId}>
+      {requestingAnalyst ? null : reassess}
       <div className="hidden flex-wrap items-center gap-2 md:flex" data-card-actions="pills">
         {offered ? offered.trigger : null}
         <Button aria-label={historyName} data-print="hidden" onClick={(event) => onHistory(event.currentTarget)} size="sm" type="button" variant="ghost">

@@ -1,25 +1,36 @@
-import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+// Freeze the real attestation parent under this repository before importing its guard.
+// os.tmpdir() reads TMPDIR on POSIX and TEMP, then TMP, on Windows.
+const { originalTmpdirs } = vi.hoisted(() => {
+  const names = ['TMPDIR', 'TEMP', 'TMP'] as const;
+  const originalTmpdirs = names.map((name) => [name, process.env[name]] as const);
+  for (const name of names) process.env[name] = `${process.cwd()}/.tmp`;
+  return { originalTmpdirs };
+});
+afterAll(() => {
+  for (const [name, value] of originalTmpdirs) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
 
 import { createStrapiClient, normalizeTransportError } from './server-client';
+import { E2E_RUNTIME_PARENT } from '@/lib/testing/e2e-runtime-attestation';
 
 const originalBaseUrl = process.env.CSRM_API_BASE_URL;
 const originalDevelopmentIdentity = process.env.CSRM_DEV_IDENTITY;
-const originalApiToken = process.env.CSRM_API_TOKEN;
 const originalNodeEnvironment = process.env.NODE_ENV;
 const runtimeVariables = ['CSRM_E2E_RUNTIME_ROOT', 'CSRM_E2E_RUNTIME_ATTESTATION_PATH', 'CSRM_E2E_RUNTIME_NONCE'] as const;
 const runtimeDirectories: string[] = [];
-let server: Server | undefined;
 
 /** Puts this process inside an attested E2E runtime: the D-11 production gates minus CSRM_DEV_IDENTITY. */
 function attestRuntime(environment = 'development'): void {
-  const parent = join(tmpdir(), 'csrm-playwright-e2e');
+  const parent = join(process.cwd(), '.tmp', 'csrm-playwright-e2e');
+  expect(E2E_RUNTIME_PARENT).toBe(parent);
   mkdirSync(parent, { recursive: true });
   const root = mkdtempSync(join(parent, 'transport-'));
   runtimeDirectories.push(root);
@@ -36,37 +47,23 @@ function leaveAttestedRuntime(): void {
   for (const variable of runtimeVariables) vi.stubEnv(variable, undefined);
 }
 
-async function startServer(): Promise<{ baseUrl: string; requestedPaths: string[] }> {
+async function captureRequests(): Promise<{ baseUrl: string; requestedPaths: string[] }> {
   const requestedPaths: string[] = [];
-  server = createServer((request, response) => {
-    requestedPaths.push(request.url ?? '');
-    response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ data: [] }));
+  vi.stubGlobal('fetch', async (request: Request) => {
+    requestedPaths.push(new URL(request.url).pathname);
+    return Response.json({ data: [] });
   });
-
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    throw new Error('The loopback test server did not expose a TCP address.');
-  }
-
-  return { baseUrl: `http://127.0.0.1:${address.port}`, requestedPaths };
+  return { baseUrl: 'http://127.0.0.1:1337', requestedPaths };
 }
 
 beforeEach(() => {
   delete process.env.CSRM_API_BASE_URL;
-  delete process.env.CSRM_API_TOKEN;
 });
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (server) {
-    server.close();
-    await once(server, 'close');
-    server = undefined;
-  }
+  vi.doUnmock('@idambox/strapi-client');
+  vi.unstubAllGlobals();
 
   if (originalBaseUrl === undefined) {
     delete process.env.CSRM_API_BASE_URL;
@@ -81,11 +78,6 @@ afterEach(async () => {
   } else {
     process.env.CSRM_DEV_IDENTITY = originalDevelopmentIdentity;
   }
-  if (originalApiToken === undefined) {
-    delete process.env.CSRM_API_TOKEN;
-  } else {
-    process.env.CSRM_API_TOKEN = originalApiToken;
-  }
   vi.stubEnv('NODE_ENV', originalNodeEnvironment);
 });
 
@@ -95,7 +87,9 @@ describe('createStrapiClient', () => {
     const currentSessionMock = vi.fn();
 
     vi.resetModules();
-    vi.doMock('openapi-fetch', () => ({ default: createClientMock }));
+    vi.doMock('@idambox/strapi-client', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@idambox/strapi-client')>()), createStrapiClient: createClientMock,
+    }));
     vi.doMock('@/lib/auth/development-session-adapter', async (importOriginal) => ({
       ...(await importOriginal<typeof import('@/lib/auth/development-session-adapter')>()),
       getSessionAdapter: () => ({ current: currentSessionMock }),
@@ -108,14 +102,12 @@ describe('createStrapiClient', () => {
       nodeEnvironment = 'development',
       identityFlag = 'true',
       developmentRole = 'Requestor',
-      apiToken = 'configured-development-credential',
       attested = false,
       environment = 'development',
     }: {
       nodeEnvironment?: string;
       identityFlag?: string | null;
       developmentRole?: string | null;
-      apiToken?: string | null;
       attested?: boolean;
       environment?: string;
     }) => {
@@ -132,25 +124,22 @@ describe('createStrapiClient', () => {
           ? null
           : { displayName: 'Development user', developmentRole },
       );
-      if (apiToken === null) delete process.env.CSRM_API_TOKEN;
-      else process.env.CSRM_API_TOKEN = apiToken;
       createClientMock.mockClear();
 
       await createIsolatedStrapiClient();
 
       const options = createClientMock.mock.calls[0]?.[0] as
-        | { baseUrl?: string; headers?: Record<string, string> }
+        | { baseUrl?: string; getHeaders: () => Promise<Record<string, string> | undefined> }
         | undefined;
       if (!options || options.baseUrl !== 'https://strapi.example.test/api') {
         throw new Error('BASELINE_02_03_01_STRAPI_CLIENT_CREATION_FAILED');
       }
-      return options.headers;
+      return options.getHeaders();
     };
 
     const requestorHeaders = await createFor({ developmentRole: 'Requestor' });
     try {
       expect(requestorHeaders).toEqual({
-        authorization: 'Bearer configured-development-credential',
         'x-csrm-dev-identity': 'jane.doe@idambox.com',
       });
     } catch {
@@ -158,46 +147,52 @@ describe('createStrapiClient', () => {
     }
 
     expect(await createFor({ developmentRole: 'Security Analyst' })).toEqual({
-      authorization: 'Bearer configured-development-credential',
       'x-csrm-dev-identity': 'bob.doe@idambox.com',
     });
-    expect(await createFor({ identityFlag: null, apiToken: null })).toBeUndefined();
-    expect(await createFor({ identityFlag: 'false', apiToken: null })).toBeUndefined();
-    expect(await createFor({ nodeEnvironment: 'production', apiToken: null })).toBeUndefined();
+    expect(await createFor({ identityFlag: null })).toBeUndefined();
+    expect(await createFor({ identityFlag: 'false' })).toBeUndefined();
+    expect(await createFor({ nodeEnvironment: 'production' })).toBeUndefined();
     // A production build inside the attested E2E runtime bridges exactly as next dev does.
     expect(await createFor({ nodeEnvironment: 'production', attested: true })).toEqual({
-      authorization: 'Bearer configured-development-credential',
       'x-csrm-dev-identity': 'jane.doe@idambox.com',
     });
-    // Each production gate alone fails closed: no identity and no token requirement.
-    expect(await createFor({ nodeEnvironment: 'production', attested: true, identityFlag: 'false', apiToken: null })).toBeUndefined();
-    expect(await createFor({ nodeEnvironment: 'production', attested: true, environment: 'production', apiToken: null })).toBeUndefined();
-    expect(await createFor({ nodeEnvironment: 'production', identityFlag: 'true', apiToken: null })).toBeUndefined();
-    expect(await createFor({ developmentRole: null })).toEqual({ authorization: 'Bearer configured-development-credential' });
-    expect(await createFor({ developmentRole: 'Administrator' })).toEqual({ authorization: 'Bearer configured-development-credential' });
+    // Each production gate alone fails closed: no identity.
+    expect(await createFor({ nodeEnvironment: 'production', attested: true, identityFlag: 'false' })).toBeUndefined();
+    expect(await createFor({ nodeEnvironment: 'production', attested: true, environment: 'production' })).toBeUndefined();
+    expect(await createFor({ nodeEnvironment: 'production', identityFlag: 'true' })).toBeUndefined();
+    expect(await createFor({ developmentRole: null })).toBeUndefined();
+    expect(await createFor({ developmentRole: 'Administrator' })).toBeUndefined();
   });
 
-  it('requires the API token only when the development identity bridge is enabled', async () => {
+  it('builds without a static token in development and attested production, and sends nothing outside those modes', async () => {
+    vi.resetModules();
+    vi.doUnmock('@idambox/strapi-client');
+    const requests: Request[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => { requests.push(request); return Response.json({ data: [] }); });
+    vi.doMock('@/lib/auth/development-session-adapter', () => ({
+      getSessionAdapter: () => ({ current: async () => ({ developmentRole: 'Requestor' }) }),
+      developmentFixtureIdentityForRole: () => 'jane.doe@idambox.com',
+    }));
+    const { createStrapiClient: createIsolated } = await import('./server-client');
     process.env.CSRM_API_BASE_URL = 'https://strapi.example.test/api';
-    vi.stubEnv('NODE_ENV', 'development');
     process.env.CSRM_DEV_IDENTITY = 'true';
-
-    for (const token of [undefined, '']) {
-      if (token === undefined) delete process.env.CSRM_API_TOKEN;
-      else process.env.CSRM_API_TOKEN = token;
-      await expect(createStrapiClient()).rejects.toThrow('CSRM API configuration is invalid.');
-    }
-
-    vi.stubEnv('NODE_ENV', 'production');
-    await expect(createStrapiClient()).resolves.toBeDefined();
-
-    // The attested production build enables the bridge, so the token is required there too.
-    attestRuntime();
-    await expect(createStrapiClient()).rejects.toThrow('CSRM API configuration is invalid.');
+    try {
+      for (const attested of [false, true]) {
+        vi.stubEnv('NODE_ENV', attested ? 'production' : 'development');
+        if (attested) attestRuntime();
+        await (await createIsolated()).GET('/applications');
+        expect(requests.at(-1)?.headers.get('x-csrm-dev-identity')).toBe('jane.doe@idambox.com');
+        expect(requests.at(-1)?.headers.has('authorization')).toBe(false);
+      }
+      leaveAttestedRuntime();
+      await (await createIsolated()).GET('/applications');
+      expect(requests.at(-1)?.headers.has('x-csrm-dev-identity')).toBe(false);
+      expect(requests.at(-1)?.headers.has('authorization')).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('sends the generated applications path to the canonical Strapi REST endpoint', async () => {
-    const { baseUrl, requestedPaths } = await startServer();
+    const { baseUrl, requestedPaths } = await captureRequests();
     process.env.CSRM_API_BASE_URL = `${baseUrl}/api/`;
 
     await (await createStrapiClient()).GET('/applications');
@@ -206,7 +201,7 @@ describe('createStrapiClient', () => {
   });
 
   it('preserves a reverse-proxy prefix that ends in the Strapi REST segment', async () => {
-    const { baseUrl, requestedPaths } = await startServer();
+    const { baseUrl, requestedPaths } = await captureRequests();
     process.env.CSRM_API_BASE_URL = `${baseUrl}/csrm/api/`;
 
     await (await createStrapiClient()).GET('/applications');

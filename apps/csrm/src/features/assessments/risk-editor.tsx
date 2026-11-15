@@ -25,7 +25,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { createRiskAction, updateRiskAction } from './assessment-actions';
 import { useRecordSaveStatus } from './use-record-save-status';
-import { OwnerCombobox, type OwnerSearchInput, type OwnerSearchResult } from './owner-combobox';
+import { OWNER_PICKER_HINT } from '@/features/responses/response-domain';
+import { OwnerCombobox, type OwnerSearchInput, type OwnerSearchResult, type SuggestedPerson } from './owner-combobox';
 import {
   changedWritableValues,
   exemptionReviewDateFormValue,
@@ -66,6 +67,10 @@ export type RiskEditorOptions = {
   /** Search the whole inventory, one bounded page at a time (D-28); the page passes the Server Actions. */
   searchSystems: RelationSearch;
   searchAssets: RelationSearch;
+  /** Phase 17 (17-UI-SPEC §2.3; X-40): the people on the request, listed first in the Risk owner picker. */
+  ownerSuggestions?: { label: string; people: readonly SuggestedPerson[] };
+  /** X-40 (D-20): why a person may not own a Risk here (the request's assigned analyst), or null when they may. */
+  ownerNotEligible?: (person: ActiveUser) => string | null;
 };
 
 type RelationField = 'informationSystemImpacted' | 'informationAssetImpacted';
@@ -377,7 +382,7 @@ export function RiskEditor({ addedAt, assessmentId, draft, focusFirstField = fal
           </div>
         ))}
         <div className="grid gap-1"><SelectField idPrefix={`risk-${risk?.documentId ?? 'new'}`} describedBy={describedBy('riskType', formState.errors.riskType?.message)} error={formState.errors.riskType?.message} label="Risk type" marker={marker('riskType', 'Risk type')} name="riskType" options={options.riskTypes.map((item) => ({ value: item.documentId, label: item.name }))} register={register} /><FieldHint id={noteId('riskType')} text={notes.riskType ?? null} /></div>
-        <div><OwnerCombobox errorId="riskOwner-error" invalid={Boolean(formState.errors.riskOwner)} label="Risk owner" onValueChange={(owner) => chooseOwner('riskOwner', owner)} searchOwners={searchOwners} value={selectedRiskOwner} /><FieldError id="riskOwner-error" message={formState.errors.riskOwner?.message} /></div>
+        <div><OwnerCombobox errorId="riskOwner-error" invalid={Boolean(formState.errors.riskOwner)} label="Risk owner" onValueChange={(owner) => chooseOwner('riskOwner', owner)} searchOwners={searchOwners} value={selectedRiskOwner} {...(options.ownerSuggestions ? { hint: OWNER_PICKER_HINT, selectedLabel: 'risk owner', suggested: options.ownerSuggestions } : {})} {...(options.ownerNotEligible ? { notEligible: options.ownerNotEligible } : {})} /><FieldError id="riskOwner-error" message={formState.errors.riskOwner?.message} /></div>
         <div className="grid min-w-0 gap-2">
           <RelationPicker
             descriptionId={provenance?.fields.some((fact) => fact.field === 'informationSystemImpacted') ? markerId('informationSystemImpacted') : undefined}

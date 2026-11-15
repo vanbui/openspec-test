@@ -981,6 +981,30 @@ describe('focus across a change of layout (§3.5)', () => {
     expect(onCard).toHaveFocus();
   });
 
+  /*
+   * The 16-15 gate's restore at 1440: the page's read after the restore gives the table its chance again, and the list's
+   * measured layout trails what the browser shows for a frame. Focus lands on the Download the browser shows, never on
+   * its twin in the hidden layout, where the browser would drop it to the page.
+   */
+  it('focuses the restored file’s Download in the layout the browser shows, not the one the list last measured', async () => {
+    const XLSX = 'vendor-questionnaire.xlsx';
+    const removedBySam = { ...removedFile(XLSX, 'att-xlsx', true), fileType: 'xlsx' as const };
+    mocks.setAttachmentRemovalAction.mockImplementation(async ({ removed }: { removed: boolean }) => answered(removedBySam, removed));
+    const user = userEvent.setup();
+    list({ attachments: [attachment({ actions: removable }), removedBySam] });
+    await user.click(screen.getByRole('button', { name: 'Show removed files (1)' }));
+    // The list measured the table; the browser now shows the cards.
+    showOnly('data-table-mobile');
+
+    await user.click(screen.getByRole('button', { name: `Restore ${XLSX}` }));
+
+    const cards = screen.getByRole('list', { name: 'Files', hidden: true });
+    const onCard = () => within(within(cards).getAllByRole('listitem', { hidden: true }).find((item) => within(item).queryByText(XLSX) !== null)!)
+      .getByRole('button', { name: `Download ${XLSX}`, hidden: true });
+    await waitFor(() => expect(onCard()).toHaveFocus());
+    expect(within(tableRow(XLSX)).getByRole('button', { name: `Download ${XLSX}` })).not.toHaveFocus();
+  });
+
   it('leaves focus alone when the person moved it away before the layout changed', () => {
     const view = list();
     showOnly('data-table-desktop');

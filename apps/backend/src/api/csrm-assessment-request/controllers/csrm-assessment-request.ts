@@ -13,8 +13,8 @@ import {
   REQUEST_RELATIONSHIP_POPULATE,
   projectRequestRelationships,
 } from "../services/relationship-scope";
-import { assignmentPeopleIds, projectAnalystAssignment, type AssignmentStrapi } from "../services/request-assignment";
-import { projectRequestLifecycle } from "../services/request-lifecycle";
+import { assignmentPeopleIds, projectAnalystAssignment, requestAssessmentOwnership, requestsAssessmentOwnership, type AssignmentStrapi } from "../services/request-assignment";
+import { loadLifecycleRoundFacts, projectRequestLifecycle, roundFactsOf, servedRequestLifecycle } from "../services/request-lifecycle";
 import {
   REQUEST_PEOPLE_POPULATE,
   filterRequestReadPopulate,
@@ -190,7 +190,9 @@ export default factories.createCoreController(
             : await repository.countUnreadNotes(pageIds, { id: queueViewer.id, humanAnalyst: queueViewer.humanAnalyst });
           // One clock reading per read: every row's age counts to the same UTC today (D-29).
           const today = utcToday(new Date());
-          const projected = page.map((document) => projectAnalystReviewRequest(document, today, queueViewer, unread));
+          // 17-REVIEW open item 1: each row's named owners and gate, so the pick-up is offered exactly where it is taken.
+          const ownership = await requestsAssessmentOwnership(strapi, pageIds);
+          const projected = page.map((document) => projectAnalystReviewRequest(document, today, queueViewer, unread, ownership));
           const sanitized = this.sanitizeOutput ? await this.sanitizeOutput(projected, ctx) : projected;
           const { pagination } = reviewQuery;
           return { data: sanitized, meta: { pagination: { ...pagination, pageCount: Math.ceil(total / pagination.pageSize), total }, viewer } };
@@ -258,8 +260,12 @@ export default factories.createCoreController(
           // WR-101: actions are offered to an eligible human analyst only, as the assignment operation takes them.
           { documentId: viewerDocumentId, humanAnalyst: facts?.eligibleHumanAnalyst === true },
           await resolvePeople(strapi as unknown as AssignmentStrapi, assignmentPeopleIds(people, viewerDocumentId)),
+          // 17-REVIEW open item 1: the named owners and the gate the assignment operation checks.
+          await requestAssessmentOwnership(strapi, documentId),
         )
         : projectRequestorAssignment(people.assignedAnalyst);
+      // Phase 17 D-07, D-08: the request's response rounds, which the lifecycle's step, holder and sentences follow.
+      const responseRounds = roundFactsOf(await loadLifecycleRoundFacts(strapi, [documentId]), documentId);
       // D-24, D-25: the viewer's notes figures, for the requestor and the human Security Analysts only (T-13-24).
       const notesRequest = await loadNotesRequest(strapi as unknown as NotesStrapi, documentId);
       const notes = notesRequest && typeof viewerDocumentId === "string"
@@ -295,7 +301,7 @@ export default factories.createCoreController(
             : undefined,
           relationships: projectRequestRelationships(related, ctx.state),
           // D-17: the Requestor's next step names the assigned analyst by the display name PERSON_FIELDS read.
-          lifecycle: projectRequestLifecycle(related, ctx.state, { assigneeName: projectPerson(people.assignedAnalyst)?.displayName ?? null }),
+          lifecycle: servedRequestLifecycle(projectRequestLifecycle(related, ctx.state, { assigneeName: projectPerson(people.assignedAnalyst)?.displayName ?? null, responseRounds })),
           revertedBy: projectPerson(people.revertedBy),
           assignment,
           notes,

@@ -111,8 +111,10 @@ test("representative existing CSRM read and ownership refusals remain unchanged"
   assert.equal(allowed.status, 200);
   assert.ok((await allowed.json() as { data: unknown }).data);
   assert.equal((await harness.http.request({ path, identity: harness.http.identities.otherRequestor })).status, 403);
+  // A SCIM source token is not a human credential: the route strategy refuses it with the ordinary 403
+  // it gives every unusable bearer (docs/adr/0004); before the shared bearer it failed the API-token gate (401).
   assert.equal((await harness.http.request({ path, omitApiToken: true,
-    init: { headers: { Authorization: `Bearer ${harness.primary.token}` } } })).status, 401);
+    init: { headers: { Authorization: `Bearer ${harness.primary.token}` } } })).status, 403);
 });
 
 test("authenticated discovery reads, unknown descriptors and all eight unsupported Group writes use SCIM responses", async () => {
@@ -332,9 +334,9 @@ test("blocking provisioning failures roll back create, mirrored update, reactiva
         : { schemas: [PATCH_OP_URN], Operations: [{ op: "replace", value: { active: false, displayName: "Committed inactive" } }] };
       const response = await json(await harness.request(`/scim/v2/Users/${target.id}`, method, body));
       assert.equal(response.active, false); assert.equal(response.displayName, "Committed inactive");
-      const outbox = await harness.backend(backend => backend.documents("api::keycloak-sync-outbox.keycloak-sync-outbox")
-        .findFirst({ filters: { userDocumentId: target.id } }));
-      assert.ok(outbox); assert.equal(outbox.syncStatus, "pending");
+      const outbox = await harness.backend(backend => backend.documents("api::idambox-job.idambox-job")
+        .findFirst({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: target.id } }));
+      assert.ok(outbox); assert.equal(outbox.status, "pending");
     }
     assert.equal(attempts, 5);
   } finally { enabled = false; }

@@ -29,7 +29,14 @@ export const RISK_HISTORY_KINDS = Object.freeze([
 
 export type RiskHistoryKind = (typeof RISK_HISTORY_KINDS)[number];
 
-export const RISK_HISTORY_SOURCES = Object.freeze(["analyst", "ai-run"] as const);
+/*
+ * Where a change comes from (D-19): the analyst, an AI run whose proposal the analyst accepted, and (Phase 17, the
+ * Phase 16 record's Phase 17 amendment) the owner nomination batch, with its batch id, and an accepted response item,
+ * with the item, and (Phase 17.1, the Phase 16 record's Phase 17.1 amendment) the decision release and close writes into
+ * the risk's fields, with no AI run, proposal item or batch id and the releasing analyst as actor. The writer
+ * (`recordRiskHistory`) holds each source's own facts.
+ */
+export const RISK_HISTORY_SOURCES = Object.freeze(["analyst", "ai-run", "nomination", "response", "decision"] as const);
 
 export type RiskHistorySource = (typeof RISK_HISTORY_SOURCES)[number];
 
@@ -44,6 +51,8 @@ const DOCUMENT_ID_MAX_LENGTH = 255;
 /** The Risk fields an analyst update writes, in the update path's order (`RISK_WRITABLE_FIELDS`). */
 export const RISK_HISTORY_FIELDS = Object.freeze([
   "issueStatement", "riskStatement", "riskCategory", "riskSubCategory", "riskCause", "potentialImpact", "riskType", "riskOwner",
+  // Phase 17.1 (D-15, D-19): naming a risk's executive approver is a recorded field change, a labelled relation.
+  "executiveApprover",
   "informationSystemImpacted", "informationAssetImpacted", "dataClassification", "inherentLikelihood", "highestInherentConsequence",
   "inherentRating", "inherentRatingRationale", "residualLikelihood", "highestResidualConsequence", "residualRating", "residualRatingRationale",
   "controlEffectiveness", "riskVelocity", "identifiedDate", "targetDate", "closureDate", "isExempted", "exemptionReviewDate",
@@ -55,6 +64,7 @@ export const RISK_HISTORY_FIELDS = Object.freeze([
 export const RISK_HISTORY_RELATIONS_POPULATE = Object.freeze({
   riskType: true,
   riskOwner: true,
+  executiveApprover: true,
   informationSystemImpacted: true,
   informationAssetImpacted: true,
   treatmentOwner: true,
@@ -66,7 +76,8 @@ export const CONTROL_IMPLEMENTATION_HISTORY_FIELDS = Object.freeze([
 ] as const);
 
 const RELATION_FIELDS: ReadonlySet<string> = new Set([
-  "riskType", "riskOwner", "informationSystemImpacted", "informationAssetImpacted", "treatmentOwner", "control", "controlOwner",
+  "riskType", "riskOwner", "executiveApprover", "informationSystemImpacted", "informationAssetImpacted", "treatmentOwner", "control",
+  "controlOwner",
 ]);
 
 const DATE_FIELDS: ReadonlySet<string> = new Set([

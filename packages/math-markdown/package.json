@@ -1,0 +1,27 @@
+{
+  "name": "@idambox/math-markdown",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./render-math-markdown": "./src/render-math-markdown.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/math-markdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "katex": "0.19.1",
+    "markdown-it": "14.3.3"
+  },
+  "devDependencies": {
+    "@idambox/typescript-config": "workspace:*",
+    "@types/markdown-it": "14.2.0",
+    "@types/node": "24.10.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

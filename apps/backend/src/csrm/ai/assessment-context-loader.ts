@@ -10,6 +10,8 @@ import { foldItemStates } from "./proposal-items";
 import { ACTIVE_RISK_FILTER, WITHDRAWN_RISK_FILTER } from "../active-risk";
 import { buildRiskProposalContextPart, RISK_CONTEXT_TOO_LARGE_MESSAGE, RISK_PROPOSAL_CONTEXT_BOUNDS, type RiskContextControl, type RiskContextRisk, type RiskContextSuggestion, type RiskProposalContextRecords } from "./risk-proposals/risk-proposal-context";
 import type { RiskProposalOperation, RiskSuggestionItem } from "./risk-proposals/risk-proposal-envelope";
+import type { RiskProposalContextPart } from "./risk-proposals/risk-proposal-context";
+import { buildResidualContextPart, RESIDUAL_CONTEXT_TOO_LARGE_MESSAGE, type ResidualContextAllowed, type ResidualContextRisk } from "./residual-reassessment/residual-reassessment";
 import type { FocusPart } from "./risk-proposals/field-units";
 import { evaluateAiDataPolicy, readAiDataPolicyConfiguration } from "./data-policy";
 import { ATTACHMENT_LIMITS, TEXT_BEARING_ATTACHMENT_TYPES } from "../files/attachment-policy";
@@ -327,7 +329,8 @@ async function loadQuestionnaireProposalPart(strapi: AssessmentContextStrapi, in
  */
 const RISK_UID = "api::csrm-risk.csrm-risk";
 const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";
-const RISK_PROPOSAL_OPERATIONS: readonly string[] = ["risk-suggestions", "risk-rewrite"];
+/* Phase 16 D-25 and Phase 17 D-47: the risk proposal operations, which read a risk part. */
+const RISK_PROPOSAL_OPERATIONS: readonly string[] = ["risk-suggestions", "risk-rewrite", "residual-reassessment"];
 const isRiskProposalOperation = (operation: unknown): operation is RiskProposalOperation => typeof operation === "string" && RISK_PROPOSAL_OPERATIONS.includes(operation);
 const RISK_LIST_FIELDS = ["documentId", "riskStatement", "riskCause", "withdrawnAt", "withdrawalReason"] as const;
 const RISK_LIST_POPULATE = { riskType: { fields: ["documentId", "name"] }, informationSystemImpacted: { fields: ["documentId"] }, informationAssetImpacted: { fields: ["documentId"] } } as const;
@@ -388,7 +391,7 @@ export async function loadDecidedRiskSuggestions(strapi: AssessmentContextStrapi
  */
 export async function loadRiskProposalRecords(strapi: AssessmentContextStrapi, input: BuildAssessmentContextForInput, records: AssessmentContextRecords): Promise<RiskProposalContextRecords> {
   const operation = input.operation;
-  if (!isRiskProposalOperation(operation)) throw new Error("CSRM risk proposal operation is required.");
+  if (!isRiskProposalOperation(operation) || operation === "residual-reassessment") throw new Error("CSRM risk proposal operation is required.");
   if (!input.assessmentId) throw new Error("CSRM assessment identifier is required.");
   const assessment = await strapi.documents(ASSESSMENT_UID).findOne({ documentId: input.assessmentId, populate: { assessmentRequest: { fields: ["documentId"] } } });
   if (!assessment) throw new Error("CSRM assessment was not found.");
@@ -422,12 +425,13 @@ export async function loadRiskProposalRecords(strapi: AssessmentContextStrapi, i
 /*
  * BE2-05 (T-16-26, Phase 12 D-28, G-3): a risk proposal context sends Risk content, so the AI data policy weighs the
  * classification of each Risk the context lists, its own and its linked asset's, beside the request's assets. The
- * suggestions context lists the active and the withdrawn Risks; a rewrite lists the active ones, its target among them.
+ * suggestions context lists the active and the withdrawn Risks; a rewrite lists the active ones, its target among them;
+ * a residual reassessment (Phase 17 D-47) lists active Risks only, so every active one is weighed.
  * The read covers every Risk a context that is sent can list (more is refused as CONTEXT_TOO_LARGE before any call).
  */
 export async function loadRiskProposalClassifications(strapi: AssessmentContextStrapi, input: { assessmentId: string; operation: RiskProposalOperation }): Promise<Array<{ dataClassification?: unknown }>> {
   const risks = await strapi.documents(RISK_UID).findMany({
-    filters: { assessment: { documentId: { $eq: input.assessmentId } }, ...(input.operation === "risk-rewrite" ? ACTIVE_RISK_FILTER : {}) },
+    filters: { assessment: { documentId: { $eq: input.assessmentId } }, ...(input.operation === "risk-suggestions" ? {} : ACTIVE_RISK_FILTER) },
     fields: ["dataClassification"],
     populate: { informationAssetImpacted: { fields: ["dataClassification"] } },
     sort: ["id:asc"],
@@ -447,7 +451,95 @@ export async function loadRiskProposalClassifications(strapi: AssessmentContextS
  * marked notes and the included files as the draft does, and read the risk part (`riskSource`: what the adapter checks
  * the model's output against). A rewrite's `focus` narrows the units it keeps.
  */
-export type BuildAssessmentContextForInput = { operation: AiRunOperation; requestId: string; questionnaireId?: string; targetQuestionId?: string; assessmentId?: string; targetRiskId?: string; focus?: readonly FocusPart[] | null; instruction?: SlotInstruction | null; instructionSource?: InstructionSource | null };
+/*
+ * Phase 17 D-46 and D-48: the Risks a residual reassessment may target, read with bounded reads: the named Risks (any
+ * assessment, withdrawn ones included, so the caller can refuse them by name) or, with none named, every active Risk of
+ * the assessment, oldest first. Each Risk comes with its control implementations (their control's number and name,
+ * status, effectiveness, due date and evidence; never their owner). More than 1,000 active Risks are refused.
+ */
+const RESIDUAL_RISK_FIELDS = ["documentId", "riskNumber", "withdrawnAt", "riskStatement", "riskCause", "potentialImpact", "inherentLikelihood", "highestInherentConsequence", "inherentRating", "residualLikelihood", "highestResidualConsequence", "residualRating", "residualRatingRationale"] as const;
+const RESIDUAL_RISK_POPULATE = {
+  assessment: { fields: ["documentId"] },
+  controlImplementations: { fields: ["documentId", "controlStatus", "effectivenessRating", "implementationDueDate", "evidence"], populate: { control: { fields: ["controlNumber", "name"] } } },
+} as const;
+const RESIDUAL_ROWS_READ_LIMIT = 1_000;
+export async function loadResidualRiskRows(strapi: AssessmentContextStrapi, input: { assessmentId: string; riskIds: readonly string[] | null }): Promise<Row[]> {
+  if (input.riskIds !== null) {
+    const ids = [...new Set(input.riskIds)];
+    if (ids.length === 0) return [];
+    const rows = await strapi.documents(RISK_UID).findMany({ filters: { documentId: { $in: ids } }, fields: [...RESIDUAL_RISK_FIELDS], populate: RESIDUAL_RISK_POPULATE, limit: ids.length });
+    const byId = new Map(rows.map((row) => [row.documentId, row]));
+    return ids.flatMap((id) => byId.has(id) ? [byId.get(id) as Row] : []);
+  }
+  const rows = await strapi.documents(RISK_UID).findMany({
+    filters: { assessment: { documentId: { $eq: input.assessmentId } }, ...ACTIVE_RISK_FILTER },
+    fields: [...RESIDUAL_RISK_FIELDS], populate: RESIDUAL_RISK_POPULATE, sort: ["id:asc"], limit: RESIDUAL_ROWS_READ_LIMIT + 1,
+  });
+  if (rows.length > RESIDUAL_ROWS_READ_LIMIT) throw new AssessmentContextTooLargeError([], [], RESIDUAL_CONTEXT_TOO_LARGE_MESSAGE);
+  return rows;
+}
+
+const ITEM_UID = "api::csrm-response-item.csrm-response-item";
+const nullableString = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
+const dateOnly = (value: unknown): string | null => typeof value === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}/.test(value) ? value.slice(0, 10) : null;
+
+/*
+ * Phase 17 D-48: each target Risk as the residual context sends it, with the submitted response comments and the
+ * decided proposed controls on it (title, status, decision and the analyst's reason; never who proposed or decided).
+ * More than 1,000 such items across the targets are refused, never truncated (06.7 D-10). The read selects only the
+ * items the context sends (17-REVIEW BR-08), so undecided or lapsed proposals and proposed owners never count.
+ */
+export async function residualContextRisks(strapi: AssessmentContextStrapi, rows: readonly Row[]): Promise<ResidualContextRisk[]> {
+  const ids = rows.map((row) => String(row.documentId));
+  const items = ids.length
+    ? await strapi.documents(ITEM_UID).findMany({
+      filters: {
+        risk: { documentId: { $in: ids } },
+        response: { status: { $eq: "submitted" } },
+        $or: [{ kind: { $eq: "comment" } }, { kind: { $eq: "proposed-control" }, decision: { $in: ["accepted", "rejected"] } }],
+      },
+      fields: ["kind", "proposal", "decision", "decisionReason"], populate: { risk: { fields: ["documentId"] } }, sort: ["id:asc"], limit: RESIDUAL_ROWS_READ_LIMIT + 1,
+    })
+    : [];
+  if (items.length > RESIDUAL_ROWS_READ_LIMIT) throw new AssessmentContextTooLargeError([], [], RESIDUAL_CONTEXT_TOO_LARGE_MESSAGE);
+  return rows.map((row) => {
+    const own = items.filter((item) => relationId(item.risk) === row.documentId);
+    const implementations = Array.isArray(row.controlImplementations) ? row.controlImplementations.filter(record) : [];
+    return {
+      documentId: String(row.documentId),
+      withdrawnAt: row.withdrawnAt ?? null,
+      riskStatement: nullableString(row.riskStatement), riskCause: nullableString(row.riskCause), potentialImpact: nullableString(row.potentialImpact),
+      inherentLikelihood: nullableString(row.inherentLikelihood), highestInherentConsequence: nullableString(row.highestInherentConsequence), inherentRating: nullableString(row.inherentRating),
+      residualLikelihood: nullableString(row.residualLikelihood), highestResidualConsequence: nullableString(row.highestResidualConsequence), residualRating: nullableString(row.residualRating),
+      residualRatingRationale: nullableString(row.residualRatingRationale),
+      controls: implementations.map((implementation) => {
+        const control = record(implementation.control) ? implementation.control : {};
+        return {
+          controlImplementationId: String(implementation.documentId),
+          controlNumber: typeof control.controlNumber === "string" ? control.controlNumber : "",
+          name: typeof control.name === "string" ? control.name : "",
+          status: nullableString(implementation.controlStatus), effectiveness: nullableString(implementation.effectivenessRating),
+          dueDate: dateOnly(implementation.implementationDueDate), evidence: nullableString(implementation.evidence),
+        };
+      }),
+      comments: own.filter((item) => item.kind === "comment" && record(item.proposal)).flatMap((item) => nullableString((item.proposal as Row).text) ?? []),
+      decidedItems: own
+        .filter((item) => item.kind === "proposed-control" && (item.decision === "accepted" || item.decision === "rejected") && record(item.proposal))
+        .flatMap((item) => {
+          const proposal = item.proposal as Row;
+          const title = nullableString(proposal.title);
+          return title ? [{ title, status: nullableString(proposal.status), decision: String(item.decision), reason: nullableString(item.decisionReason) }] : [];
+        }),
+    };
+  });
+}
+
+export type BuildAssessmentContextForInput = {
+  operation: AiRunOperation; requestId: string; questionnaireId?: string; targetQuestionId?: string; assessmentId?: string; targetRiskId?: string;
+  focus?: readonly FocusPart[] | null; instruction?: SlotInstruction | null; instructionSource?: InstructionSource | null;
+  /** Phase 17 D-48: a residual reassessment's eligible target Risks (the job resolves them) and its scope. */
+  residualRisks?: readonly ResidualContextRisk[]; residualScope?: "risk" | "assessment";
+};
 export async function buildAssessmentContextFor(strapi: AssessmentContextStrapi, input: BuildAssessmentContextForInput) {
   const records = await loadAssessmentContextRecords(strapi, input);
   const riskClassifications = isRiskProposalOperation(input.operation) && input.assessmentId
@@ -457,9 +549,13 @@ export async function buildAssessmentContextFor(strapi: AssessmentContextStrapi,
   const steering = resolveInstructionSteering(input.operation, input.instruction ?? null, input.instructionSource ?? null);
   const proposal = input.operation === "questionnaire-proposals" || input.operation === "question-rewrite";
   const loaded = proposal ? await loadQuestionnaireProposalPart(strapi, input, records, steering.source) : undefined;
-  const riskSource = isRiskProposalOperation(input.operation) ? await loadRiskProposalRecords(strapi, input, records) : undefined;
-  const riskPart = riskSource ? buildRiskProposalContextPart(riskSource) : undefined;
+  const residualReassessment = input.operation === "residual-reassessment";
+  if (residualReassessment && (!input.residualRisks || !input.residualScope)) throw new Error("CSRM residual reassessment targets are required.");
+  const residualPart = residualReassessment ? buildResidualContextPart(input.residualRisks ?? [], { scope: input.residualScope ?? "assessment" }) : undefined;
+  const riskSource = isRiskProposalOperation(input.operation) && !residualReassessment ? await loadRiskProposalRecords(strapi, input, records) : undefined;
+  const riskPart: RiskProposalContextPart | undefined = riskSource ? buildRiskProposalContextPart(riskSource) : residualPart;
   const sent = input.operation === "question-rewrite" ? { ...records, systems: [], assets: [] } : records;
   const context = buildAssessmentContext(sent, { operation: input.operation, policy, instruction: steering.instruction, instructionSource: steering.source, ...(loaded ? { questionnaire: loaded.part } : {}), ...(riskPart ? { riskProposals: riskPart } : {}) });
-  return { context, policy, records, steering, ...(loaded ? { questionnaireSource: loaded.source } : {}), ...(riskSource ? { riskSource } : {}) };
+  const residual: ResidualContextAllowed | undefined = residualPart?.residual;
+  return { context, policy, records, steering, ...(loaded ? { questionnaireSource: loaded.source } : {}), ...(riskSource ? { riskSource } : {}), ...(residual ? { residual } : {}) };
 }

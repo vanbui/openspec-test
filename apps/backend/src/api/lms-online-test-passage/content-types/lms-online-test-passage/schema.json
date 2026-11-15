@@ -1,0 +1,12 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_online_test_passages",
+  "info": { "singularName": "lms-online-test-passage", "pluralName": "lms-online-test-passages", "displayName": "LMS Online Test Passage", "description": "Reading passage shared by questions of one test" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "body": { "type": "customField", "customField": "global::math-markdown" },
+    "images": { "type": "media", "multiple": true, "required": false, "allowedTypes": ["images"], "private": true },
+    "onlineTest": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test.lms-online-test", "inversedBy": "passages", "required": true }
+  }
+}

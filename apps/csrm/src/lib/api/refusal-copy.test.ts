@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { closeResponseRoundRefusal, myResponseRefusal, responseDecisionRefusal, riskOwnerRefusal } from '@/features/responses/response-refusal-copy';
 import { CONFLICT_REASONS, type ConflictReason } from './conflict-reasons';
-import { aiDecisionRefusalCopy, aiPolicyRefusalCopy, answerSaveRefusal, assessmentDraftJobFailureCopy, questionnaireJobFailureCopy, attachmentAddRefusal, attachmentAiRefusal, attachmentFileRefusal, assessmentEditRefusalMessage, downloadCheckFailedMessage, downloadFailureTitle, assignmentRefusal, noteAiInputRefusal, noteRefusal, refusalMessage, requestConflictMessage, type RefusalFamily } from './refusal-copy';
+import { aiDecisionRefusalCopy, aiPolicyRefusalCopy, answerSaveRefusal, assessmentDraftJobFailureCopy, questionnaireJobFailureCopy, attachmentAddRefusal, attachmentAiRefusal, attachmentFileRefusal, assessmentEditRefusalMessage, releaseAndCloseRefusalMessage, downloadCheckFailedMessage, downloadFailureTitle, assignmentRefusal, noteAiInputRefusal, noteRefusal, refusalMessage, requestConflictMessage, type RefusalFamily } from './refusal-copy';
 
 const modulePath = resolve(process.cwd(), 'src/lib/api/refusal-copy.ts');
 
@@ -230,7 +231,13 @@ describe('refusal copy module (UI-SPEC §10.3)', () => {
   const source = () => readFileSync(modulePath, 'utf8');
 
   it('never asks for a reload in the old words', () => {
-    expect(source()).not.toMatch(/Reload and try again/);
+    /*
+     * Phase 17.1 (record 1 "The assessment-side reasons", approved): ASSESSMENT_CHANGED serves Phase 10's own sentence,
+     * once, for the assessment and Risk saves alone; no family and no other sentence asks for a reload.
+     */
+    const assessmentChanged = 'This assessment changed. Reload and try again.';
+    expect(source().split(assessmentChanged).length - 1).toBe(1);
+    expect(source().split(assessmentChanged).join('')).not.toMatch(/Reload and try again/);
     expect(source()).not.toMatch(/changed while you were editing/);
   });
 
@@ -258,6 +265,9 @@ describe('aiDecisionRefusalCopy', () => {
     [{ status: 409, reason: 'AI_ACCEPT_WITH_PLANNED_CONTROL' }, 'This Risk has a planned control, so the AI’s proposed Accept can’t be confirmed. Change the treatment action to Treat, or remove the planned control.', 'blocked'],
     /* WR-103: the review history can't take the decision, so it is refused; retrying can't help. */
     [{ status: 409, reason: 'AI_RUN_RECORD_UNAVAILABLE' }, 'The review history of this assessment’s AI proposals can’t record more changes, so your review wasn’t recorded. Contact your administrator.', 'blocked'],
+    /* Phase 17.1 (BE2-11; record 1 "The assessment-side reasons"): a proposal whose values fail the risk's validation, or past a limit, is not stale. */
+    [{ status: 409, reason: 'AI_PROPOSAL_NOT_APPLICABLE' }, 'This AI proposal’s values can’t be applied to the risk as they are, so nothing was recorded. Change the risk yourself instead.', 'blocked'],
+    [{ status: 409, reason: 'RISK_LIMIT_REACHED' }, 'This assessment holds as many risks as it can, so nothing was added.', 'blocked'],
     [{ status: 400 }, 'This proposal is no longer on the assessment. Refresh the page to see the current proposals.', 'blocked'],
     [{ status: 403 }, 'You can’t review AI proposals on this assessment.', 'blocked'],
     [{ status: 404 }, 'This assessment is no longer available.', 'blocked'],
@@ -298,6 +308,23 @@ describe('generation job failure additions', () => {
     expect(source).not.toMatch(/risk-curation/);
     expect(source).not.toContain('This risk has been withdrawn');
   });
+
+  it('keeps Phase 17’s families U1 and U2 in the response stage’s own module, so the Requestor’s request page does not grow (B-1; 17-15)', () => {
+    /*
+     * Phase 17.1 (record 1, approved decision 18): the Risk save's OWNER_IS_ASSIGNED_ANALYST reads U1's sentence without
+     * its name, once, through assessmentEditRefusalMessage alone; family U1 itself stays out of this module.
+     */
+    const ownerIsAssignedAnalyst = 'That person is the Security Analyst assigned to this request, so they can’t own its risks. Choose someone else.';
+    expect(readFileSync(modulePath, 'utf8').split(ownerIsAssignedAnalyst).length - 1).toBe(1);
+    const source = readFileSync(modulePath, 'utf8').split(ownerIsAssignedAnalyst).join('');
+    expect(source).not.toMatch(/features\/responses/);
+    for (const sentence of ['is the Security Analyst assigned to this request, so they can’t own its risks', 'release it for response', 'Round ']) expect(source).not.toContain(sentence);
+  });
+
+  it('keeps Phase 17’s family U4 in the response stage’s own module too (B-1; 17-16)', () => {
+    const source = readFileSync(modulePath, 'utf8');
+    for (const sentence of ['decide responses on this assessment', 'so this can’t be undone here', 'proposals closed without a decision', 'This proposal has already been decided']) expect(source).not.toContain(sentence);
+  });
 });
 
 describe('assessmentEditRefusalMessage', () => {
@@ -306,10 +333,71 @@ describe('assessmentEditRefusalMessage', () => {
       .toBe('The review history of this assessment’s AI proposals can’t record more changes, so your changes weren’t saved. Contact your administrator.');
   });
 
+  /* Phase 17.1 (carried W-1; record 1 "The assessment-side reasons" and "The sentences the existing reasons read on the save paths"), verbatim. */
+  const saveReasons: Partial<Record<ConflictReason, string>> = {
+    ASSESSMENT_CHANGED: 'This assessment changed. Reload and try again.',
+    ASSESSMENT_RECORD_UNAVAILABLE: 'This assessment’s record can’t take changes, so your change wasn’t saved. An administrator needs to repair it.',
+    ASSESSMENT_NOT_MUTABLE: 'This assessment can no longer be changed, so your change wasn’t saved. Refresh the page to see its current state.',
+    RESPONSE_ROUND_OPEN: 'A response round is open, so the assessment can’t change until it’s closed.',
+    ACTOR_IS_RISK_OWNER: 'You’re a risk owner on this assessment, so another Security Analyst makes this change.',
+    OWNER_NOT_ELIGIBLE: 'That person can’t be named here. Choose someone else.',
+    OWNER_IS_ASSIGNED_ANALYST: 'That person is the Security Analyst assigned to this request, so they can’t own its risks. Choose someone else.',
+    /* Phase 17.1 (17.1-06; 17.1-UI-SPEC §12 V2; decision 15): the guard's executive approver rule, on every content save. */
+    ACTOR_IS_EXECUTIVE_APPROVER: 'You’re an executive approver on this assessment, so another Security Analyst makes this change.',
+    /* Phase 17.1 (17.1-07; record 1's save-path sentence, new decision 18): the acceptance-round lock, on every content save. */
+    ACCEPTANCE_ROUND_OPEN: 'An acceptance round is open, so the assessment can’t change until you recall it.',
+    /* Phase 17.1 (17.1-10; 17.1-UI-SPEC §12 V6; new decision 18): the exemption fields, which only release and close writes. */
+    DECISION_FIELD_NOT_WRITABLE: 'The exemption is recorded from the executive approver’s decision at release, so it can’t be set here.',
+  };
+
+  it.each(Object.entries(saveReasons))('reads %s’s own sentence on a save', (reason, sentence) => {
+    expect(assessmentEditRefusalMessage(reason as ConflictReason)).toBe(sentence);
+  });
+
+  /*
+   * Phase 17.1 (17.1-06): EXECUTIVE_APPROVER_NOT_ELIGIBLE and EXECUTIVE_APPROVER_NOT_NEEDED word the person, the risk number
+   * and the served reason (V2), which the save does not hold; 17.1-14 words them from its form, so none here.
+   */
+  it('leaves the executive approver naming refusals to the plan that holds their values', () => {
+    expect(assessmentEditRefusalMessage('EXECUTIVE_APPROVER_NOT_ELIGIBLE')).toBeUndefined();
+    expect(assessmentEditRefusalMessage('EXECUTIVE_APPROVER_NOT_NEEDED')).toBeUndefined();
+  });
+
   it('leaves every other conflict, or none, to the save’s own sentence', () => {
     expect(assessmentEditRefusalMessage()).toBeUndefined();
-    for (const reason of CONFLICT_REASONS.filter((code) => code !== 'AI_RUN_RECORD_UNAVAILABLE')) {
+    for (const reason of CONFLICT_REASONS.filter((code) => code !== 'AI_RUN_RECORD_UNAVAILABLE' && !(code in saveReasons))) {
       expect(assessmentEditRefusalMessage(reason), reason).toBeUndefined();
+    }
+  });
+});
+
+/*
+ * Phase 17.1 (17.1-10; carried W-1's release share; record 3's table; the pilot's ruling (g)): release and close's own
+ * sentences, verbatim. RELEASE_NOT_CONFIRMED is record 3's approved copy; ASSESSMENT_NOT_MUTABLE reads Phase 10's
+ * locked-assessment sentence on the release route, never the save path's; the readiness and token refusals are 17.1-14's.
+ */
+describe('releaseAndCloseRefusalMessage', () => {
+  const releaseReasons: Partial<Record<ConflictReason, string>> = {
+    RELEASE_NOT_CONFIRMED: 'We couldn’t confirm the release and close. Refresh the page to see where the request stands.',
+    ASSESSMENT_CHANGED: 'This assessment changed. Reload and try again.',
+    ASSESSMENT_RECORD_UNAVAILABLE: 'This assessment’s record can’t take changes, so your change wasn’t saved. An administrator needs to repair it.',
+    ASSESSMENT_NOT_MUTABLE: 'This assessment can no longer be changed in its current state.',
+  };
+
+  it.each(Object.entries(releaseReasons))('reads %s’s own sentence on release and close', (reason, sentence) => {
+    expect(releaseAndCloseRefusalMessage(reason as ConflictReason)).toBe(sentence);
+  });
+
+  it('shares the save path’s sentences for the request changed or lost, and not its locked one', () => {
+    expect(releaseAndCloseRefusalMessage('ASSESSMENT_CHANGED')).toBe(assessmentEditRefusalMessage('ASSESSMENT_CHANGED'));
+    expect(releaseAndCloseRefusalMessage('ASSESSMENT_RECORD_UNAVAILABLE')).toBe(assessmentEditRefusalMessage('ASSESSMENT_RECORD_UNAVAILABLE'));
+    expect(releaseAndCloseRefusalMessage('ASSESSMENT_NOT_MUTABLE')).not.toBe(assessmentEditRefusalMessage('ASSESSMENT_NOT_MUTABLE'));
+  });
+
+  it('leaves every other reason, or none, to the release’s own sentence', () => {
+    expect(releaseAndCloseRefusalMessage()).toBeUndefined();
+    for (const reason of CONFLICT_REASONS.filter((code) => !(code in releaseReasons))) {
+      expect(releaseAndCloseRefusalMessage(reason), reason).toBeUndefined();
     }
   });
 });
@@ -734,5 +822,138 @@ describe('file refusals (families N, O and P)', () => {
       expect(sentence).not.toContain("'");
       expect(sentence).not.toMatch(/attachment|upload|quarantine|scan(?!ned)|extracted text/i);
     }
+  });
+});
+
+/* 17-UI-SPEC §13 U1 (D-17, D-19, D-20; D-66): a refused nomination, from the sheet, the risk form or a decided proposal. */
+describe('riskOwnerRefusal (family U1)', () => {
+  const facts = { ownerName: 'Bob Doe', roundNumber: 2 };
+  it.each([
+    ['OWNER_NOT_ELIGIBLE', 'Bob Doe can’t be named here. Choose someone else.', 'field'],
+    ['OWNER_IS_ASSIGNED_ANALYST', 'Bob Doe is the Security Analyst assigned to this request, so they can’t own its risks. Choose someone else.', 'field'],
+    ['RESPONSE_ROUND_OPEN', 'Round 2 is open for responses, so risk owners can’t change until it’s closed.', 'blocked'],
+    ['ACTOR_IS_RISK_OWNER', 'You’re a risk owner on this assessment, so another Security Analyst makes this change.', 'blocked'],
+    ['ASSESSMENT_NOT_MUTABLE', 'This assessment can no longer be changed, so its risk owners stay as they are.', 'blocked'],
+    ['RISK_WITHDRAWN', 'This risk has been withdrawn, so it can’t be changed. Reinstate it to change it.', 'blocked'],
+  ] as const)('reads %s as U1’s sentence', (reason, message, kind) => {
+    expect(riskOwnerRefusal({ status: 409, reason }, facts)).toEqual({ message, kind });
+  });
+
+  it('reads the status rows, the transport failure last', () => {
+    expect(riskOwnerRefusal({ status: 403 }, facts)).toEqual({ message: 'You can’t set risk owners on this assessment.', kind: 'blocked' });
+    expect(riskOwnerRefusal({ status: 404 }, facts)).toEqual({ message: 'These risks are no longer on this assessment. Refresh the page.', kind: 'blocked' });
+    expect(riskOwnerRefusal({ status: 409 }, facts)).toEqual({ message: 'Risk owners can’t change in this assessment’s current state.', kind: 'blocked' });
+    expect(riskOwnerRefusal({ status: 409, reason: 'ASSIGNMENT_CHANGED' }, facts)).toEqual({ message: 'Risk owners can’t change in this assessment’s current state.', kind: 'blocked' });
+    expect(riskOwnerRefusal({}, facts)).toEqual({ message: 'We couldn’t set the risk owner. Try again.', kind: 'retryable' });
+    expect(riskOwnerRefusal({ status: 503 }, facts)).toEqual({ message: 'We couldn’t set the risk owner. Try again.', kind: 'retryable' });
+  });
+
+  it('names nobody when the person is unknown', () => {
+    expect(riskOwnerRefusal({ status: 409, reason: 'OWNER_NOT_ELIGIBLE' }, {}).message).toBe('This person can’t be named here. Choose someone else.');
+  });
+});
+
+/* §13 U6 (D-15, D-20): family K's additions once the assessment is shared, and for a named owner. */
+describe('assignmentRefusal (family U6 additions)', () => {
+  it('says a shared assessment keeps its assigned analyst, and keeps the released sentence for a released request', () => {
+    expect(assignmentRefusal('ASSIGNMENT_REQUIRED', { assessmentShared: true }, 409)).toEqual({ message: 'Participants are reading this assessment, so the request keeps an assigned Security Analyst. Reassign it instead.', kind: 'blocked' });
+    expect(assignmentRefusal('ASSIGNMENT_REQUIRED', {}, 409)).toEqual({ message: 'A released request keeps an assigned Security Analyst. Reassign it instead.', kind: 'blocked' });
+  });
+
+  it('names a target who owns a risk, and reads ACTOR_IS_RISK_OWNER as U1’s sentence', () => {
+    expect(assignmentRefusal('ASSIGNEE_NOT_ELIGIBLE', { targetName: 'Riley Chen', targetOwnsRisk: true }, 409)).toEqual({ message: 'Riley Chen owns a risk on this assessment, so they can’t be assigned this request. Choose another Security Analyst.', kind: 'blocked' });
+    expect(assignmentRefusal('ASSIGNEE_NOT_ELIGIBLE', { targetName: 'Riley Chen' }, 409)).toEqual({ message: 'Riley Chen can’t be assigned this request. Choose another Security Analyst.', kind: 'blocked' });
+    expect(assignmentRefusal('ACTOR_IS_RISK_OWNER', {}, 409)).toEqual({ message: 'You’re a risk owner on this assessment, so another Security Analyst makes this change.', kind: 'blocked' });
+  });
+});
+
+/* §13 U2 (D-12): a refused close names the round and who closes it. */
+describe('closeResponseRoundRefusal (family U2, close)', () => {
+  it('names the round, the assigned analyst, and the retry', () => {
+    expect(closeResponseRoundRefusal({ status: 409, reason: 'RESPONSE_ROUND_NOT_OPEN' }, { roundNumber: 2 })).toEqual({ message: 'Round 2 is already closed. Refresh the page to see where it stands.', kind: 'blocked' });
+    expect(closeResponseRoundRefusal({ status: 403, reason: 'NOT_ASSIGNED_ANALYST' }, { assignedAnalystName: 'Bob Doe' })).toEqual({ message: 'Only Bob Doe, the Security Analyst assigned to this request, can close the round.', kind: 'blocked' });
+    expect(closeResponseRoundRefusal({}, {})).toEqual({ message: 'We couldn’t close the round. Try again.', kind: 'retryable' });
+  });
+});
+
+/* 17-UI-SPEC §13 U4, verbatim: a refused decision on a response (§9). */
+describe('responseDecisionRefusal (family U4)', () => {
+  const blocked = (message: string) => ({ message, kind: 'blocked' });
+
+  it('names the open round, a decided proposal and a withdrawn risk', () => {
+    expect(responseDecisionRefusal({ status: 409, reason: 'RESPONSE_ROUND_OPEN' }, { roundNumber: 2 })).toEqual(blocked('Round 2 is still open. Close it to decide the responses.'));
+    expect(responseDecisionRefusal({ status: 409, reason: 'RESPONSE_ITEM_DECIDED' })).toEqual(blocked('This proposal has already been decided. Refresh the page to see the decision.'));
+    expect(responseDecisionRefusal({ status: 409, reason: 'RISK_WITHDRAWN' }, { riskNumber: 'RSK-0042' })).toEqual(blocked('RSK-0042 has been withdrawn, so its proposals closed without a decision.'));
+  });
+
+  it('says why an Undo can no longer be made, for a control, an owner and otherwise', () => {
+    expect(responseDecisionRefusal({ status: 409, reason: 'RESPONSE_DECISION_UNDO_UNAVAILABLE' }, { undo: 'control', controlLabel: 'APP-11 · Web application firewall' }))
+      .toEqual(blocked('APP-11 · Web application firewall has changed since it was added, so this can’t be undone here. Change it on the risk instead.'));
+    expect(responseDecisionRefusal({ status: 409, reason: 'RESPONSE_DECISION_UNDO_UNAVAILABLE' }, { undo: 'owner', riskNumber: 'RSK-0042' }))
+      .toEqual(blocked('RSK-0042’s risk owner has changed since, so this can’t be undone here.'));
+    expect(responseDecisionRefusal({ status: 409, reason: 'RESPONSE_DECISION_UNDO_UNAVAILABLE' }, { undo: 'rejection' }))
+      .toEqual(blocked('This decision can no longer be undone, because the assessment has moved on.'));
+  });
+
+  it('names a control already on the risk under Control, as a field error', () => {
+    expect(responseDecisionRefusal({ status: 409, reason: 'CONTROL_ALREADY_ON_RISK' }, { controlLabel: 'APP-11 · Web application firewall', riskNumber: 'RSK-0042' }))
+      .toEqual({ message: 'APP-11 · Web application firewall is already on RSK-0042.', kind: 'field' });
+  });
+
+  it('reads U1’s sentences for the owner’s and the actor’s reasons, and family J’s for an assessment that can no longer change', () => {
+    expect(responseDecisionRefusal({ status: 409, reason: 'OWNER_NOT_ELIGIBLE' }, { ownerName: 'Riley Chen' })).toEqual({ message: 'Riley Chen can’t be named here. Choose someone else.', kind: 'field' });
+    expect(responseDecisionRefusal({ status: 409, reason: 'OWNER_IS_ASSIGNED_ANALYST' }, { ownerName: 'Bob Doe' }))
+      .toEqual({ message: 'Bob Doe is the Security Analyst assigned to this request, so they can’t own its risks. Choose someone else.', kind: 'field' });
+    expect(responseDecisionRefusal({ status: 409, reason: 'ACTOR_IS_RISK_OWNER' })).toEqual(blocked('You’re a risk owner on this assessment, so another Security Analyst makes this change.'));
+    expect(responseDecisionRefusal({ status: 409, reason: 'ASSESSMENT_NOT_MUTABLE' }))
+      .toEqual(blocked('This assessment can no longer be changed, so your review wasn’t recorded. Refresh the page to see its current state.'));
+  });
+
+  it('reads the status rows, and §9.1’s and §9.2’s field errors for a 400', () => {
+    expect(responseDecisionRefusal({ status: 400 }, { act: 'reject' })).toEqual({ message: 'Give a reason for rejecting this proposal.', kind: 'field' });
+    expect(responseDecisionRefusal({ status: 400 }, { act: 'add' })).toEqual({ message: 'Say why you changed the proposal.', kind: 'field' });
+    expect(responseDecisionRefusal({ status: 403 })).toEqual(blocked('You can’t decide responses on this assessment.'));
+    expect(responseDecisionRefusal({ status: 404 })).toEqual(blocked('These proposals couldn’t be found. Refresh the page.'));
+    expect(responseDecisionRefusal({ status: 409 })).toEqual(blocked('Your decision can’t be recorded in this assessment’s current state.'));
+    expect(responseDecisionRefusal({})).toEqual({ message: 'We couldn’t record your decision. Try again.', kind: 'retryable' });
+  });
+});
+
+/* 17-UI-SPEC §13 U3, verbatim: a refused save or submission of the participant's own response (§6.4, §7.4). */
+describe('myResponseRefusal (family U3)', () => {
+  const blocked = (message: string) => ({ message, kind: 'blocked' });
+
+  it('names the closed round for a save and a submission, and the round already submitted', () => {
+    expect(myResponseRefusal({ status: 409, reason: 'RESPONSE_ROUND_NOT_OPEN' }, { act: 'save', roundNumber: 2 }))
+      .toEqual(blocked('Round 2 has closed, so your response can’t be saved. Your draft is kept and comes back if another round opens.'));
+    expect(myResponseRefusal({ status: 409, reason: 'RESPONSE_ROUND_NOT_OPEN' }, { act: 'submit', roundNumber: 2 }))
+      .toEqual(blocked('Round 2 has closed, so your response can’t be submitted. Your draft is kept and comes back if another round opens.'));
+    expect(myResponseRefusal({ status: 409, reason: 'RESPONSE_ALREADY_SUBMITTED' }, { act: 'submit', roundNumber: 1 }))
+      .toEqual(blocked('You’ve already submitted your response to round 1. Refresh the page to see it.'));
+  });
+
+  it('reads RESPONSE_CHANGED, RESPONSE_NOT_PERMITTED and NOT_A_PARTICIPANT, each blocked', () => {
+    expect(myResponseRefusal({ status: 409, reason: 'RESPONSE_CHANGED' }, { act: 'save', roundNumber: 1 }))
+      .toEqual(blocked('Your response changed in another tab, so this change wasn’t saved. Refresh the page to continue from the latest version.'));
+    expect(myResponseRefusal({ status: 403, reason: 'RESPONSE_NOT_PERMITTED' }, { act: 'save', roundNumber: 1 }))
+      .toEqual(blocked('You can respond only on the risks you own. Refresh the page to see them.'));
+    expect(myResponseRefusal({ status: 403, reason: 'NOT_A_PARTICIPANT' }, { act: 'submit', roundNumber: 1 }))
+      .toEqual(blocked('Only the Requestor and the risk owners respond to this assessment.'));
+  });
+
+  it('reads RESPONSE_INCOMPLETE as §6.4’s error summary, OWNER_NOT_ELIGIBLE as U1’s, and the status rows', () => {
+    expect(myResponseRefusal({ status: 409, reason: 'RESPONSE_INCOMPLETE' }, { act: 'submit', roundNumber: 1, issueCount: 2 }))
+      .toEqual({ message: '2 items need attention before you submit', kind: 'field' });
+    expect(myResponseRefusal({ status: 409, reason: 'OWNER_NOT_ELIGIBLE' }, { act: 'save', roundNumber: 1 }))
+      .toEqual({ message: 'This person can’t be named here. Choose someone else.', kind: 'field' });
+    expect(myResponseRefusal({ status: 404 }, { act: 'save', roundNumber: 1 })).toEqual(blocked('This risk assessment is no longer available to you.'));
+    expect(myResponseRefusal({}, { act: 'save', roundNumber: 1 }))
+      .toEqual({ message: 'We couldn’t save your response. Your changes are kept here. Try again.', kind: 'retryable' });
+    expect(myResponseRefusal({ status: 502 }, { act: 'submit', roundNumber: 1 })).toEqual({ message: 'We couldn’t submit your response. Try again.', kind: 'retryable' });
+  });
+
+  it('keeps family U3 in the response stage’s own module, so the Requestor’s request page does not grow (B-1; 17-17)', () => {
+    const source = readFileSync(modulePath, 'utf8');
+    for (const sentence of ['your response can’t be', 'Your response changed in another tab', 'You can respond only on the risks you own', 'Only the Requestor and the risk owners respond']) expect(source).not.toContain(sentence);
   });
 });

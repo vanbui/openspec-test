@@ -1,0 +1,25 @@
+import { RequiredMedia } from '@/features/media/required-media';
+import Link from 'next/link';
+import { ReleasedFeedbackView } from '@/features/writing/released-feedback-view';
+import { createSubmissionService } from '@/features/writing/submission-service';
+import { getHomeworkPage } from '@/features/writing/writing-service';
+import { HomeworkDetailView } from '@/features/writing/writing-view';
+import { WritingEditor } from '@/features/writing/writing-editor';
+
+export default async function SubmissionPage({ params }: { params: Promise<{ submissionId: string }> }) {
+  const { submissionId } = await params;
+  const model = await createSubmissionService({ baseUrl: process.env.LMS_API_BASE_URL }).load(submissionId);
+  if (!model) return <section className="grid gap-4"><h1 className="lms-page-title">Writing submission</h1>
+    <p>This writing is not available to you. Reload to check your access.</p><Link href="/homework" className="lms-inline-link">Back to homework</Link></section>;
+  const result = await getHomeworkPage(model.writing.homeworkId);
+  async function retry() { 'use server'; return <SubmissionPage params={Promise.resolve({ submissionId })} />; }
+  if (result.status === 'available' && model.writing.submissionStatus === 'SUBMITTED') return <RequiredMedia key={model.scope} ids={result.data.promptImage ? [result.data.promptImage.documentId ?? "missing"] : []}><div className="grid min-w-0 gap-8">
+    <HomeworkDetailView result={result} retry={retry} scope={model.scope} />
+    <ReleasedFeedbackView writing={model.writing} feedback={model.feedback} />
+  </div></RequiredMedia>;
+  return <RequiredMedia key={model.scope} ids={result.status === 'available' && result.data.promptImage ? [result.data.promptImage.documentId ?? "missing"] : []}><div className="grid min-w-0 gap-8 lg:grid-cols-2">
+    <HomeworkDetailView result={result} retry={retry} scope={model.scope} />
+    {result.status === 'available' && result.data.promptText?.trim() && (!result.data.promptImage || !!result.data.promptImage.documentId)
+      && <WritingEditor key={`${model.scope}:${submissionId}`} homeworkId={model.writing.homeworkId} scope={model.scope} initial={model.writing} />}
+  </div></RequiredMedia>;
+}

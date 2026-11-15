@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import type * as TokenService from "../src/iam/scim/token-service";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const SOURCE = "api::identity-source.identity-source";
 const USER = "api::idambox-user.idambox-user";
@@ -15,8 +16,10 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "tokens.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false", CSRM_AUTH_OIDC_ENABLED: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  // The CSRM policy runs directly here; grants load only for an enabled application (LMS record 9).
+  IDAMBOX_APP_CSRM_ENABLED: "true",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -71,9 +74,9 @@ before(async () => {
   originalError = strapi.log.error;
   strapi.log.error = ((message: unknown) => { errors.push(String(message)); }) as typeof originalError;
   const api = await strapi.documents("api::function-api.function-api").create({ data: { name: "SCIM list", url: operation } });
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId, functionApis: [api.documentId] } });
-  await strapi.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
+  await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
   fnId = fn.documentId; applicationId = application.documentId;
   originalInfo = strapi.log.info;
   strapi.log.info = ((message: unknown) => { events.push(String(message)); }) as typeof originalInfo;
@@ -208,9 +211,11 @@ test("service bearer scope ignores forged foreign hints and existing CSRM polici
   const sourceRow = await read(item.documentId);
   assert.equal(await csrmPolicy({ params: {}, state: { idamboxUser: { documentId: sourceRow.serviceUser!.documentId } } }, { operation }, { strapi }), false);
   const api = await strapi.documents("api::function-api.function-api").create({ data: { name: "People read", url: "GET:/api/v1/people" } });
-  const fn = await strapi.documents("api::function.function").create({ data: { name: "People", application: applicationId, functionApis: [api.documentId] } });
-  const role = await strapi.documents("api::role.role").create({ data: { name: "People reader", functions: [fn.documentId] } });
-  const person = await strapi.documents(USER).create({ data: { username: "reader", email: "reader@auth.test", displayName: "Reader", protected: false, accountStatus: "active", roles: [role.documentId] } });
+  // A CSRM person's grant is CSRM's: grants load per application (LMS records 1 and 2).
+  const csrm = await strapi.documents("api::application.application").create({ data: { name: "IdamBox CSRM", slug: FIXTURE_APPLICATION_SLUGS.csrm, applicationStatus: "active" } });
+  const fn = await strapi.documents("api::function.function").create({ data: { name: "People", application: csrm.documentId, functionApis: [api.documentId] } });
+  const role = await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, csrm.documentId), name: "People reader", functions: [fn.documentId] } });
+  const person = await strapi.documents(USER).create({ data: { username: "reader", email: "reader@auth.test", displayName: "Reader", protected: false, accountStatus: "active", roles: [role.documentId] } as never });
   assert.equal(await csrmPolicy({ params: {}, state: { idamboxUser: { documentId: person.documentId } } }, { operation: "GET:/api/v1/people" }, { strapi }), true);
   const before = await read(item.documentId);
   assert.equal(status(await auth.authenticateSourceRequest(strapi, context("human-keycloak-token"))), 401);

@@ -1,11 +1,11 @@
 {
-  "name": "@csrm/web",
+  "name": "@idambox/csrm",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "next typegen && tsc --noEmit",
+    "lint": "next typegen && tsc --noEmit && node ../../scripts/lms/check-semantic-styles.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -14,6 +14,9 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
+    "@idambox/design-tokens": "workspace:*",
+    "@idambox/strapi-client": "workspace:*",
+    "@idambox/web-auth": "workspace:*",
     "@radix-ui/react-dialog": "1.1.15",
     "@tanstack/react-table": "9.2.4",
     "class-variance-authority": "0.7.1",

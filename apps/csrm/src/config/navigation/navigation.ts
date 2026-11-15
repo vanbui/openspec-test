@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  BellIcon,
+  AlarmClockIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
   DatabaseIcon,
@@ -44,7 +44,9 @@ export type NavigationCountKey =
   | 'questionnairesToAnswer'
   | 'assignedToMeNeedingAction'
   | 'requestsWaitingForPickUp'
-  | 'overdueAlerts';
+  | 'overdueAlerts'
+  // Plan 17-18 (D-28): the responses awaited from the viewer, the total of My risk assessments with awaiting=me.
+  | 'myRiskAssessmentsAwaitingResponse';
 
 /**
  * The figures behind the counts, by key. A key is absent while its read is refused or failed, and a zero is
@@ -77,6 +79,8 @@ export function navigationCountMeaning(key: NavigationCountKey, count: number): 
       return 'waiting for pick-up';
     case 'overdueAlerts':
       return 'overdue';
+    case 'myRiskAssessmentsAwaitingResponse':
+      return count === 1 ? 'needs your response' : 'need your response';
   }
 }
 
@@ -143,7 +147,8 @@ export const requestorNavigationProfile: NavigationProfile = {
       items: [
         myRequests,
         { href: '/app/questionnaires', label: pageHeadings.myQuestionnaires, capability: 'assessment-request:read', icon: ClipboardListIcon, count: 'questionnairesToAnswer' },
-        { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon },
+        // 17-UI-SPEC §14.2: the responses awaited from the viewer ("My risk assessments, 1 needs your response").
+        { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon, count: 'myRiskAssessmentsAwaitingResponse' },
       ],
     },
   ],
@@ -172,7 +177,8 @@ export const analystNavigationProfile: NavigationProfile = {
       label: 'Oversight',
       items: [
         { href: '/app/risks', label: pageHeadings.riskRegister, capability: 'risk:manage', icon: Table2Icon },
-        { href: '/app/alerts', label: pageHeadings.alerts, capability: 'assessment:review', icon: BellIcon, count: 'overdueAlerts' },
+        // Phase 19.1 (UI-D1): an Alert is a due or overdue signal, so a clock; the bell is the notification control's.
+        { href: '/app/alerts', label: pageHeadings.alerts, capability: 'assessment:review', icon: AlarmClockIcon, count: 'overdueAlerts' },
         { href: '/app/reports', label: pageHeadings.reports, capability: 'assessment:review', icon: FileChartColumnIcon },
       ],
     },

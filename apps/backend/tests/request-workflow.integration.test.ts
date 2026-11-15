@@ -385,7 +385,8 @@ test("authorised request reads carry one lifecycle truth with actor-specific nex
   assert.equal(ownerLifecycle?.currentKey, "questionnaire-released", "UNEXPECTED_OWNER_LIFECYCLE_CURRENT");
   assert.equal(analystLifecycle?.currentKey, "questionnaire-released", "UNEXPECTED_ANALYST_LIFECYCLE_CURRENT");
   const ownerSteps = ownerLifecycle?.steps as Array<{ key: string; state: string }>;
-  assert.deepEqual(ownerSteps.map(({ state }) => state), ["completed", "completed", "completed", "current", "future", "future", "future", "future"], "UNEXPECTED_OWNER_LIFECYCLE_STEPS");
+  // Phase 17.1 (D-49): ten steps, Awaiting acceptance and the terminal Closed after Assessment reviewed.
+  assert.deepEqual(ownerSteps.map(({ state }) => state), ["completed", "completed", "completed", "current", "future", "future", "future", "future", "future", "future"], "UNEXPECTED_OWNER_LIFECYCLE_STEPS");
   const ownerAction = ownerLifecycle?.nextAction as { actor?: string; holder?: string; summary?: string; href?: string };
   const analystAction = analystLifecycle?.nextAction as { actor?: string; holder?: string; summary?: string; href?: string };
   assert.equal(ownerAction.actor, "requestor", "UNEXPECTED_OWNER_LIFECYCLE_ACTOR");

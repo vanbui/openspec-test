@@ -10,6 +10,7 @@ import { EmptyState, ErrorState } from '@/components/states/states';
 import { Button } from '@/components/ui/button';
 import { filesLeaveCopy, type RequestAttachment } from '@/features/attachments/attachments-domain';
 import { useFileStoreDispatch, useQueueRows } from '@/features/attachments/file-store';
+import { signalNotificationsMayHaveChanged } from '@/features/notifications/notification-count';
 import { waitingRow, type QueueRow } from '@/features/attachments/upload-queue-model';
 import { noteRefusal } from '@/lib/api/refusal-copy';
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from '@/lib/session-drafts/session-drafts';
@@ -206,8 +207,13 @@ export function NotesThread({ accepting, attach = null, canMarkAiInputs = false,
       if (marked.current || !entries.some((entry) => entry.isIntersecting)) return;
       marked.current = true;
       observer.disconnect();
-      /* Silent: the markers stay for this view, and a failure is tried again on the next view. */
-      markRequestNotesReadAction({ requestId, throughNoteId: newest }).catch(() => undefined);
+      /*
+       * Silent: the markers stay for this view, and a failure is tried again on the next view. The read also reads the
+       * person's note notifications (Phase 19.1 D-22), so once it is recorded the header's count reads itself again.
+       */
+      markRequestNotesReadAction({ requestId, throughNoteId: newest }).then((result) => {
+        if (result.ok) signalNotificationsMayHaveChanged();
+      }, () => undefined);
     });
     observer.observe(target);
     return () => observer.disconnect();

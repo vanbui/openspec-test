@@ -29,10 +29,11 @@ describe('family S1: the export dialog’s refusals (19-UI-SPEC §6)', () => {
     });
   });
 
-  it('says an unreleased assessment can be exported once it’s released', () => {
+  /* Phase 17 (17-UI-SPEC §13 U7; cross-lane revision, item 4): blocked, so no Try again; the tone stays warning. */
+  it('says an unreleased assessment isn’t released yet, so it can’t be exported (U7)', () => {
     expect(exportRefusal({ status: 409, reason: 'ASSESSMENT_NOT_RELEASED' })).toEqual({
       tone: 'warning',
-      message: 'This risk assessment can be exported once it’s released. Refresh the page to see its current state.',
+      message: 'This risk assessment isn’t released yet, so it can’t be exported. You can once it’s released.',
       retry: false,
     });
   });

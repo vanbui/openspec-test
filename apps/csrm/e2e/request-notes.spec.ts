@@ -165,7 +165,8 @@ test('COLLAB01_NOTES_CLOSED_ON_RELEASED @journey: Jane’s released request says
   await switchTo(page, 'Requestor');
   await page.goto('/app/assessments');
   await page.getByRole('link', { name: 'ASM-E2E-NAV-OWNER-001' }).click();
-  await page.getByRole('link', { name: 'RAR-E2E-NAV-OWNER-001 · Enterprise password manager rollout' }).click();
+  // 17-UI-SPEC §6.1 item 4 (17-17): the assessment names its request in `Request summary`, its `Request` a RecordLink.
+  await page.getByRole('region', { name: 'Request summary' }).getByRole('link', { name: 'RAR-E2E-NAV-OWNER-001', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Enterprise password manager rollout', exact: true })).toBeVisible();
 
   const notes = notesSection(page);

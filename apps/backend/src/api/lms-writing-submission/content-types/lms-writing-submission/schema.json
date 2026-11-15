@@ -1,0 +1,27 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_writing_submissions",
+  "info": { "singularName": "lms-writing-submission", "pluralName": "lms-writing-submissions", "displayName": "LMS Writing Submission", "description": "A Student's writing for a homework, with advisory drafts and Tutor marking" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "submissionText": { "type": "text", "required": true },
+    "submissionStatus": { "type": "enumeration", "enum": ["DRAFT", "SUBMITTED"], "default": "DRAFT", "required": true },
+    "submittedAt": { "type": "datetime" },
+    "aiDraftFeedback": { "type": "text", "private": true },
+    "aiDraftCorrection": { "type": "text", "private": true },
+    "aiDraftRubric": { "type": "text", "private": true },
+    "aiRequestedAt": { "type": "datetime", "private": true },
+    "aiDraftJob": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-job.idambox-job", "private": true },
+    "tutorFeedback": { "type": "text", "private": true },
+    "tutorCorrection": { "type": "text", "private": true },
+    "tutorRubric": { "type": "text", "private": true },
+    "finalScore": { "type": "integer", "min": 0, "private": true },
+    "markedAt": { "type": "datetime" },
+    "published": { "type": "boolean", "default": false, "required": true },
+    "releasedAt": { "type": "datetime" },
+    "publishedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "private": true },
+    "writingHomework": { "type": "relation", "relation": "manyToOne", "target": "api::lms-writing-homework.lms-writing-homework", "inversedBy": "submissions", "required": true },
+    "student": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true }
+  }
+}

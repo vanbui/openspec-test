@@ -48,6 +48,8 @@ const nextConfig: NextConfig = {
     tsconfigPath: process.env.CSRM_NEXT_DIST_DIR ? 'tsconfig.e2e.json' : 'tsconfig.json',
   },
   ...(process.env.CSRM_NEXT_DIST_DIR ? { distDir: process.env.CSRM_NEXT_DIST_DIR } : {}),
+  // The container image's build asks for this; `next start`, which the E2E suites run, does not serve standalone output.
+  ...(process.env.CSRM_NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },

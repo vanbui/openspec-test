@@ -63,7 +63,8 @@ type KeyRoute =
   | '/app/risks'
   | '/app/risks/{documentId}'
   | '/app/reports/risk-exposure'
-  | '/app/admin/controls';
+  | '/app/admin/controls'
+  | '/app/notifications';
 
 /*
  * Only an inherent cost found by the D-24 triage earns a route its own budget: 1.5 × the measured
@@ -143,6 +144,15 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
   {
     route: '/app/admin/controls', actor: 'Security Analyst', title: 'Controls | IdamBox CSRM', heading: 'Controls',
     populated: (page) => page.getByRole('table', { name: 'Controls results', exact: true }).locator('a.record-link'),
+  },
+  {
+    /*
+     * Phase 19.1 (D-27, D-32): the Notifications page under the default budget, with no override. Jane's list, or, when
+     * this file runs alone before any journey has told her anything, its first-use state: the same page modules render both.
+     */
+    route: '/app/notifications', actor: 'Requestor', title: 'Notifications | IdamBox CSRM', heading: 'Notifications',
+    populated: (page) => main(page).getByRole('list', { name: 'All notifications' })
+      .or(main(page).getByRole('heading', { name: 'No notifications yet', exact: true })),
   },
 ];
 

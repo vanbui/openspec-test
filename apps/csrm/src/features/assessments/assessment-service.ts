@@ -35,8 +35,6 @@ import {
   controlSchema,
   documentIdSchema,
   releasedAssessmentDetailSchema,
-  requestorReleasedAssessmentDetailSchema,
-  releasedAssessmentSummarySchema,
   riskCreateInputSchema,
   riskSchema,
   riskTypeSchema,
@@ -51,6 +49,7 @@ import {
   type AssessmentRiskListItem,
   type AssessmentSummary,
   type AssessmentUpdateInput,
+  type ParticipantRiskListItem,
   type Control,
   type ControlImplementation,
   type ControlImplementationCreateInput,
@@ -64,7 +63,11 @@ import {
 } from './assessment-schema';
 import {
   analystAssessmentReadSchema,
+  myRiskAssessmentListResponseSchema,
+  participantRiskListResponseSchema,
   releasedAssessmentDetailForActorSchema,
+  releasedAssessmentSummarySchema,
+  type MyRiskAssessmentSummary,
   type ReleasedAssessmentDetailForActor,
 } from './assessment-server-schema';
 
@@ -97,7 +100,6 @@ const assessmentStatusResponseSchema = responseOf(assessmentStatusSummarySchema)
 // 19-10 (D-14): the analyst detail with its released flag, parsed only here, in server-only code.
 const analystAssessmentResponseSchema = responseOf(analystAssessmentReadSchema);
 const releasedAssessmentResponseSchema = responseOf(releasedAssessmentDetailSchema);
-const requestorReleasedAssessmentResponseSchema = responseOf(requestorReleasedAssessmentDetailSchema);
 const releasedAssessmentDetailGetResponseSchema = responseOf(releasedAssessmentDetailForActorSchema);
 const assessmentResponseSchema = responseOf(assessmentDetailSchema);
 const riskResponseSchema = responseOf(riskSchema);
@@ -161,24 +163,27 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   },
   {
     label: 'listMyReleasedAssessments',
-    component: 'AssessmentListResponse',
+    component: 'MyRiskAssessmentListResponse',
     parser: releasedAssessmentListResponseSchema,
-    // /v1/my_risk_assessments shares AssessmentListResponse with the analyst
-    // list, so the contract cannot express "released only". The Requestor
-    // client enforces it instead.
+    // Phase 17 (D-28): /v1/my_risk_assessments answers its own MyRiskAssessmentListResponse, every participation at
+    // every stage. This read is released-only by its filters[stage]=released and the parser's refinement, which the
+    // contract cannot express (listMyRiskAssessments reads the full list).
     narrowedPaths: ['data.0.assessmentStatus'],
   },
+  // Plan 17-18 (D-28): the full My list, every participation at every stage; its parser holds only the contract's bounds.
+  { label: 'listMyRiskAssessments', component: 'MyRiskAssessmentListResponse', parser: myRiskAssessmentListResponseSchema },
   { label: 'listAnalystAssessments', component: 'AssessmentListResponse', parser: analystAssessmentListResponseSchema },
   { label: 'getAssessmentStatusSummary', component: 'AssessmentStatusSummaryResponse', parser: assessmentStatusResponseSchema },
   { label: 'getAssessment', component: 'AssessmentDetailResponse', parser: assessmentResponseSchema },
   {
-    label: 'getReleasedAssessment',
+    // Phase 17 (D-27): every non-analyst reader's detail, from the gate on, at every stage.
+    label: 'getParticipantAssessment',
     component: 'AssessmentDetailGetResponse',
     parser: releasedAssessmentDetailGetResponseSchema,
-    branch: 'RequestorReleasedAssessmentDetail',
+    branch: 'ParticipantAssessmentDetail',
   },
   {
-    label: 'getReleasedAssessment (analyst actor)',
+    label: 'getParticipantAssessment (analyst actor)',
     component: 'AssessmentDetailGetResponse',
     // 19-10 (D-14): its analyst branch is analystAssessmentReadSchema, the analyst detail with its released flag.
     parser: releasedAssessmentDetailGetResponseSchema,
@@ -191,7 +196,9 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   },
   // D-34: the assessment's risk list carries the treatment and ownership facts both released views render.
   // A Phase 10 parser: every bound is the contract's own, so it is never grandfathered.
-  { label: 'listAssessmentRiskItems', component: 'AssessmentRiskListResponse', parser: assessmentRiskListResponseSchema },
+  { label: 'listAssessmentRiskItems', component: 'AssessmentRiskListResponse', parser: assessmentRiskListResponseSchema, branch: 'AssessmentRiskListItem' },
+  // Phase 17 (D-25, D-26; W9): a participant's risk list, its own closed item with the being-prepared mask.
+  { label: 'listParticipantAssessmentRiskItems', component: 'AssessmentRiskListResponse', parser: participantRiskListResponseSchema, branch: 'ParticipantRiskListItem' },
   { label: 'listControlImplementations', component: 'ControlImplementationListResponse', parser: controlImplementationListResponseSchema },
   { label: 'listRiskTypes', component: 'RiskTypeListResponse', parser: riskTypeListResponseSchema },
   { label: 'listControls', component: 'ControlListResponse', parser: controlListResponseSchema },
@@ -224,7 +231,7 @@ const collectionDateSchema = z.iso.date().optional().catch(undefined);
  * D-02 item 2: the overall rating and the released date range narrow both assessment lists. A range whose start
  * follows its end is dropped whole rather than sent to Strapi, which would refuse it and turn the list into its error state.
  */
-const collectionQuerySchema = z.object({
+const collectionQueryShape = {
   q: z.string().trim().max(200).catch(''),
   status: assessmentStatusSchema.optional().catch(undefined),
   overallRating: assessmentRatingSchema.optional().catch(undefined),
@@ -233,9 +240,25 @@ const collectionQuerySchema = z.object({
   sort: z.enum(['generatedDate:asc', 'generatedDate:desc', 'approvalDate:asc', 'approvalDate:desc', 'assessmentNumber:asc', 'assessmentNumber:desc', 'assessmentStatus:asc', 'assessmentStatus:desc']).catch('generatedDate:desc'),
   page: z.coerce.number().int().min(1).max(1_000_000).catch(1),
   pageSize: z.coerce.number().pipe(z.union([z.literal(10), z.literal(25), z.literal(50), z.literal(100)])).catch(25),
-}).strict().transform((query) => (query.approvedFrom && query.approvedTo && query.approvedFrom > query.approvedTo
-  ? { ...query, approvedFrom: undefined, approvedTo: undefined }
-  : query));
+};
+function withoutInvertedRange<T extends { approvedFrom?: string | undefined; approvedTo?: string | undefined }>(query: T): T {
+  return query.approvedFrom && query.approvedTo && query.approvedFrom > query.approvedTo
+    ? { ...query, approvedFrom: undefined, approvedTo: undefined }
+    : query;
+}
+const collectionQuerySchema = z.object(collectionQueryShape).strict().transform(withoutInvertedRange);
+/*
+ * Plan 17-18 (D-28; 17-UI-SPEC §14.1): My risk assessments' query, the collection's keys plus the viewer's part, the
+ * stage and whether their response is awaited, each closed as the contract publishes it. A hand-edited value falls back
+ * to no filter, as the collection's keys do; not-shared is never listed, so it is no stage to choose.
+ */
+const myRiskAssessmentQuerySchema = z.object({
+  ...collectionQueryShape,
+  // The published filter keeps the respondents' two parts (17.1-11 adds executive-approver to it).
+  part: z.enum(['requestor', 'risk-owner']).optional().catch(undefined),
+  stage: z.enum(['released-for-response', 'with-security-analyst', 'released']).optional().catch(undefined),
+  awaiting: z.enum(['me']).optional().catch(undefined),
+}).strict().transform(withoutInvertedRange);
 const reviewQueueSchema = z.enum(['requires-attention', 'awaiting-requestor', 'generation-in-progress', 'open', 'released', 'all']);
 const requestReviewQuerySchema = z.object({
   q: z.string().trim().max(200).catch(''),
@@ -254,12 +277,22 @@ const requestReviewQuerySchema = z.object({
   pageSize: z.coerce.number().pipe(z.union([z.literal(10), z.literal(25), z.literal(50), z.literal(100)])).catch(25),
 }).strict();
 export type AssessmentCollectionQuery = z.infer<typeof collectionQuerySchema>;
+export type MyRiskAssessmentQuery = z.infer<typeof myRiskAssessmentQuerySchema>;
 export type AssessmentRequestReviewQuery = z.infer<typeof requestReviewQuerySchema>;
 export type CollectionPagination = { page: number; pageSize: number; pageCount: number; total: number };
 export type AssessmentCollectionResult<T> = { records: readonly T[]; pagination: CollectionPagination };
 /** One page of the review queue and the viewer the read names (13-12). */
 export type AssessmentRequestQueueResult = AssessmentCollectionResult<z.infer<typeof assessmentRequestQueueItemSchema>> & { viewer: QueuePerson };
 export function parseAssessmentCollectionQuery(value: Record<string, string | string[] | undefined>): AssessmentCollectionQuery { return collectionQuerySchema.parse({ q: Array.isArray(value.q) ? value.q[0] : value.q, status: Array.isArray(value.status) ? value.status[0] : value.status, overallRating: Array.isArray(value.overallRating) ? value.overallRating[0] : value.overallRating, approvedFrom: Array.isArray(value.approvedFrom) ? value.approvedFrom[0] : value.approvedFrom, approvedTo: Array.isArray(value.approvedTo) ? value.approvedTo[0] : value.approvedTo, sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
+const firstOf = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+/** My risk assessments' query from its URL (17-18): the collection's keys and the Part, Stage and Response filters. */
+export function parseMyRiskAssessmentQuery(value: Record<string, string | string[] | undefined>): MyRiskAssessmentQuery {
+  return myRiskAssessmentQuerySchema.parse({
+    q: firstOf(value.q), status: firstOf(value.status), overallRating: firstOf(value.overallRating), approvedFrom: firstOf(value.approvedFrom),
+    approvedTo: firstOf(value.approvedTo), part: firstOf(value.part), stage: firstOf(value.stage), awaiting: firstOf(value.awaiting),
+    sort: firstOf(value.sort), page: firstOf(value.page), pageSize: firstOf(value.pageSize),
+  });
+}
 /**
  * A review queue's query from its URL. A missing or unknown queue is the view's default: Requires attention on
  * Requests, All open on Assigned to me (13-UI-SPEC §2.1).
@@ -498,7 +531,11 @@ export async function getAnalystAssessment(assessmentId: string): Promise<Transp
   }), (payload) => analystAssessmentResponseSchema.parse(payload).data);
 }
 
-export async function getReleasedAssessment(assessmentId: string): Promise<TransportResult<ReleasedAssessmentDetailForActor>> {
+/**
+ * Phase 17 (D-27): the detail as the participant page reads it: the participant projection for every non-analyst reader,
+ * or an analyst's released assessment. An analyst's unreleased one reads as missing.
+ */
+export async function getParticipantAssessment(assessmentId: string): Promise<TransportResult<ReleasedAssessmentDetailForActor>> {
   const result = await request((client) => client.GET('/v1/risk_assessments/{assessmentId}', {
     params: { path: { assessmentId: id(assessmentId) } },
   }), (payload) => releasedAssessmentDetailGetResponseSchema.parse(payload).data, 'GET /v1/risk_assessments/{assessmentId}');
@@ -515,14 +552,19 @@ export async function updateAssessment(assessmentId: string, input: AssessmentUp
   }), (payload) => assessmentResponseSchema.parse(payload).data);
 }
 
-function readRisks(assessmentId: string): Promise<TransportResult<readonly AssessmentRiskListItem[]>> {
+/** The analyst's risk list (AssessmentRiskListItem), unchanged by Phase 17. */
+export function listAssessmentRisks(assessmentId: string): Promise<TransportResult<readonly AssessmentRiskListItem[]>> {
   return request((client) => client.GET('/v1/risk_assessments/{assessmentId}/risks', {
     params: { path: { assessmentId: id(assessmentId) } },
   }), (payload) => assessmentRiskListResponseSchema.parse(payload).data);
 }
 
-export const listAssessmentRisks = readRisks;
-export const listReleasedAssessmentRisks = readRisks;
+/** Phase 17 (D-25, D-26; W9): a participant's risk list (ParticipantRiskListItem), masked items included. */
+export function listReleasedAssessmentRisks(assessmentId: string): Promise<TransportResult<readonly ParticipantRiskListItem[]>> {
+  return request((client) => client.GET('/v1/risk_assessments/{assessmentId}/risks', {
+    params: { path: { assessmentId: id(assessmentId) } },
+  }), (payload) => participantRiskListResponseSchema.parse(payload).data);
+}
 
 export async function createRisk(assessmentId: string, input: RiskCreateInput): Promise<TransportResult<Risk>> {
   return request((client) => client.POST('/v1/risk_assessments/{assessmentId}/risks', {
@@ -587,9 +629,17 @@ export async function searchActiveUsers(search: string): Promise<TransportResult
   }), (payload) => activeUserListResponseSchema.parse(payload).data);
 }
 
-export async function releaseAssessment(assessmentId: string): Promise<TransportResult<ReleasedAssessmentDetail>> {
+/**
+ * Release and close (Phase 17.1 D-41, D-42): the body names the acceptance round and its newest decision the analyst
+ * saw, as the analyst detail served them, so a decision revised since is never released unseen.
+ */
+export async function releaseAssessment(
+  assessmentId: string,
+  tokens: { roundNumber: number; lastDecisionId: string },
+): Promise<TransportResult<ReleasedAssessmentDetail>> {
   return request((client) => client.POST('/v1/risk_assessments/{assessmentId}/release', {
     params: { path: { assessmentId: id(assessmentId) } },
+    body: { roundNumber: tokens.roundNumber, lastDecisionId: tokens.lastDecisionId },
   }), (payload) => releasedAssessmentResponseSchema.parse(payload).data);
 }
 
@@ -597,8 +647,40 @@ export function listMyReleasedAssessments(): Promise<TransportResult<readonly Re
 export function listMyReleasedAssessments(query: AssessmentCollectionQuery): Promise<TransportResult<AssessmentCollectionResult<ReleasedAssessmentSummary>>>;
 export async function listMyReleasedAssessments(query?: AssessmentCollectionQuery): Promise<TransportResult<AssessmentCollectionResult<ReleasedAssessmentSummary> | readonly ReleasedAssessmentSummary[]>> {
   const resolved = query ?? { q: '', sort: 'generatedDate:desc' as const, page: 1, pageSize: 25 };
-  const result = await request((client) => client.GET('/v1/my_risk_assessments', { params: { query: collectionParams(resolved) } }), (payload) => { const parsed = releasedAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; });
+  // Phase 17 (D-28): the list holds every participation; this read, and the pages that use it, keep the released ones.
+  const result = await request((client) => client.GET('/v1/my_risk_assessments', { params: { query: { ...collectionParams(resolved), 'filters[stage]': 'released' } } }), (payload) => { const parsed = releasedAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; });
   return query || result.error ? result : { data: result.data.records, error: null };
+}
+
+/** The My list's own filters (17-18; D-28), each sent only when set, as the list and its export both take them. */
+function myRiskAssessmentFilterParams({ awaiting, part, stage }: Pick<MyRiskAssessmentQuery, 'awaiting' | 'part' | 'stage'>) {
+  return {
+    ...(part ? { 'filters[part]': part } : {}),
+    ...(stage ? { 'filters[stage]': stage } : {}),
+    ...(awaiting ? { 'filters[awaiting]': awaiting } : {}),
+  };
+}
+
+/**
+ * My risk assessments (17-18; D-28, SC2): every assessment the viewer takes part in and may read now, at every stage,
+ * with its stage, their parts and the open round. Strapi scopes every row and total to the viewer (D-24).
+ */
+export async function listMyRiskAssessments(query: MyRiskAssessmentQuery): Promise<TransportResult<AssessmentCollectionResult<MyRiskAssessmentSummary>>> {
+  return request(
+    (client) => client.GET('/v1/my_risk_assessments', { params: { query: { ...collectionParams(query), ...myRiskAssessmentFilterParams(query) } } }),
+    (payload) => { const parsed = myRiskAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; },
+  );
+}
+
+/**
+ * The total of My risk assessments for the filters asked, read as a one-row page of the same list (17-18; X-10): the
+ * sidebar's awaited-responses count and Home's participations, each the total of the list it opens.
+ */
+export async function countMyRiskAssessments(filters: Pick<MyRiskAssessmentQuery, 'awaiting' | 'part' | 'stage'>): Promise<TransportResult<number>> {
+  return request(
+    (client) => client.GET('/v1/my_risk_assessments', { params: { query: { ...myRiskAssessmentFilterParams(filters), page: 1, pageSize: 1 } } }),
+    (payload) => myRiskAssessmentListResponseSchema.parse(payload).meta.pagination.total,
+  );
 }
 
 export async function getMyAssessmentRatingSummary(): Promise<TransportResult<Record<AssessmentRating | 'total', number>>> {
@@ -608,6 +690,7 @@ export async function getMyAssessmentRatingSummary(): Promise<TransportResult<Re
 /** A list's query as its export takes it: the whole filtered list, so no page and no page size (D-13). */
 export type AssessmentRequestReviewExportQuery = Omit<AssessmentRequestReviewQuery, 'page' | 'pageSize'>;
 export type AssessmentCollectionExportQuery = Omit<AssessmentCollectionQuery, 'page' | 'pageSize'>;
+export type MyRiskAssessmentExportQuery = Omit<MyRiskAssessmentQuery, 'page' | 'pageSize'>;
 
 /** The collection filters both assessment exports take, each sent only when set. */
 function collectionExportParams({ approvedFrom, approvedTo, overallRating, q, sort, status }: AssessmentCollectionExportQuery) {
@@ -665,12 +748,15 @@ export async function exportRiskAssessments(input: ListExportOptions & { query: 
   }
 }
 
-/** Exports the viewer's own released risk assessments (My risk assessments) as its filters choose them. */
-export async function exportMyRiskAssessments(input: ListExportOptions & { query: AssessmentCollectionExportQuery }): Promise<ExportResult> {
+/**
+ * Exports My risk assessments as its filters choose them: the list's own Part, Stage and Response filters with the
+ * collection's, so the file holds exactly the page's rows (Phase 19 D-05; 17-18).
+ */
+export async function exportMyRiskAssessments(input: ListExportOptions & { query: MyRiskAssessmentExportQuery }): Promise<ExportResult> {
   try {
     const client = await createStrapiClient();
     const exported = await client.GET('/v1/my_risk_assessments/export', {
-      params: { query: { ...collectionExportParams(input.query), ...listExportParams(input) } },
+      params: { query: { ...collectionExportParams(input.query), ...myRiskAssessmentFilterParams(input.query), ...listExportParams(input) } },
       parseAs: 'arrayBuffer',
     });
     return checkExportResponse(exported, input.format);

@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircleIcon, CheckCircle2Icon, ChevronDownIcon, ChevronUpIcon, History, InfoIcon, LockKeyholeIcon, PlusIcon, RotateCcwIcon } from 'lucide-react';
+import { AlertCircleIcon, CheckCircle2Icon, ChevronDownIcon, CirclePauseIcon, ChevronUpIcon, History, InfoIcon, LockKeyholeIcon, PlusIcon, RotateCcwIcon } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -42,10 +42,11 @@ import {
 } from './assessment-schema';
 import type { RelationPickerItem, RelationPickerSearchInput, RelationPickerSearchResult } from '@/components/csrm/relation-picker';
 import { ControlImplementationEditor, type ControlImplementationEditorOptions } from './control-implementation-editor';
+import { controlLabel } from './control-label';
 import { RiskEditor, type EditableRisk, type NewRiskDraft } from './risk-editor';
 import type { OwnerSearchInput, OwnerSearchResult } from './owner-combobox';
 import { applicableControlGroup, assessmentDetailsFormValues, assessmentRiskListItemFromAnalystRisk, assessmentSaveWrites, canMutateAssessment, changedAssessmentDetails, normalizeAssessmentDetails, riskWritableFields } from './assessment-domain';
-import { missingCaption, summarizeReleaseReadiness, type ReleaseReadinessAssessmentItem, type ReleaseReadinessSummary } from './release-readiness-summary';
+import { missingCaption, RESPONSES_DECIDED_KEY, summarizeReleaseReadiness, type ReleaseReadinessAssessmentItem, type ReleaseReadinessSummary } from './release-readiness-summary';
 import { formatCalendarDate, ReleasedRiskDetails } from './released-risk-details';
 import type { AiProvenanceHeaderProps } from '@/features/ai-assistance/ai-provenance-domain';
 import { AiCitations } from '@/features/ai-assistance/ai-citations';
@@ -68,7 +69,9 @@ import {
   aiAcceptConfirmed,
   discardToast,
   overallRatingHint,
+  latestResidualRun,
   partitionByWithdrawal,
+  residualEligible,
   riskCardHref,
   riskCardId,
   showCounts,
@@ -84,6 +87,25 @@ import { RiskHistoryDialog } from '@/features/risk-curation/risk-history-trigger
 import { useRiskWithdrawal, type RiskWithdrawalFacts } from '@/features/risk-curation/use-risk-withdrawal';
 import { WithdrawRiskForm } from '@/features/risk-curation/withdraw-risk-form';
 import { WithdrawnRiskCard } from '@/features/risk-curation/withdrawn-risk-card';
+import { ParticipantsSection, useRiskOwnerNomination } from '@/features/responses/participants-section';
+import { readResponseRoundsAction } from '@/features/responses/response-actions';
+import {
+  addedControlSources,
+  aiRoundPauseLine,
+  ASSIGNED_ANALYST_NOT_ELIGIBLE,
+  NAMED_OWNER_LINE,
+  nominationPausedLine,
+  partLabel,
+  roundPauseLine,
+  type NominationMode,
+  type NominationRisk,
+  responseEntriesByRisk,
+  type MyResponse,
+  type ResponseRound,
+  type ResponseRoundsView,
+} from '@/features/responses/response-domain';
+import { RESPONSE_ROUND_HEADING_ID, RoundPanel, type ParticipantRoundLine } from '@/features/responses/round-panel';
+import { ResponseDraftScope } from '@/features/responses/use-response-autosave';
 
 /*
  * D-48: a Risk card's `AI rewrite` section loads on demand, only on a card whose rewrite is queued, running, failed or has
@@ -93,6 +115,50 @@ import { WithdrawnRiskCard } from '@/features/risk-curation/withdrawn-risk-card'
  */
 const RiskRewriteSection = dynamic(() => import('@/features/risk-curation/risk-rewrite').then((module) => module.RiskRewriteSection), {
   loading: () => <div aria-label="Loading the AI rewrite" className="grid gap-3 rounded-lg border border-border bg-surface p-4" role="status"><Skeleton className="h-6 w-40" /><Skeleton className="h-16 w-full" /></div>,
+});
+
+/*
+ * Phase 17 (17-UI-SPEC §3.1, §3.2; D-72): the release for response card and its confirmation load on demand, only while
+ * the assessment is editable, unreleased and no round is open, so the editor's first load carries only this skeleton. Its
+ * `loading` gives the card a Suspense boundary of its own, as RiskRewriteSection's does (16-15).
+ */
+const ReleaseForResponseCard = dynamic(() => import('@/features/responses/release-for-response-card').then((module) => module.ReleaseForResponseCard), {
+  loading: () => <div aria-label="Loading release for response" className="grid gap-3 rounded-lg border border-border bg-surface p-4" role="status"><Skeleton className="h-6 w-48" /><Skeleton className="h-12 w-full" /></div>,
+});
+
+/*
+ * Phase 17 (17-UI-SPEC §2.2; D-72): the nomination sheet loads on demand, when the analyst opens it from Participants. Its
+ * `loading` gives the sheet's frame a Suspense boundary of its own, so the first open never suspends the editor (16-15).
+ */
+const NominationSheet = dynamic(() => import('@/features/responses/nomination-sheet').then((module) => module.NominationSheet), {
+  loading: () => <div aria-label="Loading risk owners" className="fixed inset-0 z-50 grid content-start gap-3 bg-surface p-4 shadow-overlay md:left-auto md:w-[min(640px,100vw)] md:border-l md:border-border" role="status"><Skeleton className="h-6 w-40" /><Skeleton className="h-24 w-full" /><Skeleton className="h-9 w-full" /></div>,
+});
+
+/*
+ * Phase 17 (17-UI-SPEC §8, §9; D-36, D-72): a Risk card's `Responses` loads on demand, only on a card a submitted response
+ * names, so a page without responses carries none of it; the decision form loads from it in turn. Its `loading` gives the
+ * section a Suspense boundary of its own, as RiskRewriteSection's does (16-15).
+ */
+const ResponseItems = dynamic(() => import('@/features/responses/response-items').then((module) => module.ResponseItems), {
+  loading: () => <div aria-label="Loading the responses" className="grid gap-3" role="status"><Skeleton className="h-6 w-32" /><Skeleton className="h-24 w-full" /></div>,
+});
+
+/*
+ * Phase 17 (17-UI-SPEC §10.1; D-72): `Reassess residual risk` (its control, popover or sheet, and form) loads on demand
+ * on a Risk card the AI may be asked about, so the editor's first load carries only this skeleton. Its `loading` gives it
+ * a Suspense boundary of its own, as RiskRewriteSection's does (16-15).
+ */
+/*
+ * Phase 17 (17-UI-SPEC §5.3, §7; D-37, D-72): an analyst who takes part responds on each risk they may respond on, with
+ * the participant's response form, loaded on demand only on such a page. Its `loading` gives the area a Suspense boundary
+ * of its own (16-15).
+ */
+const ResponseForm = dynamic(() => import('@/features/responses/response-form').then((module) => module.ResponseForm), {
+  loading: () => <div aria-label="Loading your response" className="grid gap-3" role="status"><Skeleton className="h-6 w-32" /><Skeleton className="h-9 w-full" /></div>,
+});
+
+const ResidualReassessmentForm = dynamic(() => import('@/features/risk-curation/residual-reassessment-form').then((module) => module.ResidualReassessmentForm), {
+  loading: () => <Skeleton aria-label="Loading Reassess residual risk" className="h-8 w-48" role="status" />,
 });
 
 /** The add control focus returns to after a create (UI-SPEC §13.4, UI-D18). */
@@ -161,6 +227,13 @@ export type AssessmentEditorProps = {
   ownerKey?: string | null;
   /** The signed-in analyst, named on a card while an act of theirs is on its way. */
   viewer?: RiskPerson | null;
+  /** Phase 17 (§5.3; D-37): the analyst's own response, read by the page when they take part once a round has opened. */
+  myResponse?: MyResponse | null;
+  /**
+   * UL-07 (17-UI-SPEC Review amendment R1 item 5): the page could not read the own response of an analyst who takes part,
+   * so the round panel says so with `Try again` in place of their response.
+   */
+  myResponseError?: boolean;
 };
 
 const noRisks: readonly EditableRisk[] = [];
@@ -317,6 +390,8 @@ function PopulatedAssessmentEditor({
   viewer = null,
   viewerRaisedRequest = false,
   readFailed = false,
+  myResponse = null,
+  myResponseError = false,
 }: AssessmentEditorProps & { assessment: AnalystAssessmentDetail; readFailed?: boolean }) {
   const router = useRouter();
   const [currentAssessment, setCurrentAssessment] = useState(assessment);
@@ -368,6 +443,10 @@ function PopulatedAssessmentEditor({
   /* FE4-01: rewrite jobs the server no longer knows (jobs are process-local), which no longer count as running. */
   const [goneRewriteJobs, setGoneRewriteJobs] = useState<ReadonlySet<string>>(() => new Set());
   const known = (job: RiskProposalJob | null) => (job && !goneRewriteJobs.has(job.jobId) ? job : null);
+  /* 17-UI-SPEC §10.2: each Risk's residual reassessment job as this page view last saw it (started, failed or completed). */
+  const [residualJobs, setResidualJobs] = useState<Readonly<Record<string, RiskProposalJob>>>({});
+  const noteResidualJob = (riskId: string, job: RiskProposalJob) => setResidualJobs((current) => ({ ...current, [riskId]: job }));
+  const [startedResidual, setStartedResidual] = useState<string | null>(null);
   /* FE4-03: the rewrite the analyst just started, whose status line takes focus once the card's section shows it. */
   const [startedRewrite, setStartedRewrite] = useState<string | null>(null);
   /* Which Risk forms hold unsaved changes: withdrawing waits for them (UI-D8), and Confirm is withheld (UI-D17). */
@@ -389,8 +468,30 @@ function PopulatedAssessmentEditor({
   const markAdded = (documentId: string) => setAddedAt((current) => ({ ...current, [documentId]: new Date().toISOString() }));
 
   const mutable = canMutateAssessment(currentAssessment);
+  /*
+   * Phase 17 (17-UI-SPEC §5.1; D-14, D-43): while a response round is open the editor renders its read-only form, keeps
+   * notes and reassignment, and offers no Release assessment. Strapi refuses every edit with RESPONSE_ROUND_OPEN (17-09);
+   * withholding the controls is a courtesy.
+   */
+  const openRound = currentAssessment.responseRounds.current;
+  /*
+   * §5.2 (D-18, D-20): an analyst named as a risk owner of the assessment reads it; one line under the header replaces
+   * every withheld control, and nothing is shown disabled. Strapi refuses them with ACTOR_IS_RISK_OWNER (17-06).
+   */
+  const namedOwner = currentAssessment.viewerParticipation.namedOwner;
+  const editable = mutable && openRound === null && !namedOwner;
   const readiness = currentAssessment.releaseReadiness;
-  const canOfferRelease = mutable && currentAssessment.assessmentStatus === 'in-review';
+  const canOfferRelease = editable && currentAssessment.assessmentStatus === 'in-review';
+  /* §3.1: the release for response card shows while the assessment is editable, unreleased and no round is open. */
+  const offersReleaseForResponse = editable;
+  /* §3.2: a release moves focus to the round panel's heading once the refreshed page shows the round. */
+  const [focusRound, setFocusRound] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusRound === null || openRound?.number !== focusRound) return;
+    document.getElementById(RESPONSE_ROUND_HEADING_ID)?.focus();
+    setFocusRound(null);
+  }, [focusRound, openRound?.number]);
+  const riskNumbers = useMemo(() => Object.fromEntries(risks.map((risk) => [risk.documentId, risk.riskNumber])), [risks]);
   const assessmentId = currentAssessment.documentId;
   const requestId = currentAssessment.assessmentRequest.documentId;
 
@@ -446,6 +547,107 @@ function PopulatedAssessmentEditor({
   const withdrawal = useRiskWithdrawal({ assessmentId, risks: curatedRisks, viewer, draftOwnerKey: ownerKey, onChanged: refreshAssessment });
   const counts = showCounts(withdrawal.risks);
   const lists = partitionByWithdrawal(withdrawal.risks);
+
+  /*
+   * Phase 17 (17-UI-SPEC §2; D-17, D-55, D-70): risk owners for the active Risks, set in one step or by Risk from
+   * Participants, applied at once and confirmed or rolled back by the server. Offered only while the assessment can be
+   * edited and no round is open; Strapi refuses an open round, a named owner and the assigned analyst (17-05, 17-06).
+   */
+  const nominationRisks = useMemo<NominationRisk[]>(() => withdrawal.risks.filter((risk) => !risk.withdrawal).map((risk) => ({
+    documentId: risk.documentId,
+    riskNumber: risk.riskNumber,
+    riskStatement: risk.riskStatement,
+    riskOwner: risk.riskOwner ?? null,
+  })), [withdrawal.risks]);
+  const nomination = useRiskOwnerNomination({ assessmentId, requestId, risks: nominationRisks, roundNumber: openRound?.number ?? null });
+  const [nominationSheet, setNominationSheet] = useState<{ mode: NominationMode; riskIds: readonly string[]; opened: number } | null>(null);
+  const assignedAnalystId = currentAssessment.releaseForResponse.assignedAnalyst?.documentId ?? null;
+  const ownerNames = useMemo(() => Object.fromEntries([...currentAssessment.ownerLabels, ...currentAssessment.participants].map((person) => [person.documentId, person.displayName])), [currentAssessment.ownerLabels, currentAssessment.participants]);
+
+  /*
+   * Phase 17 (17-UI-SPEC §8; D-36): the submitted responses, read once any round has opened and again with each read of
+   * the page (a decision's Server Action refreshes it), so each Risk card shows what was proposed on it and where each
+   * proposal stands. A failed read keeps what was shown and says the page may be out of date, with Try again (WR-302).
+   */
+  const anyRound = currentAssessment.responseRounds.latest !== null || currentAssessment.responseRounds.current !== null;
+  const [roundsView, setRoundsView] = useState<ResponseRoundsView | null>(null);
+  const [roundsRead, setRoundsRead] = useState(0);
+  useEffect(() => {
+    if (!anyRound) return undefined;
+    let live = true;
+    void readResponseRoundsAction({ assessmentId }).catch(() => null).then((result) => {
+      if (!live) return;
+      if (result?.ok) {
+        setRoundsView(result.data);
+        return;
+      }
+      /* UR-20: the page's one `Assessment not refreshed` warning, replaced in place, never stacked on each refresh. */
+      notRefreshedToast.current = toast.warning('Assessment not refreshed', {
+        id: notRefreshedToast.current ?? undefined,
+        description: 'We couldn’t load this assessment’s latest review state and release readiness, so the page may be out of date. Try again.',
+        duration: Infinity,
+        action: { label: 'Try again', onClick: () => setRoundsRead((count) => count + 1) },
+      });
+    });
+    return () => { live = false; };
+  }, [anyRound, assessment, assessmentId, roundsRead]);
+  const responseEntries = useMemo(() => (anyRound && roundsView ? responseEntriesByRisk(roundsView) : null), [anyRound, roundsView]);
+  const controlSources = useMemo(() => (anyRound && roundsView ? addedControlSources(roundsView) : {}), [anyRound, roundsView]);
+  /*
+   * 17-UI-SPEC §5.3 (D-37): an analyst who takes part (a part the server derives, viewerParticipation) gets the participant's
+   * round panel and response areas once the page has read their own response; any other analyst gets neither.
+   */
+  const participant = useMemo(() => {
+    const parts = currentAssessment.viewerParticipation.parts;
+    const latest = currentAssessment.responseRounds.current ?? currentAssessment.responseRounds.latest;
+    if (!myResponse || parts.length === 0 || !latest) return null;
+    /*
+     * UR-18: the viewer is known as the participant page knows them: by the owner of a risk they own, else, for an
+     * analyst who raised the request and owns none, by the Requestor part (a request has one Requestor). Their submitted
+     * responses are those that name them, or that hold the Requestor part and are not a former owner's.
+     */
+    const own = new Set(currentAssessment.viewerParticipation.ownRiskIds);
+    const isRequestor = parts.includes('requestor');
+    const viewerId = risks.find((candidate) => own.has(candidate.documentId))?.riskOwner
+      ?? (isRequestor ? currentAssessment.participants.find((person) => person.parts.includes('requestor'))?.documentId : undefined)
+      ?? null;
+    const roundLines: ParticipantRoundLine[] = (roundsView?.rounds ?? []).map(({ round, responses }) => ({
+      number: round.number,
+      openedAt: round.openedAt,
+      closedAt: round.closedAt,
+      status: myResponse.round?.number === round.number && myResponse.status
+        ? myResponse.status
+        : responses.some((response) => (viewerId !== null && response.responder.documentId === viewerId) || (isRequestor && response.parts.includes('requestor') && !response.former)) ? 'submitted' : 'not-submitted',
+    }));
+    return {
+      viewerId,
+      roundLines,
+      round: {
+        number: latest.number,
+        openedAt: latest.openedAt,
+        openedByName: latest.openedBy?.displayName ?? null,
+        message: latest.message,
+        closedAt: latest.closedAt,
+        yourResponseStatus: myResponse.round?.number === latest.number ? myResponse.status : null,
+      },
+    };
+  }, [currentAssessment, myResponse, risks, roundsView]);
+  /* UL-07 (R1 item 5): the round a participating analyst's unreadable response belongs to, for the panel's error. */
+  const unreadRound = useMemo(() => {
+    const latest = currentAssessment.responseRounds.current ?? currentAssessment.responseRounds.latest;
+    if (!myResponseError || participant || currentAssessment.viewerParticipation.parts.length === 0 || !latest) return null;
+    return { number: latest.number, openedAt: latest.openedAt, openedByName: latest.openedBy?.displayName ?? null, message: latest.message, closedAt: latest.closedAt, yourResponseStatus: null };
+  }, [currentAssessment, myResponseError, participant]);
+  /* §9: decisions once the round is closed, on an editable assessment, by an analyst who is not a named owner. */
+  const decideResponses = editable;
+  /* §2.2 (X-40): the people on the request first, and the assigned analyst listed as not eligible (D-20). */
+  const ownerSuggestions = useMemo(() => ({
+    label: 'On this request',
+    people: currentAssessment.participants
+      .filter((person) => person.documentId !== assignedAnalystId)
+      .map((person) => ({ documentId: person.documentId, displayName: person.displayName, part: partLabel(person.parts) })),
+  }), [currentAssessment.participants, assignedAnalystId]);
+  const ownerNotEligible = useMemo(() => (person: { documentId: string }) => (person.documentId === assignedAnalystId ? ASSIGNED_ANALYST_NOT_ELIGIBLE : null), [assignedAnalystId]);
 
   /* WR-302: a decision Strapi accepted holds in the page's copy of the record until the next read replaces it. */
   function applyReviewedRisk(riskId: string, names: readonly string[], state: AiFieldReview['state']) {
@@ -504,7 +706,15 @@ function PopulatedAssessmentEditor({
 
   async function release() {
     setReleaseError(null);
-    const result = await releaseAssessmentAction({ assessmentId });
+    /*
+     * Phase 17.1 (17.1-10; D-41, D-42): release and close names the acceptance round and its newest decision this page
+     * shows, a compare-and-set, so a decision revised since is never released unseen. 17.1-14 replaces this interim
+     * control with the round panel. Without an open round there is nothing to release, as Strapi would answer.
+     */
+    const round = currentAssessment.acceptanceRound;
+    const result = round.current !== null && round.lastDecisionId !== null
+      ? await releaseAssessmentAction({ assessmentId, roundNumber: round.current.number, lastDecisionId: round.lastDecisionId })
+      : { ok: false as const, formError: 'This assessment changed or is not ready for release. Reload and try again.' };
     if (!result?.ok) {
       setReleaseError(result?.formError ?? 'The assessment service is unavailable. Please try again later.');
       throw new Error('Release failed');
@@ -603,6 +813,8 @@ function PopulatedAssessmentEditor({
     relationLabels: knownRelationLabels,
     searchSystems,
     searchAssets,
+    ownerSuggestions,
+    ownerNotEligible,
   };
   const labelledRecords = Object.entries(knownRelationLabels).map(([documentId, name]) => ({ documentId, name }));
   // Each Risk's Control picker offers its saved Risk Type's applicable controls first (D-31).
@@ -625,12 +837,22 @@ function PopulatedAssessmentEditor({
    * request is served no proposals (OWN_REQUEST), so nothing of them shows. These are courtesies: Strapi decides each act.
    */
   const released = currentAssessment.assessmentStatus === 'approved' || currentAssessment.assessmentStatus === 'closed';
-  const proposalsState: ProposalsAssessmentState = mutable ? 'editable' : released ? 'released' : 'not-editable';
+  const proposalsState: ProposalsAssessmentState = editable ? 'editable' : released ? 'released' : 'not-editable';
+  /* §5.1: an open round pauses the AI, and the section says so in place of §2.4's not-editable line. */
+  /* §4.1: a closed round's undecided figure links where release readiness's `Responses decided` does. */
+  const undecidedDestination = readiness.requirements.find((requirement) => requirement.key === RESPONSES_DECIDED_KEY && requirement.state === 'outstanding')?.destination;
+  const undecidedHref = undecidedDestination ? `#${undecidedDestination}` : undefined;
+  const proposalsLine = namedOwner ? null : openRound ? aiRoundPauseLine(openRound.number) : undefined;
   const proposalsView = viewerRaisedRequest ? null : proposals ?? null;
-  const aiOpen = mutable && proposalsView !== null && proposalsView.editable;
+  const aiOpen = editable && proposalsView !== null && proposalsView.editable;
   const rewriteAllowed = aiOpen && proposalsView.actions.rewrite.allowed;
   const decideAllowed = aiOpen && proposalsView.actions.decide.allowed;
   const openChangesOf = (riskId: string) => proposalsView?.openByRisk.find((entry) => entry.riskId === riskId)?.count ?? 0;
+  /* 17-UI-SPEC §10.2 (UI-D18): a Risk's open changes from residual reassessments, which its `Residual reassessment` lists. */
+  const residualRunIds = new Set((proposalsView?.runs ?? []).filter((run) => run.operation === 'residual-reassessment').map((run) => run.runId));
+  const openResidualOf = (riskId: string) => (proposalsView?.items ?? []).filter((item) => item.kind === 'change' && item.state === 'open' && item.riskId === riskId && residualRunIds.has(item.runId)).length;
+  /* §10.1 (D-46): the eligible active Risks, for the section's whole-assessment control. */
+  const residualEligibleCount = curatedRisks.filter((risk) => !risk.withdrawal && residualEligible(risk, (implementations[risk.documentId] ?? []).length)).length;
   const showsProposals = proposals !== undefined || proposalsError || viewerRaisedRequest;
   const proposalRisks: ProposalRiskRef[] = curatedRisks.map((risk) => ({ id: risk.documentId, riskNumber: risk.riskNumber, values: proposalRiskValues(risk, riskTypes) }));
 
@@ -667,25 +889,84 @@ function PopulatedAssessmentEditor({
     );
   }
 
+  /* §8.1: a Risk's `Responses`, once a response on it is submitted. */
+  function responsesFor(risk: CuratedRisk, decide: boolean, headingLevel: 3 | 4 = 3): ReactNode {
+    const entries = responseEntries?.get(risk.documentId);
+    if (!entries || entries.length === 0) return null;
+    return (
+      <ResponseItems
+        assessmentId={assessmentId}
+        controlOptions={controlOptionsFor(risk)}
+        controlsOnRisk={(implementations[risk.documentId] ?? []).flatMap((implementation) => (implementation.control
+          ? [{ controlId: implementation.control, label: implementation.controlSummary ? controlLabel(implementation.controlSummary) : 'Control not found' }]
+          : []))}
+        currentOwner={risk.riskOwner && ownerNames[risk.riskOwner] ? { documentId: risk.riskOwner, displayName: ownerNames[risk.riskOwner]! } : null}
+        decide={decide}
+        entries={entries}
+        headingLevel={headingLevel}
+        onChanged={() => setRoundsRead((count) => count + 1)}
+        ownerKey={ownerKey}
+        requestId={requestId}
+        riskId={risk.documentId}
+        riskNumber={risk.riskNumber}
+        viewer={viewer}
+      />
+    );
+  }
+
   function activeRiskCard(risk: CuratedRisk): ReactNode {
     const riskId = risk.documentId;
-    const openChanges = viewerRaisedRequest || !mutable ? 0 : openChangesOf(riskId);
+    const openChanges = viewerRaisedRequest || !editable ? 0 : openChangesOf(riskId);
     const latestJob = latestRewriteJob(
       known(proposalsView?.jobs.find((job) => job.operation === 'risk-rewrite' && job.riskId === riskId && job.status !== 'completed') ?? null),
       known(rewriteJobs[riskId] ?? null),
     );
     const rewriteJob = latestJob?.status === 'completed' ? null : latestJob;
     /* A rewrite that finished this page view keeps its section, so a no-change outcome stays said after the page's next read. */
-    const showsRewrite = mutable && proposalsView !== null && (latestJob !== null || openChanges > 0);
+    const showsRewrite = editable && proposalsView !== null && (latestJob !== null || openChanges > openResidualOf(riskId));
     /* §4.1 (FE4-04): never offered while this Risk's rewrite is queued or running. */
     const rewriting = rewriteJob?.status === 'queued' || rewriteJob?.status === 'running';
-    const actions = mutable ? (
+    /* 17-UI-SPEC §10.1, §10.2 (D-46, D-49): this Risk's residual reassessment, its job, and whether it is eligible. */
+    const openResidual = viewerRaisedRequest || !editable ? 0 : openResidualOf(riskId);
+    const servedResidualJob = known(proposalsView?.jobs.find((job) => job.operation === 'residual-reassessment' && job.riskId === riskId && job.status !== 'completed') ?? null);
+    const latestResidual = latestRewriteJob(servedResidualJob, known(residualJobs[riskId] ?? null));
+    const residualJob = latestResidual?.status === 'completed' ? null : latestResidual;
+    const reassessing = residualJob?.status === 'queued' || residualJob?.status === 'running';
+    const showsResidual = editable && proposalsView !== null && (latestResidual !== null || openResidual > 0);
+    const eligible = residualEligible(risk, (implementations[riskId] ?? []).length);
+    const reassessOffered = rewriteAllowed && !viewerRaisedRequest && !reassessing;
+    const reassessForm = (asControl: boolean) => (
+      <ResidualReassessmentForm
+        assessmentId={assessmentId}
+        eligible={asControl}
+        onStarted={(job) => { noteResidualJob(riskId, job); setStartedResidual(job.jobId); }}
+        ownerKey={ownerKey}
+        riskId={riskId}
+        riskNumber={risk.riskNumber}
+        scope="risk"
+      />
+    );
+    const sectionRisk = {
+      id: riskId,
+      riskNumber: risk.riskNumber,
+      values: {
+        residualRating: risk.residualRating,
+        residualLikelihood: risk.residualLikelihood,
+        highestResidualConsequence: risk.highestResidualConsequence,
+        treatmentPlan: risk.treatmentPlan,
+        treatmentAction: risk.treatmentAction,
+        aiAcceptConfirmed: aiAcceptConfirmed(risk.aiProvenance),
+      },
+      controlImplementations: implementations[riskId] ?? [],
+    };
+    const actions = editable ? (
       <RiskCardActions
         onHistory={(opener) => openHistory(risk, opener)}
         onWithdraw={(opener) => {
           withdrawal.clearRefusal();
           setCurationForm({ riskId, mode: 'withdraw', opener });
         }}
+        reassess={reassessOffered && eligible ? reassessForm(true) : null}
         requestingAnalyst={viewerRaisedRequest}
         rewrite={rewriteAllowed && !rewriting ? {
           trigger: (
@@ -726,14 +1007,14 @@ function PopulatedAssessmentEditor({
           <div className="flex flex-wrap items-center gap-3">
             <CardTitle className="min-w-0 break-words">{risk.riskNumber}</CardTitle>
             {risk.residualRating ? <RiskRatingBadge rating={risk.residualRating} /> : null}
-            {mutable ? <RiskProposalsBadge provenance={risk.aiProvenance} /> : null}
-            {openChanges > 0 ? <a className="record-link text-xs font-medium tabular-nums" href={riskCardHref(riskId, '-rewrite')}>{changesToReview(openChanges)}</a> : null}
+            {editable ? <RiskProposalsBadge provenance={risk.aiProvenance} /> : null}
+            {openChanges > 0 ? <a className="record-link text-xs font-medium tabular-nums" href={riskCardHref(riskId, openChanges > openResidual ? '-rewrite' : '-residual')}>{changesToReview(openChanges)}</a> : null}
             <div className="ml-auto flex items-center">{actions}</div>
           </div>
           <CardDescription>{risk.riskStatement || 'Risk statement not provided'}</CardDescription>
         </CardHeader>
         <CardContent className="grid min-w-0 gap-6">
-          {mutable ? curationFormFor(risk, 'withdraw') : null}
+          {editable ? curationFormFor(risk, 'withdraw') : null}
           {showsRewrite ? (
             <RiskRewriteSection
               assessmentId={assessmentId}
@@ -747,29 +1028,41 @@ function PopulatedAssessmentEditor({
               onJobGone={(job) => setGoneRewriteJobs((current) => new Set([...current, job.jobId]))}
               ownerKey={ownerKey}
               requestId={requestId}
-              risk={{
-                id: riskId,
-                riskNumber: risk.riskNumber,
-                values: {
-                  residualRating: risk.residualRating,
-                  residualLikelihood: risk.residualLikelihood,
-                  highestResidualConsequence: risk.highestResidualConsequence,
-                  treatmentPlan: risk.treatmentPlan,
-                  treatmentAction: risk.treatmentAction,
-                  aiAcceptConfirmed: aiAcceptConfirmed(risk.aiProvenance),
-                },
-                controlImplementations: implementations[riskId] ?? [],
-              }}
+              risk={sectionRisk}
               run={latestRewriteRun(proposalsView, riskId)}
               viewer={viewer}
             />
           ) : null}
-          {mutable ? (
+          {/* 17-UI-SPEC §10.1: an ineligible Risk reads one line in place of `Reassess residual risk`. */}
+          {reassessOffered && !eligible ? reassessForm(false) : null}
+          {showsResidual ? (
+            <RiskRewriteSection
+              assessmentId={assessmentId}
+              decide={decideAllowed}
+              focusJob={startedResidual}
+              formHasUnsavedChanges={unsavedRisks.has(riskId)}
+              items={proposalsView.items}
+              job={residualJob}
+              kind="residual"
+              onJobChange={(job) => noteResidualJob(riskId, job)}
+              onJobFocused={() => setStartedResidual(null)}
+              onJobGone={(job) => setGoneRewriteJobs((current) => new Set([...current, job.jobId]))}
+              ownerKey={ownerKey}
+              requestId={requestId}
+              risk={sectionRisk}
+              run={latestResidualRun(proposalsView.runs, proposalsView.items, riskId)}
+              viewer={viewer}
+            />
+          ) : null}
+          {editable ? (
             <>
               <RiskEditor addedAt={addedAt[riskId]} assessmentId={assessmentId} mode="edit" onDecision={refreshAssessment} onReviewed={(names, state) => applyReviewedRisk(riskId, names, state)} onRiskWithdrawn={readAgain} onUnsavedChange={(unsaved) => noteUnsaved(riskId, unsaved)} requestId={requestId} onRelationChosen={rememberRelation} onUpdated={applySavedRisk} options={options} risk={risk} searchOwners={searchOwners} />
               <section aria-label={`Mitigation controls for ${risk.riskNumber}`} className="grid gap-4">
                 <h3 className="text-heading-sm">Mitigation controls</h3>
                 {(implementations[riskId] ?? []).map((implementation) => (
+                  <div className="grid min-w-0 gap-1" key={implementation.documentId}>
+                  {/* §9.3: a control added from a response names where it came from. */}
+                  {controlSources[implementation.documentId] ? <p className="text-xs text-foreground-secondary">{controlSources[implementation.documentId]}</p> : null}
                   <ControlImplementationEditor
                     addedAt={addedAt[implementation.documentId]}
                     assessmentId={assessmentId}
@@ -782,6 +1075,7 @@ function PopulatedAssessmentEditor({
                     options={controlOptionsFor(risk)}
                     riskId={riskId}
                   />
+                  </div>
                 ))}
                 {addingControlTo === riskId ? <ControlImplementationEditor assessmentId={assessmentId} focusControlOnOpen mode="create" onCreated={(created) => { setImplementations((current) => ({ ...current, [riskId]: [...(current[riskId] ?? []), created] })); markAdded(created.documentId); setAddingControlTo(null); setPendingFocus({ kind: 'add-control', riskId }); void refreshAssessment(); }} onRiskWithdrawn={readAgain} options={controlOptionsFor(risk)} riskId={riskId} /> : null}
                 {risk.aiProvenance ? (
@@ -816,6 +1110,9 @@ function PopulatedAssessmentEditor({
             // its groups at h3 beside this page's h3 headings, each control named by its served summary.
             <ReleasedRiskDetails groupHeadingLevel={3} implementations={implementations[riskId] ?? []} risk={readOnlyRisk(risk)} />
           )}
+          {responsesFor(risk, decideResponses)}
+          {/* §5.3 (D-37): an analyst who takes part responds here on a risk they may respond on. */}
+          {participant ? <ResponseForm riskId={riskId} riskNumber={risk.riskNumber} /> : null}
         </CardContent>
       </Card>
     );
@@ -826,9 +1123,9 @@ function PopulatedAssessmentEditor({
     const riskId = risk.documentId;
     return (
       <WithdrawnRiskCard
-        details={<ReleasedRiskDetails groupHeadingLevel={4} implementations={implementations[riskId] ?? []} risk={readOnlyRisk(risk)} />}
-        editable={mutable}
-        form={mutable ? curationFormFor(risk, 'reinstate') : null}
+        details={<><ReleasedRiskDetails groupHeadingLevel={4} implementations={implementations[riskId] ?? []} risk={readOnlyRisk(risk)} />{responsesFor(risk, false, 4)}</>}
+        editable={editable}
+        form={editable ? curationFormFor(risk, 'reinstate') : null}
         key={riskId}
         onHistory={(opener) => openHistory(risk, opener)}
         onReinstate={(opener) => {
@@ -847,7 +1144,7 @@ function PopulatedAssessmentEditor({
     { value: 'withdrawn', label: `Withdrawn (${counts.withdrawn.toLocaleString('en-AU')})` },
   ] as const;
 
-  return (
+  const content = (
     <div className="grid min-w-0 gap-6">
       <PageHeader
         action={headerAction}
@@ -859,6 +1156,38 @@ function PopulatedAssessmentEditor({
       <AssessmentLifecycleStepper status={currentAssessment.assessmentStatus} />
       {/* §10.1: the open AI proposals link to the section; never for the analyst who raised the request, nor once released. */}
       {provenance ? <AiProvenanceHeader aiInputsChanged={aiInputsChanged} {...provenance} openProposals={!provenance.released && proposalsView ? proposalsView.openCount : null} /> : null}
+      {/* 17-UI-SPEC §5.2: one line under the header for an analyst who is a named risk owner. */}
+      {namedOwner ? <p className="flex items-start gap-2 text-sm text-foreground-secondary"><LockKeyholeIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{NAMED_OWNER_LINE}</p> : null}
+      {/* 17-UI-SPEC §4 (X-36): the round panel, the first content after the provenance header once any round has opened. */}
+      <RoundPanel
+        assessmentId={assessmentId}
+        mode="analyst"
+        participants={currentAssessment.participants}
+        release={currentAssessment.releaseForResponse}
+        requestId={requestId}
+        rounds={currentAssessment.responseRounds}
+        undecidedHref={undecidedHref}
+      />
+      {/* 17-UI-SPEC §5.3 (D-37): an analyst who takes part has their own `Your response` panel after the round panel. */}
+      {participant ? (
+        <RoundPanel
+          mode="participant"
+          riskNumbers={Object.fromEntries(risks.map((candidate) => [candidate.documentId, candidate.riskNumber]))}
+          round={participant.round}
+          roundLines={participant.roundLines}
+          stage={currentAssessment.stage}
+        />
+      ) : null}
+      {unreadRound ? (
+        <RoundPanel
+          mode="participant"
+          readFailed={{ retry: () => router.refresh() }}
+          riskNumbers={{}}
+          round={unreadRound}
+          roundLines={[]}
+          stage={currentAssessment.stage}
+        />
+      ) : null}
       {!mutable ? (
         <Alert aria-live="polite">
           {currentAssessment.assessmentStatus === 'approved' ? <CheckCircle2Icon aria-hidden="true" /> : <LockKeyholeIcon aria-hidden="true" />}
@@ -880,15 +1209,30 @@ function PopulatedAssessmentEditor({
         * can no longer change, the card does not render and the details take the full width.
         */}
       <div className={mutable ? 'grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]' : 'grid min-w-0 gap-6'}>
-        <AssessmentMetadata assessment={currentAssessment} mutable={mutable} onDecision={refreshAssessment} onReviewed={applyReviewedDetails} onUpdated={applySavedAssessment} risks={withdrawal.risks} />
+        <AssessmentMetadata assessment={currentAssessment} mutable={editable} onDecision={refreshAssessment} onReviewed={applyReviewedDetails} onUpdated={applySavedAssessment} risks={withdrawal.risks} />
         {mutable ? (
+          <div className="grid min-w-0 content-start gap-6">
+          {offersReleaseForResponse ? (
+            <ReleaseForResponseCard
+              assessmentId={assessmentId}
+              assessmentNumber={currentAssessment.assessmentNumber}
+              latestRound={currentAssessment.responseRounds.latest}
+              onReleased={(round: ResponseRound) => setFocusRound(round.number)}
+              ownerKey={ownerKey}
+              participants={currentAssessment.participants}
+              readiness={currentAssessment.releaseForResponseReadiness}
+              release={currentAssessment.releaseForResponse}
+              requestId={requestId}
+              riskNumbers={riskNumbers}
+            />
+          ) : null}
           <Card>
             <CardHeader>
               <h2 className="text-heading-sm">Release readiness</h2>
               <CardDescription>Every requirement must be met before release. We check them all again when you release.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <ReleaseReadinessRequirements summary={summarizeReleaseReadiness(readiness, { openCount: proposalsView?.openCount ?? null, viewerRaisedRequest })} />
+              <ReleaseReadinessRequirements summary={summarizeReleaseReadiness(readiness, { openCount: proposalsView?.openCount ?? null, viewerRaisedRequest, responsesUndecided: currentAssessment.responseRounds.undecidedCount })} />
               {canOfferRelease ? (
                 <ConfirmDialog
                   confirmLabel="Confirm release"
@@ -903,20 +1247,54 @@ function PopulatedAssessmentEditor({
               ) : null}
             </CardContent>
           </Card>
+          </div>
         ) : null}
       </div>
 
+      {/* 17-UI-SPEC §2.1: Participants, after the details and readiness grid. */}
+      <ParticipantsSection
+        densityUserId={ownerKey ?? 'assessment-participants'}
+        nomination={{ allowed: editable, line: !namedOwner && mutable && openRound ? nominationPausedLine(openRound.number) : null }}
+        onOpenNomination={(mode, riskIds) => setNominationSheet({ mode, riskIds, opened: Date.now() })}
+        overlay={nomination.overlay}
+        ownerNames={ownerNames}
+        participants={currentAssessment.participants}
+        pending={nomination.pending}
+        risks={nominationRisks}
+        roundNumber={(currentAssessment.responseRounds.current ?? currentAssessment.responseRounds.latest)?.number ?? null}
+        stage={currentAssessment.stage}
+      />
+      {nominationSheet && editable ? (
+        <NominationSheet
+          assessmentId={assessmentId}
+          initialMode={nominationSheet.mode}
+          initialRiskIds={nominationSheet.riskIds}
+          key={nominationSheet.opened}
+          notEligible={ownerNotEligible}
+          onApply={(owner, riskIds) => { void nomination.apply(owner, riskIds); }}
+          onOpenChange={(open) => { if (!open) setNominationSheet(null); }}
+          open
+          ownerKey={ownerKey}
+          ownerNames={ownerNames}
+          risks={nominationRisks}
+          searchOwners={searchOwners}
+          suggested={ownerSuggestions}
+        />
+      ) : null}
+
       {/* §1 and §2 (D-45, UI-D2): the AI proposals section, directly before Identified Risks; its body loads on demand (D-48). */}
       {showsProposals ? (
-        <AiProposalsSection assessmentId={assessmentId} state={proposalsState} viewerRaisedRequest={viewerRaisedRequest}>
+        <AiProposalsSection assessmentId={assessmentId} line={proposalsLine} state={proposalsState} viewerRaisedRequest={viewerRaisedRequest}>
           {proposalsView
-            ? <AiProposalsSectionLoader assessmentId={assessmentId} ownerKey={ownerKey} proposals={proposalsView} requestId={requestId} risks={proposalRisks} state={proposalsState} viewer={viewer} />
+            ? <AiProposalsSectionLoader assessmentId={assessmentId} ownerKey={ownerKey} proposals={proposalsView} reassess={rewriteAllowed && !viewerRaisedRequest ? { eligibleCount: residualEligibleCount } : null} requestId={requestId} risks={proposalRisks} state={proposalsState} viewer={viewer} />
             : <ProposalsReadError />}
         </AiProposalsSection>
       ) : null}
 
       <DetailSection description="Risks identified in this assessment, with their ratings, treatment and mitigation controls." headingFocusable headingId="identified-risks" title="Identified Risks">
         <div className="grid min-w-0 gap-5">
+          {/* 17-UI-SPEC §5.1 (D-43): while a round is open the list opens with the pause line. */}
+          {openRound ? <p className="flex items-start gap-2 text-sm font-medium"><CirclePauseIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{roundPauseLine(openRound.number)}</p> : null}
           {/* §6.3: `Show`, with each count equal to its list (X-10); the address keeps the choice. */}
           <div className="tabular-nums" data-print="hidden" data-risk-show="">
             <SegmentedControl label="Show" onValueChange={chooseFilter} options={showOptions} value={filter} />
@@ -926,13 +1304,13 @@ function PopulatedAssessmentEditor({
             {lists.active.length > 0 ? lists.active.map(activeRiskCard) : counts.withdrawn > 0 ? (
               <EmptyState density="compact" description="Every risk in this assessment has been withdrawn. Add a risk, ask the AI for more risks, or reinstate one under Withdrawn." headingLevel="h3" kind="cleared" noun="active risks" />
             ) : <p className="text-sm text-muted-foreground">No Risks have been identified.</p>}
-            {mutable && addingRisk ? <Card><CardHeader><CardTitle>Add Risk</CardTitle></CardHeader><CardContent><RiskEditor assessmentId={assessmentId} draft={newRiskDraft ?? undefined} focusFirstField={newRiskDraft !== null} mode="create" onCreated={applyCreatedRisk} onDiscard={discardNewRisk} onRelationChosen={rememberRelation} options={options} searchOwners={searchOwners} /></CardContent></Card> : null}
-            {mutable && !addingRisk ? <Button className="justify-self-start" onClick={addRisk} ref={addRiskButton} type="button"><PlusIcon aria-hidden="true" />Add Risk</Button> : null}
+            {editable && addingRisk ? <Card><CardHeader><CardTitle>Add Risk</CardTitle></CardHeader><CardContent><RiskEditor assessmentId={assessmentId} draft={newRiskDraft ?? undefined} focusFirstField={newRiskDraft !== null} mode="create" onCreated={applyCreatedRisk} onDiscard={discardNewRisk} onRelationChosen={rememberRelation} options={options} searchOwners={searchOwners} /></CardContent></Card> : null}
+            {editable && !addingRisk ? <Button className="justify-self-start" onClick={addRisk} ref={addRiskButton} type="button"><PlusIcon aria-hidden="true" />Add Risk</Button> : null}
           </div>
           <div className="grid min-w-0 gap-5" data-risk-list="withdrawn" hidden={filter !== 'withdrawn'}>
             {lists.withdrawn.length > 0
               ? lists.withdrawn.map((risk) => (risk.withdrawal ? withdrawnRiskCard(risk, risk.withdrawal) : null))
-              : <EmptyState density="compact" description={mutable ? 'Risks you withdraw are kept here with their reasons, and can be reinstated while the assessment is being edited.' : 'No risk was withdrawn from this assessment.'} headingLevel="h3" kind="cleared" noun="withdrawn risks" />}
+              : <EmptyState density="compact" description={editable ? 'Risks you withdraw are kept here with their reasons, and can be reinstated while the assessment is being edited.' : 'No risk was withdrawn from this assessment.'} headingLevel="h3" kind="cleared" noun="withdrawn risks" />}
           </div>
         </div>
       </DetailSection>
@@ -949,6 +1327,20 @@ function PopulatedAssessmentEditor({
         />
       ) : null}
     </div>
+  );
+  /* UR-21: the scope is always rendered (no response without a participation), so the editor never remounts under it. */
+  return (
+    <ResponseDraftScope
+      assessmentId={assessmentId}
+      initial={participant ? myResponse : null}
+      openRoundNumber={openRound?.number ?? null}
+      /* UR-18: the other participants are told apart from the viewer by documentId, never by display name. */
+      otherParticipantNames={participant ? currentAssessment.participants.filter((person) => person.documentId !== participant.viewerId).map((person) => person.displayName) : []}
+      ownRiskIds={currentAssessment.viewerParticipation.ownRiskIds}
+      searchOwners={searchOwners}
+    >
+      {content}
+    </ResponseDraftScope>
   );
 }
 

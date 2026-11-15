@@ -7,6 +7,7 @@ import type { DeactivationClaim } from "../../src/iam/keycloak-sync/outbox";
 import type { SourcePrincipal } from "../../src/iam/identity/source-principal";
 import { GateFailure, type GateConnection } from "./iam-gate-harness";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM } from "./fake-keycloak-server";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./lms-application-role-fixtures";
 
 export type GateIdentity = { pid: number; backendPid: number; database: string; address: string; port: number; dialect: string };
 export type BarrierName = "claim" | "user-lock" | "remote-pair" | "acknowledgement";
@@ -22,7 +23,7 @@ export type GateCommand =
   | { op: "arm" | "release"; barrier: BarrierName }
   | { op: "bind-source"; serviceId: number; name: string }
   | { op: "service-target"; name: string }
-  | { op: "bind-outbox"; id: string; target: string }
+  | { op: "bind-job"; id: string; target: string; mode: "clear" | "insert" | "restore" }
   | { op: "blocked"; pid: number };
 
 export interface GateProcess {
@@ -54,7 +55,7 @@ export function startGateProcess(options: Launch, launch: typeof fork = fork): G
     DATABASE_SSL: "false", DATABASE_POOL_MIN: "0", DATABASE_POOL_MAX: "8", DATABASE_CONNECTION_TIMEOUT: "10000",
     IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_IAM: "false",
     IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-    CSRM_ATTACHMENT_STORAGE: "local", CSRM_ATTACHMENT_LOCAL_DIR: path.join(options.fixtureDir, "attachments"),
+    IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: path.join(options.fixtureDir, "attachments"),
     CSRM_ATTACHMENT_SCANNER: "development",
     IAM_GATE_APP: options.appDir, IAM_GATE_DIST: options.distDir, IAM_GATE_REMOTE: options.remoteUrl,
   });
@@ -126,7 +127,7 @@ export function startGateProcess(options: Launch, launch: typeof fork = fork): G
 }
 
 const USER = "api::idambox-user.idambox-user";
-const OUTBOX = "api::keycloak-sync-outbox.keycloak-sync-outbox";
+const JOB = "api::idambox-job.idambox-job";
 
 async function runChild() {
   let strapi: Core.Strapi | undefined;
@@ -140,6 +141,8 @@ async function runChild() {
     const load = <T>(file: string): T => require(path.join(distDir, "src", file)) as T;
     const outbox = load<typeof import("../../src/iam/keycloak-sync/outbox")>("iam/keycloak-sync/outbox");
     const worker = load<typeof import("../../src/iam/keycloak-sync/worker")>("iam/keycloak-sync/worker");
+    const lifecycle = load<typeof import("../../src/platform/jobs/lifecycle")>("platform/jobs/lifecycle");
+    const { createIamJobRegistry } = load<typeof import("../../src/iam/keycloak-sync/job-handler")>("iam/keycloak-sync/job-handler");
     const locks = load<typeof import("../../src/iam/identity/user-lock")>("iam/identity/user-lock");
     const invariants = load<typeof import("../../src/iam/identity/database-invariants")>("iam/identity/database-invariants");
     strapi = await runtime.createStrapi({ appDir: process.env.IAM_GATE_APP!, distDir }).load();
@@ -159,7 +162,7 @@ async function runChild() {
     const context = new AsyncLocalStorage<{ off?: boolean; failQueue?: boolean }>();
     instance.documents.use((ctx, next) => context.getStore()?.off ? next() : middleware(ctx, next));
     instance.documents.use((ctx, next) => {
-      if (context.getStore()?.failQueue && ctx.uid === OUTBOX && ["create", "update"].includes(ctx.action)) throw new Error("GATE_ENQUEUE_FAILURE");
+      if (context.getStore()?.failQueue && ctx.uid === JOB && ["create", "update"].includes(ctx.action)) throw new Error("GATE_ENQUEUE_FAILURE");
       return next();
     });
     let principal: SourcePrincipal | null = null;
@@ -185,7 +188,7 @@ async function runChild() {
     function accepted(result: { ok: true; value: { documentId: string } } | { ok: false }) {
       return result.ok ? { ok: true, value: { documentId: result.value.documentId } } : { ok: false };
     }
-    function work(id: string) { return instance.documents(OUTBOX).findFirst({ filters: { userDocumentId: id } }); }
+    function work(id: string) { return instance.documents(JOB).findFirst({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: id } }); }
     async function dispatch(command: GateCommand): Promise<unknown> {
       switch (command.op) {
         case "identity": {
@@ -205,16 +208,16 @@ async function runChild() {
           return names;
         }
         case "setup": {
-          const app = await instance.documents("api::application.application").create({ data: { name: "Gate IAM", slug: "idambox-iam", applicationStatus: "active" } });
+          const app = await instance.documents("api::application.application").create({ data: { name: "Gate IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
           const fn = await instance.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: app.documentId } });
-          await instance.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
+          await instance.documents("api::role.role").create({ data: { ...roleOwnership(instance, app.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
           await context.run({ off: true }, () => registration.registerIdentitySource(instance, {
             name: "Gate HR", username: "gate-service", email: "gate-service@gate.test", displayName: "Gate HR",
           }));
           return true;
         }
         case "create": return context.run({ off: command.off }, async () => command.manual
-          ? accepted({ ok: true, value: await instance.documents(USER).create({ data: { username: command.name, email: `${command.name}@gate.test`, displayName: command.name, accountStatus: "active", protected: false } }) })
+          ? accepted({ ok: true, value: await instance.documents(USER).create({ data: { username: command.name, email: `${command.name}@gate.test`, displayName: command.name, accountStatus: "active", protected: false } as never }) })
           : accepted(await service.createFromSource(await source(), dto(command.name, command.externalId))));
         case "count-name": return instance.documents(USER).count({ filters: { username: command.name } });
         case "read": {
@@ -224,13 +227,13 @@ async function runChild() {
         }
         case "work": {
           const row = await work(command.id);
-          return row && { documentId: row.documentId, syncStatus: row.syncStatus, generation: row.generation, attempts: row.attempts,
+          return row && { documentId: row.documentId, status: row.status, generation: row.generation, attempts: row.attempts,
             nextAttemptAt: row.nextAttemptAt, lastErrorCode: row.lastErrorCode, leaseOwnerPresent: !!row.leaseOwner,
-            count: await instance.documents(OUTBOX).count({ filters: { userDocumentId: command.id } }) };
+            count: await instance.documents(JOB).count({ filters: { application: "iam", type: "keycloak-sync", userDocumentId: command.id } }) };
         }
         case "due": case "expire": {
           const row = await work(command.id); if (!row) throw new Error("GATE_WORK_MISSING");
-          await instance.documents(OUTBOX).update({ documentId: row.documentId, data: command.op === "due"
+          await instance.documents(JOB).update({ documentId: row.documentId, data: command.op === "due"
             ? { nextAttemptAt: "2000-01-01T00:00:00.000Z" } : { leaseExpiresAt: "2000-01-01T00:00:00.000Z" } }); return true;
         }
         case "mutate": return context.run({ failQueue: command.failQueue }, async () => {
@@ -274,12 +277,18 @@ async function runChild() {
         }
         case "release": barriers.get(command.barrier)?.release(); barriers.delete(command.barrier); return true;
         case "start-worker": {
-          worker.startKeycloakSyncWorker(instance, { IDAMBOX_KEYCLOAK_PROVISIONING: "true",
+          lifecycle.startJobWorker(instance, { IDAMBOX_KEYCLOAK_PROVISIONING: "true",
             KEYCLOAK_BASE_URL: config.client.baseUrl, KEYCLOAK_REALM: config.client.realm,
             KEYCLOAK_ADMIN_CLIENT_ID: config.client.adminClientId, KEYCLOAK_ADMIN_CLIENT_SECRET: config.client.adminClientSecret,
-            IDAMBOX_KEYCLOAK_SYNC_POLL_MS: "10", IDAMBOX_KEYCLOAK_SYNC_LEASE_MS: String(config.leaseMs),
+            IDAMBOX_JOB_POLL_MS: "100", IDAMBOX_JOB_LEASE_MS: String(config.leaseMs),
+            IDAMBOX_JOB_ATTEMPT_MS: String(config.attemptMs), IDAMBOX_KEYCLOAK_SYNC_LEASE_MS: String(config.leaseMs),
             IDAMBOX_KEYCLOAK_SYNC_ATTEMPT_MS: String(config.attemptMs),
-          }, { client, afterClaim: async (claim) => { claims.set("worker", claim); await pause("claim"); } });
+          }, { registry: createIamJobRegistry(instance, process.env, { config, client }), seams: { afterClaim: async (job) => {
+            if (!job.leaseOwner || !job.userDocumentId) throw new Error("GATE_CLAIM_INVALID");
+            claims.set("worker", { id: job.id, generation: job.generation, leaseOwner: job.leaseOwner,
+              userDocumentId: job.userDocumentId, attempts: job.attempts });
+            await pause("claim");
+          } } });
           return { boundMs: worker.workerShutdownMs(config) };
         }
         case "stop-worker": {
@@ -287,7 +296,7 @@ async function runChild() {
           return { elapsedMs: Date.now() - started };
         }
         case "worker": return worker.runOneDeactivation(instance, config, {
-          random: () => 0, afterClaim: async (claim) => { claims.set("worker", claim); await pause("claim"); },
+          random: () => 1, afterClaim: async (claim) => { claims.set("worker", claim); await pause("claim"); },
           client: { disableUser: async (subject, options) => { await pause("user-lock"); await client.disableUser(subject, options); },
             endUserSessions: async (subject, options) => { await client.endUserSessions(subject, options); await pause("remote-pair"); await pause("acknowledgement"); } },
         });
@@ -297,7 +306,7 @@ async function runChild() {
           // This standalone target has no source binding yet.
           const user = await context.run({ off: true }, () => instance.documents(USER).create({ data: {
             username: manifest.username, email: manifest.email, displayName: manifest.displayName, accountStatus: "active", protected: false,
-          } }));
+          } as never }));
           return user.id;
         }
         case "bind-source": {
@@ -320,13 +329,15 @@ async function runChild() {
           }
           sourceBindings.length = 0; return true;
         }
-        case "bind-outbox": {
+        case "bind-job": {
           const layout = invariants.identityDatabaseLayout(instance);
           const row = await work(command.id); const target = await instance.documents(USER).findOne({ documentId: command.target });
           if (!row || !target) throw new Error("GATE_BINDING_MISSING");
           try {
-            await instance.db.getConnection(layout.outboxUser.name).where(layout.outboxUser.joinColumn.name, row.id)
-              .update({ [layout.outboxUser.inverseJoinColumn.name]: target.id });
+            const links = () => instance.db.getConnection(layout.outboxUser.name).where(layout.outboxUser.joinColumn.name, row.id);
+            if (command.mode !== "insert") await links().delete();
+            if (command.mode !== "clear") await instance.db.getConnection(layout.outboxUser.name)
+              .insert({ [layout.outboxUser.joinColumn.name]: row.id, [layout.outboxUser.inverseJoinColumn.name]: target.id });
             return { rejected: false };
           } catch (error) { return { rejected: (error as { code?: string }).code === "23505" }; }
         }

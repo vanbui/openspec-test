@@ -15,11 +15,23 @@ import { parseAssessmentDraftProposal, type AssessmentDraftProposal, type Assess
 import { deterministicAssessmentDraftProvider } from "./deterministic-assessment-draft-provider";
 import { openaiCompatibleAssessmentDraftProvider } from "./openai-compatible-assessment-draft-provider";
 import { CSRM_AI_PROVIDER_MODE } from "../../../csrm/ai-provider-selection";
-import { RISK_RATINGS, type RiskRating } from "../../../csrm/risk-scale";
-import { activeRisks } from "../../../csrm/active-risk";
+import { isRiskRating, RISK_RATINGS, type RiskRating } from "../../../csrm/risk-scale";
+import { activeRisks, isActiveRisk } from "../../../csrm/active-risk";
 import { DATA_CLASSIFICATIONS } from "../../../csrm/ai/data-policy";
 import { generationJobViewerFacts, resolveGenerationJobInitiators, type GenerationJobViewerFacts } from "../../../csrm/generation-job-viewer";
 import { openRiskProposalSummary } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
+import type { Knex } from "knex";
+import { readNotificationsOnActing, readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
+import { parseReviewLog, REVIEW_EDIT_RISK_KINDS, REVIEW_LOG_MAX_ENTRIES, type ReviewEdit, type ReviewEditRiskKind, type ReviewLogEntry } from "../../../csrm/acceptance/review-currency";
+import { normalizeDateTime } from "../../../csrm/insights/utc-date";
+import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
+import { loadOpenResponseRound, loadResponseDecisionFacts, type OpenResponseRound } from "./response-rounds";
+import { loadOpenAcceptanceRound, type OpenAcceptanceRound } from "./acceptance-round-fact";
+import { mapDecisionToRiskFields, nextReviewDateAtRelease, type DecisionToMap, type ReleasedRiskFields } from "../../../csrm/acceptance/release-mapping";
+import { validDecisionOf, type DecisionRowFacts, type ValidDecision } from "../../../csrm/acceptance/decision-sequence";
+import { projectReleaseAndCloseReadiness, type ProjectedReadiness, type ReadinessRequirement, type ReleaseAndCloseRiskFacts } from "../../../csrm/acceptance/readiness";
+import { newestRoundDecisionId } from "./acceptance-projection";
+import type { StoredDecisionRow } from "./acceptance-rounds";
 
 type RecordValue = Record<string, unknown>;
 
@@ -27,7 +39,18 @@ export const ASSESSMENT_RATINGS = RISK_RATINGS;
 export type AssessmentRating = RiskRating;
 
 export class AssessmentWorkflowError extends Error {
-  constructor(public readonly status: 400 | 403 | 404 | 409, message: string, public readonly reason?: ConflictReason) {
+  constructor(
+    public readonly status: 400 | 403 | 404 | 409,
+    message: string,
+    public readonly reason?: ConflictReason,
+    /** Phase 17 (D-10): RELEASE_FOR_RESPONSE_NOT_READY's outstanding readiness keys, each named once. */
+    public readonly outstanding?: readonly string[],
+    /**
+     * Phase 17.1 (D-16): EXECUTIVE_APPROVER_NOT_ELIGIBLE's risk and why the person cannot be named
+     * (ExecutiveApproverRefusalErrorResponse's details).
+     */
+    public readonly approverRefusal?: Readonly<{ riskId: string; eligibility: string }>,
+  ) {
     super(message);
     this.name = "AssessmentWorkflowError";
   }
@@ -44,6 +67,8 @@ const RISK_WRITABLE_FIELDS = [
   "controlEffectiveness", "riskVelocity", "identifiedDate", "targetDate", "closureDate", "isExempted", "exemptionReviewDate",
   "escalationDetails", "comments", "riskCommunicationDate", "treatmentAction", "treatmentPlan", "treatmentOwner", "treatmentResolveDate",
   "treatmentStatus",
+  // Phase 17.1 (D-15, D-16): the risk's executive approver, a person relation validated on every write path.
+  "executiveApprover",
 ] as const;
 
 const CONTROL_IMPLEMENTATION_WRITABLE_FIELDS = [
@@ -153,171 +178,276 @@ export function assertMutableAssessment(value: unknown): void {
 export type AssessmentActor = { documentId: string };
 
 /**
+ * Phase 17 G-11 (D-18, D-20): nobody who owns a risk assesses it. An actor who is currently the named owner of a
+ * non-withdrawn Risk of the assessment (the one active-risk rule) is refused 409 ACTOR_IS_RISK_OWNER. Ownership is
+ * current: it is read from the Risks the caller loaded with `riskOwner` and `withdrawnAt` (assessmentReleasePopulate,
+ * which withAssessmentLock reads), never from a stored copy. The owner of withdrawn Risks only is no owner. An
+ * assessment loaded without its Risks names no owner.
+ */
+export function assertActorNotRiskOwner(input: { assessment: unknown; actor: AssessmentActor }): void {
+  const risks = isRecord(input.assessment) && Array.isArray(input.assessment.risks) ? input.assessment.risks : [];
+  const owns = risks.some((risk) => isActiveRisk(risk) && relationDocumentId((risk as RecordValue).riskOwner) === input.actor.documentId);
+  if (owns) throw new AssessmentWorkflowError(409, "CSRM assessment cannot be changed by an owner of one of its risks.", "ACTOR_IS_RISK_OWNER");
+}
+
+/**
+ * Phase 17.1 G-11 (D-18, D-23, D-56; 17.1-06): nobody who decides a risk with its owner assesses it. An actor who is
+ * currently the named executive approver of a non-withdrawn Risk of the assessment is refused 409
+ * ACTOR_IS_EXECUTIVE_APPROVER, after the owner rule. The approver is read from the Risks the caller loaded with
+ * `executiveApprover` (assessmentReleasePopulate, which withAssessmentLock reads), never from a stored copy; the
+ * approver of withdrawn Risks only is no approver. Reads never call the guard, so the approver keeps the analyst reads.
+ */
+export function assertActorNotExecutiveApprover(input: { assessment: unknown; actor: AssessmentActor }): void {
+  const risks = isRecord(input.assessment) && Array.isArray(input.assessment.risks) ? input.assessment.risks : [];
+  const named = risks.some((risk) => isActiveRisk(risk) && relationDocumentId((risk as RecordValue).executiveApprover) === input.actor.documentId);
+  if (named) throw new AssessmentWorkflowError(409, "CSRM assessment cannot be changed by an executive approver of one of its risks.", "ACTOR_IS_EXECUTIVE_APPROVER");
+}
+
+/**
+ * Phase 17 (W13; plan 17-09): the open response round as the loader read it. Every loader of the guard attaches
+ * `openResponseRound` (the open round's documentId and number, or null) inside its transaction where it has one
+ * (withAssessmentLock, the risk proposal job's execution and the proposals read). A record without the key was loaded
+ * by a path that never read the round, so it fails closed with a plain error (a 500 at a route): it is never read as
+ * "no round open", never answered as a 409 and never as `false`.
+ */
+function responseRoundFactOf(assessment: RecordValue): OpenResponseRound | null {
+  const fact = assessment.openResponseRound;
+  if (fact === undefined) throw new Error("CSRM assessment round state was not loaded.");
+  return fact as OpenResponseRound | null;
+}
+
+/**
+ * Phase 17 D-14, D-43, D-44 (ASSESS-11 criterion 2): while a response round is open no analyst changes the assessment's
+ * content, so its participants respond to stable content: 409 RESPONSE_ROUND_OPEN. A record that is not an assessment
+ * is left to the record check before it.
+ */
+export function assertNoResponseRoundOpen(assessment: unknown): void {
+  if (!isRecord(assessment)) return;
+  if (responseRoundFactOf(assessment) !== null) {
+    throw new AssessmentWorkflowError(409, "CSRM assessment cannot be changed while a response round is open.", "RESPONSE_ROUND_OPEN");
+  }
+}
+
+/**
+ * Phase 17.1 (D-23; 17.1-PLAN-CHECK iteration 2, B3): the open acceptance round as the loader read it, beside the
+ * response round's. Every loader of the guard attaches `openAcceptanceRound` (the open round's documentId and number, or
+ * null) right after `openResponseRound`, inside its transaction. A record without the key fails closed with a plain
+ * error, as the response round's does: it is never read as "no round open", never a 409 and never `false`.
+ */
+function acceptanceRoundFactOf(assessment: RecordValue): OpenAcceptanceRound | null {
+  const fact = assessment.openAcceptanceRound;
+  if (fact === undefined) throw new Error("CSRM assessment acceptance round state was not loaded.");
+  return fact as OpenAcceptanceRound | null;
+}
+
+/**
+ * Phase 17.1 D-22, D-23 (ASSESS-24 criterion 2): while an acceptance round is open no analyst changes the assessment's
+ * content by any route, so its deciders decide on stable content: 409 ACCEPTANCE_ROUND_OPEN. A record that is not an
+ * assessment is left to the record check before it.
+ */
+export function assertNoAcceptanceRoundOpen(assessment: unknown): void {
+  if (!isRecord(assessment)) return;
+  if (acceptanceRoundFactOf(assessment) !== null) {
+    throw new AssessmentWorkflowError(409, "CSRM assessment cannot be changed while an acceptance round is open.", "ACCEPTANCE_ROUND_OPEN");
+  }
+}
+
+/*
+ * The guard's steps, in their fixed order, with the one record check (the only call of assertMutableAssessment). The
+ * response round check runs for every caller but the response round's own close (B-I1), which needs the record and
+ * actor checks and every check a later phase adds here, but not the rule that a response round is open. The acceptance
+ * round check (17.1-07) runs for every caller but the acceptance round's own recall, likewise.
+ */
+function assertEditableSteps(input: { assessment: unknown; actor: AssessmentActor }, steps: { responseRound: boolean; acceptanceRound: boolean }): void {
+  if (!isRecord(input.actor) || !isNonEmptyString(input.actor.documentId)) {
+    throw new AssessmentWorkflowError(400, "CSRM assessment mutation data is invalid.");
+  }
+  // W13: a loaded record must carry the round facts before any rule is decided, so a missing read never passes. The
+  // acceptance round's fact is required on every step set, the recall's included, which reads it next.
+  if (steps.responseRound && isRecord(input.assessment)) responseRoundFactOf(input.assessment);
+  if (isRecord(input.assessment)) acceptanceRoundFactOf(input.assessment);
+  assertMutableAssessment(input.assessment);
+  if (steps.responseRound) assertNoResponseRoundOpen(input.assessment);
+  if (steps.acceptanceRound) assertNoAcceptanceRoundOpen(input.assessment);
+  assertActorNotRiskOwner(input);
+  assertActorNotExecutiveApprover(input);
+}
+
+/**
  * Phase 16 D-22: the one server-side guard that decides whether this actor may change this assessment now. Every
  * mutation of an assessment, its Risks and their control implementations passes it inside the locked transaction
- * (withMutableAssessmentMutation), and every Phase 16 entry point and AI run checks it. Today it refuses a blank actor
- * (400) and an assessment that is not mutable (409 ASSESSMENT_NOT_MUTABLE: released, closed, or carrying any release
- * fact). It takes the actor so the later rules land here and nowhere else, each with its own closed reason:
+ * (withMutableAssessmentMutation, withAssessmentLock, releaseAssessment), and every Phase 16 entry point and AI run
+ * checks it. Its order is fixed (Phase 17 D-45), record-level checks before the actor's, each with its own reason:
  *
- * - Phase 17 adds G-11's rule: a nominated risk owner of the assessment is refused.
- * - Phase 17.1 adds ASSESS-24's acceptance-round lock: no change while an acceptance round is open.
+ * 1. a blank actor (400);
+ * 2. an assessment that is not mutable (409 ASSESSMENT_NOT_MUTABLE: released, closed, or carrying any release fact);
+ * 3. a response round is open (Phase 17 D-43, plan 17-09; 409 RESPONSE_ROUND_OPEN), read from the round fact the loader
+ *    attached inside its transaction; a record loaded without that fact fails closed with a plain error (W13);
+ * 4. an acceptance round is open (Phase 17.1 D-23, plan 17.1-07; 409 ACCEPTANCE_ROUND_OPEN), read from the round fact
+ *    the loader attached beside the response round's; a record loaded without it fails closed likewise (B3);
+ * 5. G-11's owner rule (Phase 17): a current owner of an active Risk of the assessment (409 ACTOR_IS_RISK_OWNER);
+ * 6. G-11's executive approver rule (Phase 17.1, 17.1-06): a current executive approver of an active Risk of the
+ *    assessment (409 ACTOR_IS_EXECUTIVE_APPROVER).
  *
  * The edit transition is not part of the guard (D-23): a caller decides it from what its change did.
  */
 export function assertAssessmentEditable(input: { assessment: unknown; actor: AssessmentActor }): void {
+  assertEditableSteps(input, { responseRound: true, acceptanceRound: true });
+}
+
+/**
+ * Phase 17 D-12 (B-I1): the guard as closing a response round reads it: every step of assertAssessmentEditable but the
+ * response round check, never a bare record check, so a close passes the record and actor rules and every rule a later
+ * phase adds to the guard (Phase 17.1's acceptance round check included).
+ */
+export function assertAssessmentEditableForRoundClose(input: { assessment: unknown; actor: AssessmentActor }): void {
+  assertEditableSteps(input, { responseRound: false, acceptanceRound: true });
+}
+
+/**
+ * Phase 17.1 D-25 (17.1-07): the guard as recalling an acceptance round reads it, in the form of the round-close
+ * variant: every step of assertAssessmentEditable but the acceptance round check, never a bare record check, so a
+ * recall passes the record rule (ASSESSMENT_NOT_MUTABLE), an open response round and the actor rules
+ * (ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER), and every rule a later phase adds to the guard. The acceptance
+ * round's fact is still required: the recall reads it next.
+ */
+export function assertAssessmentEditableForAcceptanceRecall(input: { assessment: unknown; actor: AssessmentActor }): void {
+  assertEditableSteps(input, { responseRound: true, acceptanceRound: false });
+}
+
+/**
+ * The guard's non-throwing form, the record-level rules only (D-45): false where the assessment cannot change now,
+ * released, with a response round open (plan 17-09) or with an acceptance round open (plan 17.1-07), so an AI job that
+ * finishes during a round lapses. It applies no rule about the actor, so a job's lapse never depends on who started
+ * it; a blank actor still throws its 400, as malformed input, and a record loaded without either round fact throws a
+ * plain error (W13, B3).
+ */
+export function isAssessmentEditable(input: { assessment: unknown; actor: AssessmentActor }): boolean {
   if (!isRecord(input.actor) || !isNonEmptyString(input.actor.documentId)) {
     throw new AssessmentWorkflowError(400, "CSRM assessment mutation data is invalid.");
   }
-  assertMutableAssessment(input.assessment);
+  if (!isRecord(input.assessment)) return false;
+  const round = responseRoundFactOf(input.assessment);
+  const acceptanceRound = acceptanceRoundFactOf(input.assessment);
+  return isMutableAssessment(input.assessment) && round === null && acceptanceRound === null;
 }
 
-/** The guard's non-throwing form: false where the guard refuses with a 409. A 400 (a blank actor) still throws. */
-export function isAssessmentEditable(input: { assessment: unknown; actor: AssessmentActor }): boolean {
-  try {
-    assertAssessmentEditable(input);
-    return true;
-  } catch (error) {
-    if (error instanceof AssessmentWorkflowError && error.status === 409) return false;
-    throw error;
+/**
+ * Phase 17.1 (D-07, D-08; docs/contract-gaps/phase-17.1-review-and-peer-approval.md "The reviewLog envelope v1"): what
+ * an accepted content edit changed, named in the `withdrawn` entry it appends when it withdraws a review. Every content
+ * path names its own: `{ target: "assessment", kind: "fields" }` for the assessment's fields, or the Risk it edited
+ * with one of EDIT_DESCRIPTOR_KINDS. A batch names its first Risk.
+ */
+export type EditDescriptor = ReviewEdit;
+export const EDIT_DESCRIPTOR_KINDS = REVIEW_EDIT_RISK_KINDS;
+export type EditDescriptorKind = ReviewEditRiskKind;
+
+/** The assessment's own fields (the assessment PATCH and an AI decision on the assessment's fields). */
+export const ASSESSMENT_FIELDS_EDIT: EditDescriptor = { target: "assessment", kind: "fields" };
+
+/** The descriptor of an edit to `risk`, the Risk record the content path holds (its documentId and number). */
+export function riskEditDescriptor(risk: unknown, kind: EditDescriptorKind): EditDescriptor {
+  if (!isRecord(risk) || !isNonEmptyString(risk.documentId) || !isNonEmptyString(risk.riskNumber)) {
+    throw new AssessmentWorkflowError(409, "CSRM Risk persistence is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
   }
+  return { target: "risk", riskId: risk.documentId, riskNumber: risk.riskNumber, kind };
+}
+
+/** The descriptor of an edit to the Risk `riskDocumentId` names, its number read inside the caller's transaction. */
+export async function loadRiskEditDescriptor(strapi: AssessmentMutationStrapi, riskDocumentId: string, kind: EditDescriptorKind): Promise<EditDescriptor> {
+  const risk = await strapi.documents("api::csrm-risk.csrm-risk").findOne({ documentId: riskDocumentId, fields: ["documentId", "riskNumber"] });
+  return riskEditDescriptor(risk, kind);
 }
 
 type AcceptedEditState = {
   assessmentStatus?: unknown;
   requestStatus?: unknown;
-  reviewedBy?: unknown;
-  /** Release readiness of the assessment as it stood *before* the edit is applied. */
-  releaseReady: boolean;
+  /** The review facts as they stood before the edit (17.1-03's schema). */
+  reviewedAt?: unknown;
+  reviewWithdrawnAt?: unknown;
 };
 
+/** The accepted edit: what it changed, who made it (the editor's IdamBox User) and when (the server clock). */
+export type AcceptedEdit = { descriptor: EditDescriptor; by: string; at: string };
+
+/** A recorded review's withdrawal by an edit: the two facts and the `withdrawn` entry the edit appends. */
+export type ReviewWithdrawal = { at: string; by: string; entry: Extract<ReviewLogEntry, { action: "withdrawn" }> };
+
 /**
- * The transition table for an accepted analyst edit.
+ * The transition table for an accepted content edit (Phase 17.1 D-04, D-06; 06.8 D-13 reversed).
  *
- * Four combinations are accepted; everything else is the existing 409 refusal.
+ * | Pre-edit assessment | Pre-edit request        | Result                                        |
+ * | ------------------- | ----------------------- | --------------------------------------------- |
+ * | draft               | risk-assessment-drafted | assessment in-review, request under-review    |
+ * | draft               | under-review            | assessment in-review, request unchanged       |
+ * | in-review           | under-review            | unchanged                                     |
+ * | any other pair      |                         | 409 ASSESSMENT_CHANGED                        |
  *
- * | Pre-edit assessment | Pre-edit request       | Reviewer | Release-ready | Result     |
- * | ------------------- | ---------------------- | -------- | ------------- | ---------- |
- * | draft               | risk-assessment-drafted | any     | any           | in-review  |
- * | draft               | under-review            | present  | any           | in-review  |
- * | in-review           | under-review            | present  | no            | in-review  |
- * | in-review           | under-review            | present  | yes           | draft      |
+ * No row writes `reviewedBy` and none returns an assessment to draft: a review is recorded only by the explicit "Mark
+ * reviewed" (17.1-05), and release readiness is no input. The second row moves the legacy 06.8 D-13 regressed row
+ * (draft on an under-review request) to in-review on its next edit, so no assessment is stranded.
  *
- * The last row is the D-13 regression, and it knowingly supersedes the Phase 4
- * state precedent that "later edits preserve the original reviewer and states".
- * The *reviewer* half of that precedent is retained — the acting analyst is
- * stamped only on the first accepted edit and the reviewer is never cleared —
- * but the *state* half is superseded for exactly this case. Reason: D-04
- * requires a fresh review before release, while release readiness measures field
- * completeness only. Without a stored transition, a reviewed-then-edited
- * assessment would still satisfy the readiness gate and could be released with
- * no second review, which is precisely the gate D-04 exists to impose. A
- * derived "not release-ready" label would have left that gate passable.
- *
- * This is therefore a deliberate supersession, not an accidental regression.
- *
- * The superseded review fact is not deleted. After the regression the
- * assessment persists `assessmentStatus` `draft` together with a non-null
- * `reviewedBy` — a combination unreachable for an assessment that was never
- * reviewed — and that pairing is the durable evidence that a completed review
- * was withdrawn by a later edit. Per D-16 the transition is audited by the edit
- * record itself and never prompts for a separate free-text reason.
- *
- * The second row is the fresh-review pass that recovers a regressed
- * assessment, so no assessment can be stranded in a state it cannot leave.
- * `requestStatus` stays `under-review` in every accepted branch: only the
- * assessment regresses, never the request lifecycle.
+ * On every accepted row, a recorded review that is not yet withdrawn (`reviewedAt` set, `reviewWithdrawnAt` null) is
+ * withdrawn by this edit: `withdrawReview` carries the withdrawal's facts and its `withdrawn` entry naming the edit,
+ * which the caller writes in the edit's own transaction. The rule is "a recorded review not yet withdrawn", not "a
+ * current review", so it needs neither the assignee nor the rounds, and a review already stale is still closed
+ * honestly by the first edit. Later edits withdraw nothing more. A peer approval falls with its review, with no write
+ * of its own (17.1-02's peerApprovalState).
  */
 export function transitionForAcceptedEdit(
   current: AcceptedEditState,
-  analystDocumentId: string,
-): { assessmentStatus: "draft" | "in-review"; requestStatus: "under-review"; reviewedBy: unknown } {
-  if (!isNonEmptyString(analystDocumentId)) throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.");
-  // Stamp the acting analyst only when no reviewer exists yet; otherwise the
-  // existing reviewer of record passes through untouched.
-  const reviewedBy = isRelation(current.reviewedBy) ? current.reviewedBy : analystDocumentId;
-  if (current.assessmentStatus === "draft" && current.requestStatus === "risk-assessment-drafted") {
-    return { assessmentStatus: "in-review", requestStatus: "under-review", reviewedBy };
+  edit: AcceptedEdit,
+): { assessmentStatus: "in-review"; requestStatus: "under-review"; withdrawReview: ReviewWithdrawal | null } {
+  if (!isRecord(edit) || !isNonEmptyString(edit.by)) {
+    throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
   }
-  if (current.assessmentStatus === "draft" && current.requestStatus === "under-review" && isRelation(current.reviewedBy)) {
-    return { assessmentStatus: "in-review", requestStatus: "under-review", reviewedBy };
-  }
-  if (current.assessmentStatus === "in-review" && current.requestStatus === "under-review" && isRelation(current.reviewedBy)) {
-    return {
-      assessmentStatus: current.releaseReady ? "draft" : "in-review",
-      requestStatus: "under-review",
-      reviewedBy,
-    };
-  }
-  throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.");
+  const accepted = (current.assessmentStatus === "draft"
+      && (current.requestStatus === "risk-assessment-drafted" || current.requestStatus === "under-review"))
+    || (current.assessmentStatus === "in-review" && current.requestStatus === "under-review");
+  if (!accepted) throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_CHANGED");
+  const recorded = current.reviewedAt !== null && current.reviewedAt !== undefined;
+  const withdrawn = current.reviewWithdrawnAt !== null && current.reviewWithdrawnAt !== undefined;
+  return {
+    assessmentStatus: "in-review",
+    requestStatus: "under-review",
+    withdrawReview: recorded && !withdrawn
+      ? { at: edit.at, by: edit.by, entry: { action: "withdrawn", by: edit.by, at: edit.at, edit: edit.descriptor } }
+      : null,
+  };
 }
 
 export type ReleaseReadiness = { ready: boolean; missing: string[] };
 
-type ReleaseReadinessRequirement = {
-  scope: "assessment" | "risk";
-  key: string;
-  label: string;
-  state: "met" | "outstanding";
-  destination?: string;
-  riskNumber?: string;
-};
-
-export type ProjectedReleaseReadiness = {
-  ready: boolean;
-  requirements: ReleaseReadinessRequirement[];
-};
-
-const ASSESSMENT_RELEASE_REQUIREMENTS = [
-  { key: "assessmentStatus", label: "Assessment status" },
-  { key: "reviewedBy", label: "Reviewed by" },
-  { key: "summary", label: "Assessment summary" },
-  { key: "overallRating", label: "Overall rating" },
-  { key: "overallRiskRationale", label: "Overall risk rationale" },
-] as const;
-
-const AI_REVIEW_REQUIREMENT = { key: "aiProposalsReviewed", label: "Review of AI proposals" } as const;
 /* Phase 16 D-42: every risk AI proposal ("Suggest more risks", "Rewrite this risk") has a human decision. */
-const AI_DECISIONS_REQUIREMENT = { key: "aiProposalsDecided", label: "Decisions on AI proposals", destination: "ai-proposals" } as const;
+const AI_DECISIONS_REQUIREMENT = { key: "aiProposalsDecided" } as const;
+
+/*
+ * Phase 17 D-14, D-41 (plan 17-09): release waits for no open response round and every response decided; release and
+ * close keeps both rows (17.1-10; W6).
+ */
+const NO_ROUND_OPEN_REQUIREMENT = { key: "noResponseRoundOpen", label: "No response round open", destination: "response-round" } as const;
+const RESPONSES_DECIDED_REQUIREMENT = { key: "responsesDecided", label: "Responses decided" } as const;
 
 /**
- * Facts release readiness reads beside the assessment record (Phase 16 D-42). `openAiProposals` is the assessment's
- * open risk AI proposal count, derived from its runs (`openRiskProposalSummary`). The release path and the analyst
- * detail pass it; the pre-edit transition leaves it out, so its readiness stays field completeness only.
+ * The response round facts v1 release readiness reads (Phase 17 D-14, D-41): the open round's number or null, and the
+ * undecided items of submitted responses on active Risks with the first such Risk (its responses' anchor is the row's
+ * destination).
  */
-export type ReleaseReadinessFacts = { openAiProposals: number };
+export type ReleaseReadinessRoundFacts = { openRoundNumber: number | null; undecidedCount: number; firstUndecidedRiskId: string | null };
 
-const RISK_RELEASE_REQUIREMENTS = [
-  { key: "riskStatement", label: "Risk statement" },
-  { key: "inherentLikelihood", label: "Inherent likelihood" },
-  { key: "highestInherentConsequence", label: "Highest inherent consequence" },
-  { key: "inherentRating", label: "Inherent rating" },
-  { key: "residualLikelihood", label: "Residual likelihood" },
-  { key: "highestResidualConsequence", label: "Highest residual consequence" },
-  { key: "residualRating", label: "Residual rating" },
-  { key: "riskOwner", label: "Risk owner" },
-  { key: "treatmentAction", label: "Treatment action" },
-  { key: "targetDate", label: "Target date" },
-] as const;
-
-const TREAT_RISK_RELEASE_REQUIREMENTS = [
-  { key: "treatmentPlan", label: "Treatment plan" },
-  { key: "treatmentOwner", label: "Treatment owner" },
-  { key: "treatmentResolveDate", label: "Treatment resolve date" },
-  { key: "controlImplementations", label: "At least one mitigation control" },
-] as const;
+/**
+ * Facts the field-completeness check (validateReleaseReadiness) reads beside the assessment record (Phase 16 D-42):
+ * `openAiProposals`, the assessment's open risk AI proposal count, and (Phase 17, plan 17-09) `responseRounds`. Phase
+ * 17.1 (17.1-10): release and close no longer reads this check; the request lifecycle and the queue read it with
+ * neither fact, as field completeness, and submission readiness holds these requirements for the release path.
+ */
+export type ReleaseReadinessFacts = { openAiProposals: number; responseRounds?: ReleaseReadinessRoundFacts };
 
 function riskDestination(documentId: unknown): string {
   if (!isNonEmptyString(documentId) || documentId.length > 255) {
     throw new AssessmentWorkflowError(400, "CSRM assessment Risk identity is invalid.");
   }
   return `risk-${encodeURIComponent(documentId)}`;
-}
-
-function riskNumber(value: unknown): string {
-  if (!isNonEmptyString(value) || value.length > 100) {
-    throw new AssessmentWorkflowError(400, "CSRM assessment Risk identity is invalid.");
-  }
-  return value;
 }
 
 /*
@@ -328,10 +458,6 @@ function riskNumber(value: unknown): string {
 function releaseReadinessRisks(risks: readonly unknown[]): unknown[] {
   const active = new Set(activeRisks(risks));
   return risks.filter((risk) => !isRecord(risk) || active.has(risk));
-}
-
-function requirementState(missing: ReadonlySet<string>, path: string): "met" | "outstanding" {
-  return missing.has(path) ? "outstanding" : "met";
 }
 
 /*
@@ -348,84 +474,42 @@ function aiReviewOf(stored: unknown, parse: (value: unknown) => AssessmentAiProv
 }
 
 /**
- * Converts internal validation paths into the bounded analyst-facing checklist. Walk D13(a): the checklist is for an
- * assessment that can still be released, so one that can no longer change (released, closed, or carrying any release
- * fact) presents no requirement, met or outstanding: not ready, with an empty list, the contract's ReleaseReadiness.
+ * Whether a loaded assessment (`scope` "assessment") or Risk ("risk") holds an AI-proposed value awaiting a human's
+ * review, by the rule release readiness reads (CR-01: an unreadable record fails closed). Phase 17's release-for-response
+ * readiness asks it of the assessment and of each active Risk (D-10).
  */
-export function projectReleaseReadiness(value: unknown, facts?: ReleaseReadinessFacts): ProjectedReleaseReadiness {
-  if (isRecord(value) && !isMutableAssessment(value)) return { ready: false, requirements: [] };
-  const validation = validateReleaseReadiness(value, facts);
-  const missing = new Set(validation.missing);
-  const assessment = isRecord(value) ? value : null;
-  // Phase 16 D-13 (Pitfall 2): the same active Risks validateReleaseReadiness iterates, so each risks[index] path
-  // names the same Risk in both functions. A withdrawn Risk has no row.
-  const risks = assessment && Array.isArray(assessment.risks) ? releaseReadinessRisks(assessment.risks) : [];
-  const requirements: ReleaseReadinessRequirement[] = ASSESSMENT_RELEASE_REQUIREMENTS.map(({ key, label }) => ({
-    scope: "assessment",
-    key,
-    label,
-    state: requirementState(missing, key),
-  }));
-  if (assessment && aiReviewOf(assessment.aiProvenance, parseAssessmentAiProvenance) !== "none") {
-    requirements.push({ scope: "assessment", ...AI_REVIEW_REQUIREMENT, state: requirementState(missing, AI_REVIEW_REQUIREMENT.key), destination: "assessment-details" });
-  }
-  if (facts) {
-    const { key, label, destination } = AI_DECISIONS_REQUIREMENT;
-    requirements.push({ scope: "assessment", key, label, state: requirementState(missing, key), destination });
-  }
+export function aiValuesAwaitingReview(record: unknown, scope: "assessment" | "risk"): boolean {
+  if (!isRecord(record)) return false;
+  return aiReviewOf(record.aiProvenance, scope === "assessment" ? parseAssessmentAiProvenance : parseRiskAiProvenance) === "outstanding";
+}
 
-  if (assessment && Array.isArray(assessment.risks)) {
-    for (let index = 0; index < risks.length; index += 1) {
-      const risk = risks[index];
-      if (!isRecord(risk)) throw new AssessmentWorkflowError(400, "CSRM assessment Risk identity is invalid.");
-      const destination = riskDestination(risk.documentId);
-      const stableRiskNumber = riskNumber(risk.riskNumber);
-      const prefix = `risks[${index}]`;
-      const definitions: Array<{ key: string; label: string }> = risk.treatmentAction === "Treat"
-        ? [...RISK_RELEASE_REQUIREMENTS, ...TREAT_RISK_RELEASE_REQUIREMENTS]
-        : [...RISK_RELEASE_REQUIREMENTS];
-      if (aiReviewOf(risk.aiProvenance, parseRiskAiProvenance) !== "none") definitions.push(AI_REVIEW_REQUIREMENT);
-      for (const { key, label } of definitions) {
-        const path = key === "controlImplementations"
-          && missing.has(`${prefix}.controlImplementations.control`)
-          ? `${prefix}.controlImplementations.control`
-          : `${prefix}.${key}`;
-        requirements.push({
-          scope: "risk",
-          key,
-          label,
-          state: requirementState(missing, path),
-          riskNumber: stableRiskNumber,
-          destination,
-        });
-      }
-    }
-  }
-
-  requirements.push({
-    scope: "assessment",
-    key: "risks",
-    label: "At least one Risk",
-    state: requirementState(missing, "risks"),
-    destination: "identified-risks",
-  });
-  return { ready: requirements.every((requirement) => requirement.state === "met"), requirements };
+/*
+ * Phase 17.1 (D-10): until release and close replaces v1 release (17.1-10), "Reviewed by" is met only by an explicit
+ * review: a reviewer with reviewedAt set and the review not withdrawn. v1's save-driven reviewedBy stamp without
+ * reviewedAt is no review, so an assessment under review when this phase deploys is marked reviewed explicitly.
+ */
+function hasExplicitReview(value: RecordValue): boolean {
+  return isRelation(value.reviewedBy) && normalizeDateTime(value.reviewedAt) !== null
+    && (value.reviewWithdrawnAt === null || value.reviewWithdrawnAt === undefined);
 }
 
 export function validateReleaseReadiness(value: unknown, facts?: ReleaseReadinessFacts): ReleaseReadiness {
   const missing: string[] = [];
   if (!isRecord(value)) return { ready: false, missing: ["assessment"] };
   if (value.assessmentStatus !== "in-review") missing.push("assessmentStatus");
-  if (!isRelation(value.reviewedBy)) missing.push("reviewedBy");
+  if (!hasExplicitReview(value)) missing.push("reviewedBy");
   if (!isNonEmptyString(value.summary)) missing.push("summary");
   if (!isAssessmentRating(value.overallRating)) missing.push("overallRating");
   if (!isNonEmptyString(value.overallRiskRationale)) missing.push("overallRiskRationale");
   if (aiReviewOf(value.aiProvenance, parseAssessmentAiProvenance) === "outstanding") missing.push("aiProposalsReviewed");
   // Phase 16 D-42: outstanding while any risk AI proposal is open (a damaged run counts none, so it fails open).
   if (facts && facts.openAiProposals > 0) missing.push(AI_DECISIONS_REQUIREMENT.key);
+  // Phase 17 D-14, D-41: outstanding while a response round is open, and while a submitted response item is undecided.
+  if (facts?.responseRounds && facts.responseRounds.openRoundNumber !== null) missing.push(NO_ROUND_OPEN_REQUIREMENT.key);
+  if (facts?.responseRounds && facts.responseRounds.undecidedCount > 0) missing.push(RESPONSES_DECIDED_REQUIREMENT.key);
   // Phase 16 D-12, D-13: only active Risks count. An incomplete withdrawn Risk never blocks release, and an
   // assessment whose Risks are all withdrawn has "At least one Risk" outstanding. The release path and the
-  // pre-edit transition read readiness through this function, so they inherit the rule.
+  // analyst detail read readiness through this function, so they inherit the rule.
   const risks = Array.isArray(value.risks) ? releaseReadinessRisks(value.risks) : [];
   if (risks.length === 0) {
     missing.push("risks");
@@ -517,6 +601,8 @@ export const assessmentReleasePopulate = {
   risks: {
     populate: {
       riskOwner: true,
+      // Phase 17.1 (17.1-06; I3): the guard's executive approver rule reads it beside the owner.
+      executiveApprover: true,
       treatmentOwner: true,
       controlImplementations: { populate: { control: true } },
     },
@@ -534,6 +620,58 @@ const assessmentMutationPopulate = {
 };
 
 export type AssessmentMutationTransition = "accepted-edit" | "none";
+
+/*
+ * Phase 17.1 (D-07; research Pitfall 2): the wrapper's edit option. A mutation that can take the accepted-edit
+ * transition names its edit, so leaving `editDescriptor` out is a type error; one that never takes it says so with
+ * `transition: "none"`.
+ */
+export type AssessmentMutationEdit<T> =
+  | { transition: "none"; editDescriptor?: undefined }
+  | {
+    transition?: "accepted-edit" | ((result: T) => AssessmentMutationTransition);
+    editDescriptor: EditDescriptor | ((result: T) => EditDescriptor | Promise<EditDescriptor>);
+  };
+
+/*
+ * Phase 17.1 (D-06, D-08, D-55; record 1 "Write Discipline" and "Bounds"): the withdrawal's write, inside the edit's
+ * transaction under the lock its caller holds (it never serialises). It returns the facts the edit's one assessment
+ * write adds: `reviewWithdrawnAt`, `reviewWithdrawnBy` and the review log with the `withdrawn` entry appended (parsed
+ * closed, written back as v1). A log that cannot take the entry (unreadable, or at REVIEW_LOG_MAX_ENTRIES) refuses
+ * the edit with 409 HISTORY_UNAVAILABLE and nothing is written, so no review fact changes without its entry. When a
+ * colleague was asked to approve the review, their unread ask is read (the `review-withdrawn` reversal): the review
+ * they were asked about is gone. Nothing changes the peer facts; the approval's validity is derived.
+ */
+async function withdrawReviewInMutation(strapi: AssessmentMutationStrapi, input: {
+  assessment: RecordValue;
+  assessmentDocumentId: string;
+  withdrawal: ReviewWithdrawal;
+  transaction: unknown;
+}): Promise<RecordValue> {
+  const log = parseReviewLog(input.assessment.reviewLog);
+  if (!log.readable || log.entries.length >= REVIEW_LOG_MAX_ENTRIES) {
+    throw new AssessmentWorkflowError(409, "CSRM assessment review history cannot record more changes.", "HISTORY_UNAVAILABLE");
+  }
+  const peer = await strapi.documents("api::csrm-assessment.csrm-assessment").findOne({
+    documentId: input.assessmentDocumentId,
+    fields: ["documentId"],
+    populate: { peerApprover: { fields: ["documentId"] } },
+  });
+  const peerApproverDocumentId = relationDocumentId(peer?.peerApprover);
+  if (peerApproverDocumentId) {
+    await readNotificationsOnReversal(input.transaction as Knex.Transaction, {
+      reversal: "review-withdrawn",
+      subjectDocumentId: input.assessmentDocumentId,
+      recipientDocumentId: peerApproverDocumentId,
+      now: new Date(input.withdrawal.at),
+    });
+  }
+  return {
+    reviewWithdrawnAt: input.withdrawal.at,
+    reviewWithdrawnBy: input.withdrawal.by,
+    reviewLog: { schemaVersion: 1, entries: [...log.entries, input.withdrawal.entry] },
+  };
+}
 
 /*
  * WR-103: a decision on an AI proposal, and an edit of a proposed or accepted AI field, are recorded in the run's
@@ -568,13 +706,16 @@ export async function withAssessmentLock<T>(
   return serializeAssessmentMutation(strapi, assessmentDocumentId, async () =>
     strapi.db.transaction(async ({ trx }) => {
       await lockAssessment(strapi, assessmentDocumentId, trx);
-      // Reloaded through the release relation set so pre-edit readiness is
-      // computed from the same record the release path would read.
+      // Reloaded through the release relation set so the mutation and the release path read the same record.
       const assessment = await strapi.documents("api::csrm-assessment.csrm-assessment").findOne({
         documentId: assessmentDocumentId,
         populate: assessmentReleasePopulate,
       });
       if (!assessment) throw new AssessmentWorkflowError(404, "CSRM assessment was not found.");
+      // Phase 17 (W13): the open response round, read inside this transaction, for the guard and the caller.
+      assessment.openResponseRound = await loadOpenResponseRound(strapi, assessmentDocumentId);
+      // Phase 17.1 (B3): and the open acceptance round beside it.
+      assessment.openAcceptanceRound = await loadOpenAcceptanceRound(strapi, assessmentDocumentId);
       return work({ assessment, trx });
     }));
 }
@@ -584,47 +725,57 @@ export async function withAssessmentLock<T>(
  * transition when the selected `transition` says so (D-23). `transition` is a value or a function of the mutation's
  * result (default `accepted-edit`); a caller whose change may change nothing passes
  * `(result) => result.changed ? "accepted-edit" : "none"`, so a no-op withdraws no review. The transition is computed
- * from the state captured before the mutation and written after it.
+ * from the state captured before the mutation and written after it, in the mutation's transaction.
+ *
+ * Phase 17.1 (D-07; research Pitfall 2): an accepted-edit mutation names what it edited in `editDescriptor`, a value or
+ * a function of the mutation's result (a batch names its first Risk), read only when the transition is taken. The
+ * option is required by the type whenever the transition can be `accepted-edit`; `transition: "none"` takes none.
  */
 export async function withMutableAssessmentMutation<T>(input: {
   strapi: AssessmentMutationStrapi;
   assessmentDocumentId: string;
   analystDocumentId: string;
-  transition?: AssessmentMutationTransition | ((result: T) => AssessmentMutationTransition);
   mutate: (context: {
     assessment: RecordValue;
     assessmentRequest: RecordValue;
     transaction: unknown;
   }) => Promise<T>;
-}): Promise<T> {
+} & AssessmentMutationEdit<T>): Promise<T> {
   if (!isNonEmptyString(input.assessmentDocumentId) || !isNonEmptyString(input.analystDocumentId)) {
     throw new AssessmentWorkflowError(400, "CSRM assessment mutation data is invalid.");
   }
   return withAssessmentLock(input.strapi, input.assessmentDocumentId, async ({ assessment, trx }) => {
     assertAssessmentEditable({ assessment, actor: { documentId: input.analystDocumentId } });
     const assessmentRequest = isRecord(assessment.assessmentRequest) ? assessment.assessmentRequest : null;
+    // Phase 17.1 (carried W-1): an assessment with no request is a broken record, never a stale view.
     if (!assessmentRequest || !isNonEmptyString(assessmentRequest.documentId)) {
-      throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.");
+      throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
     }
     const captured: AcceptedEditState = {
       assessmentStatus: assessment.assessmentStatus,
       requestStatus: assessmentRequest.requestStatus,
-      reviewedBy: assessment.reviewedBy,
-      releaseReady: validateReleaseReadiness(assessment).ready,
+      reviewedAt: assessment.reviewedAt,
+      reviewWithdrawnAt: assessment.reviewWithdrawnAt,
     };
     const result = await input.mutate({ assessment, assessmentRequest, transaction: trx });
     const selectedTransition = typeof input.transition === "function" ? input.transition(result) : input.transition ?? "accepted-edit";
     if (selectedTransition === "accepted-edit") {
-      const wasDraft = captured.assessmentStatus === "draft";
-      const transition = transitionForAcceptedEdit(captured, input.analystDocumentId);
-      await input.strapi.documents("api::csrm-assessment.csrm-assessment").update({
-        documentId: input.assessmentDocumentId,
-        data: {
-          assessmentStatus: transition.assessmentStatus,
-          reviewedBy: relationDocumentId(transition.reviewedBy) ?? transition.reviewedBy,
-        },
-      });
-      if (wasDraft) {
+      const option = input.editDescriptor;
+      // The type requires the descriptor; a caller that bypasses it fails closed and the transaction rolls back.
+      if (option === undefined) throw new Error("CSRM assessment edit descriptor is missing.");
+      const descriptor = typeof option === "function" ? await option(result) : option;
+      const transition = transitionForAcceptedEdit(captured, { descriptor, by: input.analystDocumentId, at: new Date().toISOString() });
+      const data: RecordValue = { assessmentStatus: transition.assessmentStatus };
+      if (transition.withdrawReview) {
+        Object.assign(data, await withdrawReviewInMutation(input.strapi, {
+          assessment,
+          assessmentDocumentId: input.assessmentDocumentId,
+          withdrawal: transition.withdrawReview,
+          transaction: trx,
+        }));
+      }
+      await input.strapi.documents("api::csrm-assessment.csrm-assessment").update({ documentId: input.assessmentDocumentId, data });
+      if (captured.requestStatus !== transition.requestStatus) {
         await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
           documentId: String(assessmentRequest.documentId),
           data: { requestStatus: transition.requestStatus },
@@ -647,6 +798,8 @@ export async function updateAssessment(input: {
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.analystDocumentId,
+    // Phase 17.1 (D-07): the assessment's own fields.
+    editDescriptor: ASSESSMENT_FIELDS_EDIT,
     mutate: async ({ assessment }) => {
       const data = parseWritableAssessmentFields(input.body);
       const provenance = parseAssessmentAiProvenance(assessment.aiProvenance);
@@ -671,51 +824,318 @@ export async function updateAssessment(input: {
   return updated;
 }
 
+/**
+ * The response round facts of v1 release readiness (Phase 17 D-14, D-41): `openRound` as the caller read it (inside its
+ * lock for the release) and the undecided items of submitted responses on active Risks.
+ */
+export async function releaseReadinessRoundFacts(strapi: unknown, assessmentDocumentId: string, openRound: OpenResponseRound | null): Promise<ReleaseReadinessRoundFacts> {
+  const decisions = await loadResponseDecisionFacts(strapi as never, assessmentDocumentId);
+  return { openRoundNumber: openRound?.number ?? null, undecidedCount: decisions.undecidedCount, firstUndecidedRiskId: decisions.firstUndecidedRiskId };
+}
+
+/** Release and close's body (record 3, "The body"): the acceptance round and its newest decision the analyst saw. */
+export type ReleaseAndCloseTokens = { roundNumber: number; lastDecisionId: string };
+
+const RELEASE_INVALID = "CSRM assessment release data is invalid.";
+
+/**
+ * The closed release-and-close body `{ roundNumber, lastDecisionId }` (17.1-10; Orchestrator Confirmation; research
+ * Pitfall 26): `roundNumber` a whole number of at least 1, `lastDecisionId` a documentId of 1 to 255 characters, and no
+ * other key. Anything else is the release's 400.
+ */
+export function parseReleaseAndCloseBody(body: unknown): ReleaseAndCloseTokens {
+  if (!isRecord(body)) throw new AssessmentWorkflowError(400, RELEASE_INVALID);
+  const keys = Object.keys(body);
+  if (keys.length !== 2 || !keys.includes("roundNumber") || !keys.includes("lastDecisionId")) throw new AssessmentWorkflowError(400, RELEASE_INVALID);
+  const { roundNumber, lastDecisionId } = body;
+  if (typeof roundNumber !== "number" || !Number.isSafeInteger(roundNumber) || roundNumber < 1) throw new AssessmentWorkflowError(400, RELEASE_INVALID);
+  if (!isNonEmptyString(lastDecisionId) || lastDecisionId.length > 255) throw new AssessmentWorkflowError(400, RELEASE_INVALID);
+  return { roundNumber, lastDecisionId };
+}
+
+/** One risk RELEASE_NOT_READY names (ReleaseNotReadyErrorResponse): its id, its number and who its decision waits on. */
+export type ReleaseNotReadyRisk = { riskId: string; riskNumber: string; waitingOn: string[] };
+
+/**
+ * 409 RELEASE_NOT_READY (record 3, "The order" steps 4 and 7): the release-and-close assessment keys still outstanding
+ * (`acceptanceRoundOpen`, `noResponseRoundOpen`, `responsesDecided`), each named once, and each active risk without a
+ * valid decision with who it waits on, served in ReleaseNotReadyErrorResponse. It is an AssessmentWorkflowError, so a
+ * handler that does not know it still answers its 409 with the closed reason.
+ */
+export class ReleaseNotReadyError extends AssessmentWorkflowError {
+  constructor(readonly outstandingKeys: readonly string[], readonly risks: readonly ReleaseNotReadyRisk[]) {
+    super(409, "CSRM assessment is not ready to be released and closed.", "RELEASE_NOT_READY");
+    this.name = "ReleaseNotReadyError";
+  }
+}
+
+const RELEASE_AND_CLOSE_ASSESSMENT_KEYS: ReadonlySet<string> = new Set(["acceptanceRoundOpen", NO_ROUND_OPEN_REQUIREMENT.key, RESPONSES_DECIDED_REQUIREMENT.key]);
+
+/** What release-and-close readiness reads beside the risks' facts (D-41; record 3, "Readiness"). */
+export type ReleaseAndCloseReadinessFacts<T extends DecisionRowFacts = DecisionRowFacts> = {
+  /** The assessment can still change (unreleased, carrying no release fact). */
+  mutable: boolean;
+  openAcceptanceRoundNumber: number | null;
+  responseRounds: ReleaseReadinessRoundFacts;
+  risks: readonly ReleaseAndCloseRiskFacts<T>[];
+};
+
+/**
+ * Release-and-close readiness (D-41; 17.1-PLAN-CHECK iteration 2, W6): 17.1-02's projection (`acceptanceRoundOpen`,
+ * then a `decision` row per active risk with who it waits on), with Phase 17's `noResponseRoundOpen` and
+ * `responsesDecided` kept beside the acceptance round's row as fail-closed checks (an open acceptance round implies no
+ * response round open, and submission already needs the responses decided). An assessment that can no longer change
+ * presents no requirement (Walk D13(a)), as v1's checklist did. The analyst detail serves it as `releaseReadiness` and
+ * release and close refuses from it, so the two never disagree.
+ */
+export function projectReleaseReadiness<T extends DecisionRowFacts>(facts: ReleaseAndCloseReadinessFacts<T>): ProjectedReadiness {
+  if (!facts.mutable) return { ready: false, requirements: [] };
+  const base = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: facts.openAcceptanceRoundNumber, risks: facts.risks });
+  const rounds = facts.responseRounds;
+  const undecided = rounds.undecidedCount > 0;
+  const kept: ReadinessRequirement[] = [
+    { scope: "assessment", ...NO_ROUND_OPEN_REQUIREMENT, state: rounds.openRoundNumber === null ? "met" : "outstanding" },
+    {
+      scope: "assessment",
+      ...RESPONSES_DECIDED_REQUIREMENT,
+      state: undecided ? "outstanding" : "met",
+      ...(undecided && isNonEmptyString(rounds.firstUndecidedRiskId) ? { destination: `${riskDestination(rounds.firstUndecidedRiskId)}-responses` } : {}),
+    },
+  ];
+  const [roundRow, ...riskRows] = base.requirements;
+  const requirements = [roundRow, ...kept, ...riskRows];
+  return { ready: base.ready && kept.every((requirement) => requirement.state === "met"), requirements };
+}
+
+/* The refusal a not-ready checklist answers with: each outstanding assessment key once, and each waiting risk. */
+function releaseNotReady(readiness: ProjectedReadiness, risks: readonly ReleaseAndCloseRiskFacts[]): never {
+  const outstanding = readiness.requirements.filter((requirement) => requirement.state === "outstanding");
+  const keys = [...new Set(outstanding.filter((requirement) => requirement.scope === "assessment" && RELEASE_AND_CLOSE_ASSESSMENT_KEYS.has(requirement.key)).map((requirement) => requirement.key))];
+  const byNumber = new Map(risks.map((risk) => [risk.riskNumber, risk]));
+  const waiting = outstanding.filter((requirement) => requirement.scope === "risk").map((requirement) => {
+    const risk = byNumber.get(requirement.riskNumber);
+    return { riskId: String(risk?.documentId ?? ""), riskNumber: String(requirement.riskNumber), waitingOn: [...(requirement.waitingOn ?? [])] };
+  });
+  throw new ReleaseNotReadyError(keys, waiting);
+}
+
+/* The decision's facts the release-time mapping reads (D-43), from its stored row. */
+function decisionToMap(valid: ValidDecision<StoredDecisionRow>): DecisionToMap {
+  const row = valid.decision.row;
+  return {
+    choice: valid.decision.choice === "Accept" ? "Accept" : "Treat",
+    rationale: typeof row.rationale === "string" ? row.rationale : null,
+    treatmentPlan: typeof row.treatmentPlan === "string" ? row.treatmentPlan : null,
+    treatmentOwnerId: relationDocumentId(row.treatmentOwner),
+    treatmentResolveDate: typeof row.treatmentResolveDate === "string" ? row.treatmentResolveDate.slice(0, 10) : null,
+    reviewDate: valid.reviewDate,
+  };
+}
+
+const RISK_RELEASE_HISTORY_POPULATE = { assessment: true, ...RISK_HISTORY_RELATIONS_POPULATE } as const;
+
+/**
+ * Release and close's inner Risk writer (D-43; record 3, "The Decision's Reach"): the risk's JDL treatment and exception
+ * fields from its valid decision, then one Phase 16 history event with source `decision` listing the fields that
+ * changed, actor the releasing analyst. It bypasses the analyst update parser and the edit transition on purpose: the
+ * exception fields are the executive's and only release writes them (D-44). It runs inside release and close's
+ * transaction and never serialises. A change of nothing records nothing, so the recommendation stays on the record
+ * exactly where it differed.
+ */
+async function applyDecisionToRiskInRelease(strapi: AssessmentMutationStrapi, input: {
+  riskDocumentId: string;
+  assessmentDocumentId: string;
+  actorDocumentId: string;
+  fields: ReleasedRiskFields;
+  at: Date;
+}): Promise<void> {
+  const risks = strapi.documents("api::csrm-risk.csrm-risk");
+  const before = await risks.findOne({ documentId: input.riskDocumentId, populate: RISK_RELEASE_HISTORY_POPULATE });
+  if (!before) throw new Error("CSRM Risk was not found at release.");
+  await risks.update({ documentId: input.riskDocumentId, data: { ...input.fields } });
+  const after = await risks.findOne({ documentId: input.riskDocumentId, populate: RISK_RELEASE_HISTORY_POPULATE });
+  if (!after) throw new Error("CSRM Risk was not found after its release write.");
+  const fields = riskChanges(before, after, RISK_HISTORY_FIELDS);
+  if (fields.length === 0) return;
+  await recordRiskHistory(strapi, {
+    kind: "updated",
+    riskDocumentId: input.riskDocumentId,
+    assessmentDocumentId: input.assessmentDocumentId,
+    actorDocumentId: input.actorDocumentId,
+    sourceKind: "decision",
+    occurredAt: input.at,
+    changes: { fields },
+  });
+}
+
+/* A stored calendar date as `YYYY-MM-DD`, or null. */
+function calendarDateOf(value: unknown): string | null {
+  return typeof value === "string" && isDate(value.slice(0, 10)) ? value.slice(0, 10) : null;
+}
+
+/**
+ * Release and close (POST /api/v1/risk_assessments/{assessmentId}/release, body `{ roundNumber, lastDecisionId }`;
+ * D-41 to D-44, D-46, D-54; record 3, "Release and Close"): the existing release operation, in place. Under Phase 13's
+ * request lock, the caller rules (OWN_REQUEST, REQUEST_UNASSIGNED, NOT_ASSIGNED_ANALYST), then the assessment's
+ * serialisation, transaction and row lock (withAssessmentLock, never the editable guard: the round is open by design),
+ * it refuses, in order: ASSESSMENT_NOT_MUTABLE; a request gone (ASSESSMENT_RECORD_UNAVAILABLE) or no longer under
+ * review (ASSESSMENT_CHANGED); the G-11 rules (ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER); no open acceptance
+ * round (RELEASE_NOT_READY with `acceptanceRoundOpen`); a `roundNumber` that is not the open round
+ * (ACCEPTANCE_ROUND_CHANGED); a `lastDecisionId` that is not the round's newest decision row (DECISION_CHANGED); and
+ * release-and-close readiness over each active risk's rows and fingerprints as loaded here (RELEASE_NOT_READY with the
+ * risks and who they wait on). Then, with sequential awaits in one transaction: the assessment `approved` with
+ * `approvedBy`, `approvalDate`, `assessmentDate` and `nextReviewDate` (G-13: the earliest decision review date unless
+ * the analyst set an earlier one), the request `closed`, the round `completed`, each active risk's fields from its valid
+ * decision with its history event, the analyst's `decision-recorded` read, and `assessment-released` to every
+ * participant. No path writes request `approved` any more (D-46). After the transaction it re-reads the record and
+ * answers 409 RELEASE_NOT_CONFIRMED when it cannot confirm the release. Every refusal writes nothing.
+ */
 export async function releaseAssessment(input: {
   strapi: AssessmentMutationStrapi;
   assessmentDocumentId: string;
-  analystDocumentId: string;
+  caller: { documentId: string; humanAnalyst: boolean };
+  body: unknown;
   now?: () => Date;
 }): Promise<RecordValue> {
-  if (!isNonEmptyString(input.assessmentDocumentId) || !isNonEmptyString(input.analystDocumentId)) {
-    throw new AssessmentWorkflowError(400, "CSRM assessment release data is invalid.");
+  if (!isNonEmptyString(input.assessmentDocumentId) || !isRecord(input.caller) || !isNonEmptyString(input.caller.documentId)) {
+    throw new AssessmentWorkflowError(400, RELEASE_INVALID);
   }
-  await withAssessmentLock(input.strapi, input.assessmentDocumentId, async ({ assessment }) => {
-      const assessments = input.strapi.documents("api::csrm-assessment.csrm-assessment");
-      assertAssessmentEditable({ assessment, actor: { documentId: input.analystDocumentId } });
+  const tokens = parseReleaseAndCloseBody(input.body);
+  const analystDocumentId = input.caller.documentId;
+  /*
+   * Read at call time: assessment-review.ts and acceptance-rounds.ts import this module, and assessment-review.ts's
+   * error class extends this module's at load, so a static import here would load them before this module's classes.
+   */
+  const [{ withAssignedAnalystAct }, { loadAcceptanceReadFacts, releaseAndCloseRiskFactsOf }] = await Promise.all([
+    import("./assessment-review"),
+    import("./acceptance-rounds"),
+  ]);
+  await withAssignedAnalystAct(input.strapi as never, {
+    assessmentDocumentId: input.assessmentDocumentId,
+    caller: { documentId: analystDocumentId, humanAnalyst: input.caller.humanAnalyst === true },
+    guard: "release-and-close",
+    act: async ({ requestDocumentId, transaction, assessment }) => {
+      // 2. The record: still mutable, its request present and still the one under review.
+      assertMutableAssessment(assessment);
       const assessmentRequest = isRecord(assessment.assessmentRequest) ? assessment.assessmentRequest : null;
-      if (!assessmentRequest
-        || !isNonEmptyString(assessmentRequest.documentId)
-        || assessmentRequest.requestStatus !== "under-review") {
-        throw new AssessmentWorkflowError(409, "CSRM assessment is not ready for release.");
+      if (!assessmentRequest || !isNonEmptyString(assessmentRequest.documentId)) {
+        throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
       }
-      // Phase 16 D-42: inside the transaction, every risk AI proposal must be decided before release.
-      const proposals = await openRiskProposalSummary(input.strapi as never, input.assessmentDocumentId);
-      const readiness = validateReleaseReadiness(assessment, { openAiProposals: proposals.openCount });
-      if (!readiness.ready) throw new AssessmentWorkflowError(409, "CSRM assessment is not ready for release.");
-      const releasedAt = (input.now ?? (() => new Date()))().toISOString();
-      await assessments.update({
+      if (assessmentRequest.documentId !== requestDocumentId || assessmentRequest.requestStatus !== "under-review" || assessment.assessmentStatus !== "in-review") {
+        throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_CHANGED");
+      }
+      // 3. G-11: nobody named on a risk of the assessment releases it.
+      assertActorNotRiskOwner({ assessment, actor: { documentId: analystDocumentId } });
+      assertActorNotExecutiveApprover({ assessment, actor: { documentId: analystDocumentId } });
+      // 4 to 6. The open acceptance round, and the round and newest decision the analyst saw.
+      const open = acceptanceRoundFactOf(assessment);
+      if (open === null) throw new ReleaseNotReadyError(["acceptanceRoundOpen"], []);
+      if (open.number !== tokens.roundNumber) {
+        throw new AssessmentWorkflowError(409, "CSRM acceptance round is not the round this release names.", "ACCEPTANCE_ROUND_CHANGED");
+      }
+      const now = (input.now ?? (() => new Date()))();
+      const facts = await loadAcceptanceReadFacts(input.strapi, input.assessmentDocumentId, now);
+      if (newestRoundDecisionId(facts.rows, open.number) !== tokens.lastDecisionId) {
+        throw new AssessmentWorkflowError(409, "CSRM risk decisions changed since this release was asked for.", "DECISION_CHANGED");
+      }
+      // 7. Release-and-close readiness over the risks as loaded in this transaction (Pitfall 26).
+      const risks = releaseAndCloseRiskFactsOf(facts);
+      const readiness = projectReleaseReadiness({
+        mutable: true,
+        openAcceptanceRoundNumber: open.number,
+        responseRounds: await releaseReadinessRoundFacts(input.strapi, input.assessmentDocumentId, responseRoundFactOf(assessment)),
+        risks,
+      });
+      if (!readiness.ready) releaseNotReady(readiness, risks);
+      const decided = risks.map((risk) => {
+        const valid = isRiskRating(risk.residualRating)
+          ? validDecisionOf({ rating: risk.residualRating, rows: risk.rows, currentFingerprint: risk.currentFingerprint })
+          : null;
+        if (!valid || !isRiskRating(risk.residualRating)) throw new Error("CSRM assessment release readiness and its decisions disagree.");
+        return { riskId: String(risk.documentId), valid, fields: mapDecisionToRiskFields({ decision: decisionToMap(valid), rating: risk.residualRating }) };
+      });
+
+      // 8. The writes, in one transaction with sequential awaits (research Pitfall 16).
+      const releasedAt = now.toISOString();
+      await input.strapi.documents("api::csrm-assessment.csrm-assessment").update({
         documentId: input.assessmentDocumentId,
         data: {
           assessmentStatus: "approved",
-          approvedBy: input.analystDocumentId,
+          approvedBy: analystDocumentId,
           approvalDate: releasedAt,
           assessmentDate: releasedAt,
+          nextReviewDate: nextReviewDateAtRelease({
+            analystNextReviewDate: calendarDateOf(assessment.nextReviewDate),
+            reviewDates: decided.map((risk) => risk.valid.reviewDate),
+          }),
         },
       });
+      // G-13: release closes the request; `approved` stays only on requests released before this flow (D-46).
       await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
-        documentId: String(assessmentRequest.documentId),
-        data: { requestStatus: "approved" },
+        documentId: requestDocumentId,
+        data: { requestStatus: "closed" },
       });
-    });
+      await input.strapi.documents("api::csrm-assessment-round.csrm-assessment-round").update({
+        documentId: open.documentId,
+        data: { outcome: "completed", closedAt: releasedAt, closedBy: analystDocumentId },
+      });
+      for (const risk of decided) {
+        await applyDecisionToRiskInRelease(input.strapi, {
+          riskDocumentId: risk.riskId,
+          assessmentDocumentId: input.assessmentDocumentId,
+          actorDocumentId: analystDocumentId,
+          fields: risk.fields,
+          at: now,
+        });
+      }
+      // D-55: releasing is the act the analyst's recorded-decision notices asked for.
+      await readNotificationsOnActing(transaction as Knex.Transaction, {
+        act: "release-and-close",
+        recipientDocumentId: analystDocumentId,
+        subjectDocumentId: input.assessmentDocumentId,
+        now,
+      });
+      /*
+       * Phase 19.1 (D-05, D-11) and 17.1 (D-54): every participant is told in the release's transaction, at its own
+       * instant, worded at read time with the closed lead; a failed write fails the release. `notify` never tells the
+       * releasing analyst and skips the service identity (G-1).
+       */
+      await notify(input.strapi as unknown as NotifyStrapi, {
+        kind: "assessment-released",
+        actorDocumentId: analystDocumentId,
+        requestDocumentId,
+        assessmentDocumentId: input.assessmentDocumentId,
+        at: now,
+      });
+    },
+  });
   const released = await input.strapi.documents("api::csrm-assessment.csrm-assessment").findOne({
     documentId: input.assessmentDocumentId,
     populate: assessmentReleasePopulate,
   });
-  if (!released || !isReleased(released)) {
-    throw new AssessmentWorkflowError(409, "CSRM assessment release could not be confirmed.");
+  const request = released && isRecord(released.assessmentRequest) ? released.assessmentRequest : null;
+  if (!released || !isReleased(released) || request?.requestStatus !== "closed") {
+    throw new AssessmentWorkflowError(409, "CSRM assessment release could not be confirmed.", "RELEASE_NOT_CONFIRMED");
   }
   return released;
+}
+
+/** Phase 17.1 (D-44): the risk fields that record the executive's exception, which only release and close writes. */
+export const DECISION_ONLY_RISK_FIELDS = Object.freeze(["isExempted", "exemptionReviewDate"] as const);
+
+/**
+ * Phase 17.1 (D-44; record 3, "The exception fields are the executive's"): an analyst's risk write never records an
+ * exception. Every inner Risk writer calls this after the editable guard has passed (so a released assessment still
+ * answers ASSESSMENT_NOT_MUTABLE first), on a risk of an unreleased assessment: an update naming `isExempted` or
+ * `exemptionReviewDate`, or a create giving either a value, is refused with 409 DECISION_FIELD_NOT_WRITABLE and
+ * nothing is written. A create's null is the field's empty start, which the editor sends until 17.1-14 drops the fields.
+ * `treatmentAction` and the treatment fields stay writable as the analyst's recommendation.
+ */
+export function assertNoDecisionOnlyRiskFields(fields: RecordValue, write: "create" | "update"): void {
+  const named = DECISION_ONLY_RISK_FIELDS.some((field) => field in fields && (write === "update" || (fields[field] !== null && fields[field] !== undefined)));
+  if (named) {
+    throw new AssessmentWorkflowError(409, "CSRM risk exemption is recorded from the executive approver's decision at release.", "DECISION_FIELD_NOT_WRITABLE");
+  }
 }
 
 export function parseWritableRiskFields(input: unknown): RecordValue {
@@ -725,7 +1145,7 @@ export function parseWritableRiskFields(input: unknown): RecordValue {
     typeof value === "string" ? value.trim() : value,
   ]));
   for (const [field, value] of Object.entries(normalized)) {
-    if (["riskType", "riskOwner", "informationSystemImpacted", "informationAssetImpacted", "treatmentOwner"].includes(field) && !nullableRelation(value)) invalid();
+    if (["riskType", "riskOwner", "executiveApprover", "informationSystemImpacted", "informationAssetImpacted", "treatmentOwner"].includes(field) && !nullableRelation(value)) invalid();
     else if (["inherentRating", "residualRating"].includes(field) && value !== null && !isAssessmentRating(value)) invalid();
     else if (field === "dataClassification" && !nullableEnum(value, DATA_CLASSIFICATIONS)) invalid();
     else if (field === "controlEffectiveness" && !nullableEnum(value, CONTROL_EFFECTIVENESS)) invalid();
@@ -736,7 +1156,7 @@ export function parseWritableRiskFields(input: unknown): RecordValue {
     else if (field === "exemptionReviewDate" && !nullableDateTime(value)) invalid();
     else if (field === "isExempted" && value !== null && typeof value !== "boolean") invalid();
     else if (![
-      "riskType", "riskOwner", "informationSystemImpacted", "informationAssetImpacted", "treatmentOwner", "inherentRating", "residualRating",
+      "riskType", "riskOwner", "executiveApprover", "informationSystemImpacted", "informationAssetImpacted", "treatmentOwner", "inherentRating", "residualRating",
       "dataClassification", "controlEffectiveness", "riskVelocity", "treatmentAction", "treatmentStatus", "identifiedDate", "targetDate",
       "closureDate", "riskCommunicationDate", "treatmentResolveDate", "exemptionReviewDate", "isExempted",
     ].includes(field) && !nullableString(value)) invalid();
@@ -887,6 +1307,9 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
   const core = strapi as unknown as Core.Strapi;
   const requestId = String(target.request.documentId);
   let built: Awaited<ReturnType<typeof buildAssessmentContextFor>>;
+  // Phase 19.1 (D-20): the instant before the context reads the answers. The draft is built from the answers submitted
+  // by then, so only a submission notified by then is the one this draft acts on.
+  const contextAt = new Date();
   try { built = await buildAssessmentContextFor(strapi, { operation: "assessment-draft", requestId, questionnaireId: questionnaireDocumentId }); }
   // D-33: the failure keeps the files the refused context included, which the analyst's job reads name.
   catch (error) { if (error instanceof AssessmentContextTooLargeError) throw new AssessmentDraftJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds); throw error; }
@@ -986,6 +1409,20 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
     await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
       documentId: String(target.request.documentId),
       data: { requestStatus: "risk-assessment-drafted" },
+    });
+    /*
+     * Phase 19.1 (D-18, D-20): the draft is real, so the submission notification of the analyst who started it no
+     * longer waits for them. It is read on this transaction, at this transaction's own instant, and only when it was
+     * notified by the time the draft's context was taken: answers returned and submitted again while the job ran are not
+     * the answers this draft was built from, so their notification stays unread. A colleague's notification is never
+     * read, and the enqueue, a failed job and the early return for an existing assessment read nothing.
+     */
+    await readNotificationsOnActing(trx as Knex.Transaction, {
+      act: "persist-assessment-draft",
+      recipientDocumentId: initiatingAnalystDocumentId,
+      subjectDocumentId: questionnaireDocumentId,
+      notifiedThrough: contextAt,
+      now: new Date(),
     });
     await completeAiRun(core, run.documentId, { proposal: envelope, assessment: assessment.documentId });
     return { assessmentId: assessment.documentId, saved: true };

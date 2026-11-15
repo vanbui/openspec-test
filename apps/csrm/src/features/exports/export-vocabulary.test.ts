@@ -37,6 +37,13 @@ const FAMILY_PARITY: Record<string, Record<string, string>> = {
   requestHolder: labelsOf(requestHolderPresentation),
   alertKind: { ...alertKindLabels },
   alertUrgency: { ...alertUrgencyLabels },
+  // Phase 17 (D-06; W12): the stage the exports show, as the one status mapping labels it.
+  stage: labelsOf(statusPresentation.stage),
+  // Phase 17.1 (D-53; 17.1-UI-SPEC §1, X-42): the review and acceptance values, as the one status mapping labels them.
+  review: labelsOf(statusPresentation.review),
+  peerApproval: labelsOf(statusPresentation.peerApproval),
+  decisionState: labelsOf(statusPresentation.decisionState),
+  viewerDecisionState: labelsOf(statusPresentation.viewerDecisionState),
 };
 
 /** The list component each view mirrors: its visible labels are that component's `header:` values. */

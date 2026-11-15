@@ -28,3 +28,12 @@ docker/midpoint/**/*.sh text eol=lf
 docker/midpoint/Dockerfile text eol=lf
 docker/midpoint/scim-stub/* text eol=lf
 docker/.env.example text eol=lf
+
+# The application images build in Linux containers from a checkout on any host
+docker/idambox-*/Dockerfile text eol=lf
+docker/idambox-*/*.sh text eol=lf
+.dockerignore text eol=lf
+
+# The demo instance runs its user-data with bash: keep LF on every checkout (demo Phase 4)
+infra/demo/*.sh text eol=lf
+infra/demo/**/*.tf text eol=lf

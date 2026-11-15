@@ -36,7 +36,7 @@ default-src 'self'; script-src 'self' 'nonce-<nonce>' 'strict-dynamic'; style-sr
 | `style-src` | `'self' 'unsafe-inline'` | Inline styles are allowed; see residual 1. |
 | `img-src` | `'self' data: blob:` | The logo and icons are same-origin, CSS and components use `data:` images, and `blob:` covers object URLs. No image loads from another origin, so CSS cannot send data to a foreign host through an image request. |
 | `font-src` | `'self'` | The three families are self-hosted from `apps/csrm/app/fonts/` through `next/font/local` (G-10) and served from `/_next/static/media`, so neither the build nor the browser contacts a font host. |
-| `connect-src` | `'self'` | The browser talks only to the web origin (client-side navigations and Server Actions). It never calls Strapi, whose API token stays on the server. |
+| `connect-src` | `'self'` | The browser talks only to the web origin (client-side navigations and Server Actions). It never calls Strapi, whose user access token stays on the server. |
 | `object-src` | `'none'` | No plugins. |
 | `base-uri` | `'self'` | An injected `<base>` cannot re-point relative URLs. |
 | `form-action` | `'self'` | Forms, the sign-in form and every Server Action form among them, post only to the web origin. |
@@ -109,10 +109,10 @@ default-src 'self'; script-src 'self' 'nonce-<nonce>' 'strict-dynamic'; style-sr
 ## Client chunks (D-22)
 
 - **Static guard:** `src/lib/security/server-only-boundary.test.ts` requires `import 'server-only'` as the first statement of the 17 modules that hold the transport, the session, the capability grants, the E2E runtime gates and the feature services. It enumerates them from the tree, so a new `*-service.ts` is covered automatically. It also requires the policy builder to stay a pure module. Next inlines only `NEXT_PUBLIC_` variables, and the repository has none.
-- **Build scan:** `production-hardening.spec.ts` › "the production client chunks carry no server-only name or value" reads the 76 `*.js` and `*.css` files under the build's `static/` directory. It looks for sixteen needles and found none:
-  - the nine server environment names (`CSRM_API_BASE_URL`, `CSRM_API_TOKEN`, `CSRM_DEV_IDENTITY`, `CSRM_E2E_UI_STATE_HARNESS`, `CSRM_E2E_RUNTIME_NONCE`, `CSRM_E2E_RUNTIME_ROOT`, `CSRM_E2E_RUNTIME_ATTESTATION_PATH`, `CSRM_NEXT_DIST_DIR`, `CSRM_ENVIRONMENT`);
+- **Build scan:** `production-hardening.spec.ts` › "the production client chunks carry no server-only name or value" reads the 76 `*.js` and `*.css` files under the build's `static/` directory. It looks for fifteen needles and found none:
+  - the eight server environment names (`CSRM_API_BASE_URL`, `CSRM_DEV_IDENTITY`, `CSRM_E2E_UI_STATE_HARNESS`, `CSRM_E2E_RUNTIME_NONCE`, `CSRM_E2E_RUNTIME_ROOT`, `CSRM_E2E_RUNTIME_ATTESTATION_PATH`, `CSRM_NEXT_DIST_DIR`, `CSRM_ENVIRONMENT`);
   - the identity header `x-csrm-dev-identity`;
-  - the run's API token, attestation nonce and Strapi API base URL;
+  - the static-token leakage sentinel, attestation nonce and Strapi API base URL;
   - the three fixture emails.
   `playwright.config.ts` exposes the run's attestation nonce to the specs as `CSRM_E2E_ATTESTATION_NONCE_VALUE`; the unattested server's environment drops it. A failure names what was found, never the value.
 

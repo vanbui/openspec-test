@@ -1,0 +1,25 @@
+{
+  "name": "@idambox/strapi-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/client.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/strapi-client",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@idambox/typescript-config": "workspace:*",
+    "@types/node": "24.10.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

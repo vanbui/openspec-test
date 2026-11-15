@@ -1,5 +1,5 @@
 import {
-  BellIcon,
+  AlarmClockIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
   CalendarX2Icon,
@@ -211,7 +211,7 @@ describe('dashboard widgets', () => {
     expect(copy.topAlerts).toEqual({
       heading: 'Top alerts',
       headingId: 'analyst-dashboard-top-alerts-heading',
-      icon: BellIcon,
+      icon: AlarmClockIcon,
       description: 'The most urgent alerts across your scope, including Risks under assessment.',
       errorNoun: 'alerts',
       empty: { noun: 'alerts', description: 'Nothing is overdue, due within 14 days, or flagged for attention.' },
@@ -259,7 +259,7 @@ describe('reviewQueueGroups', () => {
         rows: [
           { key: 'needs-your-action', label: 'Needs your action', count: 3, countText: '3', href: '/app/review/assigned?queue=requires-attention', accessibleName: 'Needs your action: 3 Assessment Requests' },
           { key: 'with-new-notes', label: 'With new notes', count: 1, countText: '1', href: '/app/review/assigned?notes=unread', accessibleName: 'With new notes: 1 Assessment Request assigned to you' },
-          { key: 'awaiting-requestor', label: 'Awaiting Requestor', count: 1, countText: '1', href: '/app/review/assigned?queue=awaiting-requestor', accessibleName: 'Awaiting Requestor: 1 Assessment Request' },
+          { key: 'awaiting-requestor', label: 'Awaiting the business', count: 1, countText: '1', href: '/app/review/assigned?queue=awaiting-requestor', accessibleName: 'Awaiting the business: 1 Assessment Request' },
           { key: 'generation-in-progress', label: 'Generation in progress', count: 0, countText: '0', href: '/app/review/assigned?queue=generation-in-progress', accessibleName: 'Generation in progress: 0 Assessment Requests' },
         ],
       },
@@ -269,7 +269,7 @@ describe('reviewQueueGroups', () => {
         rows: [
           { key: 'waiting-for-pick-up', label: 'Waiting for pick-up', count: 5, countText: '5', href: '/app/review/requests?assignee=unassigned', accessibleName: 'Waiting for pick-up: 5 Assessment Requests' },
           { key: 'requires-attention', label: 'Requires attention', count: 2, countText: '2', href: '/app/review/requests', accessibleName: 'Requires attention: 2 Assessment Requests' },
-          { key: 'awaiting-requestor', label: 'Awaiting Requestor', count: 1, countText: '1', href: '/app/review/requests?queue=awaiting-requestor', accessibleName: 'Awaiting Requestor: 1 Assessment Request' },
+          { key: 'awaiting-requestor', label: 'Awaiting the business', count: 1, countText: '1', href: '/app/review/requests?queue=awaiting-requestor', accessibleName: 'Awaiting the business: 1 Assessment Request' },
           { key: 'generation-in-progress', label: 'Generation in progress', count: 0, countText: '0', href: '/app/review/requests?queue=generation-in-progress', accessibleName: 'Generation in progress: 0 Assessment Requests' },
         ],
       },
@@ -313,7 +313,7 @@ describe('reviewQueueGroups', () => {
     expect(mine.rows.map((row) => [row.countText, row.accessibleName])).toEqual([
       ['0', 'Needs your action: 0 Assessment Requests'],
       ['0', 'With new notes: 0 Assessment Requests assigned to you'],
-      ['0', 'Awaiting Requestor: 0 Assessment Requests'],
+      ['0', 'Awaiting the business: 0 Assessment Requests'],
       ['0', 'Generation in progress: 0 Assessment Requests'],
     ]);
     expect(team.rows[0]).toMatchObject({ label: 'Waiting for pick-up', count: 0, href: '/app/review/requests?assignee=unassigned' });

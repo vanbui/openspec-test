@@ -65,6 +65,8 @@ const requestQueueHeading = 'Requests';
 // The request hub is headed by its record and keeps its static detail title (UI-SPEC §2.1, UI-D40).
 const requestHubTitle = 'Assessment Request Review | IdamBox CSRM';
 const riskRegister: SettledExpectation = { url: /\/app\/risks$/, title: 'Risk register | IdamBox CSRM', heading: 'Risk register' };
+// Phase 19.1 (D-27, D-40): the Notifications page every person may open, headed and titled from page-headings.ts.
+const notificationsPage = (url: RegExp): SettledExpectation => ({ url, title: 'Notifications | IdamBox CSRM', heading: 'Notifications' });
 const notFound = { title: 'Page not found | IdamBox CSRM', heading: 'Page not found' } as const;
 const phase7Reports = [
   { route: '/app/reports/risk-exposure', heading: 'Risk exposure', title: 'Risk Exposure Report | IdamBox CSRM' },
@@ -205,6 +207,23 @@ const populatedOrEmptyList = (page: Page): Guard => async (label) => {
   await ((await empty.first().isVisible()) ? emptyList(page) : populatedList(page))(label);
 };
 
+/*
+ * The Notifications page proves its view control and the list of its view with a result total, or, while the run's
+ * database holds no notification of that view for this person yet, its empty state. A shared sweep never changes a
+ * persona's data, so what it finds is whatever earlier specs left (Phase 19.1, C-B6).
+ */
+const notificationsView = (page: Page, list: 'All notifications' | 'Unread notifications'): Guard => async (label) => {
+  const main = page.getByRole('main');
+  await expect(main.getByRole('radiogroup', { name: 'Show' }), `${label} shows its view control`).toBeVisible();
+  const listed = main.getByRole('list', { name: list });
+  const empty = main.locator('[data-slot="state"][data-state-kind="empty"]');
+  await expect(listed.or(empty).first(), `${label} shows ${list} or its empty state`).toBeVisible();
+  if (await listed.isVisible()) {
+    await expect(main.locator('output').filter({ hasText: /^[1-9][\d,]* results?$/ }), `${label} shows a non-zero result total`).toBeVisible();
+  }
+  await expectNoErrorState(page, label);
+};
+
 /** A refusal proves the shared permission state headed with the refused area, and no record. */
 const permissionState = (page: Page, heading: string): Guard => async (label) => {
   const main = page.getByRole('main');
@@ -233,7 +252,7 @@ const requestorHomeSections = (page: Page, needsYou: 'items' | 'first-use'): Gua
   } else {
     await expect(needs.getByRole('heading', { name: 'No requests yet', exact: true }), `${label} offers the first request`).toBeVisible();
   }
-  for (const name of ['With the Security Analyst', 'Released assessments']) {
+  for (const name of ['With others', 'Released assessments']) {
     await expect(page.getByRole('region', { name, exact: true }), `${label} shows ${name}`).toBeVisible();
   }
   await expectNoErrorState(page, label);
@@ -368,7 +387,7 @@ test('has no axe violations on phase 06.9 assessment lifecycle detail surfaces',
   await switchActor(page, 'Requestor');
   await page.goto('/app/assessments');
   await page.getByRole('link', { name: ownerAssessmentNumber }).click();
-  await expectAccessibleAtBothWidths(page, 'Requestor released assessment lifecycle detail', { url: /\/app\/assessments\/[^/?]+$/, title: 'Released Risk Assessment | IdamBox CSRM', heading: 'Released risk assessment' }, shows(page, 'its lifecycle', lifecycle));
+  await expectAccessibleAtBothWidths(page, 'Requestor released assessment lifecycle detail', { url: /\/app\/assessments\/[^/?]+$/, title: 'Risk Assessment | IdamBox CSRM', heading: 'Risk assessment' }, shows(page, 'its lifecycle', lifecycle));
 });
 
 test('has no axe violations on phase 07 analyst surfaces', async ({ page }) => {
@@ -440,12 +459,15 @@ test('has no axe violations on the analyst lists, create forms, records and admi
     { route: ownRequest, surface: 'analyst own request detail', expected: { url: routeUrl(ownRequest), title: requestDetailTitle, heading: analystOwnRequestTitle }, guard: shows(page, 'its request actions', (current) => current.getByRole('region', { name: 'Request actions' })) },
     { route: '/app/requests/new', surface: 'analyst new request', expected: newRequest, guard: formField(page, 'Request title') },
     { route: '/app/questionnaires', surface: 'analyst My Questionnaires', expected: myQuestionnaires, guard: populatedOrEmptyList(page) },
-    { route: '/app/assessments', surface: 'analyst My Risk Assessments', expected: myAssessments, guard: populatedOrEmptyList(page) },
+    { route: '/app/assessments', surface: 'analyst My risk assessments', expected: myAssessments, guard: populatedOrEmptyList(page) },
     { route: '/app/review/questionnaires', surface: 'analyst questionnaire review list', expected: { url: /\/app\/review\/questionnaires$/, title: 'Questionnaires | IdamBox CSRM', heading: 'Questionnaires' }, guard: populatedList(page, analystReviewTitle) },
     { route: '/app/review/assessments', surface: 'analyst risk assessment review list', expected: { url: /\/app\/review\/assessments$/, title: 'Risk assessments | IdamBox CSRM', heading: 'Risk assessments' }, guard: populatedList(page, analystAssessmentNumber) },
     { route: analystAssessment, surface: 'analyst risk assessment editor', expected: { url: routeUrl(analystAssessment), title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review' }, guard: shows(page, 'its identified Risks', (current) => current.getByRole('main').getByRole('heading', { name: 'Identified Risks', exact: true })) },
     { route: '/app/risks', surface: 'analyst Risk Register', expected: riskRegister, guard: populatedList(page, mutableRiskNumber) },
     { route: risk, surface: 'analyst Risk details', expected: { url: routeUrl(risk), title: 'Risk Details | IdamBox CSRM', heading: mutableRiskNumber }, guard: shows(page, 'its statement and classification', (current) => current.getByRole('region', { name: 'Risk statement and classification' })) },
+    // Phase 19.1 (D-27, D-40): the analyst's own notifications, in All and Unread.
+    { route: '/app/notifications', surface: 'analyst Notifications', expected: notificationsPage(/\/app\/notifications$/), guard: notificationsView(page, 'All notifications') },
+    { route: '/app/notifications?view=unread', surface: 'analyst Notifications, Unread', expected: notificationsPage(routeUrl('/app/notifications?view=unread')), guard: notificationsView(page, 'Unread notifications') },
     ...administrationRecords.flatMap(({ collection, href, heading }): RouteVisit[] => [
       { route: collection.list, surface: `analyst ${collection.plural}`, expected: { url: routeUrl(collection.list), title: `${collection.plural} | IdamBox CSRM`, heading: collection.plural }, guard: populatedList(page) },
       { route: collection.create, surface: `analyst create ${collection.label}`, expected: { url: routeUrl(collection.create), title: `Create ${collection.label} | IdamBox CSRM`, heading: `Create ${collection.label}` }, guard: formField(page, collection.firstField) },
@@ -474,7 +496,15 @@ test('has no axe violations on the Requestor lists, record edit and refusal rout
      */
     { route: `${janesRequest}/edit`, surface: 'Requestor request edit refusal', expected: { url: routeUrl(`${janesRequest}/edit`), title: 'Edit Request | IdamBox CSRM', heading: 'Edit assessment request' }, guard: permissionState(page, 'You don’t have access to this area') },
     { route: '/app/questionnaires', surface: 'Requestor My Questionnaires', expected: myQuestionnaires, guard: populatedList(page, releasedQuestionnaireTitle) },
-    { route: '/app/assessments', surface: 'Requestor My Risk Assessments', expected: myAssessments, guard: populatedList(page, ownerAssessmentNumber) },
+    { route: '/app/assessments', surface: 'Requestor My risk assessments', expected: myAssessments, guard: populatedList(page, ownerAssessmentNumber) },
+    /*
+     * Phase 19.1 (D-27, D-40): Jane's notifications in All and Unread, and the first-use and cleared-Unread states through
+     * the guarded empty fixture, because a persona on the shared database may always have notifications (C-B6).
+     */
+    { route: '/app/notifications', surface: 'Requestor Notifications', expected: notificationsPage(/\/app\/notifications$/), guard: notificationsView(page, 'All notifications') },
+    { route: '/app/notifications?view=unread', surface: 'Requestor Notifications, Unread', expected: notificationsPage(routeUrl('/app/notifications?view=unread')), guard: notificationsView(page, 'Unread notifications') },
+    { route: '/app/notifications?__e2eState=empty', surface: 'Requestor Notifications, first use', expected: notificationsPage(routeUrl('/app/notifications?__e2eState=empty')), guard: shows(page, 'No notifications yet with Go to Home', (current) => current.getByRole('main').getByRole('heading', { name: 'No notifications yet', exact: true })) },
+    { route: '/app/notifications?view=unread&__e2eState=empty', surface: 'Requestor Notifications, Unread cleared', expected: notificationsPage(routeUrl('/app/notifications?view=unread&__e2eState=empty')), guard: shows(page, 'No unread notifications', (current) => current.getByRole('main').getByRole('heading', { name: 'No unread notifications', exact: true })) },
     ...workspaceRefusals.map(({ route, heading, title, permission }): RouteVisit => ({
       route, surface: `Requestor ${route} permission`, expected: { url: routeUrl(route), title, heading }, guard: permissionState(page, permission),
     })),
@@ -497,7 +527,7 @@ test('has no axe violations for the Secondary Requestor lists and the denials of
     { route: '/app/requests', surface: 'Secondary Requestor My Requests', expected: myRequests, guard: emptyList(page) },
     { route: '/app/requests/new', surface: 'Secondary Requestor new request', expected: newRequest, guard: formField(page, 'Request title') },
     { route: '/app/questionnaires', surface: 'Secondary Requestor My Questionnaires', expected: myQuestionnaires, guard: emptyList(page) },
-    { route: '/app/assessments', surface: 'Secondary Requestor My Risk Assessments', expected: myAssessments, guard: emptyList(page) },
+    { route: '/app/assessments', surface: 'Secondary Requestor My risk assessments', expected: myAssessments, guard: emptyList(page) },
     /*
      * Jane's request: Strapi refuses it (403), and the page renders its not-found state, titled by it, as for a
      * missing request, so it never confirms the request exists (Phase 13, 13-UI-SPEC §8.6, O1 of the 13-19 walk,
@@ -753,7 +783,7 @@ test('focus is never obscured and text reflows', async ({ page }) => {
   const journeyPages: { role: SignInRole; route: string; surface: string; expected: SettledExpectation }[] = [
     { role: 'Requestor', route: '/app/requests', surface: 'My Requests', expected: myRequests },
     { role: 'Requestor', route: janesQuestionnaire, surface: 'the questionnaire', expected: { url: routeUrl(janesQuestionnaire), title: 'Questionnaire | IdamBox CSRM', heading: releasedQuestionnaireTitle } },
-    { role: 'Requestor', route: janesAssessment, surface: 'the released assessment', expected: { url: routeUrl(janesAssessment), title: 'Released Risk Assessment | IdamBox CSRM', heading: 'Released risk assessment' } },
+    { role: 'Requestor', route: janesAssessment, surface: 'the released assessment', expected: { url: routeUrl(janesAssessment), title: 'Risk Assessment | IdamBox CSRM', heading: 'Risk assessment' } },
   ];
   await switchActor(page, 'Security Analyst');
   const analystAssessment = await recordHref(page, '/app/review/assessments', analystAssessmentNumber);

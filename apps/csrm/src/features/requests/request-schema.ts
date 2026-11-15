@@ -8,6 +8,7 @@ import {
   formatRequestDate,
   requestHolders,
   requestSortValues,
+  requestLifecycleKeys,
   requestLifecycleStepKeys,
   requestStatuses,
   type CsrmAssessmentRequest,
@@ -126,12 +127,12 @@ const requestAssessmentRelationSchema = z.discriminatedUnion('availability', [
 ]);
 const assessmentRequestRelationshipsSchema = z.object({ questionnaire: requestQuestionnaireRelationSchema, assessment: requestAssessmentRelationSchema }).strict();
 const requestLifecycleStepSchema = z.object({
-  key: z.enum(requestLifecycleStepKeys), label: z.string().min(1), state: z.enum(['completed', 'current', 'future']),
+  key: z.enum(requestLifecycleKeys), label: z.string().min(1), state: z.enum(['completed', 'current', 'future', 'skipped']),
 }).strict();
 const requestLifecycleSchema = z.object({
-  currentKey: z.enum(requestLifecycleStepKeys), currentLabel: z.string().min(1), terminal: z.boolean(),
+  currentKey: z.enum(requestLifecycleKeys), currentLabel: z.string().min(1), terminal: z.boolean(),
   nextAction: z.object({ actor: z.enum(['requestor', 'analyst', 'none']), holder: z.enum(requestHolders), summary: z.string().min(1), href: z.string().min(1).optional() }).strict().nullable(),
-  steps: z.array(requestLifecycleStepSchema).length(8),
+  steps: z.array(requestLifecycleStepSchema).length(requestLifecycleStepKeys.length),
 }).strict().superRefine((value, context) => {
   const currentSteps = value.steps.filter((step) => step.state === 'current');
   if (value.terminal ? currentSteps.length !== 0 : currentSteps.length !== 1) {
@@ -238,7 +239,7 @@ const myRequestItemSchema = z.object({
   updatedAt: z.string().nullable(),
   daysSinceSubmission: z.number().int().min(0).nullable(),
   holder: z.enum(requestHolders),
-  stage: z.object({ key: z.enum(requestLifecycleStepKeys), label: z.string().min(1) }).strict(),
+  stage: z.object({ key: z.enum(requestLifecycleKeys), label: z.string().min(1) }).strict(),
   nextAction: z.object({ summary: z.string().min(1), href: z.string().min(1).optional() }).strict().nullable(),
   returned: z.object({ reason: z.string().min(1).nullable(), at: z.string() }).strict().nullable(),
   questionnaire: z.object({ documentId: z.string().min(1), answered: z.number().int().min(0), total: z.number().int().min(0) }).strict().nullable(),
@@ -277,7 +278,7 @@ export const myRequestStatusSummaryResponseSchema = z.object({
     closed: statusCountSchema,
     total: statusCountSchema,
     // Who holds the caller's requests (D-02 item 6, D-11), required and closed.
-    byHolder: z.object({ requestor: statusCountSchema, analyst: statusCountSchema, none: statusCountSchema }).strict(),
+    byHolder: z.object({ requestor: statusCountSchema, participants: statusCountSchema, analyst: statusCountSchema, none: statusCountSchema }).strict(),
     // The caller's requests with notes new to them as the Requestor (D-24), required.
     withUnreadNotes: statusCountSchema,
   }).strict(),
@@ -314,7 +315,7 @@ export function parseMyRequestStatusSummaryPayload(payload: unknown): MyRequestS
   const counts = myRequestStatusSummaryResponseSchema.parse(payload).data;
   return {
     statuses: requestStatuses.map((status) => ({ status, count: counts[statusSummaryKeys[status]] })),
-    byHolder: { requestor: counts.byHolder.requestor, analyst: counts.byHolder.analyst, none: counts.byHolder.none },
+    byHolder: { requestor: counts.byHolder.requestor, participants: counts.byHolder.participants, analyst: counts.byHolder.analyst, none: counts.byHolder.none },
     withUnreadNotes: counts.withUnreadNotes,
   };
 }

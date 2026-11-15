@@ -1,3 +1,5 @@
+import { APPLICATION_SLUGS } from "../../platform/application-slugs";
+import { serviceRoleOwnedByIam, serviceRolePopulate } from "../../platform/register-role-invariants";
 /** Internal source authority. This module has no bearer-token or transport entry point. */
 const principalBrand: unique symbol = Symbol("SourcePrincipal");
 export type SourcePrincipal = Readonly<{
@@ -13,7 +15,7 @@ type BoundSource = { documentId: string; sourceStatus?: string; serviceUser?: { 
 type ServiceUser = {
   documentId: string; accountStatus?: string; protected?: boolean; password?: unknown; externalSubject?: unknown;
   identitySource?: unknown; sourceExternalId?: unknown; sourceIdentityKey?: unknown;
-  roles?: Array<{ documentId: string; name?: string; functions?: Array<{
+  roles?: Array<{ documentId: string; name?: string; application?: { slug?: string } | null; birthright?: unknown; functions?: Array<{
     name?: string; menuPath?: unknown; application?: { slug?: string; applicationStatus?: string } | null;
   }> }>;
 };
@@ -43,15 +45,15 @@ async function readValidBinding(strapi: SourceReader, sourceDocumentId: string):
   const source = await strapi.documents(SOURCE).findOne({ documentId: sourceDocumentId, populate: { serviceUser: true } }) as BoundSource | null;
   if (!source || source.sourceStatus !== "active" || !source.serviceUser?.documentId) return null;
   const user = await strapi.documents(USER).findOne({ documentId: source.serviceUser.documentId,
-    populate: { identitySource: true, roles: { populate: { functions: { populate: { application: true } } } } },
+    populate: { identitySource: true, roles: { populate: serviceRolePopulate(strapi) } },
   }) as ServiceUser | null;
   const role = user?.roles?.[0];
   const fn = role?.functions?.[0];
   if (!user || user.documentId !== source.serviceUser.documentId || user.accountStatus !== "active" || user.protected !== true
     || user.password != null || user.externalSubject != null || user.identitySource != null
     || user.sourceExternalId != null || user.sourceIdentityKey != null || user.roles?.length !== 1
-    || role?.name !== "Identity Provisioning" || role.functions?.length !== 1 || fn?.name !== "Identity Provisioning"
-    || fn.menuPath || fn.application?.slug !== "idambox-iam" || fn.application.applicationStatus !== "active") return null;
+    || role?.name !== "Identity Provisioning" || !serviceRoleOwnedByIam(strapi, role) || role.functions?.length !== 1 || fn?.name !== "Identity Provisioning"
+    || fn.menuPath || fn.application?.slug !== APPLICATION_SLUGS.IAM || fn.application.applicationStatus !== "active") return null;
   const bindings = await strapi.documents(SOURCE).findMany({ filters: { serviceUser: { documentId: { $eq: user.documentId } } }, limit: 2 }) as BoundSource[];
   if (bindings.length !== 1 || bindings[0].documentId !== sourceDocumentId) return null;
   return user.documentId;

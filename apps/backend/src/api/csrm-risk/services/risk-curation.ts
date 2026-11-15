@@ -5,10 +5,14 @@
  * - `withdrawRisks` takes 1 to 200 Risks of one unreleased assessment out of it with one reason, in one transaction
  *   under the assessment's serialisation and the one editable guard (`withMutableAssessmentMutation`). Each applied
  *   Risk gets the three withdrawal facts and one `withdrawn` history row; its number, fields, control
- *   implementations and AI provenance are kept.
+ *   implementations and AI provenance are kept. Phase 17 (D-40; 17-13): each of its undecided response items lapses,
+ *   citing the withdrawal, in the same mutation; a reinstatement reopens none.
  * - `reinstateRisks` clears the three facts again with one `reinstated` row per applied Risk, with the typed reason
  *   or, for the withdrawal's Undo, the fixed `Withdrawal undone`. Reinstating only active Risks is refused 409
- *   `RISK_NOT_WITHDRAWN` (D-10).
+ *   `RISK_NOT_WITHDRAWN` (D-10). Phase 17 (17-REVIEW BA-01; D-20, G-11): a reinstatement is an owner change, so it
+ *   takes the request lock first, in nomination's lock order, and a batch that would make the request's assigned
+ *   analyst the owner of an active Risk is refused whole with 409 `OWNER_IS_ASSIGNED_ANALYST`. An owner who is merely
+ *   no longer eligible is kept: release readiness flags them, as for an active Risk.
  * - `getRiskHistory` serves one Risk's history page to a human Security Analyst, newest first, with the record-level
  *   check through the Risk's assessment: an unknown Risk is 404 with no enumeration (D-21). It serves a withdrawn
  *   Risk's history too.
@@ -30,9 +34,15 @@ import {
 } from "../../../csrm/risk-curation-rules";
 import {
   appendAiRunDecisionsWithinMutation,
+  AssessmentWorkflowError,
+  loadRiskEditDescriptor,
   withMutableAssessmentMutation,
   type AssessmentMutationStrapi,
 } from "../../csrm-assessment/services/assessment-workflow";
+import { lapseUndecidedItemsForRisk } from "../../csrm-assessment/services/response-decisions";
+import { voidStandingActsForWithdrawnRisk } from "../../csrm-assessment/services/risk-decisions";
+import { assessmentRequestId, requestAssignedAnalyst } from "../../csrm-assessment/services/risk-owner-nomination";
+import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
 import { loadRiskProposalRuns } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
 import type { RiskDecisionEvent } from "../../../csrm/ai/risk-proposals/risk-proposal-envelope";
 import {
@@ -53,6 +63,7 @@ const RISK_NOT_FOUND = "CSRM Risk was not found.";
 const NO_EARLIER_WITHDRAWAL = "CSRM Risk has no earlier withdrawal to restore.";
 const NOT_WITHDRAWN = "CSRM Risk is not withdrawn.";
 const UNDO_UNAVAILABLE = "CSRM Risk curation can no longer be undone.";
+const OWNER_IS_ASSIGNED_ANALYST = "CSRM risk owner cannot be the assigned Security Analyst of the request.";
 const HISTORY_QUERY_KEYS: ReadonlySet<string> = new Set(["page", "pageSize"]);
 const PAGE_MAX = 1_000_000;
 
@@ -64,7 +75,7 @@ export class RiskCurationError extends Error {
   }
 }
 
-export type RiskCurationStrapi = AssessmentMutationStrapi;
+export type RiskCurationStrapi = AssessmentMutationStrapi & RequestLockStrapi;
 
 type RiskCurationInput = {
   strapi: RiskCurationStrapi;
@@ -173,6 +184,8 @@ export async function withdrawRisks(input: RiskCurationInput): Promise<CurationP
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.actorDocumentId,
     transition: (result) => (result.applied.length > 0 ? "accepted-edit" : "none"),
+    // Phase 17.1 (D-07): the batch's first withdrawn Risk names the batch.
+    editDescriptor: (result) => loadRiskEditDescriptor(input.strapi, result.applied[0], "withdrawn"),
     mutate: async () => {
       const risks = await loadBatch(input.strapi, input.assessmentDocumentId, body.riskIds);
       const partition = partitionWithdrawal(risks, body.riskIds);
@@ -196,6 +209,12 @@ export async function withdrawRisks(input: RiskCurationInput): Promise<CurationP
           occurredAt: at,
           changes: { fields: [] },
         });
+        // D-40 (W21): the Risk's undecided response items lapse here, in the withdrawal's own mutation and transaction.
+        await lapseUndecidedItemsForRisk(input.strapi, riskDocumentId, { by: input.actorDocumentId, at, withdrawalReason: reason });
+        // Phase 17.1 (D-39): its standing decisions are voided at once and its decision state cleared, in this mutation.
+        await voidStandingActsForWithdrawnRisk(input.strapi, {
+          riskDocumentId, assessmentDocumentId: input.assessmentDocumentId, actorDocumentId: input.actorDocumentId, at,
+        });
       }
       await supersedeOpenChanges(input.strapi, input.assessmentDocumentId, partition.applied, input.actorDocumentId, at);
       return partition;
@@ -203,24 +222,52 @@ export async function withdrawRisks(input: RiskCurationInput): Promise<CurationP
   });
 }
 
+/*
+ * 17-REVIEW BA-01 (D-20, G-11): no applied Risk's kept owner may be the request's assigned analyst, read under the
+ * request lock; otherwise the whole batch is refused before anything is written.
+ */
+async function assertNoAssignedAnalystOwner(strapi: RiskCurationStrapi, requestDocumentId: string, applied: readonly string[]): Promise<void> {
+  if (applied.length === 0) return;
+  const assignee = await requestAssignedAnalyst(strapi as never, requestDocumentId);
+  if (assignee === null) return;
+  const risks = strapi.documents(RISK_UID);
+  if (typeof risks.findMany !== "function") throw new RiskCurationError(404, RISK_NOT_FOUND);
+  const rows = await risks.findMany({
+    filters: { documentId: { $in: [...applied] } },
+    fields: ["documentId"],
+    populate: { riskOwner: { fields: ["documentId"] } },
+    limit: applied.length,
+  });
+  if (rows.some((row) => relationDocumentId(row.riskOwner) === assignee)) {
+    throw new RiskCurationError(409, OWNER_IS_ASSIGNED_ANALYST, "OWNER_IS_ASSIGNED_ANALYST");
+  }
+}
+
 /**
  * Reinstates the named withdrawn Risks of one unreleased assessment (D-10, D-11): their three facts are cleared and
  * each gets one `reinstated` row. Active Risks in a mixed batch are reported as unchanged; a batch of active Risks
- * only is refused with 409 `RISK_NOT_WITHDRAWN` and writes nothing.
+ * only is refused with 409 `RISK_NOT_WITHDRAWN` and writes nothing. It runs under the request lock, then the
+ * assessment's serialisation (BA-01), and refuses a Risk whose owner is the assigned analyst (409
+ * `OWNER_IS_ASSIGNED_ANALYST`).
  */
 export async function reinstateRisks(input: RiskCurationInput): Promise<CurationPartition> {
   const body = parseRiskCurationBody(input.body);
   const reason = body.mode === "reason" ? body.reason : UNDO_WITHDRAWAL_REASON;
-  return withMutableAssessmentMutation<CurationPartition>({
+  const requestDocumentId = await assessmentRequestId(input.strapi as never, input.assessmentDocumentId);
+  return withRequestLock(input.strapi, requestDocumentId, () => withMutableAssessmentMutation<CurationPartition>({
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.actorDocumentId,
     transition: (result) => (result.applied.length > 0 ? "accepted-edit" : "none"),
-    mutate: async () => {
+    // Phase 17.1 (D-07): the batch's first reinstated Risk names the batch.
+    editDescriptor: (result) => loadRiskEditDescriptor(input.strapi, result.applied[0], "reinstated"),
+    mutate: async ({ assessmentRequest }) => {
+      if (assessmentRequest.documentId !== requestDocumentId) throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_CHANGED");
       const risks = await loadBatch(input.strapi, input.assessmentDocumentId, body.riskIds);
       const partition = partitionReinstatement(risks, body.riskIds);
       if ("refusal" in partition) throw new RiskCurationError(409, NOT_WITHDRAWN, partition.refusal);
       if (body.mode === "undo") await assertUndoOfOwnLatestAct(input.strapi, input.actorDocumentId, partition.applied, "withdrawn");
+      await assertNoAssignedAnalystOwner(input.strapi, requestDocumentId, partition.applied);
       const at = (input.now ?? (() => new Date()))();
       for (const riskDocumentId of partition.applied) {
         await input.strapi.documents(RISK_UID).update({
@@ -241,7 +288,7 @@ export async function reinstateRisks(input: RiskCurationInput): Promise<Curation
       }
       return partition;
     },
-  });
+  }));
 }
 
 export type RiskHistoryResponse = {

@@ -14,7 +14,7 @@ import {
   type KeycloakTokenVerificationConfig,
 } from "../src/keycloak/token-verification-config";
 import csrmDevelopmentIdentity from "../src/middlewares/csrm-development-identity";
-import { createKeycloakIdentityMiddleware, IDENTITY_TOKEN_HEADER } from "../src/middlewares/csrm-keycloak-identity";
+import { createKeycloakIdentityMiddleware } from "../src/middlewares/csrm-keycloak-identity";
 
 const ISSUER = "https://keycloak.example.test/realms/idambox";
 const CLIENT_ID = "idambox-csrm";
@@ -140,7 +140,7 @@ test("a verified subject resolves only an active IdamBox User by externalSubject
 
   for (const [subject, expected] of cases) {
     const middleware = createKeycloakIdentityMiddleware(fakeStrapi(identities), async () => subject);
-    const ctx = context({ [IDENTITY_TOKEN_HEADER]: "token" });
+    const ctx = context({ authorization: "Bearer token" });
     let nextCalled = false;
     await middleware(ctx, async () => {
       nextCalled = true;
@@ -155,7 +155,7 @@ test("a rejected token leaves the identity unset and logs no token", async () =>
   const middleware = createKeycloakIdentityMiddleware(fakeStrapi([], warnings), async () => {
     throw Object.assign(new Error("secret-token-value"), { name: "JWTExpired" });
   });
-  const ctx = context({ [IDENTITY_TOKEN_HEADER]: "secret-token-value" });
+  const ctx = context({ authorization: "Bearer secret-token-value" });
   await middleware(ctx, async () => undefined);
 
   assert.equal(ctx.state.idamboxUser, undefined);

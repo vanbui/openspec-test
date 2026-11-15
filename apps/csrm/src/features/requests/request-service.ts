@@ -241,10 +241,10 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
     path: '/csrm-assessment-requests/{id}',
     method: 'get',
     parser: requestDetailPayloadSchema,
-    // The eight lifecycle steps are a derived presentation vocabulary, not a
+    // The nine lifecycle steps are a derived presentation vocabulary, not a
     // stored enumeration, so the contract types a step key as a bounded string
     // and caps the array at 50 rather than freezing a list the data model does
-    // not own. The client pins the exact eight keys and the exact length,
+    // not own. The client pins the exact nine keys and the exact length,
     // because a lifecycle missing a step or carrying an unknown one is a
     // projection defect the stepper must fail closed on rather than render.
     narrowedPaths: ['data.lifecycle.currentKey', 'data.lifecycle.steps.0.key', 'data.lifecycle.steps'],

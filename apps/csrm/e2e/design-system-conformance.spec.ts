@@ -204,9 +204,9 @@ test.describe('dashboard state matrix', () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/app?__e2eState=populated&__e2ePartial=requestor-home-with-analyst-error');
       // Each Home section carries aria-labelledby, so address it as a labelled region (E15, D-23).
-      const failedWidget = page.getByRole('region', { name: 'With the Security Analyst', exact: true });
+      const failedWidget = page.getByRole('region', { name: 'With others', exact: true });
       await expect(failedWidget.getByRole('alert'), `partial Home failure is an alert at ${width}px`).toBeVisible();
-      await expect(failedWidget.getByRole('alert')).toContainText('We couldn’t load requests with the Security Analyst');
+      await expect(failedWidget.getByRole('alert')).toContainText('We couldn’t load requests with others');
       // The failed section renders the shared compact error state with Try again.
       await expect(failedWidget.locator('[data-slot="state"][data-state-kind="error"]'), `failed section uses the shared error state at ${width}px`).toBeVisible();
       await expect(failedWidget.getByRole('button', { name: 'Try again' })).toBeVisible();

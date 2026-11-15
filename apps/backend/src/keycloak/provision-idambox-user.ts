@@ -19,6 +19,11 @@ export type IdamBoxUserDocument = {
   externalSubject?: string | null;
 };
 
+/** Enrolment creates never look up, adopt or update a remote identity; collisions stay 409. */
+export function provisionNewIdamboxUser(client: KeycloakAdminClient, user: IdamBoxUserDocument): Promise<string> {
+  return client.createUser({ ...toKeycloakUserPayload(user), requiredActions: [UPDATE_PASSWORD_REQUIRED_ACTION] });
+}
+
 /*
  * Creates or updates the Keycloak account for one IdamBox User and returns its
  * Keycloak user id. Idempotent: the account is found by externalSubject, then

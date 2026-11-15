@@ -198,6 +198,12 @@ test('REQ08_REASSIGN_THROUGH_PICKER @journey: Bob hands a request he holds to Sa
   const { requestNumber } = await janeSubmitsAndBobOpens(page, title);
   const section = assignmentSection(page);
   const pickUp = section.getByRole('button', { name: `Pick up ${requestNumber}`, exact: true });
+  /*
+   * The journey is keyboard-only, so the pointer is parked in the page's corner first: left where sign-in's last click
+   * put it, it rests over the full-width Reassign the pick-up renders below 768px, and the pointer entering it would
+   * load the picker's code before the hold below is set (IN-306 measures focus, not hover).
+   */
+  await page.mouse.move(0, 0);
   await pickUp.focus();
   await pickUp.press('Enter');
   const holding = section.getByText('Assigned to Bob Doe', { exact: true });
@@ -661,7 +667,7 @@ test('REQ08_REQUESTOR_SEES_ASSIGNEE @journey: Jane reads that Bob Doe holds her 
   await expectNoHorizontalOverflow(page, 'REQ08_REQUESTOR_SEES_ASSIGNEE (My requests)');
 
   await page.goto('/app');
-  const withAnalyst = page.getByRole('region', { name: 'With the Security Analyst', exact: true });
+  const withAnalyst = page.getByRole('region', { name: 'With others', exact: true });
   const item = withAnalyst.getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) });
   await expect(item, 'REQ08_REQUESTOR_SEES_ASSIGNEE: the Home lists the request with the Security Analyst').toHaveCount(1);
   await expect(item.getByText(new RegExp(`^${requestNumber} · Submitted (today|1 day ago) · Assigned to Bob Doe$`)), 'REQ08_REQUESTOR_SEES_ASSIGNEE: line 2 names Bob').toBeVisible();

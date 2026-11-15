@@ -1,0 +1,1250 @@
+{
+  "schemaVersion": 1,
+  "specification": [
+    {
+      "pointer": "/components/schemas/RiskMutationRequest",
+      "before": {
+        "type": "object",
+        "properties": {
+          "issueStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskSubCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCause": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "potentialImpact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskOwner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "informationSystemImpacted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "informationAssetImpacted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataClassification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ]
+          },
+          "inherentLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestInherentConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inherentRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherentRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestResidualConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "residualRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "controlEffectiveness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              null
+            ]
+          },
+          "riskVelocity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Very High",
+              null
+            ]
+          },
+          "identifiedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "targetDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "closureDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "isExempted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "exemptionReviewDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "escalationDetails": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comments": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCommunicationDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Accept",
+              "Treat",
+              null
+            ]
+          },
+          "treatmentPlan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "treatmentOwner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "treatmentResolveDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              null
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "after": "RiskDetailErrorResponse"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks~1{riskId}",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "risk-register/get-risk",
+          "summary": "Get one authorised contextual risk aggregate",
+          "tags": [
+            "risk-register"
+          ],
+          "parameters": [
+            {
+              "$ref": "#/components/parameters/RiskId"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Complete Risk detail",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RiskDetailResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "$ref": "#/components/responses/RiskRegisterForbidden"
+            },
+            "404": {
+              "$ref": "#/components/responses/RiskDetailNotAvailable"
+            },
+            "409": {
+              "$ref": "#/components/responses/RiskDetailConflict"
+            }
+          }
+        },
+        "patch": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/update-risk",
+          "summary": "Update an allowlisted contextual risk",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "$ref": "#/components/parameters/RiskId"
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskMutationRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Updated contextual risk",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RiskResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            },
+            "404": {
+              "$ref": "#/components/responses/AssessmentNotFound"
+            },
+            "409": {
+              "$ref": "#/components/responses/AssessmentConflict"
+            }
+          }
+        }
+      },
+      "after": "/v1/risks/export"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1{assessmentId}~1risks",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/get-assessment-risks",
+          "summary": "List bounded contextual risks for an assessment",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "$ref": "#/components/parameters/AssessmentId"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Assessment risks, each with its treatment and ownership facts (D-34)",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentRiskListResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            },
+            "404": {
+              "$ref": "#/components/responses/AssessmentNotFound"
+            }
+          }
+        },
+        "post": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/create-assessment-risk",
+          "summary": "Create an allowlisted contextual risk",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "$ref": "#/components/parameters/AssessmentId"
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskMutationRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "Created contextual risk",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RiskResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            },
+            "404": {
+              "$ref": "#/components/responses/AssessmentNotFound"
+            },
+            "409": {
+              "$ref": "#/components/responses/AssessmentConflict"
+            }
+          }
+        }
+      },
+      "after": "/v1/risk_assessments/{assessmentId}/ai_proposal_decisions"
+    },
+    {
+      "pointer": "/components/schemas/AnalystRiskDetail",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "riskNumber": {
+            "type": "string"
+          },
+          "issueStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskSubCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCause": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "potentialImpact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskOwner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "informationSystemImpacted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "informationAssetImpacted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataClassification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ]
+          },
+          "inherentLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestInherentConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inherentRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherentRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestResidualConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "residualRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "controlEffectiveness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              null
+            ]
+          },
+          "riskVelocity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Very High",
+              null
+            ]
+          },
+          "identifiedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "targetDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "closureDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "isExempted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "exemptionReviewDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "escalationDetails": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comments": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCommunicationDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Accept",
+              "Treat",
+              null
+            ]
+          },
+          "treatmentPlan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "treatmentOwner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "treatmentResolveDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              null
+            ]
+          },
+          "aiProvenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskAiProvenance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The risk's AI review state for the analyst; null when no AI proposal wrote it or its record cannot be read."
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on an active Risk. A withdrawn Risk stays on the analyst's assessment, out of its release readiness and counts, and never reaches a Requestor."
+          }
+        },
+        "required": [
+          "documentId",
+          "riskNumber",
+          "issueStatement",
+          "riskStatement",
+          "riskCategory",
+          "riskSubCategory",
+          "riskCause",
+          "potentialImpact",
+          "riskType",
+          "riskOwner",
+          "informationSystemImpacted",
+          "informationAssetImpacted",
+          "dataClassification",
+          "inherentLikelihood",
+          "highestInherentConsequence",
+          "inherentRating",
+          "inherentRatingRationale",
+          "residualLikelihood",
+          "highestResidualConsequence",
+          "residualRating",
+          "residualRatingRationale",
+          "controlEffectiveness",
+          "riskVelocity",
+          "identifiedDate",
+          "targetDate",
+          "closureDate",
+          "isExempted",
+          "exemptionReviewDate",
+          "escalationDetails",
+          "comments",
+          "riskCommunicationDate",
+          "treatmentAction",
+          "treatmentPlan",
+          "treatmentOwner",
+          "treatmentResolveDate",
+          "treatmentStatus",
+          "aiProvenance",
+          "withdrawal"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskWithdrawal"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1{assessmentId}~1release",
+      "before": {
+        "post": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/release-risk-assessment",
+          "summary": "Atomically release a ready assessment to its Requestor",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "$ref": "#/components/parameters/AssessmentId"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Released assessment",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentDetailResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            },
+            "404": {
+              "$ref": "#/components/responses/AssessmentNotFound"
+            },
+            "409": {
+              "$ref": "#/components/responses/AssessmentConflict"
+            }
+          }
+        }
+      },
+      "after": "/v1/users"
+    },
+    {
+      "pointer": "/components/schemas/ReleaseReadinessRiskRequirement",
+      "before": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "const": "risk"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "met",
+              "outstanding"
+            ]
+          },
+          "riskNumber": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "key",
+          "label",
+          "state",
+          "riskNumber",
+          "destination"
+        ],
+        "additionalProperties": false
+      },
+      "after": "ReleaseReadinessAssessmentRequirement"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/get-risk-assessments",
+          "summary": "List assessments visible to the authorised analyst",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively.",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Assessment status to filter by. Every assessment status, closed included, is within the analyst assessment scope. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "in-review",
+                  "approved",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "name": "overallRating",
+              "in": "query",
+              "description": "Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Moderate",
+                  "High",
+                  "Critical"
+                ]
+              }
+            },
+            {
+              "name": "approvedFrom",
+              "in": "query",
+              "description": "The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "approvedTo",
+              "in": "query",
+              "description": "The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "generatedDate:asc",
+                  "generatedDate:desc",
+                  "approvalDate:asc",
+                  "approvalDate:desc",
+                  "assessmentNumber:asc",
+                  "assessmentNumber:desc",
+                  "assessmentStatus:asc",
+                  "assessmentStatus:desc"
+                ]
+              }
+            },
+            {
+              "name": "page",
+              "in": "query",
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              }
+            },
+            {
+              "name": "pageSize",
+              "in": "query",
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Assessment list",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentListResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "$ref": "#/components/responses/AssessmentBadRequest"
+            },
+            "403": {
+              "$ref": "#/components/responses/AssessmentForbidden"
+            }
+          }
+        }
+      },
+      "after": "/v1/assessment_draft_jobs/{jobId}/retry"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1export",
+      "before": {
+        "get": {
+          "security": [
+            {
+              "idamboxKeycloakBearer": []
+            }
+          ],
+          "operationId": "assessment-workflow/export-risk-assessments",
+          "summary": "Export the analyst Risk assessments list as a CSV or XLSX file (human Security Analyst only)",
+          "description": "Phase 19 (D-03, D-04 to D-07, D-13, D-16 to D-18). Every assessment the analyst Risk assessments list would show across all its pages, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own scope and order, each row its own projection. Risks and Highest residual rating are the list's own figures, which count and rate active Risks only, so a withdrawn Risk sets neither. Only a human Security Analyst holding the export and GET /api/v1/risk_assessments may export; the service identity is refused whatever it holds. More than 10,000 matching assessments is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.",
+          "tags": [
+            "assessment-workflow"
+          ],
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively.",
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Assessment status to filter by. Every assessment status, closed included, is within the analyst assessment scope. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "in-review",
+                  "approved",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "name": "overallRating",
+              "in": "query",
+              "description": "Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Moderate",
+                  "High",
+                  "Critical"
+                ]
+              }
+            },
+            {
+              "name": "approvedFrom",
+              "in": "query",
+              "description": "The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "approvedTo",
+              "in": "query",
+              "description": "The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400.",
+              "schema": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "generatedDate:asc",
+                  "generatedDate:desc",
+                  "approvalDate:asc",
+                  "approvalDate:desc",
+                  "assessmentNumber:asc",
+                  "assessmentNumber:desc",
+                  "assessmentStatus:asc",
+                  "assessmentStatus:desc"
+                ]
+              }
+            },
+            {
+              "name": "format",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "xlsx"
+                ]
+              },
+              "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk assessments sheet and an About this export sheet)."
+            },
+            {
+              "name": "columns",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+              },
+              "description": "Comma-separated column keys of the Risk assessments closed export vocabulary, 1 to 40 unique keys, written in the list's canonical order whatever order is named. Absent: the list's visible columns (Assessment, Request title, Status, Risks, Highest residual rating, Draft initiated by, Released). An unknown or repeated key is a 400."
+            },
+            {
+              "name": "timeZone",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "description": "The viewer's IANA time zone, used for the file name's local date, the Released dates and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The Risk assessments list as a file download: every assessment the list would show across all its pages, in its order, with the chosen columns as display values (Released for an approved assessment). A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula.",
+              "headers": {
+                "Content-Disposition": {
+                  "required": true,
+                  "description": "attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of risk-assessments-{local date YYYY-MM-DD}.csv or .xlsx",
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                "X-Content-Type-Options": {
+                  "required": true,
+                  "description": "nosniff",
+                  "schema": {
+                    "type": "string",
+                    "const": "nosniff"
+                  }
+                },
+                "Cache-Control": {
+                  "required": true,
+                  "description": "no-store",
+                  "schema": {
+                    "type": "string",
+                    "const": "no-store"
+                  }
+                },
+                "Content-Security-Policy": {
+                  "required": true,
+                  "description": "default-src 'none'; sandbox",
+                  "schema": {
+                    "type": "string",
+                    "const": "default-src 'none'; sandbox"
+                  }
+                },
+                "X-CSRM-Row-Count": {
+                  "required": true,
+                  "description": "The data rows the file holds",
+                  "schema": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                }
+              },
+              "content": {
+                "text/csv; charset=utf-8": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "text/csv; charset=utf-8"
+                  }
+                },
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                  "schema": {
+                    "type": "string",
+                    "contentMediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The export query is invalid: a filter, search or sort the list refuses, a page or pageSize, a missing or unknown format, an unknown or repeated column, or an unknown time zone. No reason is named.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The signed-in identity may not export the Risk assessments list: it is not a human Security Analyst holding the export and the list read, or it is an automation identity, which every export refuses",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            },
+            "422": {
+              "description": "The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "after": "/v1/risk_assessments/status_summary"
+    }
+  ],
+  "catalogue": [
+    {
+      "functionApiId": "function.risk_register.risk_details.api.02",
+      "before": {
+        "id": "function.risk_register.risk_details.api.02",
+        "name": "Update Risk",
+        "description": "Updates risk statements, ratings, rationale, owners, treatment action, status, dates, exemption, and escalation information.",
+        "url": "PATCH:/api/v1/risks/{riskId}",
+        "functionId": "function.risk_register.risk_details",
+        "sourceEntities": [
+          "CsrmRisk"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessments.risk_assessment_details.api.08",
+      "before": {
+        "id": "function.risk_assessments.risk_assessment_details.api.08",
+        "name": "Release Risk Assessment To Requestor",
+        "description": "Releases an approved assessment for read-only visibility by the associated Requestor.",
+        "url": "POST:/api/v1/risk_assessments/{assessmentId}/release",
+        "functionId": "function.risk_assessments.risk_assessment_details",
+        "sourceEntities": [
+          "CsrmAssessment",
+          "CsrmAssessmentRequest"
+        ]
+      }
+    }
+  ]
+}

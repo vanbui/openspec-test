@@ -26,6 +26,7 @@ import { ReleasedAssessmentHeaderActions } from '@/features/assessments/released
 import { latestSuggestionsAskedAt } from '@/features/risk-curation/risk-curation-domain';
 import { listRiskAiProposals } from '@/features/risk-curation/risk-curation-service';
 import { SuggestMoreRisksButton } from '@/features/risk-curation/suggest-more-risks-button';
+import { getMyResponse } from '@/features/responses/responses-service';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { draftOwnerKey } from '@/lib/session-drafts/draft-owner-key';
 import { canViewerReviewAssessments } from '@/lib/capabilities/analyst-review-gate';
@@ -72,7 +73,10 @@ export async function AssessmentEditorContent({ params, searchParams }: Assessme
   // originating request's selections first (D-30). The served Risk list names each Risk's system and asset, and
   // a released assessment reads as it does for the Requestor (D-34), so no editor ever shows an id.
   const mutable = canMutateAssessment(assessmentResult.data);
-  const [riskTypesResult, riskListResult, requestResult, proposalsResult, session, query] = await Promise.all([
+  /* Phase 17 (17-UI-SPEC §5.3; D-37): an analyst who takes part reads their own response once a round has opened. */
+  const { responseRounds: rounds, viewerParticipation } = assessmentResult.data;
+  const participates = Boolean(viewerParticipation?.parts.length) && Boolean(rounds?.current ?? rounds?.latest);
+  const [riskTypesResult, riskListResult, requestResult, proposalsResult, session, query, myResponseResult] = await Promise.all([
     listRiskTypes(),
     listAssessmentRisks(documentId),
     mutable ? getRequest(assessmentResult.data.assessmentRequest.documentId) : undefined,
@@ -80,6 +84,7 @@ export async function AssessmentEditorContent({ params, searchParams }: Assessme
     listRiskAiProposals(documentId),
     getSessionAdapter().current(),
     searchParams,
+    participates ? getMyResponse(documentId) : undefined,
   ]);
   /*
    * WR-206: only the reads the editor cannot work without block it. The Risk Types always do. The served Risk list
@@ -174,6 +179,9 @@ export async function AssessmentEditorContent({ params, searchParams }: Assessme
       riskFilter={riskFilterOf(query)}
       viewer={session ? { documentId: '', displayName: session.displayName } : null}
       viewerRaisedRequest={viewerRaisedRequest}
+      myResponse={myResponseResult?.data ?? null}
+      /* UL-07 (17-UI-SPEC Review amendment R1 item 5): a failed own-response read is said in the round panel. */
+      myResponseError={participates && Boolean(myResponseResult?.error)}
       searchOwners={searchActiveUsersAction}
       searchControls={searchControlsAction}
       searchSystems={searchInformationSystemsAction}

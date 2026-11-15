@@ -1,0 +1,1 @@
+No external API integration: Phase 3 adds lms-* content types, seeds, record-scope services and PostgreSQL indexes inside the shared Strapi backend only; it calls no external service (no Keycloak, video, mail, storage or AI provider call), and the detector matched the phrase "no AI SDK" in a threat-model row.

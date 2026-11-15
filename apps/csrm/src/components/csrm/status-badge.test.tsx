@@ -1,8 +1,18 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { render, screen } from '@testing-library/react';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArchiveIcon,
   ArchiveXIcon,
+  BadgeAlertIcon,
+  BadgeCheckIcon,
+  CircleCheckBigIcon,
+  FileDiffIcon,
+  StampIcon,
+  UserRoundSearchIcon,
+  UsersRoundIcon,
   CalendarClockIcon,
   CalendarX2Icon,
   CircleCheckIcon,
@@ -10,16 +20,22 @@ import {
   CircleDotIcon,
   CircleGaugeIcon,
   CircleIcon,
+  CircleSlashIcon,
   ClipboardListIcon,
   ClipboardPenLineIcon,
   Clock3Icon,
   ClockAlertIcon,
+  EyeOffIcon,
   FilePenLineIcon,
   FileWarningIcon,
   FileXIcon,
+  GavelIcon,
   FlagIcon,
+  HourglassIcon,
   LockKeyholeIcon,
+  MessageSquareReplyIcon,
   OctagonAlertIcon,
+  ScaleIcon,
   SearchCheckIcon,
   SendIcon,
   ShieldCheckIcon,
@@ -52,7 +68,7 @@ type Row = readonly [value: string, label: string, tone: StatusTone, icon: Lucid
 
 /*
  * UI-SPEC section 3.3, verbatim as amended after the phase code review (WR-03), and the file states of 14-UI-SPEC
- * §3.4: one row per status value, 28 in all (the Risk's Withdrawn added by Phase 16). The CSV import rows left this
+ * §3.4: one row per status value, 38 in all (the Risk's Withdrawn added by Phase 16; Phase 17's ten participation rows). The CSV import rows left this
  * shared map for the import-only features/administration/import-row-status.tsx (19-13; B4, B5), which tests them. The request draft is work in progress with the Requestor (info) and a submitted request is submitted (success), the
  * tones the direction's vocabulary gives them and the questionnaire family uses.
  */
@@ -108,6 +124,54 @@ const families = {
     ['unavailable', 'File unavailable', 'neutral', FileXIcon],
     ['removed', 'Removed', 'neutral', ArchiveXIcon],
   ],
+  /*
+   * 17-UI-SPEC §1 (X-39; D-05, D-06): the assessment's derived stage, a participant's response state, an undecided
+   * proposal and a residual rationale that cites no control. Phase 17.1 adds `awaiting-acceptance` to the stage.
+   */
+  stage: [
+    ['not-shared', 'Not shared', 'neutral', EyeOffIcon],
+    ['released-for-response', 'Released for response', 'info', MessageSquareReplyIcon],
+    ['with-security-analyst', 'With the Security Analyst', 'warning', HourglassIcon],
+    ['released', 'Released', 'success', CircleCheckIcon],
+    ['awaiting-acceptance', 'Awaiting acceptance', 'info', GavelIcon],
+  ],
+  response: [
+    ['requested', 'Not started', 'neutral', CircleDashedIcon],
+    ['draft', 'Draft', 'info', FilePenLineIcon],
+    ['submitted', 'Submitted', 'success', CircleCheckIcon],
+    ['not-submitted', 'Not submitted', 'neutral', CircleSlashIcon],
+  ],
+  proposal: [
+    ['undecided', 'Awaiting decision', 'warning', ScaleIcon],
+  ],
+  aiCitation: [
+    ['uncited', 'No control cited', 'warning', UnlinkIcon],
+  ],
+  /*
+   * Phase 17.1 (17.1-UI-SPEC §1, X-42; D-53; new decision 20): the review's currency, the peer approval, a risk's
+   * decision state and the decision state as the person it waits on reads it.
+   */
+  review: [
+    ['not-reviewed', 'Not reviewed', 'neutral', CircleDashedIcon],
+    ['current', 'Reviewed', 'success', BadgeCheckIcon],
+    ['withdrawn', 'Changed since review', 'warning', FileDiffIcon],
+    ['reviewed-before-reassignment', 'Review needed again', 'warning', BadgeAlertIcon],
+    ['reviewed-before-recall', 'Review needed again', 'warning', BadgeAlertIcon],
+  ],
+  peerApproval: [
+    ['not-asked', 'Peer approval needed', 'warning', UserRoundSearchIcon],
+    ['asked', 'Awaiting peer approval', 'warning', HourglassIcon],
+    ['approved', 'Peer approved', 'success', UsersRoundIcon],
+  ],
+  decisionState: [
+    ['awaiting-owner', 'Awaiting risk owner', 'info', CircleDotIcon],
+    ['awaiting-executive', 'Awaiting executive approver', 'info', StampIcon],
+    ['decided', 'Decided', 'success', CircleCheckBigIcon],
+  ],
+  viewerDecisionState: [
+    ['awaiting-your-decision', 'Awaiting your decision', 'info', CircleDotIcon],
+    ['awaiting-your-approval', 'Awaiting your approval', 'info', StampIcon],
+  ],
 } as const satisfies Record<keyof typeof statusPresentation, readonly Row[]>;
 
 type Family = keyof typeof families;
@@ -120,6 +184,14 @@ const vocabularies: Record<Family, readonly string[]> = {
   aiReview: ['proposed', 'uncited', 'stale'],
   risk: ['withdrawn'],
   attachment: attachmentStates,
+  stage: ['not-shared', 'released-for-response', 'with-security-analyst', 'released', 'awaiting-acceptance'],
+  response: ['requested', 'draft', 'submitted', 'not-submitted'],
+  proposal: ['undecided'],
+  aiCitation: ['uncited'],
+  review: ['not-reviewed', 'current', 'withdrawn', 'reviewed-before-reassignment', 'reviewed-before-recall'],
+  peerApproval: ['not-asked', 'asked', 'approved'],
+  decisionState: ['awaiting-owner', 'awaiting-executive', 'decided'],
+  viewerDecisionState: ['awaiting-your-decision', 'awaiting-your-approval'],
 };
 
 /* Severity (direction section 3.6) and urgency (section 4 Urgency) shapes: never a status icon. */
@@ -141,10 +213,57 @@ const neutralTint = ['border-border', 'bg-surface-muted', 'text-foreground-secon
 const attachmentIconNames = { available: 'ShieldCheck', pending: 'ShieldEllipsis', blocked: 'ShieldX', unavailable: 'FileX', removed: 'ArchiveX' } as const;
 const attachmentIcons = { ShieldCheck: ShieldCheckIcon, ShieldEllipsis: ShieldEllipsisIcon, ShieldX: ShieldXIcon, FileX: FileXIcon, ArchiveX: ArchiveXIcon } as const;
 
+/*
+ * Phase 17's stage, response and proposal families name their icons too (17-15, IN-506's pattern): no product surface
+ * rendered them when they were added, yet every route with a badge carried their five own icons (EyeOff,
+ * MessageSquareReply, Hourglass, CircleSlash and Scale). The participation badge module resolves the names; here the
+ * test passes the icons 17-UI-SPEC §1 names, as that module does.
+ */
+const participationIconNames = {
+  stage: { 'not-shared': 'EyeOff', 'released-for-response': 'MessageSquareReply', 'with-security-analyst': 'Hourglass', released: 'CircleCheck', 'awaiting-acceptance': 'Gavel' },
+  response: { requested: 'CircleDashed', draft: 'FilePenLine', submitted: 'CircleCheck', 'not-submitted': 'CircleSlash' },
+  proposal: { undecided: 'Scale' },
+  review: { 'not-reviewed': 'CircleDashed', current: 'BadgeCheck', withdrawn: 'FileDiff', 'reviewed-before-reassignment': 'BadgeAlert', 'reviewed-before-recall': 'BadgeAlert' },
+  peerApproval: { 'not-asked': 'UserRoundSearch', asked: 'Hourglass', approved: 'UsersRound' },
+  decisionState: { 'awaiting-owner': 'CircleDot', 'awaiting-executive': 'Stamp', decided: 'CircleCheckBig' },
+  viewerDecisionState: { 'awaiting-your-decision': 'CircleDot', 'awaiting-your-approval': 'Stamp' },
+} as const;
+const participationIcons = {
+  EyeOff: EyeOffIcon,
+  MessageSquareReply: MessageSquareReplyIcon,
+  Hourglass: HourglassIcon,
+  CircleCheck: CircleCheckIcon,
+  CircleDashed: CircleDashedIcon,
+  FilePenLine: FilePenLineIcon,
+  CircleSlash: CircleSlashIcon,
+  Scale: ScaleIcon,
+  Gavel: GavelIcon,
+  BadgeCheck: BadgeCheckIcon,
+  FileDiff: FileDiffIcon,
+  BadgeAlert: BadgeAlertIcon,
+  UserRoundSearch: UserRoundSearchIcon,
+  UsersRound: UsersRoundIcon,
+  CircleDot: CircleDotIcon,
+  Stamp: StampIcon,
+  CircleCheckBig: CircleCheckBigIcon,
+} as const;
+type ParticipationFamily = keyof typeof participationIconNames;
+const participationFamilies = Object.keys(participationIconNames) as ParticipationFamily[];
+const isParticipationFamily = (family: Family): family is ParticipationFamily => (participationFamilies as readonly string[]).includes(family);
+const namedIcons: Readonly<Record<string, LucideIcon>> = { ...attachmentIcons, ...participationIcons };
+
+/** The presentation the mapping holds for a row: the file and participation families name their icon. */
+function expectedPresentation(family: Family, value: string, label: string, tone: StatusTone, icon: LucideIcon) {
+  if (family === 'attachment') return { iconName: attachmentIconNames[value as keyof typeof attachmentIconNames], label, tone };
+  if (isParticipationFamily(family)) return { iconName: (participationIconNames[family] as Record<string, string>)[value], label, tone };
+  return { icon, label, tone };
+}
+
 function familyBadge(family: Family, value: string, live = false) {
   // The request family keeps its original `status` prop; every other family passes family and value.
   if (family === 'request') return <StatusBadge key={`${family}-${value}`} live={live} status={value as (typeof requestStatuses)[number]} />;
   if (family === 'attachment') return <StatusBadge family="attachment" icons={attachmentIcons} key={`${family}-${value}`} live={live} value={value as never} />;
+  if (isParticipationFamily(family)) return <StatusBadge family={family} icons={participationIcons} key={`${family}-${value}`} live={live} value={value as never} />;
   return <StatusBadge family={family} key={`${family}-${value}`} live={live} value={value as never} />;
 }
 
@@ -161,8 +280,9 @@ const allRows = (Object.keys(families) as Family[]).flatMap((family) =>
 );
 
 describe('statusPresentation', () => {
-  it('owns exactly the 28 status values of the workflow, review, risk and file families, and no import row family', () => {
-    expect(allRows).toHaveLength(28);
+  it('owns exactly the 52 status values of the workflow, review, risk, file and participation families, and no import row family', () => {
+    // Phase 17.1 (17.1-09): 39 and the 13 review, peer approval and decision state values.
+    expect(allRows).toHaveLength(52);
     expect(Object.keys(statusPresentation)).not.toContain('importRow');
     for (const family of Object.keys(families) as Family[]) {
       expect(Object.keys(statusPresentation[family]).sort(), family).toEqual([...vocabularies[family]].sort());
@@ -171,7 +291,7 @@ describe('statusPresentation', () => {
 
   it.each(allRows)('maps %s %s to %s, the %s tone and its icon', (family, value, label, tone, icon) => {
     const presentation = (statusPresentation[family] as Record<string, unknown>)[value];
-    expect(presentation).toEqual(family === 'attachment' ? { iconName: attachmentIconNames[value as keyof typeof attachmentIconNames], label, tone } : { icon, label, tone });
+    expect(presentation).toEqual(expectedPresentation(family, value, label, tone, icon));
     expect(statusLabel(family, value as never)).toBe(label);
   });
 
@@ -188,10 +308,40 @@ describe('statusPresentation', () => {
     }
   });
 
+  /*
+   * 17-15 (IN-506's pattern; the pilot's batch B route-budget ruling): the stage, response and proposal families hold
+   * their icons by name, so StatusBadge's module imports none of the five icons only they use, and a route that renders
+   * no participation badge ships none of them; the participation badge module resolves the names.
+   */
+  it('names the stage, response and proposal states’ icons rather than holding them, so a route with a badge ships none of their own icons (17-15; IN-506)', () => {
+    for (const family of participationFamilies) {
+      for (const [value, iconName] of Object.entries(participationIconNames[family])) {
+        const presentation = (statusPresentation[family] as Record<string, Record<string, unknown>>)[value];
+        expect(presentation, `${family} ${value}`).not.toHaveProperty('icon');
+        expect(presentation?.iconName, `${family} ${value}`).toBe(iconName);
+        expect(statusLabel(family, value as never), `${family} ${value}`).toBe(presentation?.label);
+      }
+    }
+    const source = readFileSync(resolve(process.cwd(), 'src/components/csrm/status-badge.tsx'), 'utf8');
+    const lucideImports = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'lucide-react'/g)].map((match) => match[1]).join(',');
+    for (const held of ['EyeOffIcon', 'MessageSquareReplyIcon', 'HourglassIcon', 'CircleSlashIcon', 'ScaleIcon', 'GavelIcon',
+      // Phase 17.1 (new decision 20): the review, peer approval and decision states' own icons.
+      'BadgeCheckIcon', 'FileDiffIcon', 'BadgeAlertIcon', 'UserRoundSearchIcon', 'UsersRoundIcon', 'StampIcon', 'CircleCheckBigIcon']) {
+      expect(lucideImports, held).not.toMatch(new RegExp(`\\b${held}\\b`));
+    }
+  });
+
+  /* Phase 17.1 (D-53; UI-D1; 17.1-UI-SPEC §1): the stage 17.1-08 added and the request's Closed stay as they are. */
+  it('keeps the stage awaiting acceptance and the request Closed beside the new review and acceptance values (17.1-09)', () => {
+    expect(statusPresentation.stage['awaiting-acceptance']).toEqual({ iconName: 'Gavel', label: 'Awaiting acceptance', tone: 'info' });
+    expect(statusPresentation.request.closed).toEqual({ icon: LockKeyholeIcon, label: 'Closed', tone: 'neutral' });
+    expect(Object.keys(statusPresentation.peerApproval)).not.toContain('not-required');
+  });
+
   it('never gives a status a severity or urgency icon', () => {
     const icons = allRows.map(([family, value]) => {
-      const presentation = (statusPresentation[family] as Record<string, { icon?: LucideIcon; iconName?: keyof typeof attachmentIcons }>)[value]!;
-      return presentation.iconName ? attachmentIcons[presentation.iconName] : presentation.icon;
+      const presentation = (statusPresentation[family] as Record<string, { icon?: LucideIcon; iconName?: string }>)[value]!;
+      return presentation.iconName ? namedIcons[presentation.iconName] : presentation.icon;
     });
     for (const [name, forbidden] of Object.entries(forbiddenIcons)) {
       expect(icons, name).not.toContain(forbidden);
@@ -326,7 +476,7 @@ describe('StatusBadge', () => {
     );
 
     const badges = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="badge"]'));
-    expect(badges).toHaveLength(28);
+    expect(badges).toHaveLength(52);
     for (const badge of badges) {
       expect(badge.dataset.tone, badge.textContent ?? '').toMatch(/^(neutral|info|warning|success|danger)$/);
       if (badge.dataset.variant === 'outline') {

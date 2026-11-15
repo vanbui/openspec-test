@@ -1,0 +1,41 @@
+{
+  "manifestDigest": "85fd5dd7ece0b769e004a14b8be70c32039eee3da33569ecdbd4d2a6c09ff9a8",
+  "exceptions": [
+    {
+      "path": "apps/csrm/playwright.config.ts",
+      "frozen": "e4b83c403d492add88e09f24d69c4405eb7ea648faeaa829dc25824a70f338f8",
+      "current": "a71f56c62985072b92303c0218aa2cab609fb29132cbb6ea58f35005be3beef3",
+      "changedBy": "0552edab (plan 02-07); 941e617d (plan 02-16); e0a22be0 (demo showcase)",
+      "reason": "Credential plumbing only: the E2E Strapi environment sets CSRM_DEV_API_TOKEN empty and the CSRM server no longer receives CSRM_API_TOKEN, because every human route now authenticates through idambox-keycloak. No viewport, browser, colour scheme, font, CSS or fixture setting changes. 02-16 renames the E2E Strapi environment keys CSRM_ATTACHMENT_STORAGE and CSRM_ATTACHMENT_LOCAL_DIR to IDAMBOX_PRIVATE_STORAGE and IDAMBOX_PRIVATE_LOCAL_DIR, with the same values; environment names only, no visual setting. e0a22be0 (demo, 2026-11-02) widens testIgnore to an array that also excludes **/showcase/**, whose scenarios run only under playwright.showcase.config.ts against a running stack. It changes which specs the suite collects, not how any page renders: no viewport, browser, colour scheme, font, CSS or fixture setting changes.",
+      "approvedBy": "vanbui (02-07, 02-16); the csrm pilot, on vanbui's delegation of 2026-11-08 (e0a22be0)",
+      "date": "2026-11-08"
+    },
+    {
+      "path": "scripts/lms/verify-visual-evidence.mjs",
+      "frozen": "65a6b3ac5c937ff530c91e7b0cb82ea1598937c4b8d109514b9fcd06aee43e72",
+      "current": "16cf092d001776c3da12395ef4c239da76f73654aa04e6e47c33d09fb86f7ad5",
+      "changedBy": "plan 02-08 (this exception mechanism)",
+      "reason": "Adds loadExceptions and lets an after run accept a fixed input only at the exact digests reviewed here. Capture, readiness, cell coverage, zero-tolerance pixel comparison and the frozen manifest are unchanged.",
+      "approvedBy": "vanbui",
+      "date": "2026-10-23"
+    },
+    {
+      "path": "apps/csrm/next.config.ts",
+      "frozen": "cd33f9c548f95c86f9df422b22ba13b992414a2fa4ef6d5c1c115a774cb9d490",
+      "current": "f91d12aa7ee74ea4646f461d3e129ac8fdede27e13d52f6e79f57aba06c37a4a",
+      "changedBy": "80a1fa7b (demo)",
+      "reason": "Build plumbing only: 80a1fa7b (demo, 2026-11-02) adds output: \"standalone\" when CSRM_NEXT_OUTPUT is \"standalone\", for the container image. The E2E suites run next start without that setting, so the built pages, headers, budgets and every rendering input are unchanged.",
+      "approvedBy": "the csrm pilot, on vanbui's delegation of 2026-11-08",
+      "date": "2026-11-08"
+    },
+    {
+      "path": "apps/csrm/e2e/design-system-conformance.spec.ts",
+      "frozen": "eda10a0b1dc6eb62d9efcf069b6aabf2323d4657352416ea2f36ddd6d336e9ed",
+      "current": "b38ae9dff0af12b3bb3c5a3e2466c891150d42d117881f8c9d6dd1dca654fcf5",
+      "changedBy": "29d4c1c2 (csrm Phase 17, plan 17-10)",
+      "reason": "Test text only, under csrm Phase 17 ruling 3c: the two UI-D14 assertions follow Home's renamed section, the region With the Security Analyst becoming With others and its alert We couldn’t load requests with the Security Analyst becoming We couldn’t load requests with others. No other line changes (the csrm phase gate checks the four diff lines), and the spec asserts nothing new about colour, type, spacing or layout.",
+      "approvedBy": "the csrm pilot, on vanbui's delegation of 2026-11-08",
+      "date": "2026-11-08"
+    }
+  ]
+}

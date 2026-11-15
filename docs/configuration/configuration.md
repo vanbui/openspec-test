@@ -1,7 +1,7 @@
 <!-- generated-by: gsd-doc-writer -->
 # CSRM configuration
 
-Paths are relative to the repository root. Copy `apps/backend/.env.example` to the ignored backend .env and `apps/csrm/.env.local.example` to the ignored web .env.local. Never commit actual credentials. Restart the relevant server after environment changes.
+Paths are relative to the repository root. Copy `apps/backend/.env.example` to the ignored backend .env and `apps/csrm/.env.example` to the ignored web .env.local. Never commit actual credentials. Restart the relevant server after environment changes.
 
 ## Configuration files
 
@@ -22,7 +22,6 @@ Paths are relative to the repository root. Copy `apps/backend/.env.example` to t
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `CSRM_API_BASE_URL` | API use | No transport default | Absolute HTTP(S) REST base ending in /api; no credentials, query or fragment |
-| `CSRM_API_TOKEN` | Authenticated transport | None | Full access Strapi token, kept server-side |
 | `CSRM_DEV_IDENTITY` | Fixture header | Example: true | Development identity handoff within runtime gates |
 | `CSRM_AUTH_OIDC_ENABLED` | No | false/unset | OIDC replaces fixture sign-in |
 | `AUTH_URL` | OIDC | None | Exact registered browser origin; HTTPS in production |
@@ -40,12 +39,15 @@ OIDC accepts only unset/empty/false or true flag values. Other values and incomp
 | `HOST`, `PORT` | No | 0.0.0.0, 1337 | Server bind |
 | `APP_KEYS` | Yes | Example placeholders | Application keys |
 | `ADMIN_JWT_SECRET`, `API_TOKEN_SALT`, `TRANSFER_TOKEN_SALT`, `JWT_SECRET`, `ENCRYPTION_KEY` | Supply secrets | Example placeholders | Admin/token/plugin/encryption configuration |
-| `csrmAppIsEnabled` | CSRM routes | Enabled only by exact true | Case-sensitive route gate |
+| `IDAMBOX_APP_CSRM_ENABLED` | No | false | Exactly `true` or `false`; gates CSRM routes, seeds, workers and grant loading. Replaces the retired `csrmAppIsEnabled`, which stops the boot if still set |
+| `IDAMBOX_APP_LMS_ENABLED` | No | false | Exactly `true` or `false`; gates LMS routes, seeds, workers and grant loading |
 | `IDAMBOX_SEED_CORE`, `IDAMBOX_SEED_CSRM` | No | Example: true | Local core and CSRM seed data |
 | `CSRM_DEV_IDENTITY`, `CSRM_ENVIRONMENT` | Fixture identity | Example: true, development | Backend also requires NODE_ENV=development |
 | `CSRM_DEV_API_TOKEN` | Test-only | Empty | Leave unset in ordinary development |
 | `CSRM_CORS_ALLOWED_ORIGINS` | No | Empty | Exact trusted origins; CSRM server calls need none |
 | `STRAPI_ADMIN_AUTO_OPEN` | No | true | Open admin browser at startup |
+
+Application flags (`IDAMBOX_APP_<APP>_ENABLED`, `apps/backend/src/platform/application-config.ts`): a present but empty or malformed value stops the boot naming the variable, so a typo never enables an application. The retired `csrmAppIsEnabled`, if still set to any value, stops the boot with a message naming `IDAMBOX_APP_CSRM_ENABLED`, so an environment that only set the old name cannot silently turn CSRM off. `iam` has no flag and is always served. The flags gate behaviour only: every content type stays registered whatever they say, because Strapi drops the tables of a type that is no longer registered (`docs/adr/0007-app-scoped-grants-and-grant-cache.md`). Seed switches such as `IDAMBOX_SEED_LMS` stay separate.
 
 ### Database
 
@@ -58,12 +60,32 @@ Those branches use `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION` | OIDC actor resolution | false | Verify caller token; ignore fixture header |
-| `KEYCLOAK_ISSUER`, `KEYCLOAK_TOKEN_CLIENT_ID` | Verification | None | Issuer, expected audience and authorised party |
+| `KEYCLOAK_ISSUER` | Verification | None | Realm issuer; absolute HTTP(S), no credentials/query/fragment, HTTPS in production; trailing slashes removed |
+| `KEYCLOAK_TOKEN_CLIENT_IDS` | Multi-client verification | Unset | Comma-separated accepted client ids; takes precedence whenever present |
+| `KEYCLOAK_TOKEN_CLIENT_APPLICATIONS` | When client list is present | Unset | JSON object mapping every accepted client to `csrm` or `lms` |
+| `KEYCLOAK_TOKEN_CLIENT_ID` | Legacy verification, when list is absent | None | Deprecated single-client configuration; binds only to `csrm` |
 | `IDAMBOX_KEYCLOAK_PROVISIONING` | No | false | Mirror IdamBox User writes |
 | `KEYCLOAK_BASE_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_ADMIN_CLIENT_ID`, `KEYCLOAK_ADMIN_CLIENT_SECRET` | Provisioning | None in validator | Admin service-account connection |
 | `KEYCLOAK_REQUEST_TIMEOUT_MS` | No | 5000 | Per-request timeout |
 
 Token verification is required for the web OIDC mode to resolve its actor in Strapi. Provisioning is optional; a failure blocks the user save. Production issuers require HTTPS. The example client secrets are local-only.
+
+Verification off reads only `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION`; issuer, timeout and client settings are ignored. Committed defaults keep verification and LMS enablement off. To accept both clients, these are opt-in backend settings:
+
+```env
+KEYCLOAK_TOKEN_CLIENT_IDS=idambox-csrm,idambox-lms
+KEYCLOAK_TOKEN_CLIENT_APPLICATIONS={"idambox-csrm":"csrm","idambox-lms":"lms"}
+```
+
+While verification is on, list entries are trimmed and must be unique, nonempty, 1–255 characters from `[A-Za-z0-9._-]`, with no inner whitespace. An explicitly empty list is invalid, not a fallback. The mapping must parse as a JSON plain object whose key set exactly equals the list, with string values `csrm` or `lms` only (`iam` and unknown slugs refused). Multiple clients may map to one human application; each client maps to one application. These settings do not configure service authentication or enable an application's routes.
+
+If the legacy id is also present, its trimmed value must belong to the list, otherwise boot fails; membership emits a deprecation warning naming variables only. With the list absent, a mapping is invalid even if a legacy id exists. With both new settings absent, the required nonempty trimmed legacy id forms the single accepted client and binds to **csrm**, irrespective of its name; it does not receive the list's character validation. An LMS deployment must use the explicit list and mapping. Configuration errors stop startup and name variables without echoing values. A blank/unset JWKS timeout uses 5000 ms; any other timeout must be a positive integer.
+
+`createApplicationAccessTokenVerifier` retains RS256, exact issuer, required expiry/nonempty subject, expiry/not-before with 5 s tolerance and `typ: Bearer`. `aud` must contain an accepted client; the verified `azp` must itself be accepted and present in `aud`. It returns `{ subject, clientId, application }` using the configured mapping, even for a multi-audience token. `createAccessTokenVerifier` retains its single-client signature and `Promise<string>` result.
+
+Identity resolution filters by `externalSubject = sub` and active status, looks up at most two rows and requires exactly one active IdamBox User. Inactive rows sharing the subject do not count as ambiguity; two active matches fail closed. Only a successful match sets both `idamboxUser` and `idamboxClient`. The grant gate refuses an existing application binding that differs from the route, irrespective of held grants or caller-supplied query/header values. Unusable tokens or lookups leave identity unset and receive the ordinary 403; logs contain the error name only.
+
+Both applications send only the user's access token as `Authorization: Bearer <token>`, authenticated by the explicitly selected `idambox-keycloak` content-API strategy. Verification on ignores the development headers; with it off, `x-csrm-dev-identity` binds to `csrm` and `x-lms-dev-identity` to `lms` ([record](../contract-gaps/lms-development-bridge.md)). The local realm provides `basic` and a separate audience mapper per confidential client, with CSRM on 3000 and LMS on 3001. See [Docker OIDC values](../../docker/README.md#oidc-values) for the local-only convention, callbacks and import setup, and [backend configuration](../../apps/backend/README.md#keycloak-access-token-verification) for details.
 
 ## AI settings
 
@@ -109,7 +131,7 @@ Unset storage or scanner outside development disables attachments while the rest
 
 ```bash
 cp apps/backend/.env.example apps/backend/.env
-cp apps/csrm/.env.local.example apps/csrm/.env.local
+cp apps/csrm/.env.example apps/csrm/.env.local
 pnpm dev
 ```
 

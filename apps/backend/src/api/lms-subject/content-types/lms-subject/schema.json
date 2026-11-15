@@ -1,0 +1,12 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_subjects",
+  "info": { "singularName": "lms-subject", "pluralName": "lms-subjects", "displayName": "LMS Subject", "description": "Curriculum subject, for example Maths" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "name": { "type": "string", "required": true, "unique": true },
+    "displayOrder": { "type": "integer" },
+    "subjectLevels": { "type": "relation", "relation": "oneToMany", "target": "api::lms-subject-level.lms-subject-level", "mappedBy": "subject" }
+  }
+}

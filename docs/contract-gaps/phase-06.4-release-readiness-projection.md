@@ -36,7 +36,7 @@ extension or hand-editing generated declarations.
 - Do not allow a destination, Risk number, or unrelated relation data on an
   assessment-scoped requirement.
 - Regenerate `apps/csrm/src/lib/api/generated/schema.d.ts` using
-  `pnpm --filter @csrm/web api:generate` only after the specification is final.
+  `pnpm --filter @idambox/csrm api:generate` only after the specification is final.
 - Update the assessment response parser and its response-parser inventory entry
   together with the published schema, then exercise contract nullability modes.
 

@@ -486,6 +486,25 @@ describe('DataTable', () => {
     }
   });
 
+  /*
+   * UR-13 (17-UI-SPEC accessibility contract 1.3.1): a column may name its row, so its body cells are row headers
+   * (`<th scope="row">`) styled as cells. The flag is off by default: no other table renders a row header.
+   */
+  it('renders a rowHeader column’s body cells as row headers styled as cells, and none by default (UR-13)', async () => {
+    const DataTable = await loadDataTable();
+    const { unmount } = render(<DataTable {...registerProps()} />);
+    expect(screen.queryAllByRole('rowheader')).toHaveLength(0);
+    unmount();
+
+    render(<DataTable {...registerProps({ columns: columns.map((column, index) => (index === 1 ? { ...column, rowHeader: true } : column)) })} />);
+    const header = screen.getByRole('rowheader', { name: 'Customer portal' });
+    expect(header.tagName).toBe('TH');
+    expect(header).toHaveAttribute('scope', 'row');
+    expect(header).toHaveClass('font-normal', 'text-left', 'border-b', 'px-4');
+    expect(screen.getAllByRole('rowheader')).toHaveLength(2);
+    expect(screen.getByRole('cell', { name: 'REQ-101' }).tagName).toBe('TD');
+  });
+
   it('sets the row hook’s data attribute and class on the whole row when the list asks for it (UI-04)', async () => {
     const DataTable = await loadDataTable();
     const pendingClass = 'data-[pending=true]:opacity-60';

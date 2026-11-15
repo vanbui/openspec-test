@@ -234,7 +234,7 @@ export async function readKeycloakVersion(command, signal) {
   const owner = await command('docker', ['inspect', '--format',
     '{{.Config.Image}} {{index .Config.Labels "com.docker.compose.project"}} {{range (index .NetworkSettings.Ports "8080/tcp")}}{{.HostIp}}:{{.HostPort}} {{end}}',
     'keycloak'], { signal, capture: true });
-  need(owner.trim() === 'quay.io/keycloak/keycloak:26.6.1 idp 127.0.0.1:8080', 'JOURNEY_CONTRACT_VERSION');
+  need(owner.trim() === 'quay.io/keycloak/keycloak:26.6.1 iam 127.0.0.1:8080', 'JOURNEY_CONTRACT_VERSION');
   const match = /^Keycloak - Version (\d+\.\d+\.\d+)\n?$/.exec(await command('docker', ['exec', 'keycloak', 'cat', '/opt/keycloak/version.txt'], { signal, capture: true }));
   need(match, 'JOURNEY_CONTRACT_VERSION'); return match[1];
 }

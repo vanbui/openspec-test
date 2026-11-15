@@ -9,7 +9,6 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('CSRM_DEV_IDENTITY', 'true');
   process.env.CSRM_API_BASE_URL = 'https://strapi.example.test/api';
-  process.env.CSRM_API_TOKEN = 'configured-oidc-credential';
 });
 
 afterEach(() => {
@@ -17,7 +16,6 @@ afterEach(() => {
   vi.stubEnv('NODE_ENV', originalNodeEnvironment);
   vi.resetModules();
   delete process.env.CSRM_API_BASE_URL;
-  delete process.env.CSRM_API_TOKEN;
 });
 
 async function clientOptionsFor(identityToken: string | null) {
@@ -29,7 +27,9 @@ async function clientOptionsFor(identityToken: string | null) {
   const identityTokenMock = vi.fn().mockResolvedValue(identityToken);
 
   vi.resetModules();
-  vi.doMock('openapi-fetch', () => ({ default: createClientMock }));
+  vi.doMock('@idambox/strapi-client', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@idambox/strapi-client')>()), createStrapiClient: createClientMock,
+  }));
   vi.doMock('@/lib/auth/development-session-adapter', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/auth/development-session-adapter')>()),
     getSessionAdapter: () => ({ current: currentSessionMock, identityToken: identityTokenMock }),
@@ -37,23 +37,24 @@ async function clientOptionsFor(identityToken: string | null) {
 
   const { createStrapiClient } = await import('./server-client');
   await createStrapiClient();
+  const options = createClientMock.mock.calls[0]?.[0] as { getHeaders: () => Promise<Record<string, string> | undefined> };
+  const headers = await options.getHeaders();
 
   return {
     currentSessionMock,
     identityTokenMock,
-    options: createClientMock.mock.calls[0]?.[0] as { headers?: Record<string, string> } | undefined,
+    options: { headers },
   };
 }
 
 describe('createStrapiClient in OIDC mode (docs/adr/0004)', () => {
-  it("sends the API token and the caller's own access token, never the development identity header", async () => {
+  it("sends only the caller's own bearer access token, never the development identity header", async () => {
     const { currentSessionMock, identityTokenMock, options } = await clientOptionsFor('sentinel-access-token');
 
     expect(currentSessionMock).not.toHaveBeenCalled();
     expect(identityTokenMock).toHaveBeenCalledTimes(1);
     expect(options?.headers).toEqual({
-      authorization: 'Bearer configured-oidc-credential',
-      'x-csrm-identity-token': 'sentinel-access-token',
+      authorization: 'Bearer sentinel-access-token',
     });
     expect(options?.headers).not.toHaveProperty('x-csrm-dev-identity');
   });
@@ -61,19 +62,13 @@ describe('createStrapiClient in OIDC mode (docs/adr/0004)', () => {
   it('sends no identity at all when the session has no usable access token', async () => {
     const { options } = await clientOptionsFor(null);
 
-    expect(options?.headers).toEqual({ authorization: 'Bearer configured-oidc-credential' });
-  });
-
-  it('refuses to build a client without the API token', async () => {
-    delete process.env.CSRM_API_TOKEN;
-
-    await expect(clientOptionsFor('sentinel-access-token')).rejects.toThrow('CSRM API configuration is invalid.');
+    expect(options?.headers).toBeUndefined();
   });
 });
 
 it('current backend 403 removes capabilities using the real typed client with unchanged credentials', async () => {
   vi.resetModules();
-  vi.doUnmock('openapi-fetch');
+  vi.doUnmock('@idambox/strapi-client');
   const identityToken = vi.fn().mockResolvedValue('same-existing-token');
   vi.doMock('@/lib/auth/development-session-adapter', () => ({ getSessionAdapter: () => ({ identityToken }) }));
   const requests: Request[] = [];
@@ -91,9 +86,27 @@ it('current backend 403 removes capabilities using the real typed client with un
     expect(requests).toHaveLength(2);
     for (const request of requests) {
       expect(request.url).toBe('https://strapi.example.test/api/v1/me/access');
-      expect(request.headers.get('authorization')).toBe('Bearer configured-oidc-credential');
-      expect(request.headers.get('x-csrm-identity-token')).toBe('same-existing-token');
+      expect(request.headers.get('authorization')).toBe('Bearer same-existing-token');
+      expect(request.headers.has('x-csrm-identity-token')).toBe(false);
       expect(request.headers.has('x-csrm-dev-identity')).toBe(false);
     }
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('refuses malformed user credentials before fetching and never exposes their value', async () => {
+  vi.resetModules();
+  vi.doUnmock('@idambox/strapi-client');
+  const privateCredential = 'private-token\r\nInjected: value';
+  vi.doMock('@/lib/auth/development-session-adapter', () => ({
+    getSessionAdapter: () => ({ identityToken: async () => privateCredential }),
+  }));
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const { createStrapiClient } = await import('./server-client');
+    const request = (await createStrapiClient()).GET('/v1/me/access');
+    await expect(request).rejects.toThrow('Strapi request credentials are unavailable.');
+    await expect(request).rejects.not.toThrow(privateCredential);
+    expect(fetchMock).not.toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); }
 });

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { QuestionnaireList } from './questionnaire-list';
 import { QuestionnaireDetail } from './questionnaire-detail';
 import { QuestionnaireRenderer } from './questionnaire-renderer';
-import { QuestionnaireReview } from './questionnaire-review';
+import { QuestionnaireReview, type QuestionnaireReviewProps } from './questionnaire-review';
 import { QuestionnaireReviewList } from './questionnaire-review-list';
 import type { QuestionnaireDefinition } from './questionnaire-schema';
 import type { QuestionnaireSummary } from './questionnaire-service';
@@ -704,6 +704,52 @@ describe('Security Analyst questionnaire review', () => {
     expect(within(governance).getByText('An assessment has been drafted from the Requestor’s answers, so these questions can no longer change.')).toBeInTheDocument();
     expect(within(governance).queryByText('Return it to analyst review before changing its questions.')).not.toBeInTheDocument();
     expect(within(governance).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  /*
+   * Phase 15 D-33: the AI proposals panel is one slot in every state. A return to analyst review re-renders this review in
+   * its analyst-review layout; the panel stays mounted there, so the focus its return dialog lands on the status line (D3)
+   * survives the refresh, and a remount never lands on the page's #ai-proposals fragment again.
+   */
+  it('keeps the AI proposals panel mounted, with its focus, when a submitted questionnaire returns to analyst review', () => {
+    const panel = <section aria-labelledby="ai-proposals-heading" id="ai-proposals" tabIndex={-1}><h2 id="ai-proposals-heading">AI proposals</h2><p data-ai-proposals-status="" tabIndex={-1}>3 open proposals</p></section>;
+    const view = render(<QuestionnaireReview aiProposals={panel} definition={submittedDefinition} placements={[]} questionnaire={submittedQuestionnaire} state="submitted" />);
+    const status = screen.getByText('3 open proposals');
+    status.focus();
+    expect(status).toHaveFocus();
+
+    view.rerender(<QuestionnaireReview aiProposals={panel} definition={submittedDefinition} placements={[]} questionnaire={{ ...submittedQuestionnaire, release: null }} state="analyst-review" />);
+    expect(screen.getByRole('heading', { level: 2, name: 'AI proposals' })).toBeInTheDocument();
+    expect(document.querySelector('.page-header > [data-slot="badge"]')).toHaveTextContent(/^Analyst review$/);
+    expect(screen.getByText('3 open proposals'), 'the same panel, not a remounted copy').toBe(status);
+    expect(status).toHaveFocus();
+  });
+
+  /*
+   * The same slot across the awaiting-submission view (19.1-PILOT-RULINGS, "The gate on the merged HEAD"): a release, a
+   * return to analyst review from awaiting submission and a return to draft each re-render this review in another state's
+   * layout. The panel stays mounted across all three, so the focus a dialog lands on its status line survives the refresh,
+   * and a remount never lands on the page's #ai-proposals fragment again.
+   */
+  const awaitingRelease = { releasedAt: '2026-08-29T09:00:00.000Z', releasedBy: { documentId: 'analyst-1', displayName: 'Bob Doe' } };
+  const inAnalystReview: Pick<QuestionnaireReviewProps, 'questionnaire' | 'state'> = { questionnaire: { ...questionnaire, state: 'not-started', release: null }, state: 'analyst-review' };
+  const awaitingSubmission: Pick<QuestionnaireReviewProps, 'questionnaire' | 'state'> = { questionnaire: { ...questionnaire, release: awaitingRelease }, state: 'awaiting-submission' };
+  const submittedAndReleased: Pick<QuestionnaireReviewProps, 'questionnaire' | 'state'> = { questionnaire: { ...submittedQuestionnaire, release: awaitingRelease }, state: 'submitted' };
+  it.each([
+    ['an analyst-review questionnaire is released', inAnalystReview, awaitingSubmission, 'Draft'],
+    ['a questionnaire awaiting submission returns to analyst review', awaitingSubmission, inAnalystReview, 'Analyst review'],
+    ['a submitted questionnaire returns to draft', submittedAndReleased, awaitingSubmission, 'Draft'],
+  ] as const)('keeps the AI proposals panel mounted, with its focus, when %s', (_transition, before, after, badge) => {
+    const panel = <section aria-labelledby="ai-proposals-heading" id="ai-proposals" tabIndex={-1}><h2 id="ai-proposals-heading">AI proposals</h2><p data-ai-proposals-status="" tabIndex={-1}>3 open proposals</p></section>;
+    const view = render(<QuestionnaireReview aiProposals={panel} definition={submittedDefinition} placements={[]} {...before} />);
+    const status = screen.getByText('3 open proposals');
+    status.focus();
+    expect(status).toHaveFocus();
+
+    view.rerender(<QuestionnaireReview aiProposals={panel} definition={submittedDefinition} placements={[]} {...after} />);
+    expect(document.querySelector('.page-header > [data-slot="badge"]')).toHaveTextContent(new RegExp(`^${badge}$`));
+    expect(screen.getByText('3 open proposals'), 'the same panel, not a remounted copy').toBe(status);
+    expect(status).toHaveFocus();
   });
 
   it('discards supplied questionnaire and answer content in safe detail states', () => {

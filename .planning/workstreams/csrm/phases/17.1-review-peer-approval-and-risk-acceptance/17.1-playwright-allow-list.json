@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "description": "Phase 17.1's interim Playwright allow-list (17.1-PLAN-CHECK iteration 2, W3 and decision 9, approved by the pilot on 2026-11-08 with three conditions; canonical form 12). Each entry is a test that releases an assessment through v1's flow, so it fails by design from the plan in failsFrom until the plan in removedBy moves it onto the 17.1 flow. A full run's failures must all be listed here, matched by file, title path and project; any other failure stops the plan. Entries are only ever removed, never added; the list is empty after 17.1-18 Task 2, and the phase gate requires it empty. file is relative to apps/csrm/e2e; titlePath is the test's describe titles, then its own title, exactly as Playwright reports them.",
+  "entries": [
+    {
+      "file": "assessment-release-workflow.spec.ts",
+      "titlePath": ["Bob reviews, drafts, edits, and releases an assessment that Jane reads without mutation access"],
+      "projects": ["desktop"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "completeRiskForRelease, then the Release assessment button (:202 to :205, :352): v1 release readiness needs the explicit review from 17.1-04, which no browser flow sets, and 17.1-10 replaces v1 release"
+    },
+    {
+      "file": "risk-curation.spec.ts",
+      "titlePath": ["risk curation and targeted AI re-runs", "@journey an analyst curates a draft with withdrawal and targeted AI re-runs, then releases it"],
+      "projects": ["desktop", "mobile"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "completeRiskForRelease, then the Release assessment button (:470, :481), as above"
+    },
+    {
+      "file": "notification-centre.spec.ts",
+      "titlePath": ["NOTIFY01_SC2_RELEASES_SUBMISSION_AND_NOTES @journey: at 1440 the questionnaire and assessment releases, the submission and each side of a note are told and open in one step"],
+      "projects": ["desktop"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "bobDraftsAndReleasesAssessment (:610, called at :729) walks completeRiskForRelease and the Release assessment button (:626, :637), as above"
+    },
+    {
+      "file": "notification-centre.spec.ts",
+      "titlePath": ["NOTIFY01_SC2_RELEASES_SUBMISSION_AND_NOTES @journey: at 375 the questionnaire and assessment releases, the submission and each side of a note are told and open in one step"],
+      "projects": ["desktop"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "as the 1440 test"
+    },
+    {
+      "file": "response-stage.spec.ts",
+      "titlePath": ["the release tail and notifications at 1440 @journey"],
+      "projects": ["desktop"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "e2e/helpers/response-journey.ts's completeForReleaseKeepingOwner, then the Release assessment button (:311, :314), as above"
+    },
+    {
+      "file": "response-stage.spec.ts",
+      "titlePath": ["the release tail and notifications at 375 @journey"],
+      "projects": ["desktop"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "as the 1440 test"
+    },
+    {
+      "file": "ai-context-provenance.spec.ts",
+      "titlePath": ["@journey an analyst generates, reviews and releases an AI-assisted assessment from a request’s full context"],
+      "projects": ["desktop", "mobile"],
+      "failsFrom": "17.1-04",
+      "removedBy": "17.1-18 Task 2",
+      "why": "completeRiskForRelease, then the Release assessment button (:558, :786), as above"
+    }
+  ],
+  "skippedWhileListed": [
+    {
+      "file": "risk-curation.spec.ts",
+      "titlePath": ["risk curation and targeted AI re-runs", "PH16_NEG_UNRELATED_REQUESTOR @journey: an unrelated Requestor is refused the assessment and its withdrawn risk"],
+      "projects": ["desktop", "mobile"],
+      "removedBy": "17.1-18 Task 2",
+      "why": "test.describe.serial skips it while its listed predecessor fails; it is never a failure, so the comparison does not read it"
+    }
+  ]
+}

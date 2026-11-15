@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import type { Core } from "@strapi/strapi";
 
 import application from "../src/index";
+import * as lmsRegister from "../src/lms/register";
 import { KeycloakAdminClient, KeycloakProvisioningError } from "../src/keycloak/admin-client";
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
@@ -24,6 +25,10 @@ import {
   FAKE_KEYCLOAK_REALM,
   startFakeKeycloakServer,
 } from "./helpers/fake-keycloak-server";
+
+// The LMS model's Document Service guards and lifecycles (LMS Phase 3) are proven by the lms-domain-* integration tests;
+// this fake has no database lifecycles, and these tests count only the identity, grant and Keycloak middlewares.
+mock.method(lmsRegister, "registerLmsModel", () => undefined);
 
 const KEYCLOAK_ENV_KEYS = [
   "IDAMBOX_KEYCLOAK_PROVISIONING",
@@ -114,11 +119,18 @@ function fakeStrapi() {
   const logs = { info: [] as string[], error: [] as string[] };
   let transactions = 0;
   const strapi = {
+    // register() first registers the idambox-keycloak content-API strategy (02-07).
+    get: () => ({ register: () => undefined }),
     // register() also validates the attachment settings (14-03), which reads the app root and stores its result.
     config: { get: () => undefined, set: () => undefined },
     dirs: { app: { root: process.cwd() } },
+    // ...installs the LMS admin path boundaries (08-08, 08-09, 08-10), which register whatever the LMS flag.
+    server: { routes: () => undefined, use: () => undefined },
+    // ...declares the LMS enrolment approval admin action (LMS 04-15).
+    service: () => ({ actionProvider: { registerMany: async () => undefined } }),
     // ...installs the private local provider on the upload plugin and unmounts its content-API routes (14-04).
-    plugin: () => ({ provider: { extend: () => undefined }, routes: { "content-api": { routes: [] } } }),
+    // Strapi's upload provider extend() merges the supplied methods, as the private provider relies on.
+    plugin: () => ({ provider: { extend(methods: object) { Object.assign(this, methods); } }, routes: { "content-api": { routes: [] } } }),
     // Keycloak linkage writes back through the Document Service; recorded in the query-layer shape below.
     documents: Object.assign((uid: string) => ({
       findMany: async () => [],
@@ -224,8 +236,8 @@ test("Strapi register skips Keycloak entirely when provisioning is disabled", as
     const fake = fakeStrapi();
     const { calls } = await withKeycloakEnv(flag === undefined ? {} : { IDAMBOX_KEYCLOAK_PROVISIONING: flag }, () =>
       withFetchForbidden(() => application.register({ strapi: fake.strapi })));
-    // Only the always-on identity write guard (02-07); no Keycloak provisioning middleware.
-    assert.equal(fake.middlewares.length, 1, "only the identity write guard is registered");
+    // Only the always-on identity write guard (02-07) and grant cache invalidation (LMS 01-07); no Keycloak provisioning.
+    assert.equal(fake.middlewares.length, 2, "only the identity write guard and grant invalidation are registered");
     assert.equal(calls, 0, "no network call is made");
     // The one line register() writes is the attachment settings summary (14-03); Keycloak writes nothing.
     const keycloakInfo = fake.logs.info.filter((line) => !line.startsWith("CSRM attachments"));
@@ -242,8 +254,8 @@ test("Strapi register refuses to start when provisioning is enabled with incompl
       (error: unknown) => error instanceof KeycloakProvisioningConfigurationError && error.message.includes("KEYCLOAK_ADMIN_CLIENT_SECRET"),
     );
   });
-  // The identity write guard registers before the Keycloak configuration is read.
-  assert.equal(fake.middlewares.length, 1);
+  // The identity write guard and grant invalidation register before the Keycloak configuration is read.
+  assert.equal(fake.middlewares.length, 2);
 });
 
 test("enabled provisioning registers one middleware at startup without contacting Keycloak or logging the secret", async () => {

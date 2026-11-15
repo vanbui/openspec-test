@@ -4,16 +4,17 @@ import type { Core } from "@strapi/strapi";
 import { authenticateSourceRequest, getSourceContext, requireSourceOperation } from "../src/iam/scim/source-context";
 import policy from "../src/policies/scim-source-bearer";
 import { hashSourceToken } from "../src/iam/scim/token-service";
+import { FIXTURE_APPLICATION_SLUGS, unitRoleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const operation = "GET:/scim/v2/Users";
 const sourceId = "a".repeat(24);
 const token = `idb_scim_v1.${sourceId}.${Buffer.alloc(32, 7).toString("base64url")}`;
 function fixture() {
-  const application = { slug: "idambox-iam", applicationStatus: "active" };
+  const application = { slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" };
   const fn = { name: "Identity Provisioning", menuPath: null, application, functionApis: [{ url: operation }] };
   const user = { documentId: "service", accountStatus: "active", protected: true, password: null,
     externalSubject: null, identitySource: null, sourceExternalId: null, sourceIdentityKey: null,
-    roles: [{ name: "Identity Provisioning", functions: [fn] }] };
+    roles: [{ name: "Identity Provisioning", ...unitRoleOwnership(FIXTURE_APPLICATION_SLUGS.iam), functions: [fn] }] };
   const source = { documentId: sourceId, sourceStatus: "active", tokenHash: hashSourceToken(token), serviceUser: { documentId: "service" } };
   let writes = 0;
   const logs: string[] = [];

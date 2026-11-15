@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test, { after } from "node:test";
 import { parseRiskHistoryChanges, RISK_HISTORY_FIELDS, riskChanges } from "../src/csrm/risk-history-changes";
-import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness, fieldCompletenessOf } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 16 risk curation on a mounted Strapi (D-01, D-05, D-18, D-21, D-44). 16-03 proves the approved schema change:
@@ -321,10 +321,10 @@ test("withdrawal facts are not writable by the service agent either: each PATCH 
  * serves exactly the pre-Phase 16 checklist (the assessment items, each drafted Risk's items, "At least one Risk"), with
  * no withdrawal item, and a history row on one of its Risks moves nothing, because gates never read the history (D-18).
  */
-// 16-10 (D-42) adds "Decisions on AI proposals" (aiProposalsDecided), met while no risk AI proposal is open.
-const ASSESSMENT_READINESS_KEYS = ["assessmentStatus", "reviewedBy", "summary", "overallRating", "overallRiskRationale", "aiProposalsReviewed", "aiProposalsDecided", "risks"];
-const RISK_READINESS_KEYS = ["riskStatement", "inherentLikelihood", "highestInherentConsequence", "inherentRating", "residualLikelihood", "highestResidualConsequence", "residualRating", "riskOwner", "treatmentAction", "targetDate"];
-const TREAT_READINESS_KEYS = ["treatmentPlan", "treatmentOwner", "treatmentResolveDate", "controlImplementations"];
+// 16-10 (D-42) adds "Decisions on AI proposals" (aiProposalsDecided), met while no risk AI proposal is open; 17-09 (D-14,
+// D-41) adds "No response round open" and "Responses decided", met while no round is open and every response is decided.
+/* Phase 17.1 (17.1-10; D-41): the analyst's release checklist is release-and-close readiness. */
+const ASSESSMENT_READINESS_KEYS = ["acceptanceRoundOpen", "noResponseRoundOpen", "responsesDecided"];
 
 test("release readiness of a pre-Phase 16 drafted assessment is unchanged, and a history row moves nothing (D-01 migration, D-18)", async () => {
   const harness = await harnessPromise;
@@ -342,17 +342,13 @@ test("release readiness of a pre-Phase 16 drafted assessment is unchanged, and a
   assert.ok(stored.length > 0, "READINESS_DRAFT_HAS_NO_RISKS");
 
   const assessmentKeys = before.requirements.filter((item) => item.scope === "assessment").map((item) => item.key);
-  assert.ok(assessmentKeys.every((key) => ASSESSMENT_READINESS_KEYS.includes(key)), `READINESS_NEW_ASSESSMENT_ITEM_${assessmentKeys.join(",")}`);
-  assert.equal(assessmentKeys.at(-1), "risks");
+  assert.deepEqual(assessmentKeys, ASSESSMENT_READINESS_KEYS, `READINESS_NEW_ASSESSMENT_ITEM_${assessmentKeys.join(",")}`);
+  // One "Valid decision" row per active risk, none twice.
   for (const risk of stored) {
     const keys = before.requirements.filter((item) => item.scope === "risk" && item.riskNumber === risk.riskNumber).map((item) => item.key);
-    const expected = [...RISK_READINESS_KEYS, ...(risk.treatmentAction === "Treat" ? TREAT_READINESS_KEYS : [])];
-    assert.deepEqual(keys.filter((key) => key !== "aiProposalsReviewed"), expected, `READINESS_ITEMS_OF_${String(risk.riskNumber)}`);
+    assert.deepEqual(keys, ["decision"], `READINESS_ITEMS_OF_${String(risk.riskNumber)}`);
   }
-  assert.equal(before.requirements.filter((item) => item.scope === "risk").length,
-    stored.reduce((count, risk) => count + RISK_READINESS_KEYS.length + (risk.treatmentAction === "Treat" ? TREAT_READINESS_KEYS.length : 0), 0)
-      + before.requirements.filter((item) => item.scope === "risk" && item.key === "aiProposalsReviewed").length,
-    "READINESS_COUNTS_A_RISK_TWICE_OR_NOT_AT_ALL");
+  assert.equal(before.requirements.filter((item) => item.scope === "risk").length, stored.length, "READINESS_COUNTS_A_RISK_TWICE_OR_NOT_AT_ALL");
   assert.ok(!JSON.stringify(before).toLowerCase().includes("withdraw"), "READINESS_HAS_A_WITHDRAWAL_ITEM");
 
   const [riskId] = stored.map((risk) => String(risk.documentId));
@@ -375,6 +371,8 @@ type CompiledMutationSeam = {
     assessmentDocumentId: string;
     analystDocumentId: string;
     transition?: (result: T) => "accepted-edit" | "none";
+    /* Phase 17.1 (D-07): every accepted-edit mutation names its edit. */
+    editDescriptor: unknown;
     mutate: (context: MutationContext) => Promise<T>;
   }) => Promise<T>;
 };
@@ -466,6 +464,7 @@ test("a batch that updates two Risks through the inner function inside one mutat
     assessmentDocumentId: assessmentId,
     analystDocumentId: harness.users.analyst,
     transition: (changed: boolean[]) => changed.some(Boolean) ? "accepted-edit" : "none",
+    editDescriptor: { target: "assessment", kind: "fields" },
     mutate: async ({ assessment }) => {
       const changed: boolean[] = [];
       for (const riskId of riskIds) {
@@ -975,7 +974,7 @@ test("a batch naming a Risk of another assessment, or one that does not exist, i
   assert.deepEqual(await curationState(harness, assessmentId, [own, foreign]), before, "A_REFUSED_BATCH_CHANGED_SOMETHING");
 });
 
-async function reviewState(harness: AuthorizationHttpHarness, assessmentId: string): Promise<{ assessmentStatus: unknown; reviewedBy: string | null; requestStatus: unknown }> {
+async function reviewState(harness: AuthorizationHttpHarness, assessmentId: string): Promise<{ assessmentStatus: unknown; reviewedBy: string | null; requestStatus: unknown; reviewWithdrawn: boolean }> {
   return harness.withBackendFixture(async (backend) => {
     const assessment = await (backend.documents as unknown as (uid: string) => { findOne: (input: Record<string, unknown>) => Promise<Record<string, unknown> | null> })("api::csrm-assessment.csrm-assessment")
       .findOne({ documentId: assessmentId, populate: { reviewedBy: { fields: ["documentId"] }, assessmentRequest: { fields: ["requestStatus"] } } });
@@ -983,8 +982,15 @@ async function reviewState(harness: AuthorizationHttpHarness, assessmentId: stri
       assessmentStatus: assessment?.assessmentStatus,
       reviewedBy: (assessment?.reviewedBy as { documentId?: string } | null)?.documentId ?? null,
       requestStatus: (assessment?.assessmentRequest as { requestStatus?: unknown } | null)?.requestStatus,
+      // Phase 17.1 (D-06): an edit withdraws a recorded review.
+      reviewWithdrawn: assessment?.reviewWithdrawnAt !== null && assessment?.reviewWithdrawnAt !== undefined,
     };
   });
+}
+
+/* Phase 17.1 (D-10): v1 release counts an explicit review only; the assigned analyst's, recorded as Mark reviewed would. */
+async function markReviewed(harness: AuthorizationHttpHarness, assessmentId: string): Promise<void> {
+  await harness.setReviewFactsFixture(assessmentId, { reviewedByDocumentId: harness.users.analyst, reviewedAt: new Date().toISOString() });
 }
 
 let readyRiskSequence = 0;
@@ -998,7 +1004,7 @@ async function readyRisk(harness: AuthorizationHttpHarness, assessmentId: string
   });
 }
 
-test("withdrawal takes the edit transition only when it applies something: a release-ready in-review assessment returns to draft, an all-unchanged batch leaves it in review, and the last active Risk may be withdrawn (D-12, D-23)", async () => {
+test("withdrawal takes the edit transition only when it applies something: it withdraws the review of a release-ready in-review assessment, which stays in review, an all-unchanged batch withdraws nothing, and the last active Risk may be withdrawn (D-12, D-23; Phase 17.1 D-06, D-07)", async () => {
   const harness = await harnessPromise;
   await assertHistoryTable(harness);
   const { assessmentId } = await curationAssessment(harness, {
@@ -1007,10 +1013,10 @@ test("withdrawal takes the edit transition only when it applies something: a rel
   });
   const [first, last, alreadyWithdrawn] = [await readyRisk(harness, assessmentId), await readyRisk(harness, assessmentId), await readyRisk(harness, assessmentId)];
   await harness.setRiskWithdrawalFactsFixture(alreadyWithdrawn, { withdrawnAt: new Date().toISOString(), withdrawnBy: harness.users.analyst, withdrawalReason: WRONG_TYPE_REASON });
-  const detail = await harness.request({ path: `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`, identity: harness.identities.analyst });
-  assert.equal(detail.status, 200, await detail.clone().text());
-  assert.equal(((await detail.json()) as { data: { releaseReadiness: { ready: boolean } } }).data.releaseReadiness.ready, true, "THE_FIXTURE_IS_NOT_RELEASE_READY");
-  const reviewed = { assessmentStatus: "in-review", reviewedBy: harness.users.analyst, requestStatus: "under-review" };
+  await markReviewed(harness, assessmentId);
+  // Phase 17.1 (17.1-10): "release-ready" is field completeness, the rule the request lifecycle and the queue read.
+  assert.equal((await fieldCompletenessOf(harness, assessmentId)).ready, true, "THE_FIXTURE_IS_NOT_RELEASE_READY");
+  const reviewed = { assessmentStatus: "in-review", reviewedBy: harness.users.analyst, requestStatus: "under-review", reviewWithdrawn: false };
   assert.deepEqual(await reviewState(harness, assessmentId), reviewed);
 
   const before = await curationState(harness, assessmentId, [alreadyWithdrawn]);
@@ -1019,7 +1025,7 @@ test("withdrawal takes the edit transition only when it applies something: a rel
   assert.deepEqual(await reviewState(harness, assessmentId), reviewed, "AN_ALL_UNCHANGED_WITHDRAWAL_WITHDREW_THE_REVIEW");
 
   assert.deepEqual(await curationData(await curate(harness, "risk_withdrawals", assessmentId, harness.identities.analyst, { riskIds: [first], reason: WRONG_TYPE_REASON }), "WITHDRAWAL"), { applied: [first], unchanged: [] });
-  assert.deepEqual(await reviewState(harness, assessmentId), { ...reviewed, assessmentStatus: "draft" }, "A_WITHDRAWAL_DID_NOT_RETURN_THE_REVIEWED_ASSESSMENT_TO_DRAFT");
+  assert.deepEqual(await reviewState(harness, assessmentId), { ...reviewed, reviewWithdrawn: true }, "A_WITHDRAWAL_DID_NOT_WITHDRAW_THE_REVIEW");
 
   assert.deepEqual(await curationData(await curate(harness, "risk_withdrawals", assessmentId, harness.identities.analyst, { riskIds: [last], reason: "The last active risk is wrong too" }), "LAST_ACTIVE_WITHDRAWAL"), { applied: [last], unchanged: [] });
   assert.equal((await harness.riskWithdrawalFactsFixture(last))?.withdrawalReason, "The last active risk is wrong too");
@@ -1170,21 +1176,24 @@ async function riskNumberOf(harness: AuthorizationHttpHarness, riskId: string): 
 test("a withdrawn incomplete Risk leaves release readiness while the analyst detail lists it with its withdrawal, and the assessment releases (D-08, D-12, D-13, D-03 item 9)", async () => {
   const harness = await harnessPromise;
   await assertHistoryTable(harness);
-  const { assessmentId } = await curationAssessment(harness, {
-    request: { requestStatus: "under-review" },
+  const { requestId, assessmentId } = await curationAssessment(harness, {
+    // Phase 17.1 (17.1-10): release and close is the request's assigned analyst's act.
+    request: { requestStatus: "under-review", assignedAnalyst: harness.users.analyst },
     assessment: { assessmentStatus: "in-review", reviewedBy: harness.users.analyst, summary: "Reviewed curation fixture", overallRating: "High", overallRiskRationale: "Review is complete" },
   });
   const active = await readyRisk(harness, assessmentId);
   const incomplete = await freshRisk(harness, assessmentId);
   const incompleteNumber = await riskNumberOf(harness, incomplete);
-  const before = await analystDetail(harness, assessmentId);
-  assert.equal(before.releaseReadiness.ready, false, "THE_INCOMPLETE_RISK_DOES_NOT_BLOCK_RELEASE_BEFORE_ITS_WITHDRAWAL");
-  assert.ok(before.releaseReadiness.requirements.some((row) => row.riskNumber === incompleteNumber && row.state === "outstanding"));
+  // Phase 17.1 (17.1-10): field completeness (validateReleaseReadiness), which v1's checklist projected.
+  const before = await fieldCompletenessOf(harness, assessmentId);
+  assert.equal(before.ready, false, "THE_INCOMPLETE_RISK_DOES_NOT_BLOCK_RELEASE_BEFORE_ITS_WITHDRAWAL");
+  assert.ok(before.isMissing("riskStatement", incomplete) || before.missing.some((path) => path.startsWith(`risks[`)), `THE_INCOMPLETE_RISK_IS_NOT_MISSING_${incompleteNumber}`);
 
   const reason = "Duplicates another risk on this assessment";
   assert.deepEqual(await curationData(await curate(harness, "risk_withdrawals", assessmentId, harness.identities.analyst, { riskIds: [incomplete], reason }), "WITHDRAWAL"), { applied: [incomplete], unchanged: [] });
   const facts = await harness.riskWithdrawalFactsFixture(incomplete);
   assert.ok(facts?.withdrawnAt, "THE_RISK_IS_NOT_WITHDRAWN");
+  await markReviewed(harness, assessmentId);
 
   const detail = await analystDetail(harness, assessmentId);
   assert.deepEqual(detail.risks.map((risk) => risk.documentId).sort(), [active, incomplete].sort(), "THE_ANALYST_DETAIL_DOES_NOT_LIST_EVERY_RISK");
@@ -1195,13 +1204,18 @@ test("a withdrawn incomplete Risk leaves release readiness while the analyst det
     reason,
   }, "WITHDRAWAL_BLOCK");
   assert.equal(detail.risks.find((risk) => risk.documentId === active)?.withdrawal, null, "ACTIVE_RISK_WITHDRAWAL_IS_NOT_NULL");
+  // The withdrawn Risk has no release-and-close row, and field completeness no longer counts it.
   assert.equal(detail.releaseReadiness.requirements.some((row) => row.riskNumber === incompleteNumber), false, "THE_WITHDRAWN_RISK_HAS_A_READINESS_ROW");
-  assert.equal(detail.releaseReadiness.ready, true, `THE_ACTIVE_RISKS_ARE_NOT_RELEASE_READY: ${JSON.stringify(detail.releaseReadiness.requirements.filter((row) => row.state === "outstanding"))}`);
+  const complete = await fieldCompletenessOf(harness, assessmentId);
+  assert.equal(complete.ready, true, `THE_ACTIVE_RISKS_ARE_NOT_RELEASE_READY: ${JSON.stringify(complete.missing)}`);
   assert.equal((await reviewState(harness, assessmentId)).assessmentStatus, "in-review", "A_WITHDRAWAL_FROM_A_NOT_READY_REVIEW_LEFT_REVIEW");
 
-  const released = await harness.request({ path: `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/release`, identity: harness.identities.analyst, init: { method: "POST" } });
-  assert.equal(released.status, 200, `RELEASE_WITH_AN_INCOMPLETE_WITHDRAWN_RISK: ${await released.clone().text()}`);
+  // Phase 17.1 (17.1-10): released and closed through review, submission and Jane's decision; the withdrawn Risk is
+  // neither submitted nor decided.
+  await harness.updateFixtureDocument("api::csrm-risk.csrm-risk", active, { treatmentPlan: "Accept the residual risk within appetite." });
+  await releaseThroughAcceptance(harness, { assessmentDocumentId: assessmentId, analyst: harness.identities.analyst, deciders: [{ identity: harness.identities.owner, documentId: harness.users.owner }] });
   assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "approved");
+  assert.equal((await harness.getRequest(requestId))?.requestStatus, "closed", "THE_REQUEST_IS_NOT_CLOSED");
 });
 
 test("withdrawing the last active Risk leaves 'At least one Risk' outstanding in the analyst detail's readiness (D-12)", async () => {
@@ -1209,11 +1223,12 @@ test("withdrawing the last active Risk leaves 'At least one Risk' outstanding in
   await assertHistoryTable(harness);
   const { assessmentId } = await curationAssessment(harness);
   const only = await readyRisk(harness, assessmentId);
-  const atLeastOne = (view: AnalystDetailView) => view.releaseReadiness.requirements.find((row) => row.scope === "assessment" && row.key === "risks")?.state;
-  assert.equal(atLeastOne(await analystDetail(harness, assessmentId)), "met");
+  // Phase 17.1 (17.1-10): "At least one Risk" is field completeness's ("risks") and submission readiness's.
+  const atLeastOne = async () => ((await fieldCompletenessOf(harness, assessmentId)).isMissing("risks") ? "outstanding" : "met");
+  assert.equal(await atLeastOne(), "met");
   await curationData(await curate(harness, "risk_withdrawals", assessmentId, harness.identities.analyst, { riskIds: [only], reason: WRONG_TYPE_REASON }), "LAST_ACTIVE_WITHDRAWAL");
   const detail = await analystDetail(harness, assessmentId);
-  assert.equal(atLeastOne(detail), "outstanding", "AT_LEAST_ONE_RISK_IS_NOT_OUTSTANDING");
+  assert.equal(await atLeastOne(), "outstanding", "AT_LEAST_ONE_RISK_IS_NOT_OUTSTANDING");
   assert.equal(detail.releaseReadiness.ready, false);
   assert.equal(detail.releaseReadiness.requirements.some((row) => row.scope === "risk"), false, "A_WITHDRAWN_RISK_HAS_A_READINESS_ROW");
   assert.deepEqual(detail.risks.map((risk) => risk.documentId), [only], "THE_ANALYST_DETAIL_DROPPED_THE_WITHDRAWN_RISK");
@@ -1260,8 +1275,18 @@ function releasedCurationScenario(harness: AuthorizationHttpHarness): Promise<Re
     const activeImplementations = [...await implementationsOf(harness, activeIds[0], 1), ...await implementationsOf(harness, activeIds[1], 1)];
     const withdrawnImplementations = await implementationsOf(harness, withdrawnId, 2);
     await harness.setRiskWithdrawalFactsFixture(withdrawnId, { withdrawnAt: new Date().toISOString(), withdrawnBy: harness.users.analyst, withdrawalReason: WITHDRAWN_OUT_OF_SCOPE });
-    const released = await harness.request({ path: `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/release`, identity: harness.identities.analyst, init: { method: "POST" } });
-    assert.equal(released.status, 200, `SCENARIO_RELEASE: ${await released.clone().text()}`);
+    await markReviewed(harness, assessmentId);
+    /*
+     * Phase 17.1 (17.1-10): the scenario is a release from before this flow (record 3, "Migration"): its triple and its
+     * request approved, written directly, because what it proves is the Requestor's reads of a released record, which
+     * admit a request closed by release and close once 17.1-12 widens the released predicate (17.1-12 walks one through
+     * every released route). Release and close itself is proven above and in release-and-close.integration.test.ts.
+     */
+    const releasedAt = new Date().toISOString();
+    await harness.updateFixtureDocument("api::csrm-assessment.csrm-assessment", assessmentId, {
+      assessmentStatus: "approved", approvedBy: harness.users.analyst, approvalDate: releasedAt, assessmentDate: releasedAt,
+    });
+    await harness.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", requestId, { requestStatus: "approved" });
     const assessment = await harness.getAssessment(assessmentId);
     assert.equal(assessment?.assessmentStatus, "approved", "THE_SCENARIO_IS_NOT_RELEASED");
     return {
@@ -1385,4 +1410,97 @@ test("the Secondary Requestor gets the missing-record refusal for the assessment
     assert.deepEqual(read.body, unknownImplementations.body, `SECONDARY_${label}_IMPLEMENTATIONS_BODY`);
   }
   for (const read of [detail, list]) assertNoWithdrawnTrace(scenario, read.text, "SECONDARY");
+});
+
+/*
+ * 17-13 (D-40; W21): withdrawing a Risk closes each of its undecided response items as lapsed, citing the withdrawal,
+ * inside the withdrawal's own mutation and transaction, so a failure later in the withdrawal leaves both undone. A
+ * comment takes no decision and a decided item keeps its decision; a reinstatement reopens nothing.
+ */
+type CompiledRiskCuration = {
+  withdrawRisks: (input: { strapi: unknown; assessmentDocumentId: string; actorDocumentId: string; body: unknown }) => Promise<unknown>;
+};
+
+function compiledRiskCuration(): CompiledRiskCuration {
+  return require(path.join(strapiDir, "dist", "src", "api", "csrm-risk", "services", "risk-curation.js")) as CompiledRiskCuration;
+}
+
+const LAPSE_ROUND_UID = "api::csrm-assessment-round.csrm-assessment-round";
+const LAPSE_RESPONSE_UID = "api::csrm-round-response.csrm-round-response";
+const LAPSE_ITEM_UID = "api::csrm-response-item.csrm-response-item";
+const LAPSE_RUN_UID = "api::csrm-ai-run.csrm-ai-run";
+
+type LapseDocuments = { findMany: (input: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> };
+
+/* Each item's decision facts, by documentId, read through `backend` (inside a transaction when the caller holds one). */
+async function itemDecisionFacts(backend: unknown, itemIds: readonly string[]): Promise<Record<string, unknown>> {
+  const rows = await (backend as { documents: (uid: string) => LapseDocuments }).documents(LAPSE_ITEM_UID).findMany({
+    filters: { documentId: { $in: [...itemIds] } }, fields: ["documentId", "decision", "decisionReason", "decisionLog"], limit: itemIds.length,
+  });
+  return Object.fromEntries(rows.map((row) => [String(row.documentId), { decision: row.decision ?? null, decisionReason: row.decisionReason ?? null, decisionLog: row.decisionLog ?? null }]));
+}
+
+test("withdrawing a Risk lapses its undecided response items inside the withdrawal's transaction, citing it, and reinstating reopens none (D-40)", async () => {
+  const harness = await harnessPromise;
+  await assertHistoryTable(harness);
+  const drafted = await harness.seedUatALikeRequest("CURATION-LAPSE");
+  const { assessmentId } = await harness.runAssessmentDraftJobFixture(drafted.questionnaireId, harness.users.analyst);
+  const riskId = await freshRisk(harness, assessmentId);
+  const analyst = harness.users.analyst;
+  const at = new Date().toISOString();
+  // A closed round 1 with Jane's submitted response on the Risk, written directly.
+  const round = await harness.createFixtureDocument(LAPSE_ROUND_UID as never, { assessment: assessmentId, kind: "response", number: 1, openedAt: at, openedBy: analyst, closedAt: at, closedBy: analyst });
+  const response = await harness.createFixtureDocument(LAPSE_RESPONSE_UID as never, {
+    round, assessment: assessmentId, responder: harness.users.owner, status: "submitted", submittedAt: at, nothingToAdd: false, partsAtOpening: { parts: ["requestor"] },
+  });
+  const item = (position: number, kind: string, proposal: Record<string, unknown>, decided: Record<string, unknown> = {}) => harness.createFixtureDocument(LAPSE_ITEM_UID as never, {
+    response, round, assessment: assessmentId, risk: riskId, position, kind, proposal: { schemaVersion: 1, ...proposal }, ...decided,
+  });
+  const control = await item(1, "proposed-control", { key: "c1", title: "Payment file signing", description: null, status: "Planned", ownerId: harness.users.owner, dueDate: "2027-06-30", evidence: null });
+  const owner = await item(2, "proposed-owner", { ownerId: harness.users.owner, reason: "Jane runs the payroll files." });
+  const comment = await item(3, "comment", { text: "Happy to walk through it." });
+  const rejectedLog = [{ schemaVersion: 1, action: "reject", by: analyst, at, reason: "Already recorded." }];
+  const rejected = await item(4, "proposed-control", { key: "c2", title: "Bank file checksum", description: null, status: "Existing", ownerId: harness.users.owner, dueDate: null, evidence: "Checksum log." },
+    { decision: "rejected", decisionReason: "Already recorded.", decidedBy: analyst, decidedAt: at, decisionLog: rejectedLog });
+  const itemIds = [control, owner, comment, rejected];
+  const facts = () => harness.withBackendFixture((backend) => itemDecisionFacts(backend, itemIds));
+  const reason = "Duplicate of the payment file risk.";
+  const before = await facts();
+
+  // A failure after the lapse (in the withdrawal's own AI supersede step) rolls back the withdrawal and the lapse.
+  let insideTheWithdrawal: Record<string, unknown> | null = null;
+  await assert.rejects(harness.withBackendFixture(async (backend) => {
+    const real = backend as unknown as { documents: (uid: string) => unknown };
+    const strapi = new Proxy(backend as object, {
+      get(target, property) {
+        if (property === "documents") {
+          return (uid: string) => uid === LAPSE_RUN_UID
+            ? { findMany: async () => { insideTheWithdrawal = await itemDecisionFacts(real, itemIds); throw new Error("FORCED_FAILURE_AFTER_THE_LAPSE"); } }
+            : real.documents(uid);
+        }
+        const value = Reflect.get(target, property, target) as unknown;
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    return compiledRiskCuration().withdrawRisks({ strapi, assessmentDocumentId: assessmentId, actorDocumentId: analyst, body: { riskIds: [riskId], reason } });
+  }), /FORCED_FAILURE_AFTER_THE_LAPSE/);
+  assert.ok(insideTheWithdrawal, "THE_FAILURE_WAS_NOT_AFTER_THE_LAPSE");
+  assert.deepEqual([control, owner].map((id) => (insideTheWithdrawal as Record<string, Record<string, unknown>>)[id].decision), ["lapsed", "lapsed"], "NOT_LAPSED_INSIDE_THE_WITHDRAWAL");
+  assert.deepEqual(await harness.riskWithdrawalFactsFixture(riskId), { withdrawnAt: null, withdrawnBy: null, withdrawalReason: null }, "A_FAILED_WITHDRAWAL_KEPT_THE_RISK_WITHDRAWN");
+  assert.deepEqual(await facts(), before, "A_FAILED_WITHDRAWAL_KEPT_THE_LAPSE");
+
+  // The withdrawal lapses the two undecided proposals, each with one event citing it; the comment and the rejection stay.
+  assert.equal((await curate(harness, "risk_withdrawals", assessmentId, harness.identities.analyst, { riskIds: [riskId], reason })).status, 200);
+  const withdrawn = await facts() as Record<string, { decision: unknown; decisionReason: unknown; decisionLog: Array<Record<string, unknown>> | null }>;
+  for (const id of [control, owner]) {
+    assert.equal(withdrawn[id].decision, "lapsed", `NOT_LAPSED_${id}`);
+    assert.equal(withdrawn[id].decisionReason, reason, `LAPSE_DOES_NOT_CITE_THE_WITHDRAWAL_${id}`);
+    assert.deepEqual((withdrawn[id].decisionLog ?? []).map((event) => [event.schemaVersion, event.action, event.by, event.reason]), [[1, "lapse", analyst, reason]], `LAPSE_EVENT_${id}`);
+  }
+  assert.deepEqual(withdrawn[comment], before[comment], "A_COMMENT_LAPSED");
+  assert.deepEqual(withdrawn[rejected], before[rejected], "A_DECIDED_ITEM_LAPSED");
+
+  // Reinstating the Risk reopens nothing.
+  assert.equal((await curate(harness, "risk_reinstatements", assessmentId, harness.identities.analyst, { riskIds: [riskId], reason: "Not a duplicate after all." })).status, 200);
+  assert.deepEqual(await facts(), withdrawn, "A_REINSTATEMENT_REOPENED_AN_ITEM");
 });

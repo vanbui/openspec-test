@@ -5,6 +5,8 @@ import { requestSummaryAssignmentSchema, requestSummaryFilesSchema, requestSumma
 import { chooseRelationMessage, enterFieldMessage, maxCharactersMessage } from '@/lib/schemas/validation-messages';
 
 import { assessmentRatings, assessmentStatuses } from './assessment-domain';
+// Type-only (erased at build): the analyst detail's response stage is parsed in server-only code (17-09).
+import type { AnalystAcceptanceFacts, AnalystResponseStage, ParticipantAssessmentRead, ParticipantRiskRead } from './assessment-server-schema';
 
 // These live in the zod-free assessment-domain.ts, so the editors and the review list run in the browser without zod.
 export { assessmentRatings, assessmentStatuses, controlImplementationWritableFields, riskWritableFields } from './assessment-domain';
@@ -218,6 +220,12 @@ export const requestGenerationJobsSchema = z.object({
 export const requestGenerationJobsResponseSchema = z.object({ data: requestGenerationJobsSchema }).strict();
 export type RequestGenerationJobs = z.infer<typeof requestGenerationJobsSchema>;
 
+/* Phase 17 (D-05, D-06, D-22): the closed stage and part vocabularies, as the contract publishes them. */
+export const assessmentStageSchema = z.enum(['not-shared', 'released-for-response', 'with-security-analyst', 'released', 'awaiting-acceptance']);
+export type AssessmentStage = z.infer<typeof assessmentStageSchema>;
+export const participantPartSchema = z.enum(['requestor', 'risk-owner', 'executive-approver']);
+export type ParticipantPart = z.infer<typeof participantPartSchema>;
+
 export const assessmentSummarySchema = z.object({
   documentId: documentIdSchema,
   assessmentNumber: z.string().trim().min(1).max(255),
@@ -231,15 +239,32 @@ export const assessmentSummarySchema = z.object({
   requestTitle: z.string().min(1).max(255).nullable(),
   riskCount: z.number().int().nonnegative(),
   highestResidualRating: assessmentRatingSchema.nullable(),
+  // Phase 17 (D-06): the assessment's derived stage, on both lists.
+  stage: assessmentStageSchema,
+  // Phase 17.1 (UI-D14): an open acceptance round with every risk decided, the analyst list's caption fact.
+  readyToReleaseAndClose: z.boolean(),
 }).strict();
 export type AssessmentSummary = z.infer<typeof assessmentSummarySchema>;
 
-export const releasedAssessmentSummarySchema = assessmentSummarySchema.superRefine((assessment, context) => {
-  if (assessment.assessmentStatus !== 'approved' || assessment.approvalDate === null) {
-    context.addIssue({ code: 'custom', path: ['assessmentStatus'], message: 'Assessment is not released.' });
-  }
-});
-export type ReleasedAssessmentSummary = z.infer<typeof releasedAssessmentSummarySchema>;
+/** Phase 17 (D-28; RD-B1): the viewer's own facts on a My risk assessments item (MyRiskAssessmentSummary). */
+export type MyRiskAssessmentFacts = {
+  parts: ParticipantPart[];
+  ownRiskCount: number;
+  roundNumber: number | null;
+  awaitingYourResponse: boolean;
+  roundOpenedAt: string | null;
+  yourResponseDraft: boolean;
+  /** Phase 17.1 (D-50; UI-D13): the viewer's pending acts in the open acceptance round. */
+  pendingDecideCount: number;
+  pendingApproveCount: number;
+};
+
+/*
+ * A My risk assessments item as listMyReleasedAssessments reads it: released only, by its stage filter and its own
+ * refinement. Its parser (releasedAssessmentSummarySchema) is server-only, in assessment-server-schema.ts, so the client
+ * modules that load this file carry only the type.
+ */
+export type ReleasedAssessmentSummary = Omit<AssessmentSummary, 'readyToReleaseAndClose'> & MyRiskAssessmentFacts;
 
 /*
  * D-23, WR-304, D10: what the Requestor's released assessment list renders. Its page hands the Client Component this
@@ -250,6 +275,21 @@ export type ReleasedAssessmentListItem = Pick<ReleasedAssessmentSummary, 'docume
 export function releasedAssessmentListItem(assessment: ReleasedAssessmentSummary): ReleasedAssessmentListItem {
   const { documentId, assessmentNumber, requestTitle, overallRating, approvalDate } = assessment;
   return { documentId, assessmentNumber, requestTitle, overallRating, approvalDate };
+}
+
+/*
+ * Plan 17-18 (D-23, D-28; 17-UI-SPEC §14.1): what My risk assessments renders of each participation, and nothing else:
+ * its number and request, the stage, the viewer's parts and owned Risks, the round awaiting their response, and the
+ * rating and release once released. The page hands the Client Component this only, never the generator, the summary or
+ * the round's instant and draft flag, which only Home reads.
+ */
+export type MyRiskAssessmentListItem = Pick<ReleasedAssessmentSummary,
+  'documentId' | 'assessmentNumber' | 'requestTitle' | 'stage' | 'parts' | 'ownRiskCount' | 'roundNumber' | 'awaitingYourResponse' | 'overallRating' | 'approvalDate'>;
+
+export function myRiskAssessmentListItem(assessment: MyRiskAssessmentListItem): MyRiskAssessmentListItem {
+  const { documentId, assessmentNumber, requestTitle, stage, parts, ownRiskCount, roundNumber, awaitingYourResponse, overallRating, approvalDate } = assessment;
+  /* UL-11 (routed item 6): the rating shows only once released, so the client list carries it only then. */
+  return { documentId, assessmentNumber, requestTitle, stage, parts, ownRiskCount, roundNumber, awaitingYourResponse, overallRating: stage === 'released' ? overallRating : null, approvalDate };
 }
 
 export const assessmentRequestSummarySchema = z.object({
@@ -435,6 +475,8 @@ const riskReleaseReadinessRequirementSchema = z.object({
   scope: z.literal('risk'),
   riskNumber: z.string().trim().min(1).max(255),
   destination: z.string().trim().min(1).max(65_535),
+  /* Phase 17.1 (17.1-10; D-41): release and close's outstanding decision names who it waits on, by display name. */
+  waitingOn: z.array(z.string().trim().min(1).max(255)).max(2).optional(),
 }).strict();
 
 export const releaseReadinessRequirementSchema = z.discriminatedUnion('scope', [
@@ -547,21 +589,34 @@ export const analystAssessmentDetailSchema = assessmentDetailSchema.extend({
  * 19-10 (D-14): the served analyst detail also says whether the assessment is released, decided by Strapi's one
  * record-read check. Only server-only code parses it (assessment-server-schema.ts): client modules of the tight-budget
  * routes load this module, whose top-level schemas are not tree-shaken, so the flag is typed here and parsed there.
+ * Phase 17 (17-09) adds the response stage the same way: its stage, participants, responseRounds,
+ * releaseForResponseReadiness, releaseForResponse and viewerParticipation (AnalystResponseStage).
  */
-export type AnalystAssessmentDetail = z.infer<typeof analystAssessmentDetailSchema> & { released: boolean };
+export type AnalystAssessmentDetail = Omit<z.infer<typeof analystAssessmentDetailSchema>, 'risks'> & { released: boolean } & AnalystResponseStage
+  & AnalystAcceptanceFacts;
+/*
+ * Phase 17.1 (17.1-09; D-08, D-09, D-40, D-48): the analyst detail's review, submissionReadiness, acceptanceRound and
+ * actions, and each risk's executiveApprover, acceptanceState, authority, decisions, decisionOutlook and viewerActs,
+ * parsed with the response stage in server-only code (AnalystAcceptanceFacts).
+ */
+export type AnalystRiskAcceptanceDetail = AnalystAcceptanceFacts['risks'][number];
+
 
 /*
- * D-23: the Requestor learns only that AI assisted, nothing of the provenance, and not who generated the draft
- * (WR-304, IN-107: UAT-032 removed "Generated by", and Strapi no longer serves it). The read is closed, so a
- * generator served to a Requestor is refused rather than passed on.
+ * Phase 17 (D-22 to D-27) and Phase 17.1 (17.1-09; D-26 to D-36, D-47 as amended): the participant detail and a
+ * participant's risk list are parsed only in server-only code (assessment-server-schema.ts, ruling 9's pattern), so the
+ * client-loaded module gains no runtime code for the acceptance facts. Their types stay importable here, erased at
+ * build: the detail's acceptanceRound, review and viewerPendingActCount; each risk's recommendation, executive
+ * approver, decision state, authority, decisions and viewerActs.
  */
-const { generatedBy: _analystOnlyGenerator, ...requestorReleasedDetailShape } = assessmentDetailShape;
-export const requestorReleasedAssessmentDetailSchema = z.object({
-  ...requestorReleasedDetailShape,
-  actor: z.literal('requestor'),
-  aiAssisted: z.boolean(),
-}).strict().superRefine(requireReleaseFacts);
-export type RequestorReleasedAssessmentDetail = z.infer<typeof requestorReleasedAssessmentDetailSchema>;
+export type ParticipantAssessmentDetail = ParticipantAssessmentRead;
+export type ParticipantRiskListItem = ParticipantRiskRead;
+/** The latest acceptance round as a participant reads it, with its recall reason. */
+export type ParticipantAcceptanceRound = NonNullable<ParticipantAssessmentDetail['acceptanceRound']>;
+/** One act the viewer may take on a risk they are named on (ViewerDecisionAct). */
+export type ViewerDecisionAct = ParticipantRiskListItem['viewerActs'][number];
+/** One decision row as either reader is served it (RiskDecisionView). */
+export type RiskDecisionView = ParticipantRiskListItem['decisions'][number];
 
 /*
  * The released page's parse of either actor's detail moved to the server-only assessment-server-schema.ts (19-10), with

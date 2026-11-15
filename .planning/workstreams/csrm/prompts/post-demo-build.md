@@ -100,7 +100,8 @@ For each phase:
 - **Committing:**
   - commit only on the working branch, staging by explicit path;
   - never `git add -A` or `git add .`;
-  - never stage `apps/backend/types/generated/*.d.ts` or `example-risk-assessment-questions/`;
+  - never stage `example-risk-assessment-questions/`;
+  - stage `apps/backend/types/generated/*.d.ts` only when an approved content-type change regenerates them (`pnpm --dir apps/backend exec strapi ts:generate-types`, or a Strapi boot), with the change's commit or straight after it. Their diff must show exactly that change. Never stage an empty or line-ending-only diff (brief §2; the operator's ruling of 2026-11-08);
   - never commit secrets or `.env` files, and never read `.env` files;
   - new settings go in the `.example` files with safe defaults.
 - **Pushing:**

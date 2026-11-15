@@ -6,8 +6,11 @@ import { parseRunDecisionsFor, parseRunProposalFor } from "../../../api/csrm-ai-
 import { RISK_AI_FIELDS, RISK_STATEMENT_FIELDS, sourceCatalogueFromContextSummary, type AiSourceCitation } from "../../../api/csrm-assessment/services/ai-provenance";
 import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-proposal-decisions";
 import { isAssessmentEditable } from "../../../api/csrm-assessment/services/assessment-workflow";
+import { loadOpenResponseRound } from "../../../api/csrm-assessment/services/response-rounds";
+import { loadOpenAcceptanceRound } from "../../../api/csrm-assessment/services/acceptance-round-fact";
 import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
-import type { RiskChangeUnitItem, RiskDecisionEvent, RiskProposalItem, RiskProposalOperation, RiskSimilarity, RiskSuggestionItem } from "./risk-proposal-envelope";
+import { isResidualUnitStale } from "../residual-reassessment/residual-reassessment";
+import { unitKeyOf, type RiskChangeUnitItem, type RiskDecisionEvent, type RiskProposalItem, type RiskProposalOperation, type RiskSimilarity, type RiskSuggestionItem } from "./risk-proposal-envelope";
 import {
   projectedRiskProposalJobs,
   RISK_PROPOSAL_RUN_LIMIT,
@@ -36,7 +39,8 @@ const RISK_TYPE_UID = "api::csrm-risk-type.csrm-risk-type";
 const SYSTEM_UID = "api::csrm-information-system.csrm-information-system";
 const ASSET_UID = "api::csrm-information-asset.csrm-information-asset";
 const CONTROL_UID = "api::csrm-control.csrm-control";
-const RISK_PROPOSAL_RUN_OPERATIONS: readonly RiskProposalOperation[] = ["risk-suggestions", "risk-rewrite"];
+/* Phase 16's two operations and Phase 17's residual reassessment, whose units fold in per Risk beside a rewrite's. */
+const RISK_PROPOSAL_RUN_OPERATIONS: readonly RiskProposalOperation[] = ["risk-suggestions", "risk-rewrite", "residual-reassessment"];
 /** The decided items the read lists, most recent first (UI-D28, as Phase 15's read). */
 export const DECIDED_RISK_ITEMS_LISTED = 50;
 /** One more than the run cap, so a cap that was passed still reads every run the cap allowed. */
@@ -173,7 +177,7 @@ async function loadLookups(strapi: RiskProposalStrapi, runs: readonly LoadedRisk
     ? await strapi.documents(RISK_UID).findMany({
       filters: { documentId: { $in: [...riskIds] } },
       fields: RISK_READ_FIELDS,
-      populate: { riskType: { fields: ["documentId", "name"] }, informationSystemImpacted: { fields: ["documentId", "name"] }, informationAssetImpacted: { fields: ["documentId", "name"] }, controlImplementations: { fields: ["controlStatus"] } },
+      populate: { riskType: { fields: ["documentId", "name"] }, informationSystemImpacted: { fields: ["documentId", "name"] }, informationAssetImpacted: { fields: ["documentId", "name"] }, controlImplementations: { fields: ["documentId", "controlStatus"] } },
       limit: riskIds.size,
     })
     : [];
@@ -339,9 +343,10 @@ function projectItem(item: RiskProposalItem, context: ItemContext): Row {
     itemKey: unit.key,
     kind: unit.kind,
     state,
-    stale: state === "open" ? !live || isUnitStale(change, risk) : null,
+    stale: state === "open" ? !live || isUnitStale(change, risk) || isResidualUnitStale(unit, risk) : null,
     riskId: unit.riskDocumentId,
-    unitKey: unit.key,
+    // A residual reassessment's item key carries its Risk's place in the run; the unit is what the item changes.
+    unitKey: unitKeyOf(unit.key) ?? unit.key,
     fields: [...unit.fields],
     current: risk ? riskValues(risk, unit.fields, lookups) : null,
     proposed: Object.fromEntries(unit.fields.map((field) => [field, display(field, unit.proposed[field], lookups)])),
@@ -354,6 +359,10 @@ function projectItem(item: RiskProposalItem, context: ItemContext): Row {
     decision,
     addedRisk: null,
     canUndo: canUndoChange,
+    // Phase 17 D-49 (G-14): the cited Planned controls a residual rationale counts as in place; no other item has the key.
+    ...(unit.plannedControlsCounted ? { plannedControlsCounted: unit.plannedControlsCounted.map(({ controlImplementationId, label }) => ({ controlImplementationId, label })) } : {}),
+    // 17-16 (the execution amendment of 2026-11-07): every control the rationale cites, as the adapter resolved it.
+    ...(unit.citedControls ? { citedControls: unit.citedControls.map(({ controlImplementationId, label, status }) => ({ controlImplementationId, label, status })) } : {}),
   };
 }
 
@@ -383,6 +392,10 @@ export async function readRiskAiProposals(input: { strapi: RiskProposalStrapi; a
   if (relationId(request.requestor) === viewer.documentId) {
     throw new RiskProposalWorkflowError(403, "CSRM risk AI proposals are denied on a request you raised.", "OWN_REQUEST");
   }
+  // Phase 17 (W13): the open response round, so the read offers no action while a round is open.
+  assessment.openResponseRound = await loadOpenResponseRound(strapi, assessmentDocumentId);
+  // Phase 17.1 (B3): and the open acceptance round, so the read offers no action while one is open either.
+  assessment.openAcceptanceRound = await loadOpenAcceptanceRound(strapi, assessmentDocumentId);
   const editable = isAssessmentEditable({ assessment, actor: { documentId: viewer.documentId } });
   const runs = await loadRiskProposalRuns(strapi, assessmentDocumentId);
   const lookups = await loadLookups(strapi, runs);

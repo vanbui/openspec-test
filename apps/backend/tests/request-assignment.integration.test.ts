@@ -645,3 +645,269 @@ test("an analyst who does not hold a request still changes it while a colleague 
   assert.equal(stored?.assignedAnalyst, harness.users.analyst, "NON_ASSIGNEE_CHANGE_MOVED_THE_ASSIGNMENT");
   assert.equal((stored?.assignmentLog as { events?: unknown[] } | null)?.events?.length, 1, "NON_ASSIGNEE_CHANGE_LOGGED_AN_ASSIGNMENT_EVENT");
 });
+
+/*
+ * Phase 19.1 (D-03, D-11): the assignment now tells the new assignee in its own transaction. The operation's published
+ * answer and its stored facts are exactly Phase 13's: the notification is a row in its own table, never a field here.
+ */
+test("a colleague's assignment answers and stores exactly what it did before the notification centre (19.1-05)", async () => {
+  const harness = await harnessPromise;
+  const requestId = await seedRequest();
+  const assign = await changeAssignee(requestId, harness.identities.analyst, { analyst: harness.users.secondAnalyst, expectedAnalyst: null });
+  assert.equal(assign.status, 200, "UNEXPECTED_ASSIGN_STATUS");
+  const body = await assign.json() as Record<string, unknown>;
+  assert.deepEqual(Object.keys(body), ["data"], "UNEXPECTED_ASSIGN_ENVELOPE");
+  const assignment = (body.data ?? {}) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(assignment).sort(), ["actions", "assignedAt", "assignedBy", "assignee", "history", "ownRequest", "viewer"], "UNEXPECTED_ASSIGNMENT_KEYS");
+  assert.deepEqual(assignment.assignee, { documentId: harness.users.secondAnalyst, displayName: "Second Analyst" }, "UNEXPECTED_ASSIGNEE");
+  assert.deepEqual(assignment.assignedBy, { documentId: harness.users.analyst, displayName: "Bob Doe" }, "UNEXPECTED_ASSIGNED_BY");
+  assert.deepEqual(assignment.history, [{
+    action: "assign",
+    by: { documentId: harness.users.analyst, displayName: "Bob Doe" },
+    at: assignment.assignedAt,
+    from: null,
+    to: { documentId: harness.users.secondAnalyst, displayName: "Second Analyst" },
+    reason: null,
+  }], "UNEXPECTED_HISTORY");
+  const stored = await harness.getRequestAssignment(requestId);
+  assert.deepEqual(stored?.assignmentLog, {
+    schemaVersion: 1,
+    events: [{ schemaVersion: 1, action: "assign", by: harness.users.analyst, at: assignment.assignedAt, from: null, to: harness.users.secondAnalyst, reason: null }],
+  }, "UNEXPECTED_STORED_LOG");
+});
+
+/*
+ * Phase 17 G-11 (D-15, D-18; docs/contract-gaps/phase-13-request-assignment.md and phase-13-request-notes.md, their
+ * Phase 17 amendments): a Security Analyst currently named owner of a non-withdrawn Risk of the request's assessment is
+ * never its assignee, takes no assignment action on it and never sets or changes a note's AI-input mark on it; and once
+ * the assessment carries its gate (`sharedWithParticipantsAt`) the request keeps an assignee.
+ */
+
+const REQUEST_UID = "api::csrm-assessment-request.csrm-assessment-request";
+const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";
+const RISK_UID = "api::csrm-risk.csrm-risk";
+
+/* Jane's request, drafted by Bob through 12-06's deterministic job and assigned to Bob, every drafted Risk's owner cleared. */
+async function draftedAssignedRequest(label: string): Promise<{ requestId: string; assessmentId: string; riskIds: string[] }> {
+  const harness = await harnessPromise;
+  sequence += 1;
+  const fixture = await harness.seedUatALikeRequest(`ASSIGN-OWNER-${label}-${sequence}`);
+  const { assessmentId } = await harness.runAssessmentDraftJobFixture(fixture.questionnaireId, harness.users.analyst);
+  await harness.updateFixtureDocument(REQUEST_UID, fixture.requestId, { assignedAnalyst: harness.users.analyst, assignedBy: harness.users.analyst, assignedAt: new Date().toISOString() });
+  const assessment = await harness.getAssessment(assessmentId);
+  const riskIds = ((assessment?.risks as Array<Record<string, unknown>> | undefined) ?? []).map((risk) => String(risk.documentId));
+  assert.ok(riskIds.length >= 2, "UNEXPECTED_DRAFT_RISK_COUNT");
+  for (const riskId of riskIds) await harness.updateFixtureDocument(RISK_UID, riskId, { riskOwner: null });
+  return { requestId: fixture.requestId, assessmentId, riskIds };
+}
+
+test("a named risk owner is not an assignable analyst, cannot be assigned, and is refused every assignment action with ACTOR_IS_RISK_OWNER (D-18)", async () => {
+  const harness = await harnessPromise;
+  const { requestId, riskIds } = await draftedAssignedRequest("ACTIONS");
+  await harness.setRiskOwnerFixture(riskIds[0], harness.users.secondAnalyst);
+  const bob = harness.users.analyst;
+  const second = harness.users.secondAnalyst;
+
+  const listed = await listAssignable(requestId, harness.identities.analyst);
+  assert.equal(listed.status, 200, "UNEXPECTED_ASSIGNABLE_STATUS");
+  const people = ((await listed.json()) as { data: Array<{ documentId: string }> }).data.map((person) => person.documentId);
+  assert.ok(people.includes(bob), "UNEXPECTED_ASSIGNABLE_WITHOUT_BOB");
+  assert.equal(people.includes(second), false, "UNEXPECTED_NAMED_OWNER_ASSIGNABLE");
+
+  await assertRefused(requestId, harness.identities.analyst, { analyst: second, expectedAnalyst: bob }, 409, "ASSIGNEE_NOT_ELIGIBLE", "BOB_REASSIGNS_TO_THE_OWNER");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: second, expectedAnalyst: bob }, 409, "ACTOR_IS_RISK_OWNER", "OWNER_TAKES_IT");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: bob, expectedAnalyst: bob }, 409, "ACTOR_IS_RISK_OWNER", "OWNER_REASSIGNS");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: null, expectedAnalyst: bob }, 409, "ACTOR_IS_RISK_OWNER", "OWNER_UNASSIGNS");
+
+  // Unassigned, the owner can neither pick it up nor assign it to Bob.
+  await harness.updateFixtureDocument(REQUEST_UID, requestId, { assignedAnalyst: null, assignedBy: null, assignedAt: null });
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: second, expectedAnalyst: null }, 409, "ACTOR_IS_RISK_OWNER", "OWNER_PICKS_UP");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: bob, expectedAnalyst: null }, 409, "ACTOR_IS_RISK_OWNER", "OWNER_ASSIGNS");
+
+  // Bob still picks it up, and an owner of a withdrawn Risk only is no owner.
+  const pickUp = await changeAssignee(requestId, harness.identities.analyst, { analyst: bob, expectedAnalyst: null });
+  assert.equal(pickUp.status, 200, "UNEXPECTED_BOB_PICK_UP_STATUS");
+  await harness.setRiskWithdrawalFactsFixture(riskIds[0], { withdrawnAt: new Date().toISOString(), withdrawnBy: bob, withdrawalReason: "Duplicate" });
+  const reassigned = await changeAssignee(requestId, harness.identities.analyst, { analyst: second, expectedAnalyst: bob });
+  assert.equal(reassigned.status, 200, "UNEXPECTED_WITHDRAWN_OWNER_NOT_ASSIGNABLE");
+});
+
+test("a named risk owner's AI-input mark is refused with ACTOR_IS_RISK_OWNER on both paths, their unmarked note posts, and the mark is not offered to them (D-18)", async () => {
+  const harness = await harnessPromise;
+  const { requestId, riskIds } = await draftedAssignedRequest("NOTES");
+  await harness.setRiskOwnerFixture(riskIds[0], harness.users.secondAnalyst);
+  const notesPath = `/api/v1/assessment_requests/${encodeURIComponent(requestId)}/notes`;
+  const post = (identity: string, data: Record<string, unknown>) => harness.request({ path: notesPath, identity, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data }) } });
+  const notesState = () => harness.snapshot([() => harness.listRequestNotes(requestId), () => harness.getRequest(requestId)]);
+
+  const bobNote = await post(harness.identities.analyst, { body: "Bob's note for the thread." });
+  assert.equal(bobNote.status, 200, `UNEXPECTED_BOB_NOTE_STATUS: ${await bobNote.clone().text()}`);
+  const noteId = ((await bobNote.json()) as { data: { documentId: string } }).data.documentId;
+
+  const before = await notesState();
+  const marked = await post(harness.identities.secondAnalyst, { body: "The owner's marked note.", changesAiInputs: true });
+  assert.equal(marked.status, 409, `UNEXPECTED_MARKED_NOTE_STATUS: ${await marked.clone().text()}`);
+  assert.deepEqual(await refusalDetails(marked), { reason: "ACTOR_IS_RISK_OWNER" }, "UNEXPECTED_MARKED_NOTE_REASON");
+  assert.deepEqual(await notesState(), before, "UNEXPECTED_MARKED_NOTE_WRITE");
+
+  const mark = await harness.request({ path: `${notesPath}/${encodeURIComponent(noteId)}/ai_input`, identity: harness.identities.secondAnalyst,
+    init: { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: { changesAiInputs: true } }) } });
+  assert.equal(mark.status, 409, `UNEXPECTED_MARK_STATUS: ${await mark.clone().text()}`);
+  assert.deepEqual(await refusalDetails(mark), { reason: "ACTOR_IS_RISK_OWNER" }, "UNEXPECTED_MARK_REASON");
+  assert.deepEqual(await notesState(), before, "UNEXPECTED_MARK_WRITE");
+
+  for (const [label, data] of [["NO_MARK", { body: "The owner's plain note." }], ["MARK_FALSE", { body: "The owner's unmarked note.", changesAiInputs: false }]] as const) {
+    const posted = await post(harness.identities.secondAnalyst, data);
+    assert.equal(posted.status, 200, `UNEXPECTED_OWNER_NOTE_STATUS_${label}: ${await posted.clone().text()}`);
+  }
+
+  const canMark = async (identity: string) => ((await (await harness.request({ path: notesPath, identity })).json()) as { meta: { canMarkAiInputs: boolean } }).meta.canMarkAiInputs;
+  assert.equal(await canMark(harness.identities.secondAnalyst), false, "UNEXPECTED_OWNER_OFFERED_THE_MARK");
+  assert.equal(await canMark(harness.identities.analyst), true, "UNEXPECTED_BOB_NOT_OFFERED_THE_MARK");
+});
+
+test("once the assessment is shared with its participants the request can be reassigned but not unassigned (ASSIGNMENT_REQUIRED, D-15)", async () => {
+  const harness = await harnessPromise;
+  const { requestId, assessmentId } = await draftedAssignedRequest("GATE");
+  await harness.updateFixtureDocument(ASSESSMENT_UID, assessmentId, { sharedWithParticipantsAt: new Date().toISOString(), sharedWithParticipantsBy: harness.users.analyst });
+  await assertRefused(requestId, harness.identities.analyst, { analyst: null, expectedAnalyst: harness.users.analyst }, 409, "ASSIGNMENT_REQUIRED", "UNASSIGN_AFTER_THE_GATE");
+  const reassigned = await changeAssignee(requestId, harness.identities.analyst, { analyst: harness.users.secondAnalyst, expectedAnalyst: harness.users.analyst });
+  assert.equal(reassigned.status, 200, `UNEXPECTED_REASSIGN_AFTER_THE_GATE: ${await reassigned.clone().text()}`);
+});
+
+/*
+ * 17-REVIEW open item 1 (G-11, D-15): the assignment view, the queue row and the assessment's request summary offer
+ * exactly what the assignment operation takes. A drafted assessment of Jane's request, its first Risk owned by the
+ * second analyst.
+ */
+async function ownedDraftedRequest(label: string): Promise<{ requestId: string; assessmentId: string; requestNumber: string }> {
+  const harness = await harnessPromise;
+  sequence += 1;
+  const fixture = await harness.seedUatALikeRequest(`ASSIGN-OFFER-${label}-${sequence}`);
+  const { assessmentId } = await harness.runAssessmentDraftJobFixture(fixture.questionnaireId, harness.users.analyst);
+  const assessment = await harness.getAssessment(assessmentId);
+  const riskIds = ((assessment?.risks as Array<Record<string, unknown>> | undefined) ?? []).map((risk) => String(risk.documentId));
+  for (const riskId of riskIds) await harness.updateFixtureDocument("api::csrm-risk.csrm-risk", riskId, { riskOwner: riskId === riskIds[0] ? harness.users.secondAnalyst : harness.users.owner });
+  await harness.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", fixture.requestId, { assignedAnalyst: null, assignedBy: null, assignedAt: null });
+  await harness.setRequestStatusFixture(fixture.requestId, "under-review");
+  return { requestId: fixture.requestId, assessmentId, requestNumber: String((await harness.getRequest(fixture.requestId))?.requestNumber) };
+}
+
+async function queuePickUp(requestNumber: string, identity: string): Promise<unknown> {
+  const harness = await harnessPromise;
+  const queue = await harness.request({ path: `/api/v1/assessment_requests?filters[requestNumber]=${encodeURIComponent(requestNumber)}&filters[queue]=all`, identity });
+  assert.equal(queue.status, 200, await queue.clone().text());
+  const rows = (await queue.json() as { data?: Array<Record<string, unknown>> }).data ?? [];
+  assert.equal(rows.length, 1, "QUEUE_ROW_MISSING");
+  return rows[0].pickUp;
+}
+
+async function summaryPickUp(assessmentId: string, identity: string): Promise<unknown> {
+  const harness = await harnessPromise;
+  const read = await harness.request({ path: `/api/v1/risk_assessments/${assessmentId}`, identity });
+  assert.equal(read.status, 200, await read.clone().text());
+  return ((await read.json() as { data?: { assessmentRequest?: { assignment?: { pickUp?: unknown } } } }).data?.assessmentRequest?.assignment?.pickUp);
+}
+
+test("a named risk owner is offered no assignment action and no pick-up, and once shared nobody is offered unassign (17-REVIEW open item 1; G-11, D-15)", async () => {
+  const harness = await harnessPromise;
+  const { requestId, assessmentId, requestNumber } = await ownedDraftedRequest("OWNER");
+  const sam = harness.identities.secondAnalyst;
+
+  // Unassigned: Bob may pick it up; Sam, who owns a risk of it, is offered nothing anywhere.
+  assert.deepEqual(((await readAssignment(requestId, harness.identities.analyst)).data.assignment as Record<string, unknown>).actions, ["pick-up", "assign"]);
+  assert.deepEqual(((await readAssignment(requestId, sam)).data.assignment as Record<string, unknown>).actions, [], "NAMED_OWNER_OFFERED_ACTIONS");
+  assert.equal(await queuePickUp(requestNumber, harness.identities.analyst), "allowed");
+  assert.equal(await queuePickUp(requestNumber, sam), "not-offered", "NAMED_OWNER_QUEUE_PICK_UP");
+  assert.equal(await summaryPickUp(assessmentId, sam), "not-offered", "NAMED_OWNER_SUMMARY_PICK_UP");
+  // What is offered is what the operation takes: Sam's pick-up is refused.
+  await assertRefused(requestId, sam, { analyst: harness.users.secondAnalyst, expectedAnalyst: null }, 409, "ACTOR_IS_RISK_OWNER", "NAMED_OWNER_PICK_UP");
+
+  // Bob picks it up, and the assessment is shared with its participants: Bob keeps reassign, never unassign.
+  assert.equal((await changeAssignee(requestId, harness.identities.analyst, { analyst: harness.users.analyst, expectedAnalyst: null })).status, 200);
+  assert.deepEqual(((await readAssignment(requestId, harness.identities.analyst)).data.assignment as Record<string, unknown>).actions, ["reassign", "unassign"]);
+  await harness.updateFixtureDocument("api::csrm-assessment.csrm-assessment", assessmentId, { sharedWithParticipantsAt: new Date().toISOString(), sharedWithParticipantsBy: harness.users.analyst });
+  assert.deepEqual(((await readAssignment(requestId, harness.identities.analyst)).data.assignment as Record<string, unknown>).actions, ["reassign"], "SHARED_OFFERS_UNASSIGN");
+  await assertRefused(requestId, harness.identities.analyst, { analyst: null, expectedAnalyst: harness.users.analyst }, 409, "ASSIGNMENT_REQUIRED", "SHARED_UNASSIGN");
+});
+
+/*
+ * Phase 17.1 (D-18, D-56; G-11; 17.1-05 Task 3): a named executive approver holds no analyst role on the assessment
+ * they approve, as a named risk owner does not (Phase 17 D-18): never an assignable analyst, refused every assignment
+ * action and the note AI-input mark with ACTOR_IS_EXECUTIVE_APPROVER, offered none of them, until the approver is
+ * cleared. The second analyst is named approver of the first Risk, rated High, by a direct document write.
+ */
+async function namedApproverRequest(label: string): Promise<{ requestId: string; assessmentId: string; riskIds: string[] }> {
+  const harness = await harnessPromise;
+  const fixture = await draftedAssignedRequest(label);
+  await harness.updateFixtureDocument(RISK_UID, fixture.riskIds[0], { residualRating: "High", executiveApprover: harness.users.secondAnalyst });
+  return fixture;
+}
+
+test("a named executive approver is not an assignable analyst, cannot be assigned, and is refused every assignment action with ACTOR_IS_EXECUTIVE_APPROVER until cleared (D-18, D-56; G-11)", async () => {
+  const harness = await harnessPromise;
+  const { requestId, riskIds } = await namedApproverRequest("APPROVER-ACTIONS");
+  const bob = harness.users.analyst;
+  const second = harness.users.secondAnalyst;
+
+  const listed = await listAssignable(requestId, harness.identities.analyst);
+  assert.equal(listed.status, 200, "UNEXPECTED_ASSIGNABLE_STATUS");
+  const people = ((await listed.json()) as { data: Array<{ documentId: string }> }).data.map((person) => person.documentId);
+  assert.ok(people.includes(bob), "UNEXPECTED_ASSIGNABLE_WITHOUT_BOB");
+  assert.equal(people.includes(second), false, "UNEXPECTED_NAMED_APPROVER_ASSIGNABLE");
+
+  await assertRefused(requestId, harness.identities.analyst, { analyst: second, expectedAnalyst: bob }, 409, "ASSIGNEE_NOT_ELIGIBLE", "BOB_REASSIGNS_TO_THE_APPROVER");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: second, expectedAnalyst: bob }, 409, "ACTOR_IS_EXECUTIVE_APPROVER", "APPROVER_TAKES_IT");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: bob, expectedAnalyst: bob }, 409, "ACTOR_IS_EXECUTIVE_APPROVER", "APPROVER_REASSIGNS");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: null, expectedAnalyst: bob }, 409, "ACTOR_IS_EXECUTIVE_APPROVER", "APPROVER_UNASSIGNS");
+  assert.deepEqual(((await readAssignment(requestId, harness.identities.secondAnalyst)).data.assignment as Record<string, unknown>).actions, [], "NAMED_APPROVER_OFFERED_ACTIONS");
+
+  // Unassigned, the approver can neither pick it up nor assign it to Bob, and is offered no pick-up.
+  await harness.updateFixtureDocument(REQUEST_UID, requestId, { assignedAnalyst: null, assignedBy: null, assignedAt: null });
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: second, expectedAnalyst: null }, 409, "ACTOR_IS_EXECUTIVE_APPROVER", "APPROVER_PICKS_UP");
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: bob, expectedAnalyst: null }, 409, "ACTOR_IS_EXECUTIVE_APPROVER", "APPROVER_ASSIGNS");
+  assert.deepEqual(((await readAssignment(requestId, harness.identities.secondAnalyst)).data.assignment as Record<string, unknown>).actions, [], "UNASSIGNED_APPROVER_OFFERED_ACTIONS");
+
+  // A risk owner who is also named approver is refused as the owner, as Phase 17 refuses them.
+  await harness.setRiskOwnerFixture(riskIds[1], second);
+  await assertRefused(requestId, harness.identities.secondAnalyst, { analyst: second, expectedAnalyst: null }, 409, "ACTOR_IS_RISK_OWNER", "OWNER_AND_APPROVER_PICKS_UP");
+  await harness.updateFixtureDocument(RISK_UID, riskIds[1], { riskOwner: null });
+
+  // Clearing the approver restores their eligibility: listed again, and they may pick the request up.
+  await harness.updateFixtureDocument(RISK_UID, riskIds[0], { executiveApprover: null });
+  const relisted = ((await (await listAssignable(requestId, harness.identities.analyst)).json()) as { data: Array<{ documentId: string }> }).data.map((person) => person.documentId);
+  assert.ok(relisted.includes(second), "UNEXPECTED_CLEARED_APPROVER_NOT_ASSIGNABLE");
+  const pickUp = await changeAssignee(requestId, harness.identities.secondAnalyst, { analyst: second, expectedAnalyst: null });
+  assert.equal(pickUp.status, 200, `UNEXPECTED_CLEARED_APPROVER_PICK_UP: ${await pickUp.clone().text()}`);
+});
+
+test("a named executive approver's AI-input mark is refused with ACTOR_IS_EXECUTIVE_APPROVER on both paths, their unmarked note posts, and the mark is not offered to them (D-18, D-56; G-11)", async () => {
+  const harness = await harnessPromise;
+  const { requestId } = await namedApproverRequest("APPROVER-NOTES");
+  const notesPath = `/api/v1/assessment_requests/${encodeURIComponent(requestId)}/notes`;
+  const post = (identity: string, data: Record<string, unknown>) => harness.request({ path: notesPath, identity, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data }) } });
+  const notesState = () => harness.snapshot([() => harness.listRequestNotes(requestId), () => harness.getRequest(requestId)]);
+
+  const bobNote = await post(harness.identities.analyst, { body: "Bob's note for the thread." });
+  assert.equal(bobNote.status, 200, `UNEXPECTED_BOB_NOTE_STATUS: ${await bobNote.clone().text()}`);
+  const noteId = ((await bobNote.json()) as { data: { documentId: string } }).data.documentId;
+
+  const before = await notesState();
+  const marked = await post(harness.identities.secondAnalyst, { body: "The approver's marked note.", changesAiInputs: true });
+  assert.equal(marked.status, 409, `UNEXPECTED_MARKED_NOTE_STATUS: ${await marked.clone().text()}`);
+  assert.deepEqual(await refusalDetails(marked), { reason: "ACTOR_IS_EXECUTIVE_APPROVER" }, "UNEXPECTED_MARKED_NOTE_REASON");
+  assert.deepEqual(await notesState(), before, "UNEXPECTED_MARKED_NOTE_WRITE");
+
+  const mark = await harness.request({ path: `${notesPath}/${encodeURIComponent(noteId)}/ai_input`, identity: harness.identities.secondAnalyst,
+    init: { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: { changesAiInputs: true } }) } });
+  assert.equal(mark.status, 409, `UNEXPECTED_MARK_STATUS: ${await mark.clone().text()}`);
+  assert.deepEqual(await refusalDetails(mark), { reason: "ACTOR_IS_EXECUTIVE_APPROVER" }, "UNEXPECTED_MARK_REASON");
+  assert.deepEqual(await notesState(), before, "UNEXPECTED_MARK_WRITE");
+
+  const posted = await post(harness.identities.secondAnalyst, { body: "The approver's plain note." });
+  assert.equal(posted.status, 200, `UNEXPECTED_APPROVER_NOTE_STATUS: ${await posted.clone().text()}`);
+
+  const canMark = async (identity: string) => ((await (await harness.request({ path: notesPath, identity })).json()) as { meta: { canMarkAiInputs: boolean } }).meta.canMarkAiInputs;
+  assert.equal(await canMark(harness.identities.secondAnalyst), false, "UNEXPECTED_APPROVER_OFFERED_THE_MARK");
+  assert.equal(await canMark(harness.identities.analyst), true, "UNEXPECTED_BOB_NOT_OFFERED_THE_MARK");
+});

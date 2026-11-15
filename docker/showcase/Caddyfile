@@ -1,0 +1,36 @@
+# The edge of the showcase. Internal CA locally, so the guards that require https
+# hold without a public certificate. See docker/README.md, "Local showcase".
+(internal_tls) {
+	tls internal
+}
+
+csrm.{$IDAMBOX_DOMAIN} {
+	import internal_tls
+	reverse_proxy idambox-csrm:3000
+}
+
+lms.{$IDAMBOX_DOMAIN} {
+	import internal_tls
+	reverse_proxy idambox-lms:3001
+}
+
+auth.{$IDAMBOX_DOMAIN} {
+	import internal_tls
+	reverse_proxy keycloak:8080
+}
+
+api.{$IDAMBOX_DOMAIN} {
+	import internal_tls
+	reverse_proxy idambox-backend:1337
+}
+
+midpoint.{$IDAMBOX_DOMAIN} {
+	import internal_tls
+	redir / /midpoint/ 302
+	reverse_proxy midpoint_server:8080
+}
+
+mail.{$IDAMBOX_DOMAIN} {
+	import internal_tls
+	reverse_proxy mailpit:8025
+}

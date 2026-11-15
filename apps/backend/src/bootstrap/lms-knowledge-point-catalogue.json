@@ -1,0 +1,2150 @@
+{
+  "provenance": {
+    "source": "apps/backend/src/data/knowledge-point-catalogue.json",
+    "sourceSha256": "d38691b8a92f86f81ee1057d9f4ff86d1de26d9d8a747ecab40a5757b425d3d7",
+    "sourceWorkbooks": [
+      {
+        "file": "Maths Knowledge points.xlsx",
+        "sha256": "22d95dc3cf992f99d6d34d43a1d343535f004295fb3fcef7b718971bbfa5f069"
+      },
+      {
+        "file": "GA Knowledge points.xlsx",
+        "sha256": "16a7fe44f929d2140f42a1c48d74cd585d5e52a12c14ff9e2aaa6aa30c452e76"
+      },
+      {
+        "file": "ENGLISH Knowlege Points.xlsx",
+        "sha256": "5de510da1f65f0e376a899f7cb893a5a771a98a3ed49af6e838b2ae54a4159d2"
+      }
+    ]
+  },
+  "knowledgePoints": [
+    {
+      "code": "G3-E-01",
+      "subject": "English",
+      "grade": 3,
+      "title": "Spelling, Phonics and Word Study",
+      "description": "• -le, -el, -al endings\n• CVC short vowel patterns\n• Common homophones\n• Compound words (sunlight, backpack)\n• Consonant digraphs (sh, ch, th)\n• High-frequency topic words\n• Homophones (there, their, they're)\n• Homophones (to, two, too)\n• Long vowel teams (oa, ai, ee)\n• Long vowels (CVCe, ai, ee)\n• Ough words (though, bought)\n• Plurals (s, es, ies)\n• Silent letters (kn, wr, mb)\n• Soft/hard g and c\n• Syllable-based word sorting\n• Tricky sight words",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G3-E-02",
+      "subject": "English",
+      "grade": 3,
+      "title": "Morphology and Word Formation",
+      "description": "• -tion/-sion words\n• Adjective endings (-y, -ful, -less)\n• Prefixes (re-, un-, pre-)\n• Suffixes -ful, -less\n• Suffixes -ness, -ment, -ly\n• Word building: prefix + root\n• Word family review",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G3-E-03",
+      "subject": "English",
+      "grade": 3,
+      "title": "Vocabulary and Word Relationships",
+      "description": "• Compound adjectives\n• High-utility words review\n• Identify descriptive vocabulary\n• Identify jargon and definitions\n• Simile-related spelling words\n• Topic vocabulary (animals, weather, etc.)\n• Words for emphasis (absolutely, really)",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G3-E-04",
+      "subject": "English",
+      "grade": 3,
+      "title": "Parts of Speech, Tense and Agreement",
+      "description": "• Adjective order rules\n• Adjectives to describe images\n• Emotive modal verbs\n• Expanded noun phrases\n• Modal verbs (must, should, might)\n• Past tense verbs\n• Past/present tense consistency\n• Prepositions of place\n• Prepositions of place and time\n• Subject-verb agreement\n• Technical nouns & determiners\n• Verb tense shifts in explanation\n• Verbs & adverbs for actions and Verbs for sensing and relating",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G3-E-05",
+      "subject": "English",
+      "grade": 3,
+      "title": "Sentence Structure and Cohesion",
+      "description": "• Articles (a, an, the)\n• Conjunctions to join ideas\n• Connect simple → compound sentences\n• Coordinating conjunctions (and, but, so)\n• Editing for fluency\n• Feedback phrases & tone\n• Paragraph cohesion (linking ideas)\n• Reading: grammar in context\n• Sentence fragments vs full sentences\n• Sentence kinds\n• Sentence openers (time, place)\n• Sentence sequencing and clauses\n• Sort sentences into types\n• Statements vs opinions\n• Text connectives (however, then, so)\n• Time connectives (first, next, finally)\n• Titles, headings, subheadings\n• Types of sentences (statement, question)",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G3-E-06",
+      "subject": "English",
+      "grade": 3,
+      "title": "Punctuation and Capitalisation",
+      "description": "• Apostrophe: Contractions (don't, can't) and Possessives\n• Punctuation\n• Quotation marks in dialogue\n• Quotation marks in speech",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G3-E-07",
+      "subject": "English",
+      "grade": 3,
+      "title": "Literal Comprehension, Main Idea and Summarising",
+      "description": "• Find examples in literature\n• Identify key vocabulary in reports\n• Identify rising action in stories\n• Identify sections of reports\n• Identify the main idea in a paragraph\n• Literal image-based questions\n• Sequence facts logically\n• Sequence story events\n• Spot linking words in procedures\n• Story sequencing & structure\n• Text-to-self/text connections",
+      "strand": "Reading"
+    },
+    {
+      "code": "G3-E-08",
+      "subject": "English",
+      "grade": 3,
+      "title": "Inference and Textual Evidence",
+      "description": "• Make inferences using image cues",
+      "strand": "Reading"
+    },
+    {
+      "code": "G3-E-09",
+      "subject": "English",
+      "grade": 3,
+      "title": "Author's Purpose, Viewpoint and Persuasion",
+      "description": "• Distinguish fact and opinion\n• Identify persuasive devices (logos-based) in oral text\n• Identify target audience in ads\n• Identify tone and purpose\n• Spot bias & persuasive tools",
+      "strand": "Reading"
+    },
+    {
+      "code": "G3-E-10",
+      "subject": "English",
+      "grade": 3,
+      "title": "Character, Setting and Theme",
+      "description": "• Compare story openings\n• Describe characters from text\n• Identify speaker and tone\n• Setting-focused comprehension",
+      "strand": "Reading"
+    },
+    {
+      "code": "G3-E-11",
+      "subject": "English",
+      "grade": 3,
+      "title": "Text Structure, Genre and Visual Literacy",
+      "description": "• Compare two multimodal texts\n• Explore visuals with different framing\n• Identify types: narrative, information, persuasive\n• Interpret meaning from film/images\n• Match text with labelled diagrams\n• Poetry comprehension\n• Read posters/pictures for tone\n• Skimming and scanning",
+      "strand": "Reading"
+    },
+    {
+      "code": "G3-E-12",
+      "subject": "English",
+      "grade": 3,
+      "title": "Figurative Language and Literary Devices",
+      "description": "• Figurative language in poetry\n• Literary device spotting\n• Similes & alliteration",
+      "strand": "Reading"
+    },
+    {
+      "code": "G3-E-13",
+      "subject": "English",
+      "grade": 3,
+      "title": "Narrative and Descriptive Writing",
+      "description": "• Create your own character with actions\n• Describe what is happening in an image\n• Draft a full narrative with dialogue\n• Paragraph openers and transitions\n• Personal reflection writing\n• Plan & write a simple story (beginning, middle, end)\n• Plan and write story mountain\n• Retell a narrative in 3 parts\n• Write 3 different story openings\n• Write a paragraph with 2-3 literary devices\n• Write a setting description\n• Write a vivid setting paragraph\n• Write one example of each type\n• Write own poem or alternative story ending\n• Write short paragraph inferring meaning from an image\n• Write using correct structures",
+      "strand": "Writing"
+    },
+    {
+      "code": "G3-E-14",
+      "subject": "English",
+      "grade": 3,
+      "title": "Informative, Expository and Procedural Writing",
+      "description": "• Create and explain a labelled diagram\n• Write 3 compound informative sentences\n• Write a 2-3 paragraph information text\n• Write a life cycle report or how-to text\n• Write a paragraph using topic vocabulary\n• Write a procedure with time order\n• Write an animal or plant information report\n• Write glossary + informative paragraph",
+      "strand": "Writing"
+    },
+    {
+      "code": "G3-E-15",
+      "subject": "English",
+      "grade": 3,
+      "title": "Persuasive and Argumentative Writing",
+      "description": "• Design a persuasive poster with text\n• Rewrite ad for different age group\n• Write 3 facts and 3 opinions on a topic",
+      "strand": "Writing"
+    },
+    {
+      "code": "G3-E-16",
+      "subject": "English",
+      "grade": 3,
+      "title": "Text Response and Comparative Writing",
+      "description": "• Write a response paragraph\n• Write a response to a short clip\n• Write contrasting image captions",
+      "strand": "Writing"
+    },
+    {
+      "code": "G3-E-17",
+      "subject": "English",
+      "grade": 3,
+      "title": "Editing, Revising and Publishing",
+      "description": "• Edit and improve story writing",
+      "strand": "Writing"
+    },
+    {
+      "code": "G3-E-18",
+      "subject": "English",
+      "grade": 3,
+      "title": "Speaking, Listening and Oral Presentation",
+      "description": "• Evaluate peer presentations\n• Oral presentation of own writing (Author's Chair)\n• Write & deliver persuasive speech\n• Write a short ad or speech\n• Write a short speech for class / Peer evaluation\n• Write peer feedback using stems",
+      "strand": "Speaking"
+    },
+    {
+      "code": "G3-M-01",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Number and Place Value",
+      "description": "• Compare and order 2- and 3-digit numbers\n• Identify and classify odd and even numbers\n• Match analog to digital displays\n• Partition numbers into hundreds, tens, and ones\n• Read and write numbers to 10,000\n• Read, write and represent numbers to 1,000\n• Represent tenths and hundredths using place value\n• Use expanded form and compare 4-digit numbers\n• Use MAB blocks and expanded form",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-02",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Addition and Subtraction",
+      "description": "• Add and subtract 3- and 4-digit numbers\n• Add and subtract dollar and cent amounts\n• Perform vertical addition and subtraction (2-digit)\n• Use mental strategies (doubles, near doubles, bridging to 10)\n• Understand fact families and inverse operations",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-03",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Multiplication and Division",
+      "description": "• Connect multiplication and division through fact families\n• Explore equal sharing and grouping for division\n• Introduce 2s, 5s, and 10s multiplication facts\n• Recall multiplication facts (2s, 3s, 5s, 10s)\n• Represent multiplication using groups, arrays, repeated addition\n• Understand division as grouping and sharing",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-04",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Order of Operations",
+      "description": "• Solve multi-step expressions\n• Solve maths mysteries using BODMAS\n• Introduce order of operations (× ÷ before + −)",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-05",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Fractions",
+      "description": "• Apply to sharing and measuring tasks\n• Compare fractions using visuals\n• Connect fractions to decimals (e.g. ½ = 0.5)\n• Explore equivalent fractions visually\n• Find simple fractions of collections (e.g. ¼ of 12)\n• Identify halves, thirds, and quarters using shapes\n• Write fractions using symbols (e.g. ½, ⅓)",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-06",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Decimals",
+      "description": "• Compare and order decimals\n• Use decimals in prices and measurements",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-07",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Patterns",
+      "description": "• Describe rules in sequences (e.g. +2, ×3)\n• Eliminate wrong answers based on patterns\n• Identify and extend number patterns\n• Identify patterns in multiplication tables\n• Identify patterns in skip counting\n• Recognise patterns in repeated processes",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-08",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Money and Financial Mathematics",
+      "description": "• Add and subtract money\n• Calculate change from totals\n• Identify coin/note values\n• Solve word problems involving shopping and purchases",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G3-M-09",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "2D Shapes and Angles",
+      "description": "• Identify and describe 2D shapes (sides and vertices)\n• Identify right, acute, obtuse angles",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-10",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "3D Shapes and Geometry",
+      "description": "• Identify and describe 3D shapes using faces, edges and vertices\n• Build 3D models using nets",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-11",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Length and Unit Conversion",
+      "description": "• Choose appropriate units for different tasks\n• Estimate and measure using mm, cm, m, km\n• Measure length using cm and m\n• Use rulers and metre sticks accurately",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-12",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Mass",
+      "description": "• Estimate and measure mass",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-13",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Perimeter",
+      "description": "• Calculate perimeter of regular and irregular shapes\n• Estimate and calculate perimeter of regular shapes",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-14",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Area",
+      "description": "• Count unit squares to find area\n• Draw shapes with equal and different areas on grids\n• Understand area as space inside shapes",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-15",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Volume and Capacity",
+      "description": "• Estimate and measure capacity\n• Estimate and measure volume\n• Estimate and measure volume using cubes\n• Measure and compare capacity using L and mL",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-16",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Position and Mapping",
+      "description": "• Create and interpret simple maps\n• Estimate distances on informal maps\n• Give and follow directions using positional language and compass points\n• Use coordinates to locate objects\n• Use grid coordinates to locate places on maps",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-17",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Transformations and Symmetry",
+      "description": "• Create symmetrical figures using flips, slides, turns\n• Explore quarter, half, and full turns\n• Identify lines of symmetry in shapes, objects and visual designs",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-18",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Time",
+      "description": "• Measure and compare durations\n• Read 12- and 24-hour timetables\n• Read analog and digital time to half and quarter hour\n• Read and interpret calendars\n• Read and use simple timetables\n• Solve elapsed time problems\n• Solve problems involving dates and time spans\n• Understand time durations in weeks/days\n• Use calendars to find durations and count days\n• Use timelines to calculate elapsed time",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G3-M-19",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Statistics",
+      "description": "• Collect and graph results using bar graphs and pictographs\n• Collect data and create pictographs and column graphs\n• Conduct surveys and collect data\n• Create pictographs, bar charts, and dot plots\n• Interpret data to answer questions",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G3-M-20",
+      "subject": "Maths",
+      "grade": 3,
+      "title": "Probability",
+      "description": "• Conduct simple chance experiments\n• Interpret and compare results\n• Use chance language: likely, certain, impossible",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G3-N-01",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Figure Sequences",
+      "description": "Included Sub-skills:\nSimple repetition; Alternating sequence; Progressive addition; Two-attribute sequence\n\nIncluded Question Types:\n• Simple Repeating Figure Sequences\n• Alternating Figure Sequences\n• Growing Visual Patterns\n• Figure Sequences with Two Changes",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-02",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Classification",
+      "description": "Included Sub-skills:\nSingle-feature classification\n\nIncluded Question Types:\n• Single-feature Classification and Odd One Out",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-03",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Figure Analogies",
+      "description": "Included Sub-skills:\nFeature addition/removal/movement\n\nIncluded Question Types:\n• Figure Analogies (Add, Remove, Move)",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-04",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Matrices",
+      "description": "Included Sub-skills:\n2x2 horizontal/vertical rule\n\nIncluded Question Types:\n• 2 × 2 Matrices",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-05",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Transformations",
+      "description": "Included Sub-skills:\nQuarter/half turn; Horizontal/vertical reflection; Line symmetry; Translation, reflection and rotation\n\nIncluded Question Types:\n• Quarter and Half Turns\n• Simple Mirror Images\n• Completing Symmetrical Pictures\n• Slides, Flips and Turns",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-06",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Composition and Overlay",
+      "description": "Included Sub-skills:\nComplete a silhouette / combine shapes; Match boundary lines\n\nIncluded Question Types:\n• Combining and Completing Simple Shapes\n• Simple Missing-piece Puzzles",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-07",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Paper Folding",
+      "description": "Included Sub-skills:\nSingle fold\n\nIncluded Question Types:\n• Paper Folding (One-fold)",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-08",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Three-dimensional Reasoning",
+      "description": "Included Sub-skills:\nViews of everyday/irregular objects; Simple cube nets; Count visible blocks; Views and rotations of cubes\n\nIncluded Question Types:\n• Matching Objects from Different Views\n• Matching Simple Nets to Solids\n• Counting Visible Blocks\n• Simple Cube Views",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-09",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Spatial Logic and Test-taking Strategies",
+      "description": "Included Sub-skills:\nRoute and path logic\n\nIncluded Question Types:\n• Following a Visual Route",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-N-10",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Symbolic and Numerical Reasoning",
+      "description": "Included Sub-skills:\nSymbol-value relationship\n\nIncluded Question Types:\n• Picture and Symbol Patterns",
+      "strand": "NR"
+    },
+    {
+      "code": "G3-V-01",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Vocabulary Relationships",
+      "description": "Included Sub-skills:\n• Antonyms\n• Idiom & phrase meaning\n• Multiple-meaning discrimination\n• Synonyms\n\nIncluded Question Types:\nT1W1, T1W2, T2W1, T2W2",
+      "strand": "VR"
+    },
+    {
+      "code": "G3-V-02",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Classification and Categorisation",
+      "description": "Included Sub-skills:\n• Abstract/conceptual classification\n• Multiple classification\n• Odd one out\n• Superordinate categorisation\n• Unjumble-then-categorise\n\nIncluded Question Types:\nT1W3, T2W3, T2W6, T2W8, T3W3, T4W2, T4W3, T4W4, T4W5, T4W7, T4W8",
+      "strand": "VR"
+    },
+    {
+      "code": "G3-V-03",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Word Construction and Sound Patterns",
+      "description": "Included Sub-skills:\n• Anagram / unjumbling to a target meaning\n• Letter pattern / sequence completion\n• Missing letter puzzles\n• Prefix / root-word meaning\n• Rhyme-based classification\n• Word transformation\n• Word-building from two source words\n\nIncluded Question Types:\nT1W4, T1W6, T1W7, T1W8, T2W4, T2W5, T3W1, T4W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G3-V-04",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Analogies and Relationships",
+      "description": "Included Sub-skills:\n• Analogies\n• Conceptual/pair relationships\n\nIncluded Question Types:\nT2W7, T3W5",
+      "strand": "VR"
+    },
+    {
+      "code": "G3-V-05",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Language in Context",
+      "description": "Included Sub-skills:\n• Cloze / homophone sentence completion\n• Sentence structure\n\nIncluded Question Types:\nT1W5, T3W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G3-V-06",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Coded and Symbolic Language",
+      "description": "Included Sub-skills:\n• Invented \"foreign-language\" code-decoding puzzles\n\nIncluded Question Types:\nT3W4",
+      "strand": "VR"
+    },
+    {
+      "code": "G3-V-07",
+      "subject": "GA",
+      "grade": 3,
+      "title": "Logical and Critical Reasoning",
+      "description": "Included Sub-skills:\n• Deductive vs. inductive reasoning classification\n• Formal argument evaluation\n• Necessary-component questions\n• Necessary-premise identification\n\nIncluded Question Types:\nT3W2, T3W7, T3W8, T4W1",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-E-01",
+      "subject": "English",
+      "grade": 4,
+      "title": "Spelling, Phonics and Word Study",
+      "description": "• CVC and high-frequency words\n• Common misspellings review\n• Commonly confused words\n• Compound words\n• Cumulative review and dictation\n• Cumulative review of spelling\n• Dictation: visual and poetic language\n• Homophones and homographs\n• Homophones: no/know, to/too/two\n• Homophones: their/there/they're\n• Homophones: where/wear, here/hear\n• Long vowels (ai, ee, oa)\n• Multisyllabic & compound words\n• Multisyllabic words\n• Plurals: -s, -es, -ies\n• Plurals: irregular and tricky forms\n• Revision: multisyllabic and tricky words\n• Syllabification and word stress",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G4-E-02",
+      "subject": "English",
+      "grade": 4,
+      "title": "Morphology and Word Formation",
+      "description": "• Prefixes: inter-, sub-, super-\n• Prefixes: re-, mis-, pre-\n• Prefixes: un-, re-, dis-\n• Review: prefixes and suffixes\n• Root words and affixes\n• Suffixes: -able, -ible, -ous\n• Suffixes: -ed, -ing, -er\n• Suffixes: -ment, -ness, -tion\n• Tricky endings: -tion, -sion, -cian\n• Word families: -ight, -ought, -ould\n• Word families: act/action/active\n• Word families: graph/photo/tele\n• Word families: vis/vid (see), struct (build)",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G4-E-03",
+      "subject": "English",
+      "grade": 4,
+      "title": "Vocabulary and Word Relationships",
+      "description": "• Emotive and persuasive language\n• Persuasive structure\n• Persuasive structure, sentence starters, modality and persuasive language\n• Vocabulary and word choice for impact",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G4-E-04",
+      "subject": "English",
+      "grade": 4,
+      "title": "Parts of Speech, Tense and Agreement",
+      "description": "• Adverbials and sentence starters\n• Modal verbs (can, should, must)\n• Nouns and noun groups\n• Prepositions and prepositional phrases\n• Pronouns and cohesion\n• Sentence cohesion using pronouns and connectives\n• Sentence structure and noun groups\n• Sentence types (simple, compound, complex) and adjective and noun groups\n• Verb tense consistency\n• Verb tense consistency and dialogue punctuation\n• Voice and tone in persuasive writing",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G4-E-05",
+      "subject": "English",
+      "grade": 4,
+      "title": "Sentence Structure and Cohesion",
+      "description": "• Conjunctions for cause and contrast\n• Connectives (time, contrast, cause)\n• Connectives for contrast\n• Paragraph structure (topic + supporting details)\n• Paragraph structure and cohesion\n• Sentence structure: simple and compound sentences\n• Sentence types (statements, questions, commands)\n• Sentence types: rhetorical, exclamatory\n• Sentence variety (question, exclamation, command)",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G4-E-06",
+      "subject": "English",
+      "grade": 4,
+      "title": "Punctuation and Capitalisation",
+      "description": "• Dialogue punctuation and reporting speech\n• Dialogue, punctuation and formatting\n• Punctuation for effect (bold, commas, quotation marks)\n• Quotation marks and direct/indirect speech",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G4-E-07",
+      "subject": "English",
+      "grade": 4,
+      "title": "Literal Comprehension, Main Idea and Summarising",
+      "description": "• Identify linking words in persuasive texts\n• Identify literal information and story elements\n• Sequencing events and cause/effect",
+      "strand": "Reading"
+    },
+    {
+      "code": "G4-E-08",
+      "subject": "English",
+      "grade": 4,
+      "title": "Inference and Textual Evidence",
+      "description": "• Inference through dialogue and action\n• Interpret dialogue and implied meaning",
+      "strand": "Reading"
+    },
+    {
+      "code": "G4-E-09",
+      "subject": "English",
+      "grade": 4,
+      "title": "Author's Purpose, Viewpoint and Persuasion",
+      "description": "• Analyse argument structure (opening, reasons, conclusion)\n• Author's point of view and persuasive intent\n• Compare differing opinions on the same topic\n• Evaluate impact of vocabulary on audience\n• Evaluate the effectiveness of persuasive writing\n• Evaluate word choices in advertisements or book blurbs\n• Identify opinion and fact\n• Identify persuasive voice or tone in text\n• Persuasive techniques in mentor texts\n• Recognise persuasive techniques in media texts",
+      "strand": "Reading"
+    },
+    {
+      "code": "G4-E-10",
+      "subject": "English",
+      "grade": 4,
+      "title": "Character, Setting and Theme",
+      "description": "• Analyse dialogue and narrative voice\n• Analyse setting and character relationships along with basic figurative language\n• Cause and effect within character actions\n• Character motivations and actions\n• Compare story settings\n• Compare two characters or settings in descriptions\n• Compare writing styles and tone across texts\n• Describe a character's traits and motivation along with imagery\n• Describe settings and characters\n• Identify story themes, messages and purpose\n• Track characters across paragraphs",
+      "strand": "Reading"
+    },
+    {
+      "code": "G4-E-11",
+      "subject": "English",
+      "grade": 4,
+      "title": "Text Structure, Genre and Visual Literacy",
+      "description": "• Explore language play in poetry and stories\n• Identify structure and tone in speeches and ads\n• Identify techniques in picture books and graphic texts\n• Interpret meaning from images and text working together\n• Visual literacy (image placement, salience)",
+      "strand": "Reading"
+    },
+    {
+      "code": "G4-E-12",
+      "subject": "English",
+      "grade": 4,
+      "title": "Figurative Language and Literary Devices",
+      "description": "• Descriptive devices\n• Figurative language: similes and metaphors\n• Identify and explain figurative language (similes, metaphor, personification)\n• Identify and interpret figurative language\n• Interpret metaphor in poetry and prose\n• Literary devices: puns, alliteration, rhyme\n• Reading response: imagery and tone",
+      "strand": "Reading"
+    },
+    {
+      "code": "G4-E-13",
+      "subject": "English",
+      "grade": 4,
+      "title": "Narrative and Descriptive Writing",
+      "description": "• Cause-and-effect paragraph\n• Character description: visual and personality traits\n• Character response: choices and consequences\n• Create a comic strip or illustrated dialogue scene\n• Creative review: a favourite book, poem or story\n• Creative writing: figurative short scene\n• Describe a scene using visual and written cues\n• Introduction to metaphors and similes - rewrite previous texts with figurative language\n• Narrative writing: character-based orientation + complication\n• Narrative writing: resolution + descriptive detail\n• Plan a short story (setting, characters, problem)\n• Plan and write a metaphorical poem\n• Setting description: sensory detail focus\n• Write a poem using literary techniques\n• Write orientation and complication of story\n• Write resolution and ending of story",
+      "strand": "Writing"
+    },
+    {
+      "code": "G4-E-14",
+      "subject": "English",
+      "grade": 4,
+      "title": "Informative, Expository and Procedural Writing",
+      "description": "• Personal recount paragraph (focus: sequence of events)",
+      "strand": "Writing"
+    },
+    {
+      "code": "G4-E-15",
+      "subject": "English",
+      "grade": 4,
+      "title": "Persuasive and Argumentative Writing",
+      "description": "• Create a persuasive or creative book blurb\n• Draft: Persuasive exposition (e.g. “Rewind is best superpower”)\n• Introduction to persuasive texts: purpose and audience\n• Persuasive letter: “Ban plastic at school” or similar\n• Persuasive writing assessment: exposition with full structure\n• Persuasive writing plan: 3-paragraph exposition\n• Persuasive writing: plan and draft a position paragraph\n• Plan and draft a persuasive piece on a real-world issue\n• Planning and strengthening arguments with persuasive vocabulary\n• Write persuasive paragraph: Introduction with 1 supporting reason and explanation",
+      "strand": "Writing"
+    },
+    {
+      "code": "G4-E-16",
+      "subject": "English",
+      "grade": 4,
+      "title": "Text Response and Comparative Writing",
+      "description": "• Compare and contrast paragraph\n• Response to a multimodal text\n• Text comparison response (2 picture books or fables) - author intent + reader reflection",
+      "strand": "Writing"
+    },
+    {
+      "code": "G4-E-17",
+      "subject": "English",
+      "grade": 4,
+      "title": "Editing, Revising and Publishing",
+      "description": "• Edit and publish completed short story\n• Editing for audience and purpose\n• Revise and edit an exposition draft",
+      "strand": "Writing"
+    },
+    {
+      "code": "G4-E-18",
+      "subject": "English",
+      "grade": 4,
+      "title": "Speaking, Listening and Oral Presentation",
+      "description": "• Prepare and deliver a speech\n• Write persuasive speech for oral presentation",
+      "strand": "Speaking"
+    },
+    {
+      "code": "G4-M-01",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Number and Place Value",
+      "description": "• Comparing mixed numbers\n• Comparing numbers using <, >, =\n• Expanded notation (e.g., 2,345 = 2000 + 300 + 40 + 5)\n• Ordering numbers\n• Reading and writing numbers to 10,000\n• Rounding to nearest 10, 100, 1000",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-02",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Addition and Subtraction",
+      "description": "• Vertical algorithms",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-03",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Multiplication and Division",
+      "description": "• Arrays and groups\n• Connection between multiplication and division\n• Connection to multiplication\n• Division concepts and vocabulary\n• Division with remainders up to 100\n• Extended multiplication facts\n• Long and short division\n• Multiplication as repeated addition\n• Sharing and grouping",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-04",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Order of Operations",
+      "description": "• Order of operations (without indices)",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-05",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Fractions",
+      "description": "• Adding fractions with like denominators (e.g., \\frac{1}{4} + \\frac{2}{4})\n• Comparing fractions and decimals\n• Comparing fractions with like denominators\n• Connecting fractions to division\n• Drawing and identifying fractions\n• Equivalent fractions (e.g., \\frac{1}{2} = \\frac{2}{4})\n• Finding fractions of collections\n• Links to decimals and fractions\n• Placing fractions on number lines\n• Writing fractions (numerator and denominator)",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-06",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Decimals",
+      "description": "• Adding and subtracting decimals\n• Adding decimals in money context\n• Decimal number patterns\n• Decimal place value\n• Multiplying decimals by whole numbers\n• Number patterns with decimals\n• Ordering decimals to hundredths\n• Tenths and hundredths",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-07",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Percentages",
+      "description": "• Common percentages (25%, 50%, 100%)\n• Percentage discounts (10%, 25%, 50%)\n• Simple percentage problems\n• Understanding percentages as parts per hundred",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-08",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Patterns",
+      "description": "• Finding missing numbers in sequences\n• Number patterns and sequences\n• Odd and even number patterns\n• Pattern rules using words\n• Skip counting patterns (2s, 3s, 5s, 10s)\n• Visual patterns with shapes",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-09",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Money and Financial Mathematics",
+      "description": "• Best buy problems\n• Budget calculations\n• Estimating costs\n• Making change\n• Money problems\n• Shopping scenarios",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G4-M-10",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "2D Shapes and Angles",
+      "description": "• Parallel and perpendicular lines\n• Properties of triangles and quadrilaterals\n• Regular and irregular shapes\n• Types of angles (right, acute, obtuse)",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-11",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "3D Shapes and Geometry",
+      "description": "• 3D objects in our environment\n• Building 3D objects\n• Describing features (faces, edges, corners)\n• Identifying common 3D objects\n• Sorting 3D objects",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-12",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Length and Unit Conversion",
+      "description": "• Converting between fractions and percentages\n• Converting between mixed numbers and improper fractions\n• Converting between units\n• Converting fractions to decimals\n• Converting units (mm, cm, m, km)\n• Converting units of distance (m to km)\n• Estimating distances\n• Estimating lengths\n• Measuring in grams and kilograms\n• Simple travel problems",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-13",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Mass",
+      "description": "• Comparing masses\n• Estimating weights\n• Using scales and balances",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-14",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Perimeter",
+      "description": "• Calculating perimeter of rectangles and squares",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-15",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Area",
+      "description": "• Area of rectangles (\\text{cm}^2, \\text{m}^2)\n• Area of rectangles and squares\n• Comparing areas\n• Understanding area concepts",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-16",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Position and Mapping",
+      "description": "• Coordinates (first quadrant)\n• Grid references + Basic introduction to cartesian plane\n• Identifying digit values in different positions\n• Understanding place value positions",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-17",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Transformations and Symmetry",
+      "description": "• Reflections\n• Rotations\n• Symmetry\n• Translations",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-18",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Time",
+      "description": "• AM and PM notation\n• Converting between 12 and 24-hour time\n• Converting units of time (hours to minutes)\n• Duration of events\n• Measuring in meters and centimeters\n• Problem-solving with time\n• Reading analog and digital time\n• Reading digital and analog time\n• Reading timetables\n• Square centimeters and square meters\n• Times tables (focus on 7 and 8)\n• Timetables and schedules\n• Understanding journey durations",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G4-M-19",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Statistics",
+      "description": "• Answering questions about graphs\n• Collecting data using tally marks\n• Creating column graphs\n• Creating picture graphs\n• Interpreting simple data\n• Picture and bar graphs",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G4-M-20",
+      "subject": "Maths",
+      "grade": 4,
+      "title": "Probability",
+      "description": "• Games involving chance\n• Predicting outcomes\n• Recording results of chance experiments\n• Simple probability experiments\n• Using chance language (likely, unlikely, certain, impossible)",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G4-N-01",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Figure Sequences",
+      "description": "Included Sub-skills:\nSimple repetition (multi-feature); Alternating sequence; Progressive addition; Two-attribute sequence\n\nIncluded Question Types:\n• Figure Sequences: Number, Size and Position\n• Alternating Figure Sequences\n• Progressive Visual Patterns\n• Sequences with Two Attributes",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-02",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Classification",
+      "description": "Included Sub-skills:\nTwo-feature classification\n\nIncluded Question Types:\n• Classification Using Two Features/Rules",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-03",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Figure Analogies",
+      "description": "Included Sub-skills:\nMovement/rotation/resizing\n\nIncluded Question Types:\n• Figure Analogies: Move, Turn or Resize",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-04",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Matrices",
+      "description": "Included Sub-skills:\n2x2 row and column check; Feature addition/subtraction\n\nIncluded Question Types:\n• 2 × 2 Matrices: Row and Column Rules\n• Matrices with Addition and Removal",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-05",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Transformations",
+      "description": "Included Sub-skills:\nQuarter/three-quarter turn; Horizontal/vertical reflection; Line symmetry; Transformation chain\n\nIncluded Question Types:\n• Rotation through 90°, 180° and 270°\n• Horizontal and Vertical Reflection\n• Lines of Symmetry\n• Combined Transformations",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-06",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Composition and Overlay",
+      "description": "Included Sub-skills:\nCombine component shapes; Overlay or union; Match boundary lines\n\nIncluded Question Types:\n• Shape Assembly\n• Introduction to Overlay\n• Completing Divided Shapes",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-07",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Paper Folding",
+      "description": "Included Sub-skills:\nHole punching; Fold and symmetry link\n\nIncluded Question Types:\n• One-fold Hole Punching\n• Folding and Symmetry",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-08",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Three-dimensional Reasoning",
+      "description": "Included Sub-skills:\nTop/front/side views; Adjacent faces; Count by layers\n\nIncluded Question Types:\n• Front, Side and Top Views\n• Cube Nets and Face Matching\n• Counting Blocks in Structures",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-09",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Spatial Logic and Test-taking Strategies",
+      "description": "Included Sub-skills:\nDiagram-based deduction\n\nIncluded Question Types:\n• Diagram-based Spatial Logic",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-N-10",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Symbolic and Numerical Reasoning",
+      "description": "Included Sub-skills:\nSymbol-value relationship\n\nIncluded Question Types:\n• Number and Symbol Patterns",
+      "strand": "NR"
+    },
+    {
+      "code": "G4-V-01",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Vocabulary Relationships",
+      "description": "Included Sub-skills:\n• Antonyms\n• Idiom & phrase meaning\n• Multiple-meaning discrimination\n• Synonyms\n\nIncluded Question Types:\nT1W1, T1W2, T2W1, T2W2",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-V-02",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Classification and Categorisation",
+      "description": "Included Sub-skills:\n• Abstract/conceptual classification\n• Multiple classification\n• Odd one out\n• Superordinate categorisation\n• Unjumble-then-categorise\n\nIncluded Question Types:\nT1W3, T2W3, T2W6, T2W8, T3W3, T4W2, T4W3, T4W4, T4W5, T4W7, T4W8",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-V-03",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Word Construction and Sound Patterns",
+      "description": "Included Sub-skills:\n• Anagram / unjumbling to a target meaning\n• Letter pattern / sequence completion\n• Missing letter puzzles\n• Prefix / root-word meaning\n• Rhyme-based classification\n• Word transformation\n• Word-building from two source words\n\nIncluded Question Types:\nT1W4, T1W6, T1W7, T1W8, T2W4, T2W5, T3W1, T4W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-V-04",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Analogies and Relationships",
+      "description": "Included Sub-skills:\n• Analogies\n• Conceptual/pair relationships\n\nIncluded Question Types:\nT2W7, T3W5",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-V-05",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Language in Context",
+      "description": "Included Sub-skills:\n• Cloze / homophone sentence completion\n• Sentence structure\n\nIncluded Question Types:\nT1W5, T3W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-V-06",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Coded and Symbolic Language",
+      "description": "Included Sub-skills:\n• Invented \"foreign-language\" code-decoding puzzles\n\nIncluded Question Types:\nT3W4",
+      "strand": "VR"
+    },
+    {
+      "code": "G4-V-07",
+      "subject": "GA",
+      "grade": 4,
+      "title": "Logical and Critical Reasoning",
+      "description": "Included Sub-skills:\n• Deductive vs. inductive reasoning classification\n• Formal argument evaluation\n• Necessary-component questions\n• Necessary-premise identification\n\nIncluded Question Types:\nT3W2, T3W7, T3W8, T4W1",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-E-01",
+      "subject": "English",
+      "grade": 5,
+      "title": "Spelling, Phonics and Word Study",
+      "description": "• Compound Words\n• Homographs\n• Homonyms\n• Homophones\n• Spelling Rules Review",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G5-E-02",
+      "subject": "English",
+      "grade": 5,
+      "title": "Vocabulary and Word Relationships",
+      "description": "• Emotive Language\n• Persuasive Language",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G5-E-03",
+      "subject": "English",
+      "grade": 5,
+      "title": "Parts of Speech, Tense and Agreement",
+      "description": "• Active and passive voice\n• Adjectives\n• Adverbs\n• Interjections\n• Modal Verbs\n• Nominalisation\n• Nouns\n• Pronouns\n• Subject-verb agreement\n• Verbs\n• Verbs II",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G5-E-04",
+      "subject": "English",
+      "grade": 5,
+      "title": "Sentence Structure and Cohesion",
+      "description": "• Clause\n• Connectives for contrast\n• Sentence types (statements, questions, commands)\n• Sentences, Subjects and Predicates",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G5-E-05",
+      "subject": "English",
+      "grade": 5,
+      "title": "Punctuation and Capitalisation",
+      "description": "• Abbreviations\n• Capitalisation\n• Contractions\n• Punctuation: Apostrophe and Hyphen\n• Punctuation: Commas III\n• Punctuation: Full stop and commas I\n• Punctuation: Quotation Marks\n• Punctuation: Semi colons and colons\n• Punctuation: commas II",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G5-E-06",
+      "subject": "English",
+      "grade": 5,
+      "title": "Literal Comprehension, Main Idea and Summarising",
+      "description": "• Finding main ideas and supporting details\n• Persuasive Elements\n• Sequencing events\n• Summarising paragraphs\n• Understanding Sequences",
+      "strand": "Reading"
+    },
+    {
+      "code": "G5-E-07",
+      "subject": "English",
+      "grade": 5,
+      "title": "Inference and Textual Evidence",
+      "description": "• Inference\n• Inferring character traits\n• Literal vs inferred meaning",
+      "strand": "Reading"
+    },
+    {
+      "code": "G5-E-08",
+      "subject": "English",
+      "grade": 5,
+      "title": "Author's Purpose, Viewpoint and Persuasion",
+      "description": "• Author's purpose\n• Bias and opinion in text\n• Fact vs opinion\n• Persuasive techniques in reading",
+      "strand": "Reading"
+    },
+    {
+      "code": "G5-E-09",
+      "subject": "English",
+      "grade": 5,
+      "title": "Character, Setting and Theme",
+      "description": "• Cause and effect within character actions\n• Character and setting analysis\n• Compare story settings\n• Compare two characters or settings in descriptions\n• Comparing texts\n• Describe a character's traits and motivation\n• Identify story themes, messages and purpose\n• Identifying Themes",
+      "strand": "Reading"
+    },
+    {
+      "code": "G5-E-10",
+      "subject": "English",
+      "grade": 5,
+      "title": "Text Structure, Genre and Visual Literacy",
+      "description": "• Exploring non-fiction texts\n• Poetry appreciation\n• Visual literacy",
+      "strand": "Reading"
+    },
+    {
+      "code": "G5-E-11",
+      "subject": "English",
+      "grade": 5,
+      "title": "Figurative Language and Literary Devices",
+      "description": "• Figurative language and imagery",
+      "strand": "Reading"
+    },
+    {
+      "code": "G5-E-12",
+      "subject": "English",
+      "grade": 5,
+      "title": "Narrative and Descriptive Writing",
+      "description": "• Cause-and-effect paragraph\n• Character description: visual and personality traits\n• Character development + dialogue\n• Descriptive writing (place/setting)\n• Intro to Creative Writing\n• Metaphorical Poem\n• Narrative Poem\n• Narrative opening and build-up\n• Plan a short story + introduction of themes\n• Planning and Drafting Creative Writing\n• Poetry writing: forms and imagery (Free Verse Poem)\n• Write orientation and complication of story\n• Write resolution and ending of story",
+      "strand": "Writing"
+    },
+    {
+      "code": "G5-E-13",
+      "subject": "English",
+      "grade": 5,
+      "title": "Informative, Expository and Procedural Writing",
+      "description": "• Introduction to Information report (structure + purpose)\n• Personal recount (Sequencing and Detail)\n• Planning and Drafting an information report",
+      "strand": "Writing"
+    },
+    {
+      "code": "G5-E-14",
+      "subject": "English",
+      "grade": 5,
+      "title": "Persuasive and Argumentative Writing",
+      "description": "• Persuasive Techniques\n• Persuasive Writing -Conclusion\n• Persuasive writing: emotive and inclusive language\n• Persuasive writing: evidence\n• Persuasive writing: opinion and reasoning\n• Write a persuasive body paragraph\n• Write a persuasive introduction",
+      "strand": "Writing"
+    },
+    {
+      "code": "G5-E-15",
+      "subject": "English",
+      "grade": 5,
+      "title": "Text Response and Comparative Writing",
+      "description": "• Compare and contrast paragraph\n• Text comparison response",
+      "strand": "Writing"
+    },
+    {
+      "code": "G5-E-16",
+      "subject": "English",
+      "grade": 5,
+      "title": "Editing, Revising and Publishing",
+      "description": "• Edit and revise completed short story\n• Editing and Revising Information Report",
+      "strand": "Writing"
+    },
+    {
+      "code": "G5-M-01",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Number and Place Value",
+      "description": "• Mixed numbers\n• Numbers up to 6 digits\n• Place value understanding\n• Rounding to nearest 10, 100, 1000",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-02",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Number Theory",
+      "description": "• Common factors\n• HCF and LCM\n• Using LCM for common denominators",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-03",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Addition and Subtraction",
+      "description": "• Adding/subtracting with whole numbers\n• Long addition with regrouping\n• Long subtraction with borrowing",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-04",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Multiplication and Division",
+      "description": "• Terms: dividend, divisor, quotient, remainder\n• Distributive law\n• Identifying factors and multiples\n• Long division process\n• Long multiplication algorithms\n• Multiplication/division by powers of 10",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-05",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Order of Operations",
+      "description": "• BODMAS\n• Mixed number operations\n• Mixed operations with brackets",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-06",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Fractions",
+      "description": "• Adding and subtracting fractions\n• Comparing fractions\n• Cross cancellation\n• Division of fractions\n• Equivalent fractions\n• Finding the whole from parts\n• Fractions of shapes\n• Improper fractions\n• Multiplication of fractions\n• Proportions of a whole\n• Visual models",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-07",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Decimals",
+      "description": "• Addition of decimals\n• Multiplication of decimals\n• Ordering and comparing decimals\n• Place values in decimals\n• Recurring decimals\n• Rounding decimals (to whole numbers, 1 dp, 2 dp)\n• Subtraction of decimals",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-08",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Percentages",
+      "description": "• Applying percentages to money contexts\n• Finding percentages of numbers\n• Mental percentage strategies\n• Simple percentage calculations\n• Visual representations",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-09",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Algebraic Expressions",
+      "description": "• Represent unknown values and simple relationships algebraically\n• Using variables in expressions",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-10",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Patterns",
+      "description": "• Geometric patterns\n• Number sequences\n• Pattern creation\n• Pattern rules\n• Shape patterns",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-11",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Money and Financial Mathematics",
+      "description": "• Calculating fares and travel costs\n• Discounts and sales\n• Money problems",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G5-M-12",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "2D Shapes and Angles",
+      "description": "• Angles around a point\n• Angles in triangles\n• Complementary and supplementary angles\n• Drawing angles\n• Geometric problems\n• Measuring angles\n• Types of angles (acute, right, obtuse, straight, reflex)",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-13",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Length and Unit Conversion",
+      "description": "• Converting between forms\n• Converting between fractions and percentages\n• Converting decimals to fractions\n• Converting fractions to decimals\n• Converting units (mm, cm, m)\n• Measurement problems\n• Temperature",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-14",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Mass",
+      "description": "• Mass concepts",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-15",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Perimeter",
+      "description": "• Perimeter of rectangles and squares",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-16",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Area",
+      "description": "• Area calculations",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-17",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Volume and Capacity",
+      "description": "• Volume introduction",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-18",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Transformations and Symmetry",
+      "description": "• Lines of symmetry\n• Reflection\n• Rotation\n• Translation",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-19",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Time",
+      "description": "• Time in decimals\n• Time problems",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-20",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Speed, Distance and Time",
+      "description": "• Average speed\n• Speed calculations",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G5-M-21",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Statistics",
+      "description": "• Bar graphs\n• Creating graphs from data\n• Data collection\n• Data interpretation\n• Line graphs\n• Pie charts\n• Reading and interpreting graphs\n• Statistics (mean, mode, median)\n• Tables and tallies",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G5-M-22",
+      "subject": "Maths",
+      "grade": 5,
+      "title": "Probability",
+      "description": "• Basic probability concepts\n• Dice and coin problems\n• Experimental probability\n• Games of chance\n• Probability language",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G5-N-01",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Figure Sequences",
+      "description": "Included Sub-skills:\nInterlocking sequences; Changing differences; Multi-rule sequence\n\nIncluded Question Types:\n• Progressive Figure Sequences\n• Two Interwoven Sequences\n• Sequences with Changing Differences\n• Multi-rule Figure Sequences",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-02",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Classification",
+      "description": "Included Sub-skills:\nRelationship-based classification\n\nIncluded Question Types:\n• Classification (Rule-based)",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-03",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Figure Analogies",
+      "description": "Included Sub-skills:\nTwo-step analogy\n\nIncluded Question Types:\n• Multi-step Figure Analogies",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-04",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Matrices",
+      "description": "Included Sub-skills:\n2x2 row and column check; 3x3 single-direction matrix\n\nIncluded Question Types:\n• 2 × 2 Matrices with Dual Rules\n• 3 × 3 Matrices",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-05",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Transformations",
+      "description": "Included Sub-skills:\nRotation about a centre; Diagonal reflection; Line/rotational symmetry; Transformation chain\n\nIncluded Question Types:\n• Rotation Combined with Movement\n• Reflection across Different Axes\n• Missing Sections (Symmetry and Rotation)\n• Transformation Chains",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-06",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Composition and Overlay",
+      "description": "Included Sub-skills:\nTangram-style composition; Overlay or union\n\nIncluded Question Types:\n• Tangram-style Shape Composition\n• Overlay: Add and Remove Features",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-07",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Paper Folding",
+      "description": "Included Sub-skills:\nTwo folds; Paper cutting\n\nIncluded Question Types:\n• Two-fold Hole Punching\n• Paper Folding and Cutting",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-08",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Three-dimensional Reasoning",
+      "description": "Included Sub-skills:\nTop/front/side views; Valid and invalid nets; Hidden supporting blocks; Cube rotation\n\nIncluded Question Types:\n• Top, Front and Side Views\n• Valid and Invalid Cube Nets\n• Hidden Cubes in Structures\n• Rotated Cubes",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-09",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Spatial Logic and Test-taking Strategies",
+      "description": "Included Sub-skills:\nPlacement constraints\n\nIncluded Question Types:\n• Spatial Arrangement Problems",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-N-10",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Symbolic and Numerical Reasoning",
+      "description": "Included Sub-skills:\nMissing-number diagrams\n\nIncluded Question Types:\n• Missing-number and Symbol Diagrams",
+      "strand": "NR"
+    },
+    {
+      "code": "G5-V-01",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Vocabulary Relationships",
+      "description": "Included Sub-skills:\n• Antonyms\n• Idiom & phrase meaning\n• Multiple-meaning discrimination\n• Synonyms\n\nIncluded Question Types:\nT1W1, T1W2, T2W1, T2W2",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-V-02",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Classification and Categorisation",
+      "description": "Included Sub-skills:\n• Abstract/conceptual classification\n• Multiple classification\n• Odd one out\n• Superordinate categorisation\n• Unjumble-then-categorise\n\nIncluded Question Types:\nT1W3, T2W3, T2W6, T2W8, T3W3, T4W2, T4W3, T4W4, T4W5, T4W7, T4W8",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-V-03",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Word Construction and Sound Patterns",
+      "description": "Included Sub-skills:\n• Anagram / unjumbling to a target meaning\n• Letter pattern / sequence completion\n• Missing letter puzzles\n• Prefix / root-word meaning\n• Rhyme-based classification\n• Word transformation\n• Word-building from two source words\n\nIncluded Question Types:\nT1W4, T1W6, T1W7, T1W8, T2W4, T2W5, T3W1, T4W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-V-04",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Analogies and Relationships",
+      "description": "Included Sub-skills:\n• Analogies\n• Conceptual/pair relationships\n\nIncluded Question Types:\nT2W7, T3W5",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-V-05",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Language in Context",
+      "description": "Included Sub-skills:\n• Cloze / homophone sentence completion\n• Sentence structure\n\nIncluded Question Types:\nT1W5, T3W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-V-06",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Coded and Symbolic Language",
+      "description": "Included Sub-skills:\n• Invented \"foreign-language\" code-decoding puzzles\n\nIncluded Question Types:\nT3W4",
+      "strand": "VR"
+    },
+    {
+      "code": "G5-V-07",
+      "subject": "GA",
+      "grade": 5,
+      "title": "Logical and Critical Reasoning",
+      "description": "Included Sub-skills:\n• Deductive vs. inductive reasoning classification\n• Formal argument evaluation\n• Necessary-component questions\n• Necessary-premise identification\n\nIncluded Question Types:\nT3W2, T3W7, T3W8, T4W1",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-E-01",
+      "subject": "English",
+      "grade": 6,
+      "title": "Morphology and Word Formation",
+      "description": "• Common Prefix\n• Common Suffix\n• Root Words",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G6-E-02",
+      "subject": "English",
+      "grade": 6,
+      "title": "Vocabulary and Word Relationships",
+      "description": "• Colloquialisms\n• Evaluative and Emotive Language\n• Idiomatic expressions\n• Register (Formal vs Informal)\n• Tone",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G6-E-03",
+      "subject": "English",
+      "grade": 6,
+      "title": "Parts of Speech, Tense and Agreement",
+      "description": "• Active vs passive voice\n• Adjectival, Adverbial and Noun Phrases\n• Conjunctions and Prepositions\n• Gerunds and Present Participles\n• Modality\n• Pronouns\n• Verbal Adjectives and Verbal Nouns\n• Verbs and Tenses",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G6-E-04",
+      "subject": "English",
+      "grade": 6,
+      "title": "Sentence Structure and Cohesion",
+      "description": "• Complex sentences & clauses\n• Direct and Indirect Speech\n• Linking Sentences\n• Sentences, Subject and Predicates\n• Transitionary Words",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G6-E-05",
+      "subject": "English",
+      "grade": 6,
+      "title": "Punctuation and Capitalisation",
+      "description": "• Brackets and Abbreviations\n• Dialogue Punctuation\n• Punctuation: commas, apostrophes\n• Quotation Marks and Colons\n• Semicolons",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G6-E-06",
+      "subject": "English",
+      "grade": 6,
+      "title": "Literal Comprehension, Main Idea and Summarising",
+      "description": "• Creative Elements\n• Critical reading of persuasive texts\n• Discussion/Exposition\n• Finding main ideas and supporting details\n• Historical texts\n• Identifying Tone\n• Persuasive Elements\n• Summarising",
+      "strand": "Reading"
+    },
+    {
+      "code": "G6-E-07",
+      "subject": "English",
+      "grade": 6,
+      "title": "Inference and Textual Evidence",
+      "description": "• Inference and Predictions\n• Inferring character traits\n• Justifying opinions with evidence\n• Literal vs inferred meaning",
+      "strand": "Reading"
+    },
+    {
+      "code": "G6-E-08",
+      "subject": "English",
+      "grade": 6,
+      "title": "Author's Purpose, Viewpoint and Persuasion",
+      "description": "• Author's purpose and viewpoint\n• Bias and opinion in text\n• Comparing texts and perspectives\n• Exploring non-fiction texts and Persuasive techniques in reading\n• Narrative perspective\n• Persuasive techniques and appeals\n• Persuasive techniques in Speech\n• Persuasive techniques in reading",
+      "strand": "Reading"
+    },
+    {
+      "code": "G6-E-09",
+      "subject": "English",
+      "grade": 6,
+      "title": "Character, Setting and Theme",
+      "description": "• Evaluating characters and motives\n• Identifying Themes",
+      "strand": "Reading"
+    },
+    {
+      "code": "G6-E-10",
+      "subject": "English",
+      "grade": 6,
+      "title": "Text Structure, Genre and Visual Literacy",
+      "description": "• Exploring non-fiction texts\n• Multimodal texts\n• Poetry appreciation\n• Skimming and scanning\n• Visual literacy",
+      "strand": "Reading"
+    },
+    {
+      "code": "G6-E-11",
+      "subject": "English",
+      "grade": 6,
+      "title": "Figurative Language and Literary Devices",
+      "description": "• Figurative language and imagery\n• Figurative language in texts\n• Literary devices\n• Poetic vocabulary and devices",
+      "strand": "Reading"
+    },
+    {
+      "code": "G6-E-12",
+      "subject": "English",
+      "grade": 6,
+      "title": "Narrative and Descriptive Writing",
+      "description": "• Brainstorming and Planning\n• Character Building\n• Dialogue\n• Dialogue Writing and Creating Suspense\n• Internal Monologue + Reflective Writing\n• Introduction to short story writing\n• Narrative Hook (orientation)\n• Narrative Structure + Suspense\n• Narrative Voice and Style\n• Poetry writing: forms and imagery\n• Practical Creative Writing\n• Rising action & climax\n• Setting\n• Stories from multiple perspectives\n• Themes\n• Using historical facts creatively\n• Writing Practice- synthesising ideas",
+      "strand": "Writing"
+    },
+    {
+      "code": "G6-E-13",
+      "subject": "English",
+      "grade": 6,
+      "title": "Persuasive and Argumentative Writing",
+      "description": "• Body\n• Conclusion\n• Evidence + Rebuttals\n• Intro\n• Intro to Persuasive\n• Persuasive Techniques and appeals II\n• Persuasive argument - structure\n• Practical Persuasive writing\n• Topic Sentences\n• Using persuasive techniques to craft a body paragraph",
+      "strand": "Writing"
+    },
+    {
+      "code": "G6-E-14",
+      "subject": "English",
+      "grade": 6,
+      "title": "Speaking, Listening and Oral Presentation",
+      "description": "• Intro and Plan Persuasive Speech\n• Oral presentation",
+      "strand": "Speaking"
+    },
+    {
+      "code": "G6-M-01",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Number and Place Value",
+      "description": "• Number properties and relationships",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-02",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Number Theory",
+      "description": "• Cubes and roots\n• Factor trees\n• GCF and LCM\n• Index notation\n• Prime factors and prime numbers\n• Squares\n• Understanding prime numbers",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-03",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Multiplication and Division",
+      "description": "• Divisibility rules\n• 4 operations + multiplication and division by powers of 10",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-04",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Order of Operations",
+      "description": "• BODMAS\n• Complex order of operations",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-05",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Fractions",
+      "description": "• Adding and subtracting fractions (with and without same denominator)\n• Cross cancelling\n• Improper fractions and mixed numbers\n• Multiplying and dividing fractions\n• Simplifying fractions into lowest term",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-06",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Decimals",
+      "description": "• Decimal multiplication and division\n• Division of decimals (extension)\n• Function machines with decimals\n• Multiplication of decimals\n• Number sequences with decimals",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-07",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Percentages",
+      "description": "• Finding the percentage of a number\n• Finding the total amount given a percentage amount\n• Finding what percentage one number is of another\n• Percentage calculations\n• What are percentages",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-08",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Ratio and Rate",
+      "description": "• Equivalent ratios\n• Scale drawings and maps\n• Simple ratios",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-09",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Algebraic Expressions",
+      "description": "• Coefficients and pronumerals\n• Like terms and how to combine them\n• Pattern rules with variables\n• Identify and combine like terms\n• Substitution in algebra\n• What is algebra + warm up questions\n• Working backwards (algebraic thinking)",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-10",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Equations",
+      "description": "• Using equations",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-11",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Patterns",
+      "description": "• Geometric patterns\n• Pattern generalisation",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G6-M-12",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "2D Shapes and Angles",
+      "description": "• Acute/ obtuse/ reflex angles\n• Angle relationships in parallel lines\n• Circle properties\n• Complementary and supplementary angles\n• Complete angles\n• Identify and classify angles\n• Polygons (vertices, edges, regularity)\n• Straight angles\n• Triangle properties",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-13",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Length and Unit Conversion",
+      "description": "• Converting between fractions and decimals (denominators that are powers of 10 and also non powers of 10)\n• Converting between fractions/decimals/percentages\n• Converting between metric units\n• Converting equivalent fractions\n• Converting fractions and percentages",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-14",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Perimeter",
+      "description": "• Area and perimeter relationships",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-15",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Area",
+      "description": "• Area of 2D shapes (rectangles, square, parallelogram, triangle)\n• Area of circles and composite shapes\n• Calculate the area of rectangles and composite shapes\n• Composite shape areas",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-16",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Surface Area",
+      "description": "• Intro to surface area\n• Surface area calculations",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-17",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Volume and Capacity",
+      "description": "• Definition of prisms\n• Understand and calculate volume using cubic units\n• Properties of prisms and pyramids\n• Volume and capacity connections\n• Volume of different 3D shapes\n• Volume of prisms\n• Volume relationships",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-18",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Time",
+      "description": "• Time zones and calculations",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-M-19",
+      "subject": "Maths",
+      "grade": 6,
+      "title": "Speed, Distance and Time",
+      "description": "• Complex speed problems\n• Understanding average speed\n• Understanding how speed changes\n• Worded speed distance and time questions",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G6-N-01",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Figure Sequences",
+      "description": "Included Sub-skills:\nMulti-rule sequence; Interlocking sequences; Multi-attribute sequence; Alternating sequence (advanced)\n\nIncluded Question Types:\n• Multi-rule Figure Sequences\n• Interlocking Figure Sequences\n• Multi-attribute Figure Sequences\n• Complex Alternating Sequences",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-02",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Classification",
+      "description": "Included Sub-skills:\nTwo-feature classification (advanced); Classification with an exception\n\nIncluded Question Types:\n• Multiple-condition Classification\n• Classification with Exceptions",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-03",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Figure Analogies",
+      "description": "Included Sub-skills:\nTwo-step analogy; Reverse analogy; Transformation-based analogy\n\nIncluded Question Types:\n• Multi-step Figure Analogies\n• Analogies with Reversal\n• Transformation Analogies",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-04",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Matrices",
+      "description": "Included Sub-skills:\n3x3 dual-direction/multiple-operation matrix\n\nIncluded Question Types:\n• 3 × 3 Matrices (incl. Overlay and Multiple Operations)",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-05",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Transformations",
+      "description": "Included Sub-skills:\nRotation of selected parts; Multiple reflection axes; Rotational symmetry; Reverse transformation\n\nIncluded Question Types:\n• Rotation with Feature Changes\n• Reflection Combined with Rotation\n• Rotational Symmetry\n• Reverse Transformations",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-06",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Composition and Overlay",
+      "description": "Included Sub-skills:\nDissection/recomposition; Intersection/exclusive-feature rule; Rotated/reflected missing piece\n\nIncluded Question Types:\n• Complex Shape Composition\n• Overlay, Subtraction and Intersection\n• Complex Missing-piece Problems",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-07",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Paper Folding",
+      "description": "Included Sub-skills:\nThree or more folds\n\nIncluded Question Types:\n• Multi-fold Folding and Hole Punching",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-08",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Three-dimensional Reasoning",
+      "description": "Included Sub-skills:\nCompare 3D structures; Opposite/adjacent faces; Missing cubes\n\nIncluded Question Types:\n• Views of Block Structures\n• Cube Nets and Opposite/Adjacent Faces\n• Missing Cubes and Different Views",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-N-09",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Spatial Logic and Test-taking Strategies",
+      "description": "Included Sub-skills:\nPlacement constraints\n\nIncluded Question Types:\n• Constraint-based Spatial Placement",
+      "strand": "NR"
+    },
+    {
+      "code": "G6-V-01",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Vocabulary Relationships",
+      "description": "Included Sub-skills:\n• Antonyms\n• Idiom & phrase meaning\n• Multiple-meaning discrimination\n• Synonyms\n\nIncluded Question Types:\nT1W1, T1W2, T2W1, T2W2",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-V-02",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Classification and Categorisation",
+      "description": "Included Sub-skills:\n• Abstract/conceptual classification\n• Multiple classification\n• Odd one out\n• Superordinate categorisation\n• Unjumble-then-categorise\n\nIncluded Question Types:\nT1W3, T2W3, T2W6, T2W8, T3W3, T4W2, T4W3, T4W4, T4W5, T4W7, T4W8",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-V-03",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Word Construction and Sound Patterns",
+      "description": "Included Sub-skills:\n• Anagram / unjumbling to a target meaning\n• Letter pattern / sequence completion\n• Missing letter puzzles\n• Prefix / root-word meaning\n• Rhyme-based classification\n• Word transformation\n• Word-building from two source words\n\nIncluded Question Types:\nT1W4, T1W6, T1W7, T1W8, T2W4, T2W5, T3W1, T4W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-V-04",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Analogies and Relationships",
+      "description": "Included Sub-skills:\n• Analogies\n• Conceptual/pair relationships\n\nIncluded Question Types:\nT2W7, T3W5",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-V-05",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Language in Context",
+      "description": "Included Sub-skills:\n• Cloze / homophone sentence completion\n• Sentence structure\n\nIncluded Question Types:\nT1W5, T3W6",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-V-06",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Coded and Symbolic Language",
+      "description": "Included Sub-skills:\n• Invented \"foreign-language\" code-decoding puzzles\n\nIncluded Question Types:\nT3W4",
+      "strand": "VR"
+    },
+    {
+      "code": "G6-V-07",
+      "subject": "GA",
+      "grade": 6,
+      "title": "Logical and Critical Reasoning",
+      "description": "Included Sub-skills:\n• Deductive vs. inductive reasoning classification\n• Formal argument evaluation\n• Necessary-component questions\n• Necessary-premise identification\n\nIncluded Question Types:\nT3W2, T3W7, T3W8, T4W1",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-E-01",
+      "subject": "English",
+      "grade": 7,
+      "title": "Vocabulary and Word Relationships",
+      "description": "• Abstract nouns and sensory vocabulary\n• Academic vocabulary for text analysis\n• Analytical verbs (e.g. implies, suggests, reveals)\n• Analytical verbs and poetic terminology\n• Character traits and emotional vocabulary\n• Descriptive adjectives for character and setting\n• Descriptive vocabulary: emotions and environment\n• Dialogue and characterisation vocabulary\n• Emotive language and sensory verbs for persuasion\n• Formal tone & academic vocabulary\n• High modality words & evaluative language\n• Persuasive and rhetorical language\n• Persuasive language and connectives\n• Sensory adjectives and action verbs\n• Terms for explaining cause and effect\n• Theme and message-related vocabulary\n• Theme-related vocabulary (e.g. justice, friendship)\n• Tone, mood, and atmosphere vocabulary\n• Vocabulary for discussing theme, tone, and symbolism\n• Vocabulary for drawing conclusions\n• Vocabulary for making comparisons",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G7-E-02",
+      "subject": "English",
+      "grade": 7,
+      "title": "Parts of Speech, Tense and Agreement",
+      "description": "• Narrative tense and paragraphing\n• Present tense for film commentary\n• Pronoun clarity and noun referencing\n• Subject-verb agreement and formal tone\n• Tense consistency and sentence fluency\n• Use of descriptive clauses and adverbials\n• Using present tense in analysis",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G7-E-03",
+      "subject": "English",
+      "grade": 7,
+      "title": "Sentence Structure and Cohesion",
+      "description": "• Analytical sentence starters and transitions\n• Causal and conditional sentence structures\n• Cause-effect in narrative logic; cohesive ties\n• Complex sentences and cohesive devices\n• Complex sentences using descriptive language\n• Concluding statements and summarising\n• Conjunctions for expanding on ideas\n• Connectives for coherence and rebuttals\n• Constructing comparison sentences\n• Sentence structure for expressing opinions\n• Sentence structures for analysis and comparison\n• Sentence variety in poetry (fragments, enjambment)\n• Topic and linking sentences in paragraphs\n• Topic sentences and paragraph unity\n• Use sentence fragments and varied sentence length for effect",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G7-E-04",
+      "subject": "English",
+      "grade": 7,
+      "title": "Punctuation and Capitalisation",
+      "description": "• Dialogue punctuation and transitions",
+      "strand": "Language Foundations"
+    },
+    {
+      "code": "G7-E-05",
+      "subject": "English",
+      "grade": 7,
+      "title": "Literal Comprehension, Main Idea and Summarising",
+      "description": "• Identify descriptive and sensory language in a text\n• Identify literal information and story elements in an extended text",
+      "strand": "Reading"
+    },
+    {
+      "code": "G7-E-06",
+      "subject": "English",
+      "grade": 7,
+      "title": "Inference and Textual Evidence",
+      "description": "• Evaluate the balance and use of evidence in an argument",
+      "strand": "Reading"
+    },
+    {
+      "code": "G7-E-07",
+      "subject": "English",
+      "grade": 7,
+      "title": "Author's Purpose, Viewpoint and Persuasion",
+      "description": "• Analyse emotional appeals (pathos) in persuasive texts\n• Analyse the resolution and author's message",
+      "strand": "Reading"
+    },
+    {
+      "code": "G7-E-08",
+      "subject": "English",
+      "grade": 7,
+      "title": "Character, Setting and Theme",
+      "description": "• Analyse cause and effect in plot\n• Analyse character development across a text\n• Analyse character motivation and conflict\n• Analyse character through film techniques\n• Analyse setting and symbolism\n• Analyse theme development across key scenes in a film\n• Compare characters and themes across a text\n• Track a character's challenges across a text",
+      "strand": "Reading"
+    },
+    {
+      "code": "G7-E-09",
+      "subject": "English",
+      "grade": 7,
+      "title": "Text Structure, Genre and Visual Literacy",
+      "description": "• Analyse camera and sound techniques in film\n• Analyse flashbacks and dual timelines in narrative structure\n• Analyse narrative techniques in a film's opening scene\n• Film terminology (e.g. shot, angle, montage)\n• Literary terminology (plot, theme, voice)\n• Narrative structure: orientation, complication, resolution\n• Narrative vocabulary (e.g. climax, conflict, resolution)\n• Story structure terms (e.g. setting, plot, climax)\n• Visual techniques (e.g. symbolism, colour, lighting - CAMELS)",
+      "strand": "Reading"
+    },
+    {
+      "code": "G7-E-10",
+      "subject": "English",
+      "grade": 7,
+      "title": "Figurative Language and Literary Devices",
+      "description": "• Analyse humour, twist endings and satirical retellings\n• Combining figurative language with structure\n• Compare metaphorical poems\n• Conduct a close reading and interpretation of a metaphorical poem\n• Figurative and emotive language\n• Figurative language: simile, metaphor, personification\n• Identify foreshadowing and plot resolution devices\n• Plot devices: foreshadowing, Chekhov's gun, deus ex machina\n• Poetic devices (e.g. metaphor, symbolism, alliteration)\n• Wordplay: puns, portmanteaus and alliteration",
+      "strand": "Reading"
+    },
+    {
+      "code": "G7-E-11",
+      "subject": "English",
+      "grade": 7,
+      "title": "Narrative and Descriptive Writing",
+      "description": "• Describe a character and their motives\n• Describe setting and character with sensory detail\n• Descriptive language for visuals\n• Draft a metaphorical poem about a place\n• Draft a metaphorical poem about identity or growth\n• Imagery and metaphor construction\n• Narrative to include effective foreshadowing and avoid deus ex machina\n• Plan a creative writing piece using stimulus\n• Plan and write a narrative with structure\n• Submit final narrative with reflection\n• Use figurative language to enhance description\n• Write first draft of creative narrative",
+      "strand": "Writing"
+    },
+    {
+      "code": "G7-E-12",
+      "subject": "English",
+      "grade": 7,
+      "title": "Persuasive and Argumentative Writing",
+      "description": "• Add counterargument and rebuttal\n• Draft body paragraph with strong evidence\n• Integrate emotional appeals (pathos) into a persuasive paragraph\n• Plan a persuasive piece with a clear thesis\n• Using emotional appeals and rhetorical questions",
+      "strand": "Writing"
+    },
+    {
+      "code": "G7-E-13",
+      "subject": "English",
+      "grade": 7,
+      "title": "Text Response and Comparative Writing",
+      "description": "• Analyse camera angles and music in a key moment\n• Analyse the purpose of flashbacks\n• Analyse the role of friendship in survival\n• Compare the development of character through techniques\n• Compare two characters' responses to hardship\n• Evidence integration and elaboration\n• Explain how events link across timelines\n• Explore theme of punishment vs justice\n• Quoting and embedding textual evidence\n• Textual evidence sentence starters\n• Transform a text into a new genre or perspective (satire and creative transformation)\n• Using evidence and explanation in analysis\n• Write a TEQUAL paragraph on character development\n• Write a paragraph analysing a film scene\n• Write a paragraph analysing a metaphorical poem\n• Write an evidence-based paragraph analysing a character’s first impressions\n• Write an evidence-based paragraph comparing themes in two poems\n• Write an evidence-based textual analysis paragraph",
+      "strand": "Writing"
+    },
+    {
+      "code": "G7-E-14",
+      "subject": "English",
+      "grade": 7,
+      "title": "Editing, Revising and Publishing",
+      "description": "• Draft and edit a text response essay\n• Edit narrative to enhance figurative language\n• Write and revise a speech script",
+      "strand": "Writing"
+    },
+    {
+      "code": "G7-E-15",
+      "subject": "English",
+      "grade": 7,
+      "title": "Speaking, Listening and Oral Presentation",
+      "description": "• Audience engagement vocabulary\n• Deliver speech to audience or video\n• Plan a persuasive oral presentation\n• Plan and deliver a reflective speech\n• Presentation structure vocabulary (e.g. opening, transition)\n• Pronunciation cues and pacing\n• Public speaking and communication terms\n• Rehearse and refine speech delivery\n• Sentence clarity in spoken text\n• Using rhetorical devices in speech\n• Vocabulary for confidence and expression",
+      "strand": "Speaking"
+    },
+    {
+      "code": "G7-M-01",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Number and Place Value",
+      "description": "• Large numbers\n• Square numbers and other indices\n• Triangular numbers\n• Very small numbers",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-02",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Number Theory",
+      "description": "• Expanded and index form\n• LCM and GCF\n• ºPrime and Composite numbers\n• Scientific notation\n• Zero and negative indices and extension into fracitonal simplification",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-03",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Multiplication and Division",
+      "description": "• Cross cancelling in multiplication\n• Dividing powers\n• Factors and multiples\n• Multiplying and dividing by powers of 10\n• Multiplying powers",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-04",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Fractions",
+      "description": "• Adding and subtracting fractions\n• Conversion of fractions to decimals and vice versa\n• Division of fractions\n• Equivalent fractions\n• Fractions in algebra\n• Index laws and simplification involving fractions\n• Mixed and improper fractions\n• Multiplying and dividing fractions\n• Solving fraction equations\n• Perform operations with improper fractions and mixed numbers",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-05",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Decimals",
+      "description": "• Adding and subtracting decimals\n• Dividing decimals\n• Estimating and rounding with decimals\n• Multiplying decimals\n• Ordering decimals\n• Understanding decimals and place values",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-06",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Percentages",
+      "description": "• Finding percentages of quantities\n• Mental percentage calculations\n• Percentage increase and decrease\n• Understanding percentages",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-07",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Ratio and Rate",
+      "description": "• Hourly rates and wages\n• Rates\n• Ratios\n• Ratios and fractions\n• Scale drawings\n• Scale factors",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-08",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Algebraic Expressions",
+      "description": "• Adding and subtracting like terms\n• Adding and subtracting numbers and variables\n• Expanding brackets\n• Formula substitution\n• Like terms and simplification\n• Multiplying and dividing numbers and variables\n• Multiplying and dividing terms with powers\n• Multiplying terms\n• Powers and variables\n• Simplifying complex expressions\n• Translating word problems into algebraic expressions\n• Understanding algebraic terminology\n• Using algebra to find interior angles of triangles\n• Worded algebra questions\n• Writing pattern rules algebraically",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-09",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Equations",
+      "description": "• Checking solutions\n• Equations with brackets\n• Equations with variables on both sides\n• One-step equations\n• Rewriting algebraic equations without using symbols\n• Solving simple linear equations using backtracking\n• Substitution of numbers into algebraic equations\n• Understanding equations",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-10",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Patterns",
+      "description": "• Arithmetic sequences\n• Creating tables of values for linear relationships\n• Finding and describing patterns\n• Number sequences\n• Pattern recognition\n• Drawing linear graphs",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-11",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Money and Financial Mathematics",
+      "description": "• Banking scenarios\n• Best buys\n• Budgeting\n• Determining the pre discount/ pre markup price (extension)\n• Discounts and GST\n• Discounts and markups\n• Financial terminologies\n• GST\n• Phone plans\n• Simple interest",
+      "strand": "Number and Algebra"
+    },
+    {
+      "code": "G7-M-12",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "3D Shapes and Geometry",
+      "description": "• Internet packages",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-13",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Length and Unit Conversion",
+      "description": "• Converting fractions and percentages\n• Converting units of measurements",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-14",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Perimeter",
+      "description": "• Area and perimeter of circles\n• Calculate the area and perimeter of common 2D shapes\n• Perimeter of a circle (circumference)",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-15",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Area",
+      "description": "• Area of parallelograms\n• Area of rectangles and squares\n• Area of triangles\n• Area review (trainles and quadrilaterals)\n• Circles and sectors\n• Composite shape areas\n• Trapezium area",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-16",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Surface Area",
+      "description": "• Introduction to surface area of 3D shapes (prisms)\n• Surface area of a sphere\n• Surface area of cylinders\n• Surface area of pyramids",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-17",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Volume and Capacity",
+      "description": "• Capacity and conversions\n• Volume of a cone\n• Volume of a sphere\n• Volume of cylinders\n• Volume of pyramids\n• Volume of rectangular prisms\n• What is a prism?",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-18",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Position and Mapping",
+      "description": "• Describing locations\n• Drawing straight lines\n• Finding coordinates\n• Four quadrants\n• Map interpretation\n• Plotting coordinates (x,y)\n• Plotting points",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-19",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Speed, Distance and Time",
+      "description": "• Interpreting real-world relationships as patterns (e.g. time vs distance)\n• Speed, distance, time",
+      "strand": "Measurement and Geometry"
+    },
+    {
+      "code": "G7-M-20",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Statistics",
+      "description": "• Bias in data\n• Categorical vs numerical data\n• Column and bar graphs\n• Data collection methods\n• Discrete vs continuous data\n• Drawing conclusions\n• Identifying trends\n• Line graphs\n• Making comparisons\n• Mean (average)\n• Mean, median, mode review\n• Median\n• Mode\n• Outliers and their effects\n• Pie charts\n• Primary vs secondary data\n• Quartiles\n• Range and spread of data\n• Reading graphs\n• Representing findings\n• Sampling methods\n• Selecting appropriate displays\n• Sport statistics\n• Survey design",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G7-M-21",
+      "subject": "Maths",
+      "grade": 7,
+      "title": "Probability",
+      "description": "• Probability expressions (Pr (A)= )\n• Probability scales (0 to 1)\n• Experimental probability\n• Games of chance\n• Independent events\n• One-way tables\n• Sample spaces\n• Simple events\n• Theoretical probability\n• Tree diagrams\n• Using 'and' and 'or'\n• Venn diagrams\n• Weather predictions",
+      "strand": "Statistics and Probability"
+    },
+    {
+      "code": "G7-N-01",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Figure Sequences",
+      "description": "Included Sub-skills:\nInterlocking sequences (advanced); Multi-attribute sequence (advanced); Non-linear/recursive pattern; Multi-rule sequence (advanced)\n\nIncluded Question Types:\n• Complex Interlocking Sequences\n• Three-layer Figure Sequences\n• Non-linear and Cyclic Sequences\n• Scholarship-level Multi-rule Sequences",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-02",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Classification",
+      "description": "Included Sub-skills:\nNecessary condition\n\nIncluded Question Types:\n• Classification with Necessary Conditions\n• Identifying the Defining Rule",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-03",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Figure Analogies",
+      "description": "Included Sub-skills:\nSelective/conditional transformation\n\nIncluded Question Types:\n• Abstract Figure Analogies",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-04",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Matrices",
+      "description": "Included Sub-skills:\n3x3 multiple-operation matrix; Operator substitution\n\nIncluded Question Types:\n• 3 × 3 Matrices (Advanced)\n• Abstract Operator Matrices",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-05",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Transformations",
+      "description": "Included Sub-skills:\nEquivalent transformations\n\nIncluded Question Types:\n• Transformation Systems (Rotation, Multi-axis and Equivalence)",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-06",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Composition and Overlay",
+      "description": "Included Sub-skills:\nDissection and recomposition; Exclusive-feature rule; Impossible assembly\n\nIncluded Question Types:\n• Dissection and Recomposition\n• Overlay with Exclusive-feature Rules\n• Missing Pieces with False Matches",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-07",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Paper Folding",
+      "description": "Included Sub-skills:\nReverse folding\n\nIncluded Question Types:\n• Reverse Paper-folding Deduction",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-08",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Three-dimensional Reasoning",
+      "description": "Included Sub-skills:\nReconstruct from views; Coded cube nets; Minimum/maximum cube count\n\nIncluded Question Types:\n• Reconstructing 3D Structures from Views\n• Coded Cube Nets and Face Rotation\n• Minimum and Maximum Cube Counts",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-N-09",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Spatial Logic and Test-taking Strategies",
+      "description": "Included Sub-skills:\nMust be true\n\nIncluded Question Types:\n• Must-be-true Spatial Logic",
+      "strand": "NR"
+    },
+    {
+      "code": "G7-V-01",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Vocabulary Relationships",
+      "description": "Included Sub-skills:\nVocabulary Relationships\n\nIncluded Question Types:\n• Antonyms\n• Idiom & phrase meaning\n• Multiple-meaning discrimination\n• Synonyms",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-V-02",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Classification and Categorisation",
+      "description": "Included Sub-skills:\nClassification and Categorisation\n\nIncluded Question Types:\n• Abstract/conceptual classification\n• Multiple classification\n• Odd one out\n• Superordinate categorisation\n• Unjumble-then-categorise",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-V-03",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Word Construction and Sound Patterns",
+      "description": "Included Sub-skills:\nWord Construction and Sound Patterns\n\nIncluded Question Types:\n• Anagram / unjumbling to a target meaning\n• Letter pattern / sequence completion\n• Missing letter puzzles\n• Prefix / root-word meaning\n• Rhyme-based classification\n• Word transformation\n• Word-building from two source words",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-V-04",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Analogies and Relationships",
+      "description": "Included Sub-skills:\nAnalogies and Relationships\n\nIncluded Question Types:\n• Analogies\n• Conceptual/pair relationships",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-V-05",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Language in Context",
+      "description": "Included Sub-skills:\nLanguage in Context\n\nIncluded Question Types:\n• Cloze / homophone sentence completion\n• Sentence structure",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-V-06",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Coded and Symbolic Language",
+      "description": "Included Sub-skills:\nCoded and Symbolic Language\n\nIncluded Question Types:\n• Invented \"foreign-language\" code-decoding puzzles",
+      "strand": "VR"
+    },
+    {
+      "code": "G7-V-07",
+      "subject": "GA",
+      "grade": 7,
+      "title": "Logical and Critical Reasoning",
+      "description": "Included Sub-skills:\nLogical and Critical Reasoning\n\nIncluded Question Types:\n• Deductive vs. inductive reasoning classification\n• Formal argument evaluation\n• Necessary-component questions\n• Necessary-premise identification",
+      "strand": "VR"
+    }
+  ]
+}

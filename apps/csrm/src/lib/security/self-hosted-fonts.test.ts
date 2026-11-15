@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
  * - the export contract the root layout and the global error UI read;
  * - the committed bytes: every font and licence file hashes to its row in app/fonts/README.md;
  * - that no code or CSS in apps/csrm imports the Google loader or names a Google font host;
- * - the order of the three font tokens in globals.css (the companions, latin-ext then vietnamese,
+ * - the order of the three font tokens in @idambox/design-tokens/semantic.css (the companions, latin-ext then vietnamese,
  *   ahead of each family).
  * The browser proof on the production build is e2e/design-system-conformance.spec.ts.
  */
@@ -239,7 +239,8 @@ describe('the self-hosted type families (G-10, R-08-24)', () => {
   });
 
   it('lists the companions (latin-ext, then vietnamese) ahead of each family in the three font tokens', () => {
-    const css = readFileSync(join(appRoot, 'globals.css'), 'utf8');
+    // The font tokens moved with the Tailwind alias block into the shared package (02-08).
+    const css = readFileSync(join(webRoot, 'node_modules/@idambox/design-tokens/semantic.css'), 'utf8');
     const token = (name: string) => {
       const matches = [...css.matchAll(new RegExp(`${name}:([^;]+);`, 'g'))];
       expect(matches, `${name} is declared once`).toHaveLength(1);

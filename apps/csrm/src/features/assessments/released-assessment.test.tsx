@@ -5,6 +5,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/app/assessments', useRouter: vi.fn(() => ({ replace: vi.fn() })) }));
+/* 17-17: the participant view reaches the response stage's Server Actions, which run only on the server. */
+vi.mock('@/features/responses/response-actions', () => ({ saveMyResponseAction: vi.fn(), submitMyResponseAction: vi.fn(), closeResponseRoundAction: vi.fn() }));
 
 import { useRouter } from 'next/navigation';
 
@@ -22,6 +24,7 @@ import {
   ReleasedAssessmentDetailSkeleton,
   ReleasedAssessmentList,
   ReleasedAssessmentListSkeleton,
+  participantsOf,
 } from './released-assessment';
 
 const releasedSummary: ReleasedAssessmentSummary = {
@@ -36,12 +39,22 @@ const releasedSummary: ReleasedAssessmentSummary = {
   requestTitle: 'Customer portal assessment',
   riskCount: 3,
   highestResidualRating: 'Moderate',
+  stage: 'released',
+  parts: ['requestor'],
+  ownRiskCount: 0,
+  roundNumber: null,
+  awaitingYourResponse: false,
+  roundOpenedAt: null,
+  yourResponseDraft: false,
+  pendingDecideCount: 0,
+  pendingApproveCount: 0,
 };
 
 /* D10: the released view's projection, exactly what the view renders (no record id, generator or generation date). */
-const releasedDetail: Extract<ReleasedAssessmentDetailForActor, { actor: 'requestor' }> = {
-  actor: 'requestor',
+const releasedDetail: Extract<ReleasedAssessmentDetailForActor, { actor: 'participant' }> = {
+  actor: 'participant',
   aiAssisted: true,
+  stage: 'released',
   assessmentNumber: 'ASM-0042',
   assessmentStatus: 'approved',
   assessmentDate: '2026-08-30T01:00:00.000Z',
@@ -150,11 +163,25 @@ describe('owner-released assessment inventory', () => {
     expect(container.querySelector('tr[tabindex], article[tabindex]')).toBeNull();
   });
 
-  it('labels the released status filter from the shared mapping while its value stays approved', () => {
+  it('offers the Part, Stage and Response filters with 17-UI-SPEC §14.1’s options, and no status select', () => {
     render(<ReleasedAssessmentList assessments={[releasedSummary]} />);
 
-    const options = [...screen.getByRole('combobox', { name: 'Filter by status' }).querySelectorAll('option')];
-    expect(options.map((option) => [option.value, option.textContent])).toEqual([['', 'All statuses'], ['approved', 'Released']]);
+    const options = (name: string) => [...screen.getByRole('combobox', { name }).querySelectorAll('option')].map((option) => [option.value, option.textContent]);
+    expect(options('Filter by part')).toEqual([['', 'All parts'], ['requestor', 'Requestor'], ['risk-owner', 'Risk owner']]);
+    expect(options('Filter by stage')).toEqual([['', 'All stages'], ['released-for-response', 'Released for response'], ['with-security-analyst', 'With the Security Analyst'], ['released', 'Released']]);
+    expect(options('Filter by response')).toEqual([['', 'All'], ['me', 'Awaiting your response']]);
+    // The stage's Released replaces the status select, whose one option read Released too.
+    expect(screen.queryByRole('combobox', { name: 'Filter by status' })).not.toBeInTheDocument();
+  });
+
+  /* UL-08 (design direction §4 sizing): each select is a 44px touch target below 768px and 36px from 768px. */
+  it('sizes the Part, Stage, Response and Overall rating selects as touch targets below 768px (UL-08)', () => {
+    render(<ReleasedAssessmentList assessments={[releasedSummary]} />);
+    for (const name of ['Filter by part', 'Filter by stage', 'Filter by response', 'Filter by overall rating']) {
+      const classes = screen.getByRole('combobox', { name }).className.split(/\s+/);
+      expect(classes, name).toEqual(expect.arrayContaining(['h-11', 'md:h-9']));
+      expect(classes, name).not.toContain('h-9');
+    }
   });
 
   it('labels the status filter chip from the shared mapping, never with the stored value', () => {
@@ -168,16 +195,18 @@ describe('owner-released assessment inventory', () => {
 
   it('renders deliberate loading, empty, error, and permission states', () => {
     const { rerender } = render(<ReleasedAssessmentListSkeleton />);
-    expect(screen.getByRole('status', { name: 'Loading released risk assessments' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading risk assessments' })).toBeInTheDocument();
 
     rerender(<ReleasedAssessmentList assessments={[]} />);
-    expect(screen.getByText('No released risk assessments yet')).toBeInTheDocument();
+    expect(screen.getByText('No risk assessments yet')).toBeInTheDocument();
+    expect(screen.getByText('Risk assessments appear here when a Security Analyst releases one for your response, or releases one you requested.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
 
     rerender(<ReleasedAssessmentList assessments={[]} state="error" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('couldn’t load');
+    expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t load risk assessments');
 
     rerender(<ReleasedAssessmentList assessments={[]} state="permission" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('access to released risk assessments');
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to risk assessments');
   });
 
   it('has no mutation affordance and routes only through the Requestor released inventory service', () => {
@@ -197,7 +226,9 @@ describe('owner-released assessment inventory', () => {
     expect(controlNames).toEqual([
       'Search risk assessments',
       'Search',
-      'Filter by status',
+      'Filter by part',
+      'Filter by stage',
+      'Filter by response',
       'Filter by overall rating',
       'Use compact density',
       'Sort by Assessment',
@@ -208,7 +239,7 @@ describe('owner-released assessment inventory', () => {
     ]);
 
     const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/assessments/page.tsx'), 'utf8');
-    expect(route).toContain('listMyReleasedAssessments');
+    expect(route).toContain('listMyRiskAssessments');
     expect(route).not.toContain('listAnalystAssessments');
     expect(route).not.toContain('assessmentStatus ===');
   });
@@ -225,7 +256,7 @@ describe('My risk assessments columns and overall rating filter', () => {
     return within(table as HTMLElement).getAllByRole('row');
   }
 
-  it('heads Assessment, Request title, Overall rating and Released, the release date long and local', () => {
+  it('heads Assessment, Request title, Stage, Your part, Overall rating and Released, the release date long and local', () => {
     const { container } = render(
       <TimeZoneProvider zone="Australia/Brisbane">
         <ReleasedAssessmentList assessments={[{ ...releasedSummary, approvalDate: '2026-09-26T23:30:00.000Z' }]} />
@@ -234,11 +265,11 @@ describe('My risk assessments columns and overall rating filter', () => {
     const [header, row] = desktopRows(container);
 
     expect(within(header).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
-      'Assessment', 'Request title', 'Overall rating', 'Released',
+      'Assessment', 'Request title', 'Stage', 'Your part', 'Overall rating', 'Released',
     ]);
     const cells = within(row).getAllByRole('cell');
-    expect(cells.map((cell) => cell.textContent)).toEqual(['ASM-0042', 'Customer portal assessment', 'High', '27 September 2026']);
-    expect(within(cells[3]).getByText('27 September 2026').tagName).toBe('TIME');
+    expect(cells.map((cell) => cell.textContent)).toEqual(['ASM-0042', 'Customer portal assessment', 'Released', 'Requestor', 'High', '27 September 2026']);
+    expect(within(cells[5]).getByText('27 September 2026').tagName).toBe('TIME');
     expect(screen.queryByText('Released customer portal assessment.')).not.toBeInTheDocument();
   });
 
@@ -250,7 +281,7 @@ describe('My risk assessments columns and overall rating filter', () => {
     expect(within(title).getByText('Not recorded')).toHaveClass('line-clamp-2');
   });
 
-  it('shows the number with its rating, the request title and the long local release date on each card', () => {
+  it('shows the number with its stage, the request title, the part, and the long local release date with the rating on each card', () => {
     const { container } = render(
       <TimeZoneProvider zone="Australia/Brisbane">
         <ReleasedAssessmentList assessments={[{ ...releasedSummary, approvalDate: '2026-09-26T23:30:00.000Z' }]} />
@@ -259,11 +290,13 @@ describe('My risk assessments columns and overall rating filter', () => {
     const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"] article') as HTMLElement;
     const lines = [...card.children] as HTMLElement[];
 
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     expect(within(lines[0]).getByRole('link', { name: 'ASM-0042' })).toBeInTheDocument();
-    expect(within(lines[0]).getByText('High').closest('[data-slot="badge"]')).not.toBeNull();
+    expect(within(lines[0]).getByText('Released').closest('[data-slot="badge"]')).not.toBeNull();
     expect(lines[1]).toHaveTextContent(/^Customer portal assessment$/);
-    expect(lines[2]).toHaveTextContent(/^Released 27 September 2026$/);
+    expect(lines[2]).toHaveTextContent(/^Your part: Requestor$/);
+    expect(lines[3]).toHaveTextContent(/^Released 27 September 2026\s*High$/);
+    expect(within(lines[3]).getByText('High').closest('[data-slot="badge"]')).not.toBeNull();
   });
 
   it('offers an Overall rating select, preselected and shown as a chip from the URL, and clears it with the other filters', () => {
@@ -286,6 +319,123 @@ describe('My risk assessments columns and overall rating filter', () => {
     expect(replace).toHaveBeenLastCalledWith('/app/assessments?q=portal&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(replace).toHaveBeenLastCalledWith('/app/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+});
+
+/*
+ * Plan 17-18 (D-28; 17-UI-SPEC §14.1; SC2): My risk assessments lists every assessment the person takes part in, with
+ * its stage, their part, the awaited response's link, and the Part, Stage and Response filters.
+ */
+describe('My risk assessments: every participation with its stage and part (17-18)', () => {
+  const awaited = {
+    ...releasedSummary,
+    documentId: 'assessment-2',
+    assessmentNumber: 'ASM-0043',
+    assessmentStatus: 'in-review',
+    overallRating: 'Moderate',
+    approvalDate: null,
+    requestTitle: 'Payroll access review',
+    stage: 'released-for-response',
+    parts: ['risk-owner'],
+    ownRiskCount: 2,
+    roundNumber: 1,
+    awaitingYourResponse: true,
+    roundOpenedAt: '2026-11-05T01:00:00.000Z',
+    yourResponseDraft: false,
+    pendingDecideCount: 0,
+    pendingApproveCount: 0,
+  } satisfies ReleasedAssessmentSummary;
+  const query = { q: '', sort: 'generatedDate:desc', page: 1, pageSize: 25 } as const;
+
+  function desktopCells(container: HTMLElement) {
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
+    return within(within(table).getAllByRole('row')[1]).getAllByRole('cell');
+  }
+
+  it('shows the stage badge, the awaited round’s link to the response, the part, and Not released before release', () => {
+    const { container } = render(<ReleasedAssessmentList assessments={[awaited]} />);
+    const cells = desktopCells(container);
+
+    expect(cells.map((cell) => cell.textContent)).toEqual(['ASM-0043', 'Payroll access review', 'Released for responseRespond to round 1', 'Risk owner · 2 risks', 'Not released', 'Not released']);
+    expect(within(cells[2]).getByText('Released for response').closest('[data-slot="badge"]')).not.toBeNull();
+    expect(within(cells[2]).getByRole('link', { name: 'Respond to round 1' })).toHaveAttribute('href', '/app/assessments/assessment-2#your-response');
+    expect(within(cells[4]).queryByText('Moderate')).not.toBeInTheDocument();
+  });
+
+  /* UL-16: a released row whose release date is missing reads Not recorded on both layouts, never Not released. */
+  it('reads a released row with no release date as Not recorded on both layouts (UL-16)', () => {
+    const { container } = render(<ReleasedAssessmentList assessments={[{ ...releasedSummary, approvalDate: null }]} />);
+    expect(desktopCells(container)[5]).toHaveTextContent(/^Not recorded$/);
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"] article') as HTMLElement;
+    expect(card).toHaveTextContent('Released Not recorded');
+    expect(card).not.toHaveTextContent('Not released');
+  });
+
+  it('links the number and the response to the analyst page for a viewer who may review assessments (WD-01; D-27)', () => {
+    const { container } = render(<ReleasedAssessmentList assessments={[awaited]} opensAnalystPage />);
+    const cells = desktopCells(container);
+    expect(within(cells[0]).getByRole('link', { name: 'ASM-0043' })).toHaveAttribute('href', '/app/review/assessments/assessment-2');
+    expect(within(cells[2]).getByRole('link', { name: 'Respond to round 1' })).toHaveAttribute('href', '/app/review/assessments/assessment-2#your-response');
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"]') as HTMLElement;
+    expect(within(card).getByRole('link', { name: 'ASM-0043' })).toHaveAttribute('href', '/app/review/assessments/assessment-2');
+    expect(within(card).getByRole('link', { name: 'Respond to round 1' })).toHaveAttribute('href', '/app/review/assessments/assessment-2#your-response');
+  });
+
+  it('reads a masked rating before release as Not released, on both layouts (open item 2)', () => {
+    const { container } = render(<ReleasedAssessmentList assessments={[{ ...awaited, overallRating: null }]} />);
+    expect(desktopCells(container)[4]).toHaveTextContent(/^Not released$/);
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"]') as HTMLElement;
+    expect(within(card).queryByText('Rating not recorded')).not.toBeInTheDocument();
+  });
+
+  it('names both parts, one owned risk in the singular, and offers no response link once nothing is awaited', () => {
+    const { container } = render(<ReleasedAssessmentList assessments={[{ ...awaited, stage: 'with-security-analyst', parts: ['requestor', 'risk-owner'], ownRiskCount: 1, awaitingYourResponse: false }]} />);
+    const cells = desktopCells(container);
+
+    expect(cells[2]).toHaveTextContent(/^With the Security Analyst$/);
+    expect(cells[3]).toHaveTextContent(/^Requestor · Risk owner · 1 risk$/);
+    expect(screen.queryByRole('link', { name: /^Respond to round/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the number with the stage, the title, the part and the response link on an awaited card, with no release line', () => {
+    const { container } = render(<ReleasedAssessmentList assessments={[awaited]} />);
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"] article') as HTMLElement;
+    const lines = [...card.children] as HTMLElement[];
+
+    expect(lines.map((line) => line.textContent)).toEqual(['ASM-0043Released for response', 'Payroll access review', 'Your part: Risk owner · 2 risks', 'Respond to round 1']);
+    expect(within(lines[3]).getByRole('link', { name: 'Respond to round 1' })).toHaveAttribute('href', '/app/assessments/assessment-2#your-response');
+  });
+
+  it('writes the Part, Stage and Response filters to the address, shows their chips, and clears them with the others', () => {
+    const replace = vi.fn();
+    vi.mocked(useRouter).mockReturnValue({ replace } as unknown as ReturnType<typeof useRouter>);
+    const { rerender } = render(<ReleasedAssessmentList assessments={[awaited]} query={query} />);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by part' }), { target: { value: 'risk-owner' } });
+    expect(replace).toHaveBeenLastCalledWith('/app/assessments?part=risk-owner&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by stage' }), { target: { value: 'released-for-response' } });
+    expect(replace).toHaveBeenLastCalledWith('/app/assessments?stage=released-for-response&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by response' }), { target: { value: 'me' } });
+    expect(replace).toHaveBeenLastCalledWith('/app/assessments?awaiting=me&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+
+    rerender(<ReleasedAssessmentList assessments={[awaited]} query={{ ...query, part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' }} />);
+    expect(screen.getByRole('combobox', { name: 'Filter by part' })).toHaveValue('risk-owner');
+    expect(screen.getByRole('combobox', { name: 'Filter by stage' })).toHaveValue('released-for-response');
+    expect(screen.getByRole('combobox', { name: 'Filter by response' })).toHaveValue('me');
+    const chips = screen.getAllByRole('button', { name: /^Remove .+ filter$/ }).map((button) => button.parentElement?.textContent?.trim());
+    expect(chips).toEqual(['Part: Risk owner', 'Stage: Released for response', 'Response: Awaiting your response']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Response filter' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/assessments?part=risk-owner&stage=released-for-response&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('shows the shared filtered empty state with Clear filters and no first-use line', () => {
+    render(<ReleasedAssessmentList assessments={[]} query={{ ...query, awaiting: 'me' }} />);
+
+    expect(screen.getByText('No risk assessments match these filters')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Clear filters' }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Risk assessments appear here/)).not.toBeInTheDocument();
   });
 });
 
@@ -398,7 +548,8 @@ describe('immutable released assessment detail', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('We couldn’t load this risk assessment');
-    expect(alert).toHaveTextContent('Try again. If the problem continues, contact your administrator.');
+    // UL-05: the shared error state's own line, with its Try again button.
+    expect(alert).toHaveTextContent('Please try again. If the problem continues, contact your administrator.');
     expect(document.body.textContent).not.toMatch(/contract|GET \/v1/i);
 
     const view = readFileSync(resolve(process.cwd(), 'src/features/assessments/released-assessment.tsx'), 'utf8');
@@ -509,6 +660,60 @@ describe('immutable released assessment detail', () => {
     expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
   });
 
+  /*
+   * UL-14: the parse always gives a participant its `participation`, so these two tests drive the participant branch with
+   * one, as production does (the generic branch is the analyst actor's).
+   */
+  const withParticipation = (detail: ReleasedAssessmentDetailForActor) => ({
+    ...detail,
+    participation: {
+      parts: ['requestor'], ownRiskIds: [], requestorName: 'Jane Doe', responseRound: null,
+      request: { requestNumber: 'RAR-2026-0042', title: 'Customer portal security assessment', description: null, assessmentType: null, division: null, businessUnit: null, businessCriticality: null, informationSystems: [], informationAssets: [] },
+    },
+  }) as unknown as ReleasedAssessmentDetailForActor;
+
+  /* Phase 17 (17-UI-SPEC §6.1, UI-D6): participants read before release, so the page is titled Risk assessment. */
+  it('titles the participant page Risk assessment and keeps the article named for its number', () => {
+    render(<ReleasedAssessmentDetailView assessment={withParticipation(releasedDetail)} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    const view = screen.getByRole('article', { name: 'Risk assessment ASM-0042' });
+    expect(within(view).getByRole('heading', { level: 1, name: 'Risk assessment' })).toBeInTheDocument();
+    expect(within(view).queryByRole('heading', { level: 1, name: 'Released risk assessment' })).not.toBeInTheDocument();
+  });
+
+  /* Phase 17 (17-UI-SPEC §6.1, §6.6): Print report and Export render once released, and never before. */
+  it('shows the participant page’s header actions only once the assessment is released', () => {
+    const action = <button type="button">Print report</button>;
+    const { rerender } = render(<ReleasedAssessmentDetailView assessment={withParticipation(releasedDetail)} controlsByRisk={{}} headerAction={action} risks={[risk]} state="populated" />);
+    expect(screen.getByRole('button', { name: 'Print report' })).toBeInTheDocument();
+    const shared: ReleasedAssessmentDetailForActor = {
+      ...releasedDetail,
+      stage: 'with-security-analyst',
+      assessmentStatus: 'in-review',
+      assessmentDate: null,
+      approvalDate: null,
+      approvedBy: null,
+    };
+    rerender(<ReleasedAssessmentDetailView assessment={withParticipation(shared)} controlsByRisk={{}} headerAction={action} risks={[risk]} state="populated" />);
+    expect(screen.queryByRole('button', { name: 'Print report' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Risk assessment' })).toBeInTheDocument();
+    // The release date and the releaser render only when present.
+    const overview = screen.getByRole('heading', { level: 2, name: 'Assessment overview' }).parentElement as HTMLElement;
+    expect(within(overview).queryByText('Release date', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(within(overview).queryByText('Released by', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
+  /* Phase 17 (D-26; 17-UI-SPEC §6.1): a risk the Security Analyst is still preparing shows its number and one line. */
+  it('renders a risk being prepared as its number and the preparing line only', () => {
+    const prepared = { ...sparseRisk, riskNumber: 'RSK-0099', documentId: 'risk-99', beingPrepared: true };
+    render(<ReleasedAssessmentDetailView assessment={releasedDetail} controlsByRisk={{ 'risk-99': [implementation] }} risks={[risk, prepared]} state="populated" />);
+    const card = screen.getByRole('heading', { level: 3, name: 'RSK-0099' }).closest('[role="listitem"]') as HTMLElement;
+    expect(card).toHaveTextContent('RSK-0099The Security Analyst is still preparing this risk. It shows here once it’s ready.');
+    expect(within(card).queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
+    expect(card.textContent).not.toMatch(/Not recorded|ACCESS-1a/);
+    // The other risk still renders in full.
+    expect(screen.getByRole('heading', { level: 3, name: 'RSK-0042' })).toBeInTheDocument();
+  });
+
   it('shows the header status as the shared Released assessment badge', () => {
     const { container } = render(
       <ReleasedAssessmentDetailView assessment={releasedDetail} controlsByRisk={{}} risks={[risk]} state="populated" />,
@@ -536,8 +741,8 @@ describe('immutable released assessment detail', () => {
     expect(screen.queryByText(/edit|delete|release assessment/i)).not.toBeInTheDocument();
   });
 
-  it('discards sensitive data for permission, prerelease, and cross-owner failures', () => {
-    for (const state of ['permission', 'unavailable'] as const) {
+  it('discards sensitive data for failed and mismatched reads', () => {
+    for (const state of ['error', 'contract-mismatch'] as const) {
       const { unmount } = render(
         <ReleasedAssessmentDetailView
           assessment={releasedDetail}
@@ -552,20 +757,60 @@ describe('immutable released assessment detail', () => {
     }
   });
 
-  it('renders deliberate loading, empty, error, and permission detail states', () => {
-    const { rerender } = render(<ReleasedAssessmentDetailSkeleton />);
-    expect(screen.getByRole('status', { name: 'Loading released risk assessment' })).toBeInTheDocument();
+  /*
+   * UL-06 (17-UI-SPEC §15, R1 item 4): the route skeleton mirrors the participant page, in its order: the header (eyebrow
+   * and h1), the notice line, the panel card, a definition-list card and two risk cards, named `Loading risk assessment`.
+   */
+  it('renders §15’s participant-page skeleton, named Loading risk assessment (UL-06)', () => {
+    render(<ReleasedAssessmentDetailSkeleton />);
+    const status = screen.getByRole('status', { name: 'Loading risk assessment' });
+    expect(screen.queryByRole('status', { name: 'Loading released risk assessment' })).not.toBeInTheDocument();
+    const parts = [...status.querySelectorAll<HTMLElement>('[data-skeleton-part]')].map((part) => part.dataset.skeletonPart);
+    expect(parts).toEqual(['header', 'notice', 'panel', 'definition-list', 'risk', 'risk']);
+    expect(status.querySelector('[data-skeleton-part="header"]')?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
+  });
 
-    rerender(<ReleasedAssessmentDetailView state="empty" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('unavailable');
+  /*
+   * UL-04, UL-05 (17-UI-SPEC §15, §6.5): the participant page's error is §15's `We couldn’t load this risk assessment`
+   * with `Try again`, under the page's h1; a refused reader gets the in-shell not-found from the route, so no Phase 10
+   * Requestor-only refusal or "released" line is left on the page.
+   */
+  it('renders the error and contract-mismatch states as §15’s error with Try again, under the page’s h1 (UL-04, UL-05)', () => {
+    const refresh = vi.fn();
+    vi.mocked(useRouter).mockReturnValue({ refresh, replace: vi.fn() } as unknown as ReturnType<typeof useRouter>);
+    for (const state of ['error', 'contract-mismatch'] as const) {
+      const { unmount } = render(<ReleasedAssessmentDetailView state={state} />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Risk assessment' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t load this risk assessment');
+      expect(document.body.textContent).not.toMatch(/released assessments|Released assessment details|unavailable|permission/i);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      unmount();
+    }
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
 
-    rerender(<ReleasedAssessmentDetailView state="error" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('couldn’t load');
+  /* UL-04 (R1 item 3): before release nothing on the participant page says "released"; the risk check shows once released. */
+  it('names no risk Released risk before release, and reads R1’s empty line at every stage (UL-04)', () => {
+    const participation = { parts: ['risk-owner'], ownRiskIds: ['risk-1'], requestorName: 'Jane Doe', request: { requestNumber: 'RAR-2026-0042', title: 'Customer portal security assessment', description: null, assessmentType: null, division: null, businessUnit: null, businessCriticality: null, informationSystems: [], informationAssets: [] }, responseRound: null };
+    const at = (stage: ReleasedAssessmentDetailForActor['stage']) => ({ ...releasedDetail, ...(stage === 'released' ? {} : { assessmentStatus: 'in-review', approvalDate: null, approvedBy: null }), stage, participation }) as unknown as ReleasedAssessmentDetailForActor;
+    const { rerender } = render(<ReleasedAssessmentDetailView assessment={at('released-for-response')} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    expect(screen.queryByLabelText('Released risk')).not.toBeInTheDocument();
+    rerender(<ReleasedAssessmentDetailView assessment={at('with-security-analyst')} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    expect(screen.queryByLabelText('Released risk')).not.toBeInTheDocument();
+    rerender(<ReleasedAssessmentDetailView assessment={at('released')} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    expect(screen.getByLabelText('Released risk')).toBeInTheDocument();
+    for (const stage of ['released-for-response', 'with-security-analyst', 'released'] as const) {
+      rerender(<ReleasedAssessmentDetailView assessment={at(stage)} controlsByRisk={{}} risks={[]} state="populated" />);
+      expect(screen.getByText('No risks are available.')).toBeInTheDocument();
+      expect(screen.queryByText('No released risks are available.')).not.toBeInTheDocument();
+    }
+  });
 
-    rerender(<ReleasedAssessmentDetailView state="permission" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('permission');
-    // UI-SPEC §2.3: the refusal names My risk assessments by its heading.
-    expect(screen.getByRole('alert')).toHaveTextContent('You can open released assessments for your own requests. Yours are listed in My risk assessments.');
+  /* UL-04 (17-UI-SPEC §14.1): the list holds every stage, so its table is named for the page, `My risk assessments`. */
+  it('names the My list’s table My risk assessments (UL-04)', () => {
+    render(<ReleasedAssessmentList assessments={[releasedSummary]} />);
+    expect(screen.getByRole('table', { name: 'My risk assessments' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'My released risk assessments' })).not.toBeInTheDocument();
   });
 
   it('uses only released detail descendants and maps missing records through notFound', () => {
@@ -574,11 +819,12 @@ describe('immutable released assessment detail', () => {
     // makes exactly the released reads, and the page maps its not-found result through notFound().
     const loader = readFileSync(resolve(process.cwd(), 'src/features/assessments/released-assessment-report.ts'), 'utf8');
     const requestorLoader = loader.slice(loader.indexOf('export const readReleasedAssessment'), loader.indexOf('export const readAnalystReleasedAssessment'));
-    expect(loader).toContain('cache(getReleasedAssessment)');
+    expect(loader).toContain('cache(getParticipantAssessment)');
     expect(requestorLoader).toContain('listReleasedAssessmentRisks');
     expect(requestorLoader).toContain('listReleasedControlImplementations');
     expect(requestorLoader).not.toContain('getAnalystAssessment');
-    expect(requestorLoader).not.toContain('listAssessmentRisks');
+    // WD-01 (D-27): an analyst reading their own released assessment here reads the analyst's risk list, as Strapi serves it.
+    expect(requestorLoader).toContain("assessmentResult.data.actor === 'analyst'\n    ? risksRead(await listAssessmentRisks(documentId)");
     expect(route).toContain('loadRequestorReleasedAssessment');
     expect(route).toContain('notFound()');
     expect(route).not.toContain('getAnalystAssessment');
@@ -593,5 +839,212 @@ describe('immutable released assessment detail', () => {
     expect(loading).toContain('ReleasedAssessmentDetailSkeleton');
     expect(error).toContain("'use client'");
     expect(error).toContain('reset');
+  });
+});
+
+/*
+ * Phase 17 (17-17 Task 3; 17-UI-SPEC §6.1, §6.2, §6.6; D-22 to D-27, D-69): the participant page in every stage, for
+ * each reader. The page's own reads and the response form are 17-17 Task 1's (participant-response.test.tsx).
+ */
+describe('the participant page in every stage (17-17 Task 3; §6.1, §6.2)', () => {
+  const request = {
+    requestNumber: 'RAR-2026-0042',
+    title: 'Customer portal security assessment',
+    description: 'Assess the customer portal before go-live.',
+    assessmentType: 'Project' as const,
+    division: 'Digital',
+    businessUnit: 'Payments',
+    businessCriticality: 'High' as const,
+    informationSystems: ['Customer portal', 'Identity provider'],
+    informationAssets: ['Customer records'],
+  };
+  const closedRound = { number: 1, openedAt: '2026-11-07T01:00:00.000Z', openedByName: 'Bob Doe', message: null, closedAt: '2026-11-08T01:00:00.000Z', yourResponseStatus: 'submitted' as const };
+  const beforeRelease = { assessmentStatus: 'in-review' as const, assessmentDate: null, approvalDate: null, approvedBy: null };
+  const viewOf = (stage: ReleasedAssessmentDetailForActor['stage'], participation: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
+    ...releasedDetail,
+    ...(stage === 'released' ? {} : beforeRelease),
+    stage,
+    ...extra,
+    participation: { parts: ['requestor'], ownRiskIds: [], requestorName: 'Jane Doe', request, responseRound: closedRound, ...participation },
+  }) as unknown as ReleasedAssessmentDetailForActor;
+  const action = <button type="button">Print report</button>;
+
+  it('says the Security Analyst is deciding, and words the AI notice for a draft shared before release', () => {
+    render(<ReleasedAssessmentDetailView assessment={viewOf('with-security-analyst')} controlsByRisk={{}} headerAction={action} risks={[risk]} state="populated" />);
+    expect(screen.getByText('The Security Analyst is deciding the responses and may still change this assessment. You’ll be told when there’s more to do.')).toBeInTheDocument();
+    expect(screen.getByText('AI helped prepare the first draft of this assessment. A Security Analyst reviewed it before sharing it with you.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Print report' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('With the Security Analyst').length).toBeGreaterThan(0);
+    expect(screen.getByText('Your part: Requestor')).toBeInTheDocument();
+  });
+
+  it('says the assessment is released, with Print report and Export, and the released AI notice', () => {
+    render(<ReleasedAssessmentDetailView assessment={viewOf('released')} controlsByRisk={{}} headerAction={action} risks={[risk]} state="populated" />);
+    expect(screen.getByText('This is the released risk assessment.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Print report' })).toBeInTheDocument();
+    expect(screen.getByText('AI helped prepare the first draft of this assessment. A Security Analyst reviewed it before releasing it to you.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Risk assessment' })).toBeInTheDocument();
+    expect(screen.getByText('Customer portal security assessment', { selector: '.page-header p' })).toBeInTheDocument();
+  });
+
+  it('summarises the request without its questionnaire, notes or attachments, linking it only for the Requestor', () => {
+    const { rerender } = render(<ReleasedAssessmentDetailView assessment={viewOf('released')} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    const summary = screen.getByRole('heading', { level: 2, name: 'Request summary' }).closest('section') as HTMLElement;
+    expect(within(summary).getByRole('link', { name: 'RAR-2026-0042' })).toHaveAttribute('href', '/app/requests/request-42');
+    for (const [term, value] of [
+      ['Title', 'Customer portal security assessment'],
+      ['Description', 'Assess the customer portal before go-live.'],
+      ['Assessment type', 'Project'],
+      ['Division', 'Digital'],
+      ['Business unit', 'Payments'],
+      ['Business criticality', 'High'],
+      ['Information systems in scope', 'Customer portal, Identity provider'],
+      ['Information assets in scope', 'Customer records'],
+    ]) {
+      expect(within(summary).getByText(term as string, { selector: 'dt' }).nextElementSibling).toHaveTextContent(value as string);
+    }
+    for (const name of [/questionnaire/i, /notes/i, /attachments/i, /files/i]) expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+    rerender(<ReleasedAssessmentDetailView assessment={viewOf('released', { parts: ['risk-owner'], ownRiskIds: ['risk-1'] })} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    const ownerSummary = screen.getByRole('heading', { level: 2, name: 'Request summary' }).closest('section') as HTMLElement;
+    expect(within(ownerSummary).queryByRole('link', { name: 'RAR-2026-0042' })).not.toBeInTheDocument();
+    expect(within(ownerSummary).getByText('RAR-2026-0042')).toBeInTheDocument();
+  });
+
+  it('offers Show only to a viewer who owns some but not all risks, and keeps the choice in the address', () => {
+    window.history.replaceState(null, '', '/app/assessments/assessment-1');
+    const { rerender } = render(<ReleasedAssessmentDetailView assessment={viewOf('released', { parts: ['risk-owner'], ownRiskIds: ['risk-1'] })} controlsByRisk={{}} risks={[risk, sparseRisk]} state="populated" />);
+    expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Your risks (1)' }));
+    expect(screen.getByRole('heading', { level: 3, name: 'RSK-0042' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'RSK-0043' })).not.toBeInTheDocument();
+    expect(window.location.search).toBe('?risks=mine');
+    fireEvent.click(screen.getByRole('radio', { name: 'All risks (2)' }));
+    expect(screen.getByRole('heading', { level: 3, name: 'RSK-0043' })).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+
+    rerender(<ReleasedAssessmentDetailView assessment={viewOf('released', { parts: ['risk-owner'], ownRiskIds: ['risk-1', 'risk-2'] })} controlsByRisk={{}} risks={[risk, sparseRisk]} state="populated" />);
+    expect(screen.queryByRole('radiogroup', { name: 'Show' })).not.toBeInTheDocument();
+    rerender(<ReleasedAssessmentDetailView assessment={viewOf('released')} controlsByRisk={{}} risks={[risk, sparseRisk]} state="populated" />);
+    expect(screen.queryByRole('radiogroup', { name: 'Show' })).not.toBeInTheDocument();
+  });
+
+  it('opens on the viewer’s own risks when the address asks for them', () => {
+    render(<ReleasedAssessmentDetailView assessment={viewOf('released', { parts: ['risk-owner'], ownRiskIds: ['risk-2'] })} controlsByRisk={{}} risks={[risk, sparseRisk]} showMine state="populated" />);
+    expect(screen.getByRole('radio', { name: 'Your risks (1)' })).toBeChecked();
+    expect(screen.queryByRole('heading', { level: 3, name: 'RSK-0042' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('heading', { level: 3, name: 'RSK-0043' }).closest('[role="listitem"]') as HTMLElement).getByText('Your risk')).toBeInTheDocument();
+  });
+
+  /*
+   * F4 (17-UI-SPEC Typography, §6.1 item 4; 10 §15.2): every definition label on the page is a micro-label (400), as the
+   * risk cards' are, never the uppercase 500 `text-xs` the overview and Request summary used.
+   */
+  const expectMicroLabels = (terms: Iterable<Element>) => {
+    const list = [...terms];
+    expect(list.length).toBeGreaterThan(0);
+    for (const term of list) {
+      expect(term, term.textContent ?? '').toHaveClass('micro-label', 'text-muted-foreground');
+      for (const other of ['text-xs', 'font-medium', 'uppercase', 'tracking-wide']) expect(term, `${term.textContent} has ${other}`).not.toHaveClass(other);
+    }
+  };
+
+  it('labels every definition on the participant page as a micro-label (F4)', () => {
+    const { container } = render(<ReleasedAssessmentDetailView assessment={viewOf('with-security-analyst')} controlsByRisk={{ [risk.documentId]: [implementation] }} risks={[risk]} state="populated" />);
+    for (const name of ['Request summary', 'Assessment overview']) {
+      const section = screen.getByRole('heading', { level: 2, name }).closest('section') as HTMLElement;
+      expectMicroLabels(section.querySelectorAll('dt'));
+    }
+    expectMicroLabels(container.querySelectorAll('dt'));
+  });
+
+  it('labels every definition on the analyst’s released view as a micro-label (F4)', () => {
+    const { container } = render(<ReleasedAssessmentDetailView assessment={releasedDetail} controlsByRisk={{ [risk.documentId]: [implementation] }} risks={[risk]} state="populated" />);
+    expectMicroLabels(container.querySelectorAll('dt'));
+  });
+
+  /*
+   * F6 (17-UI-SPEC Spacing: 16px card padding; §6.1 items 4 and 5): each definition card has 16px on every side, never
+   * 48px at the top and 24px at the bottom, and its definitions sit 16px apart, as the risk cards' do (10 §15.2).
+   */
+  const expectEvenDefinitionCard = (list: Element) => {
+    const content = list.parentElement as HTMLElement;
+    const card = content.parentElement as HTMLElement;
+    expect(content).toHaveAttribute('data-slot', 'card-content');
+    expect(card).toHaveAttribute('data-slot', 'card');
+    expect(card).toHaveClass('py-4');
+    expect(card).not.toHaveClass('py-6');
+    expect(content).toHaveClass('px-4');
+    for (const other of ['pt-6', 'px-6']) expect(content).not.toHaveClass(other);
+    expect(list).toHaveClass('grid', 'gap-4');
+    expect(list).not.toHaveClass('gap-5');
+  };
+
+  it('pads the participant page’s definition cards evenly, 16px on every side (F6)', () => {
+    render(<ReleasedAssessmentDetailView assessment={viewOf('with-security-analyst')} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    for (const name of ['Request summary', 'Assessment overview']) {
+      const section = screen.getByRole('heading', { level: 2, name }).closest('section') as HTMLElement;
+      const lists = section.querySelectorAll('dl');
+      expect(lists).toHaveLength(1);
+      expectEvenDefinitionCard(lists[0]!);
+    }
+  });
+
+  it('pads the analyst’s released overview card evenly, 16px on every side (F6)', () => {
+    render(<ReleasedAssessmentDetailView assessment={releasedDetail} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    const section = screen.getByRole('heading', { level: 2, name: 'Assessment overview' }).closest('section') as HTMLElement;
+    const lists = section.querySelectorAll('dl');
+    expect(lists).toHaveLength(1);
+    expectEvenDefinitionCard(lists[0]!);
+  });
+
+  it('renders a legacy released assessment without the round panel or responses', () => {
+    render(<ReleasedAssessmentDetailView assessment={viewOf('released', { responseRound: null })} controlsByRisk={{}} risks={[risk]} state="populated" />);
+    expect(screen.getByText('This is the released risk assessment.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Round \d|^Response rounds$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Responses' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your response' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Request summary' })).toBeInTheDocument();
+  });
+
+  it('lists each round with the viewer’s own response once no round is open', () => {
+    const roundsView = {
+      rounds: [{
+        round: { number: 1, openedAt: closedRound.openedAt, openedBy: null, message: null, closedAt: closedRound.closedAt, closedBy: null, askedCount: 2, submittedCount: 1 },
+        responses: [],
+      }],
+    };
+    const mine = { round: { number: 1, openedAt: closedRound.openedAt, closedAt: closedRound.closedAt }, status: 'submitted' as const, savedAt: closedRound.openedAt, submittedAt: closedRound.openedAt, nothingToAdd: true, carriedFromRound: null, draft: { schemaVersion: 1 as const, nothingToAdd: true, risks: [] }, permittedRiskIds: [], people: [], assignedAnalystId: null };
+    render(
+      <TimeZoneProvider zone="Australia/Brisbane">
+        <ReleasedAssessmentDetailView assessment={viewOf('released')} controlsByRisk={{}} response={{ assessmentId: 'assessment-1', myResponse: mine, roundsView, searchOwners: vi.fn() }} risks={[risk]} state="populated" />
+      </TimeZoneProvider>,
+    );
+    const panel = screen.getByRole('heading', { level: 2, name: 'Response rounds' }).closest('section') as HTMLElement;
+    expect(panel).toHaveTextContent(/Round 1 · .+ to .+ · Your response: Submitted/);
+  });
+});
+
+/* UL-15: the other participants are told apart by documentId, so two people who share a display name are both named. */
+describe('the participant page’s other participants (UL-15)', () => {
+  it('removes duplicates by documentId, never by display name', () => {
+    const owner = (documentId: string, displayName: string) => ({ documentId, displayName });
+    const participation = { parts: ['risk-owner'], ownRiskIds: ['risk-1'], requestorName: 'Jane Doe' } as unknown as Parameters<typeof participantsOf>[0];
+    const risks = [
+      { ...risk, documentId: 'risk-1', riskOwner: owner('owner-2', 'Priya Nair') },
+      { ...risk, documentId: 'risk-2', riskOwner: owner('owner-7', 'Sam Lee') },
+      { ...risk, documentId: 'risk-3', riskOwner: owner('owner-8', 'Sam Lee') },
+      { ...risk, documentId: 'risk-4', riskOwner: owner('owner-7', 'Sam Lee') },
+    ];
+    expect(participantsOf(participation, risks)).toEqual({ viewerId: 'owner-2', isRequestor: false, otherNames: ['Jane Doe', 'Sam Lee', 'Sam Lee'] });
+  });
+
+  /* The Requestor is known to the page by name alone, so a risk they own does not name them a second time. */
+  it('names the Requestor once when they also own a risk', () => {
+    const participation = { parts: ['risk-owner'], ownRiskIds: ['risk-1'], requestorName: 'Jane Doe' } as unknown as Parameters<typeof participantsOf>[0];
+    const risks = [
+      { ...risk, documentId: 'risk-1', riskOwner: { documentId: 'owner-2', displayName: 'Priya Nair' } },
+      { ...risk, documentId: 'risk-2', riskOwner: { documentId: 'jane-id', displayName: 'Jane Doe' } },
+    ];
+    expect(participantsOf(participation, risks).otherNames).toEqual(['Jane Doe']);
   });
 });

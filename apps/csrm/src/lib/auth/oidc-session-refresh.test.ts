@@ -10,7 +10,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('next-auth/jwt', () => ({ getToken: mocks.getToken }));
 vi.mock('./oidc-auth', () => ({ auth: mocks.auth }));
 vi.mock('next-auth/providers/keycloak', () => ({ default: vi.fn() }));
-vi.mock('@/lib/api/transport/keycloak-token-client', () => ({ refreshKeycloakTokens: vi.fn() }));
+vi.mock('@/lib/api/transport/keycloak-token-client', () => ({ keycloakTokenTransport: vi.fn() }));
 
 import { applySetCookies, refreshedSessionCookies } from './oidc-session-refresh';
 

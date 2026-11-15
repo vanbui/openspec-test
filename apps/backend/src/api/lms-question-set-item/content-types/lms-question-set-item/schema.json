@@ -1,0 +1,18 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_question_set_items",
+  "info": { "singularName": "lms-question-set-item", "pluralName": "lms-question-set-items", "displayName": "LMS Question Set Item", "description": "A question in a practice set with its mastery state" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "itemKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "order": { "type": "integer" },
+    "addedAt": { "type": "datetime" },
+    "resolvedAt": { "type": "datetime" },
+    "masteryStreak": { "type": "integer", "default": 0, "min": 0 },
+    "nextReviewAt": { "type": "datetime" },
+    "questionSet": { "type": "relation", "relation": "manyToOne", "target": "api::lms-question-set.lms-question-set", "inversedBy": "items", "required": true },
+    "question": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test-question.lms-online-test-question", "required": true },
+    "sourceAnswer": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test-answer.lms-online-test-answer" }
+  }
+}

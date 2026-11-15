@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_online_test_answers",
+  "info": { "singularName": "lms-online-test-answer", "pluralName": "lms-online-test-answers", "displayName": "LMS Online Test Answer", "description": "Answer to one question within one attempt" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "answerKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "selectedOptionIndices": { "type": "json" },
+    "selectedOptionTexts": { "type": "json" },
+    "correctOptionIndices": { "type": "json", "private": true },
+    "correctOptionTexts": { "type": "json", "private": true },
+    "isCorrect": { "type": "boolean", "private": true },
+    "pointsAwarded": { "type": "integer", "private": true },
+    "attempt": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test-attempt.lms-online-test-attempt", "inversedBy": "answers", "required": true },
+    "question": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test-question.lms-online-test-question", "required": true },
+    "knowledgePoints": { "type": "relation", "relation": "manyToMany", "target": "api::lms-knowledge-point.lms-knowledge-point", "inversedBy": "answers" }
+  }
+}

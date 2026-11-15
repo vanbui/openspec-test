@@ -1,0 +1,333 @@
+/**
+ * DRAFT: IdamBox LMS additions to docs/references/idambox-datamodel.jdl.
+ * Merged in Phase 3, behind a docs/contract-gaps/ record that names the csrm and lms workstreams.
+ * Source: the EdBright Portal Strapi schemas (see CONTENT-TYPE-MAP.md). Phase 3 confirms the field lists.
+ */
+
+/**
+ * Platform changes (D-03, D-04, D-13)
+ */
+// Role gains: birthright Boolean required (default false)
+// relationship ManyToOne { Role{application(name)} to Application }
+// At most one Role with birthright=true per Application (lifecycle-enforced).
+
+entity IdamBoxJob {
+  jobType String required,
+  dedupeKey String required unique,
+  application String required,
+  payload TextBlob,
+  jobStatus JobStatus required,
+  attempts Integer required min(0),
+  maxAttempts Integer required min(1),
+  nextAttemptAt Instant required,
+  leaseOwner String,
+  leaseExpiresAt Instant,
+  lastErrorCode String,
+  completedAt Instant
+}
+
+enum JobStatus {
+  PENDING, PROCESSING, COMPLETED, FAILED, DEAD_LETTERED, CANCELLED
+}
+
+/**
+ * LMS backend model
+ */
+entity LmsLearnerProfile {
+  daySchoolLevel DaySchoolLevel,
+  guardianName String,
+  guardianEmail String,
+  guardianPhone String,
+  points Integer,
+  enrolmentSource EnrolmentSource
+}
+
+enum DaySchoolLevel {
+  Y1, Y2, Y3, Y4, Y5, Y6, Y7, Y8, Y9, Y10, Y11, Y12
+}
+
+enum EnrolmentSource {
+  ENROL, MANUAL
+}
+
+entity LmsCampus {
+  name String required unique
+}
+
+entity LmsEnrolment {
+  studentName String required,
+  guardianName String,
+  contactEmail String required,
+  contactPhone String,
+  enrolmentStatus EnrolmentStatus required
+}
+
+enum EnrolmentStatus {
+  PENDING, APPROVED, REJECTED
+}
+
+entity LmsAcademicPeriod {
+  name String required,
+  periodType AcademicPeriodType required,
+  year Integer required,
+  startDate LocalDate required,
+  endDate LocalDate required
+}
+
+enum AcademicPeriodType {
+  TERM, HOLIDAY
+}
+
+entity LmsSubject {
+  name String required unique
+}
+
+entity LmsLevel {
+  name String required unique
+}
+
+entity LmsSubjectLevel {
+  uniqueKey String required unique
+}
+
+entity LmsStrand {
+  name String required
+}
+
+entity LmsKnowledgePoint {
+  code String required unique,
+  description TextBlob
+}
+
+entity LmsClass {
+  className String required,
+  zoomLink String
+}
+
+entity LmsModule {
+  title String required,
+  moduleType ModuleType required,
+  assessmentType AssessmentType,
+  orderIndex Integer,
+  startDate Instant,
+  endDate Instant
+}
+
+enum ModuleType {
+  LESSON, TEST
+}
+
+enum AssessmentType {
+  PRACTICE, TERM, MOCK
+}
+
+entity LmsAnnouncement {
+  title String required,
+  body TextBlob,
+  targetAudience AnnouncementAudience required
+}
+
+enum AnnouncementAudience {
+  ALL, STUDENTS, TUTORS
+}
+
+entity LmsMaterial {
+  title String required
+}
+
+entity LmsClassRecording {
+  title String required,
+  videoProviderId String,
+  uploadStatus VideoUploadStatus
+}
+
+entity LmsHomeworkVideo {
+  title String required,
+  videoProviderId String,
+  uploadStatus VideoUploadStatus
+}
+
+enum VideoUploadStatus {
+  PENDING, UPLOADING, READY, FAILED
+}
+
+entity LmsWritingHomework {
+  title String required,
+  writingType String,
+  promptText TextBlob,
+  startDate Instant,
+  dueDate Instant
+}
+
+entity LmsCriterion {
+  name String required,
+  description TextBlob
+}
+
+entity LmsWritingSubmission {
+  submissionText TextBlob,
+  submissionStatus WritingSubmissionStatus required,
+  aiDraftFeedback TextBlob,
+  aiDraftCorrection TextBlob,
+  aiDraftRubric TextBlob,
+  tutorFeedback TextBlob,
+  tutorCorrection TextBlob,
+  tutorRubric TextBlob,
+  finalScore Integer,
+  published Boolean required,
+  publishedAt Instant
+}
+
+enum WritingSubmissionStatus {
+  DRAFT, SUBMITTED
+}
+
+/** Single type: AI prompt templates. Model and temperature come from config, not from here. */
+entity LmsWritingAiSettings {
+  feedbackPrompt TextBlob,
+  correctionPrompt TextBlob,
+  rubricPrompt TextBlob
+}
+
+entity LmsOnlineTest {
+  title String required,
+  testType OnlineTestType required,
+  deliveryMode DeliveryMode required,
+  durationSeconds Integer,
+  startDate Instant,
+  endDate Instant
+}
+
+enum OnlineTestType {
+  MODULE, ENTRANCE
+}
+
+enum DeliveryMode {
+  ONLINE, OFFLINE
+}
+
+entity LmsOnlineTestPassage {
+  body TextBlob
+}
+
+entity LmsOnlineTestQuestion {
+  body TextBlob required,
+  answerMode AnswerMode required,
+  difficulty Integer
+}
+
+enum AnswerMode {
+  SINGLE, MULTIPLE
+}
+
+entity LmsOnlineTestAttempt {
+  attemptStatus AttemptStatus required,
+  attemptSource AttemptSource required,
+  score Integer,
+  startedAt Instant,
+  submittedAt Instant
+}
+
+enum AttemptStatus {
+  IN_PROGRESS, SUBMITTED
+}
+
+enum AttemptSource {
+  ONLINE, OMR
+}
+
+entity LmsOnlineTestAnswer {
+  selectedOptions TextBlob,
+  isCorrect Boolean
+}
+
+entity LmsOnlineTestAssignment {
+  sentAt Instant,
+  revokedAt Instant
+}
+
+/** Replaces the exam-link session (D-17): hashed, single test, expiring, not a login. */
+entity LmsExamAttemptToken {
+  tokenHash String required unique,
+  expiresAt Instant required,
+  usedAt Instant
+}
+
+entity LmsQuestionSet {
+  name String
+}
+
+entity LmsQuestionSetItem {
+  masteryStreak Integer,
+  nextReviewAt Instant
+}
+
+entity LmsQuestionAttempt {
+  isCorrect Boolean,
+  attemptedAt Instant required
+}
+
+entity LmsEventLog {
+  eventType String required,
+  dedupeKey String unique,
+  payload TextBlob
+}
+
+relationship OneToOne {
+  LmsLearnerProfile{idamboxUser required} to IdamBoxUser
+}
+
+relationship ManyToOne {
+  LmsLearnerProfile{campus} to LmsCampus
+  LmsEnrolment{campus} to LmsCampus
+  LmsEnrolment{provisionedUser} to IdamBoxUser
+  LmsSubjectLevel{subject required} to LmsSubject
+  LmsSubjectLevel{level required} to LmsLevel
+  LmsStrand{subject required} to LmsSubject
+  LmsKnowledgePoint{subjectLevel} to LmsSubjectLevel
+  LmsKnowledgePoint{strand} to LmsStrand
+  LmsClass{subjectLevel} to LmsSubjectLevel
+  LmsClass{academicPeriod} to LmsAcademicPeriod
+  LmsModule{lmsClass required} to LmsClass
+  LmsMaterial{module} to LmsModule
+  LmsClassRecording{module} to LmsModule
+  LmsHomeworkVideo{module} to LmsModule
+  LmsWritingHomework{module} to LmsModule
+  LmsWritingSubmission{writingHomework required} to LmsWritingHomework
+  LmsWritingSubmission{student required} to IdamBoxUser
+  LmsWritingSubmission{publishedBy} to IdamBoxUser
+  LmsWritingSubmission{aiDraftJob} to IdamBoxJob
+  LmsOnlineTest{module} to LmsModule
+  LmsOnlineTestQuestion{onlineTest} to LmsOnlineTest
+  LmsOnlineTestQuestion{passage} to LmsOnlineTestPassage
+  LmsOnlineTestAttempt{onlineTest required} to LmsOnlineTest
+  LmsOnlineTestAttempt{student required} to IdamBoxUser
+  LmsOnlineTestAnswer{attempt required} to LmsOnlineTestAttempt
+  LmsOnlineTestAnswer{question required} to LmsOnlineTestQuestion
+  LmsOnlineTestAssignment{onlineTest required} to LmsOnlineTest
+  LmsOnlineTestAssignment{student required} to IdamBoxUser
+  LmsExamAttemptToken{assignment required} to LmsOnlineTestAssignment
+  LmsQuestionSet{owner required} to IdamBoxUser
+  LmsQuestionSet{subject} to LmsSubject
+  LmsQuestionSetItem{questionSet required} to LmsQuestionSet
+  LmsQuestionSetItem{question required} to LmsOnlineTestQuestion
+  LmsQuestionAttempt{questionSetItem required} to LmsQuestionSetItem
+  LmsEventLog{actor} to IdamBoxUser
+}
+
+relationship ManyToMany {
+  LmsClass{students} to IdamBoxUser
+  LmsClass{tutors} to IdamBoxUser
+  LmsAnnouncement{classes} to LmsClass
+  LmsWritingHomework{criteria} to LmsCriterion
+  LmsOnlineTestQuestion{knowledgePoints} to LmsKnowledgePoint
+}
+
+/*
+ * Components (Strapi), not JDL entities:
+ *   lms.rubric-tier  { points Integer, description Text }        used by LmsCriterion.tiers (repeatable)
+ *   lms.test-option  { text Text, image Media, isCorrect Boolean } used by LmsOnlineTestQuestion.options (repeatable)
+ * Media fields (Strapi upload, private): LmsClass.coverImage, LmsAnnouncement.image, LmsMaterial.pdf,
+ *   LmsWritingHomework.promptImage, LmsOnlineTestQuestion.image, LmsOnlineTestPassage.image.
+ * Custom field: math-markdown on LmsOnlineTestQuestion.body and LmsOnlineTestPassage.body.
+ */

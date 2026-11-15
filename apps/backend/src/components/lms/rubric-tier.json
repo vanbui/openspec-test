@@ -1,0 +1,9 @@
+{
+  "collectionName": "components_lms_rubric_tiers",
+  "info": { "displayName": "Rubric tier", "description": "One scored level of a writing criterion" },
+  "options": {},
+  "attributes": {
+    "points": { "type": "integer", "required": true },
+    "description": { "type": "text", "required": true }
+  }
+}

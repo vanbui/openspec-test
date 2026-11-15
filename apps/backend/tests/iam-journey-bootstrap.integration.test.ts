@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Core } from "@strapi/strapi";
 import catalogue from "../src/bootstrap/idambox-csrm-role-function-api-catalogue.json";
+import { FIXTURE_APPLICATION_SLUGS } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -92,7 +93,7 @@ test("fresh administration bootstrap initializes only approved source prerequisi
 
   await t.test("explicit core and catalogue seed the exact active IAM grant without fixtures", async () => {
     const roles = await initialize();
-    const apps = await strapi.documents("api::application.application").findMany({ filters: { slug: "idambox-iam" } });
+    const apps = await strapi.documents("api::application.application").findMany({ filters: { slug: FIXTURE_APPLICATION_SLUGS.iam } });
     assert.equal(apps.length, 1);
     assert.equal(apps[0].applicationStatus, "active");
     const provisioners = await strapi.documents("api::role.role").findMany({ filters: { name: "Identity Provisioning" },

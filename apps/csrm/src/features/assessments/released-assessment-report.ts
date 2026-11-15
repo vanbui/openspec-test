@@ -3,12 +3,14 @@ import 'server-only';
 import { cache } from 'react';
 
 import { canViewerReviewAssessments } from '@/lib/capabilities/analyst-review-gate';
+import type { MyResponse, ResponseRoundsView } from '@/features/responses/response-domain';
+import { getMyResponse, listResponseRounds } from '@/features/responses/responses-service';
 
-import type { AnalystAssessmentDetail, AssessmentRiskListItem, ControlImplementation, ReleasedAssessmentDetailForActor } from './assessment-schema';
+import type { AnalystAssessmentDetail, AssessmentRiskListItem, ControlImplementation, ParticipantRiskListItem, ReleasedAssessmentDetailForActor } from './assessment-schema';
 import type { ControlsByRisk } from './assessment-report-model';
 import {
   getAnalystAssessment,
-  getReleasedAssessment,
+  getParticipantAssessment,
   listAssessmentRisks,
   listControlImplementations,
   listReleasedAssessmentRisks,
@@ -35,7 +37,7 @@ export {
  */
 
 /** One detail read per request, shared by a route's generateMetadata and its page. */
-export const readReleasedAssessment = cache(getReleasedAssessment);
+export const readReleasedAssessment = cache(getParticipantAssessment);
 
 type TransportFailure = { status?: number; kind?: string; operation?: string };
 
@@ -45,12 +47,18 @@ export type RequestorReleasedAssessment =
   | { readonly state: 'permission' }
   | { readonly state: 'error' }
   | { readonly state: 'unavailable' }
+  /* Phase 17 (D-29; 17-UI-SPEC §6.6): a participant reads the assessment, but it is not released yet, so the report waits. */
+  | { readonly state: 'not-yet-available' }
   | {
     readonly state: 'populated';
     readonly assessment: ReleasedAssessmentDetailForActor;
-    readonly risks: readonly AssessmentRiskListItem[];
+    /** Released Risks; before release (`beforeRelease: 'read'`), a Risk being prepared carries `beingPrepared` (D-26). */
+    readonly risks: readonly ParticipantViewRisk[];
     readonly controlsByRisk: ControlsByRisk;
   };
+
+/** A Risk as the participant page renders it: the released item, or a masked one being prepared (D-26). */
+export type ParticipantViewRisk = AssessmentRiskListItem & { readonly beingPrepared?: boolean };
 
 const notFoundResult = { state: 'not-found' } as const;
 
@@ -75,11 +83,46 @@ async function readControlsByRisk(
   return { state: 'populated', controlsByRisk };
 }
 
+const RISKS_OPERATION = 'GET /v1/risk_assessments/{assessmentId}/risks';
+
+/*
+ * Phase 17 (D-26; "The loader's risks"): a released assessment's participant risk items as the report's
+ * AssessmentRiskListItem. Release readiness refuses unconfirmed AI, so a released assessment holds no risk being
+ * prepared: one that does, or one without its number, is the risk list's contract mismatch (null), never rendered.
+ */
+function releasedRisksOf(items: readonly ParticipantRiskListItem[], allowPrepared = false): ParticipantViewRisk[] | null {
+  const risks: ParticipantViewRisk[] = [];
+  for (const item of items) {
+    if ((item.beingPrepared && !allowPrepared) || !item.documentId || !item.riskNumber) return null;
+    const { issueStatement: _issue, riskCause: _cause, potentialImpact: _impact, inherentRatingRationale: _inherent, residualRatingRationale: _residual, beingPrepared, ...risk } = item;
+    risks.push(beingPrepared ? { ...risk, beingPrepared } : risk);
+  }
+  return risks;
+}
+
+type RisksRead =
+  | { readonly state: 'populated'; readonly risks: readonly ParticipantViewRisk[] }
+  | { readonly state: 'not-found' | 'permission' | 'error' | 'unavailable' }
+  | { readonly state: 'contract-mismatch'; readonly operation: string };
+
+/* One risk list read as the loader branches on it; the route logs a contract mismatch, as it does the detail's. */
+function risksRead<T>(result: TransportResult<readonly T[]>, project: (items: readonly T[]) => ParticipantViewRisk[] | null): RisksRead {
+  if (result.error?.status === 404) return notFoundResult;
+  if (result.error) return stateForStatus(result.error.status ?? 500);
+  if (!result.data) return { state: 'unavailable' };
+  const risks = project(result.data);
+  return risks ? { state: 'populated', risks } : { state: 'contract-mismatch', operation: RISKS_OPERATION };
+}
+
 /**
  * The Requestor's released reads exactly as the released page made them before 19-12: the detail, the risks, then each
  * Risk's control implementations. Any 404 is not-found; a contract mismatch at the detail names its operation.
+ *
+ * Phase 17 (D-27, D-29; 17-17): a participant reads the assessment from the gate on. The report route keeps the default,
+ * so an unreleased assessment is `not-yet-available` (§6.6); the participant page passes `beforeRelease: 'read'` and
+ * reads it in its stage, a Risk being prepared masked (D-26), each other Risk with its control implementations.
  */
-export async function loadRequestorReleasedAssessment(documentId: string): Promise<RequestorReleasedAssessment> {
+export async function loadRequestorReleasedAssessment(documentId: string, { beforeRelease = 'not-yet-available' }: { beforeRelease?: 'read' | 'not-yet-available' } = {}): Promise<RequestorReleasedAssessment> {
   const assessmentResult = await readReleasedAssessment(documentId);
   if (assessmentResult.error?.status === 404) return notFoundResult;
   if (assessmentResult.error?.kind === 'response-contract-mismatch') {
@@ -87,15 +130,41 @@ export async function loadRequestorReleasedAssessment(documentId: string): Promi
   }
   if (assessmentResult.error) return stateForStatus(assessmentResult.error.status ?? 500);
   if (!assessmentResult.data) return notFoundResult;
+  const released = assessmentResult.data.stage === 'released';
+  if (!released && beforeRelease === 'not-yet-available') return { state: 'not-yet-available' };
 
-  const risksResult = await listReleasedAssessmentRisks(documentId);
-  if (risksResult.error?.status === 404) return notFoundResult;
-  if (risksResult.error) return stateForStatus(risksResult.error.status ?? 500);
-  if (!risksResult.data) return { state: 'unavailable' };
+  /*
+   * WD-01 (D-27): Strapi serves an analyst (who reads here only once released) the analyst's risk items, and every other
+   * reader the participant's, so the risks are read as the reader is served them.
+   */
+  const read = assessmentResult.data.actor === 'analyst'
+    ? risksRead(await listAssessmentRisks(documentId), (items) => [...items])
+    : risksRead(await listReleasedAssessmentRisks(documentId), (items) => releasedRisksOf(items, !released));
+  if (read.state !== 'populated') return read;
+  const { risks } = read;
 
-  const descendants = await readControlsByRisk(risksResult.data, listReleasedControlImplementations);
+  const descendants = await readControlsByRisk(risks.filter((risk) => !risk.beingPrepared), listReleasedControlImplementations);
   if (descendants.state !== 'populated') return descendants;
-  return { state: 'populated', assessment: assessmentResult.data, risks: risksResult.data, controlsByRisk: descendants.controlsByRisk };
+  return { state: 'populated', assessment: assessmentResult.data, risks, controlsByRisk: descendants.controlsByRisk };
+}
+
+/** The participant's own response and the rounds they read (17-UI-SPEC §6.3, §8; D-31, D-36), or why they could not be read. */
+export type ParticipantResponseReads =
+  | { readonly state: 'none' }
+  | { readonly state: 'not-found' | 'error' }
+  | { readonly state: 'populated'; readonly myResponse: MyResponse; readonly roundsView: ResponseRoundsView };
+
+/**
+ * Phase 17 (17-17): the participant page's second reads, made only for a participant once a round has opened (a legacy
+ * released assessment has none): their own response (`getMyResponse`) and every round with its submitted responses. A
+ * 404 is the page's not-found, as the detail's is; any other failure its error state.
+ */
+export async function loadParticipantResponse(documentId: string, assessment: ReleasedAssessmentDetailForActor): Promise<ParticipantResponseReads> {
+  if (assessment.actor !== 'participant' || !assessment.participation?.responseRound) return { state: 'none' };
+  const [mine, rounds] = await Promise.all([getMyResponse(documentId), listResponseRounds(documentId)]);
+  if (mine.error?.status === 404 || rounds.error?.status === 404) return { state: 'not-found' };
+  if (mine.error || !mine.data || rounds.error || !rounds.data) return { state: 'error' };
+  return { state: 'populated', myResponse: mine.data, roundsView: rounds.data };
 }
 
 /*

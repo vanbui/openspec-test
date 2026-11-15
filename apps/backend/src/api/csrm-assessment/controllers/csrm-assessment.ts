@@ -1,7 +1,7 @@
 import type { Database } from "@strapi/database";
 import { factories } from "@strapi/strapi";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
-import { ACTIVE_RISK_FILTER, activeRiskSql, isActiveRisk } from "../../../csrm/active-risk";
+import { ACTIVE_RISK_FILTER, isActiveRisk } from "../../../csrm/active-risk";
 
 import { AssessmentDraftRegistryError } from "../services/assessment-draft-registry";
 import {
@@ -18,36 +18,44 @@ import {
   ASSESSMENT_DETAIL_QUERY,
   ASSESSMENT_RISK_LIST_POPULATE,
   assertAnalystAssessmentScope,
-  assessmentOwnerCollectionDocumentId,
   assertClosedAssessmentQuery,
   assertRequestorAssessmentScope,
   AssessmentScopeError,
   type AssessmentRiskSummary,
+  analystViewerDocumentId,
   buildAssessmentCollectionQuery,
+  parseAnalystPeerFilter,
   projectAnalystAssessmentDetail,
   projectAssessmentDetail,
   projectReleasedAssessmentDetail,
-  projectAssessmentRatingSummary,
+  projectParticipantAssessmentDetail,
+  projectParticipantRiskWithDecision,
+  isRiskBeingPrepared,
+  PARTICIPANT_DETAIL_POPULATE,
   projectAssessmentStatusSummary,
   projectAssessmentSummary,
-  projectRequestorAssessmentSummary,
   projectAssessmentRiskListItem,
   projectControlImplementationSummary,
-  RESIDUAL_RATING_LADDER,
   assessmentAiInputsChanged,
 } from "../services/assessment-scope";
 import {
-  composeAssessmentFilters,
+  findReadableAssessment,
   findReadableReleasedAssessment,
-  isReadableReleasedAssessment,
-  readableAssessmentFilters,
-  RELEASED_ASSESSMENT_FILTERS,
-  RELEASED_ASSESSMENT_POPULATE,
   type AssessmentViewer,
 } from "../services/released-assessment-read";
+import {
+  assessmentStagesFor,
+  countMyRiskAssessments,
+  listMyRiskAssessments,
+  myRiskAssessmentRatingSummary,
+  myRiskAssessmentViewer,
+  parseMyRiskAssessmentFilters,
+  readyToReleaseAndCloseIds,
+  riskSummariesFor,
+} from "../services/assessment-participation-repository";
 import type { SecurityEventLogger } from "../../../csrm/audit/security-event-log";
 import { EXPORT_ROW_CAP, ExportQueryError, ExportRefusalError, logRefusedFixedTableRequest, runFixedTableExport, runListExport } from "../../../csrm/exports/run-export";
-import { myRiskAssessmentsExportView, riskAssessmentsExportView } from "../../../csrm/exports/export-views";
+import { myRiskAssessmentsExportView, riskAssessmentsExportView, type AssessmentListExportRow, type ListExportView } from "../../../csrm/exports/export-views";
 import { RELEASED_ASSESSMENT_EXPORT_VIEW, releasedAssessmentExportTables } from "../../../csrm/exports/released-assessment-export";
 import { resolveExportActor, sendExportError, sendExportFile } from "../../../csrm/exports/send-export";
 import { loadAnalystRequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
@@ -56,16 +64,52 @@ import { loadAiProvenanceLookups } from "../services/ai-provenance";
 import { CSRM_ASSESSMENT_OPERATIONS } from "../operations";
 import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
 import { decideAiProposals as decideAiProposalsWorkflow } from "../services/ai-proposal-decisions";
+import { nominateRiskOwners as nominateRiskOwnersWorkflow, parseRiskOwnerNomination } from "../services/risk-owner-nomination";
+import { executiveApproverRefusalDetails, parseExecutiveApproverBatch, setExecutiveApprovers as setExecutiveApproversWorkflow } from "../services/executive-approvers";
+import { decideResponseItems as decideResponseItemsWorkflow, parseResponseDecisions } from "../services/response-decisions";
+import { ControlImplementationWorkflowError } from "../../csrm-control-implementation/services/control-implementation-workflow";
 import { openRiskProposalSummary } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
 import {
+  closeResponseRound as closeResponseRoundWorkflow,
+  loadAnalystResponseStage,
+  loadParticipantRoundSummary,
+  openResponseRound as openResponseRoundWorkflow,
+} from "../services/response-rounds";
+import {
+  getMyResponse as getMyResponseWorkflow,
+  listResponseRounds as listResponseRoundsWorkflow,
+  ResponseIncompleteError,
+  saveMyResponse as saveMyResponseWorkflow,
+  submitMyResponse as submitMyResponseWorkflow,
+  type ResponseCaller,
+} from "../services/round-responses";
+import { recordRiskDecisions as recordRiskDecisionsWorkflow, riskDecisionRefusalDetails } from "../services/risk-decisions";
+import {
+  listAcceptanceRounds as listAcceptanceRoundsWorkflow,
+  loadAcceptanceReadFacts,
+  loadAnalystAcceptanceDetail,
+  recallAcceptanceRound as recallAcceptanceRoundWorkflow,
+  submitFinalAssessment as submitFinalAssessmentWorkflow,
+} from "../services/acceptance-rounds";
+import {
+  AcceptanceReadinessError,
+  approveAsPeer as approveAsPeerWorkflow,
+  listPeerApprovers as listPeerApproversWorkflow,
+  markReviewed as markReviewedWorkflow,
+  parsePeerApproverQuery,
+  peerApprovalsAskedOf,
+  setPeerApprover as setPeerApproverWorkflow,
+  undoReview as undoReviewWorkflow,
+} from "../services/assessment-review";
+import {
   AssessmentWorkflowError,
-  projectReleaseReadiness,
   releaseAssessment as releaseAssessmentWorkflow,
+  ReleaseNotReadyError,
   updateAssessment as updateAssessmentWorkflow,
-  validateReleaseReadiness,
 } from "../services/assessment-workflow";
 
 const UID = "api::csrm-assessment.csrm-assessment" as const;
+const ROUND_UID = "api::csrm-assessment-round.csrm-assessment-round" as const;
 /* UI-D5: the released export's query holds only these; columns, a page or any other key is a 400. */
 const RELEASED_EXPORT_QUERY_KEYS: readonly string[] = ["format", "table", "timeZone"];
 
@@ -110,43 +154,8 @@ function safeError(ctx: RecordValue, status: 400 | 403 | 404 | 409, message: str
   return { data: null, error: { status, message, ...(details ? { details } : {}) } };
 }
 
-/*
- * The residual rating ladder as ranks, 1 (Low) to 4 (Critical), in RESIDUAL_RATING_LADDER's order; any other
- * value, null included, has no rank. Constant SQL: no caller value reaches it.
- */
-const RESIDUAL_RANK_SQL = "MAX(CASE r.residual_rating WHEN 'Low' THEN 1 WHEN 'Moderate' THEN 2 WHEN 'High' THEN 3 WHEN 'Critical' THEN 4 END)";
-
-/**
- * D-31 (research Pitfall 9): each listed assessment's Risk count and highest residual rating, from one grouped
- * aggregate restricted to the page's assessments, never a per-Risk populate. Only positive integer ids are bound.
- * Phase 16 D-13: both assessment lists count and rate active Risks only (activeRiskSql), so a withdrawn Risk sets
- * neither figure.
- * PostgreSQL returns the aggregates as strings, so both read through Number(). An assessment with no Risk has no
- * row, and the projection reads it as 0 and null; a Risk with no rating, or one off the ladder, has no rank.
- */
-export async function riskSummariesFor(connection: Knex, assessmentIds: readonly unknown[]): Promise<Map<number, AssessmentRiskSummary>> {
-  const ids = [...new Set(assessmentIds.filter((id): id is number => Number.isSafeInteger(id) && (id as number) > 0))];
-  const summaries = new Map<number, AssessmentRiskSummary>();
-  if (ids.length === 0) return summaries;
-  const rows = await connection("csrm_risks_assessment_lnk as l")
-    .join("csrm_risks as r", "r.id", "l.csrm_risk_id")
-    .whereIn("l.csrm_assessment_id", ids)
-    .whereRaw(activeRiskSql("r"))
-    .groupBy("l.csrm_assessment_id")
-    .select(
-      "l.csrm_assessment_id as assessment_id",
-      connection.raw("COUNT(DISTINCT r.id) as risk_count"),
-      connection.raw(`${RESIDUAL_RANK_SQL} as highest_rank`),
-    ) as Array<{ assessment_id: unknown; risk_count: unknown; highest_rank: unknown }>;
-  for (const row of rows) {
-    const rank = row.highest_rank === null || row.highest_rank === undefined ? null : Number(row.highest_rank);
-    summaries.set(Number(row.assessment_id), {
-      riskCount: Number(row.risk_count),
-      highestResidualRating: rank !== null && Number.isInteger(rank) ? RESIDUAL_RATING_LADDER[rank - 1] ?? null : null,
-    });
-  }
-  return summaries;
-}
+/* Phase 17 (17-08): the lists' Risk summary aggregate moved to the participation repository with My risk assessments. */
+export { riskSummariesFor };
 
 function requestContext(ctx: RecordValue): { jobId: string; analystDocumentId: string; humanAnalyst: boolean } | null {
   const params = isRecord(ctx.params) ? ctx.params : null;
@@ -159,9 +168,69 @@ function requestContext(ctx: RecordValue): { jobId: string; analystDocumentId: s
     : null;
 }
 
+/*
+ * Phase 17 (D-10): a round operation's refusal. RELEASE_FOR_RESPONSE_NOT_READY names its outstanding keys in its own
+ * error schema; every other refusal is the safe message with its closed reason.
+ */
+function roundError(ctx: RecordValue, error: unknown): unknown {
+  if (error instanceof AssessmentWorkflowError && error.reason === "RELEASE_FOR_RESPONSE_NOT_READY" && error.outstanding) {
+    const details = { reason: error.reason, outstanding: [...error.outstanding] };
+    if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
+    ctx.status = 409;
+    return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
+  }
+  if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError) {
+    return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
+  }
+  throw error;
+}
+
+/*
+ * Phase 17.1 (D-05, D-11 to D-14): a review operation's refusal. REVIEW_NOT_READY names its outstanding requirements in
+ * its own error schema (AcceptanceReadinessErrorResponse); every other refusal is a round operation's: the safe message
+ * with its closed reason, for a 409 and for an identity-relative 403 (OWN_REQUEST, NOT_ASSIGNED_ANALYST,
+ * NOT_PEER_APPROVER).
+ */
+function reviewError(ctx: RecordValue, error: unknown): unknown {
+  if (error instanceof AcceptanceReadinessError) {
+    const details = { reason: error.reason, outstanding: error.items.map((item) => ({ ...item })) };
+    if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
+    ctx.status = 409;
+    return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
+  }
+  return roundError(ctx, error);
+}
+
+/*
+ * Phase 17 (D-31, D-35): a response operation's refusal. RESPONSE_INCOMPLETE names its closed issue list in its own
+ * error schema (ResponseIncompleteErrorResponse); every other refusal is a round operation's.
+ */
+function responseError(ctx: RecordValue, error: unknown): unknown {
+  if (error instanceof ResponseIncompleteError) {
+    const details = { reason: "RESPONSE_INCOMPLETE", issues: error.issues.map((issue) => ({ ...issue })) };
+    if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
+    ctx.status = 409;
+    return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
+  }
+  return roundError(ctx, error);
+}
+
+/*
+ * Phase 17 (D-32, D-37): the caller of a response operation, the IdamBox User the policy resolved, never a request
+ * value. The service decides who they are in the assessment.
+ */
+function responseCaller(ctx: RecordValue): ResponseCaller | null {
+  const state = isRecord(ctx.state) ? ctx.state : null;
+  const identity = state && isRecord(state.idamboxUser) ? state.idamboxUser : null;
+  return identity && typeof identity.documentId === "string" && identity.documentId.length > 0
+    ? { documentId: identity.documentId, identity }
+    : null;
+}
+
 export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
   const documents = () => (strapi as { documents: (uid: string) => AssessmentDocuments }).documents(UID);
   const connection = () => (strapi as { db: { connection: Knex } }).db.connection;
+  const rounds = () => (strapi as { documents: (uid: string) => AssessmentDocuments }).documents(ROUND_UID);
 
   function assessmentId(ctx: RecordValue): string | null {
     const params = isRecord(ctx.params) ? ctx.params : null;
@@ -189,12 +258,15 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
       : null;
   }
 
-  /** D-14: the Requestor as the one record-read check's viewer, the IdamBox User the policy resolved. */
-  function requestorViewer(ctx: RecordValue): AssessmentViewer {
+  /*
+   * D-14, Phase 17 D-22: every non-analyst reader (the policy's requestor actor) as the one record-read check's
+   * participant viewer, the IdamBox User the policy resolved.
+   */
+  function participantViewer(ctx: RecordValue): Extract<AssessmentViewer, { kind: "participant" }> {
     assertRequestorAssessmentScope(ctx.state);
     const viewerDocumentId = identityDocumentId(ctx);
     if (!viewerDocumentId) throw new AssessmentScopeError(403);
-    return { kind: "requestor", documentId: viewerDocumentId };
+    return { kind: "participant", documentId: viewerDocumentId };
   }
 
   /*
@@ -213,6 +285,12 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         start: page.start,
         limit: page.limit,
       });
+  }
+
+  /** Phase 17 (D-26): the Risks of the assessment holding an open AI proposal item (Phase 15's fold). */
+  async function openProposalRiskIds(assessmentDocumentId: string): Promise<ReadonlySet<string>> {
+    const summary = await openRiskProposalSummary(strapi as never, assessmentDocumentId);
+    return new Set(summary.openByRisk.map((entry) => entry.riskId));
   }
 
   /** One Risk's control implementations read, shared by GET /v1/risks/{id}/control_implementations and the released export. */
@@ -267,14 +345,37 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
     });
   }
 
-  async function listDocuments(ctx: RecordValue, scope: "owner" | "analyst"): Promise<{ data: RecordValue[]; meta: RecordValue } | unknown> {
+  /*
+   * Phase 17.1 (UI-D14): the assessments the analyst list's filters[peer]=me matches, read before the list or its export
+   * reads its rows (peerApprovalsAskedOf); undefined when the query does not ask for them. A malformed filter is left to
+   * the list's own parser, which refuses it.
+   */
+  async function peerAskedIdsFor(query: unknown, state: unknown): Promise<string[] | undefined> {
+    let peer: "me" | undefined;
     try {
-      const { dataQuery, countQuery, pagination } = buildAssessmentCollectionQuery(ctx.query, ctx.state, scope);
+      peer = isRecord(query) ? parseAnalystPeerFilter(query) : undefined;
+    } catch (error) {
+      if (error instanceof AssessmentScopeError) return undefined;
+      throw error;
+    }
+    if (peer !== "me") return undefined;
+    return peerApprovalsAskedOf(strapi as never, analystViewerDocumentId(state));
+  }
+
+  /*
+   * The analyst Risk assessments list (D-02 item 2), each item with its derived stage (Phase 17 D-06) and whether it is
+   * ready to release and close (Phase 17.1 UI-D14).
+   */
+  async function listDocuments(ctx: RecordValue): Promise<{ data: RecordValue[]; meta: RecordValue } | unknown> {
+    try {
+      const peerAskedIds = await peerAskedIdsFor(ctx.query, ctx.state);
+      const { dataQuery, countQuery, pagination } = buildAssessmentCollectionQuery(ctx.query, ctx.state, peerAskedIds);
       const [found, total] = await Promise.all([documents().findMany(dataQuery), documents().count(countQuery)]);
       const riskSummaries = await riskSummariesFor(connection(), found.map((document) => document.id));
+      const stages = await assessmentStagesFor(strapi, found);
+      const ready = await readyToReleaseAndCloseIds(strapi, found);
       return {
-        // D-23, WR-304, D10: the Requestor's own list never names who generated a draft.
-        data: found.map((document) => (scope === "owner" ? projectRequestorAssessmentSummary : projectAssessmentSummary)(document, riskSummaries.get(Number(document.id)))),
+        data: found.map((document) => projectAssessmentSummary(document, riskSummaries.get(Number(document.id)), stages.get(Number(document.id)) ?? "not-shared", ready.has(Number(document.id)))),
         meta: { pagination: { ...pagination, pageCount: Math.ceil(total / pagination.pageSize), total } },
       };
     } catch (error) {
@@ -287,7 +388,7 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
    * Phase 19 (D-04, D-05, D-13): one assessment list's export, whole, through the list's own parser, scope, order and
    * projection (the view), as one file and one log line. The view's scope refusal is a 403; the policy refuses the rest.
    */
-  async function exportList(ctx: RecordValue, view: ReturnType<typeof riskAssessmentsExportView>) {
+  async function exportList<P>(ctx: RecordValue, view: ListExportView<P, AssessmentListExportRow>) {
     try {
       const file = await runListExport({
         view,
@@ -325,13 +426,20 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
   }
   return {
     async listAssessments(ctx: RecordValue) {
-      return listDocuments(ctx, "analyst");
+      return listDocuments(ctx);
     },
     /* GET /api/v1/risk_assessments/export: the analyst Risk assessments list, human Security Analyst only (D-13). */
     async exportAssessments(ctx: RecordValue) {
-      return exportList(ctx, riskAssessmentsExportView(strapi));
+      let peerAskedIds: string[] | undefined;
+      try {
+        peerAskedIds = await peerAskedIdsFor(ctx.query, ctx.state);
+      } catch (error) {
+        // The export's own scope check refuses a caller outside the analyst scope, and logs it (D-13).
+        if (!(error instanceof AssessmentScopeError)) throw error;
+      }
+      return exportList(ctx, riskAssessmentsExportView(strapi, { peerAskedIds }));
     },
-    /* GET /api/v1/my_risk_assessments/export: the caller's own released assessments, for every person (D-04, D-14). */
+    /* GET /api/v1/my_risk_assessments/export: the assessments the caller takes part in, for every person (D-04; Phase 17 D-28). */
     async exportMyAssessments(ctx: RecordValue) {
       return exportList(ctx, myRiskAssessmentsExportView(strapi));
     },
@@ -358,8 +466,17 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         const documentId = assessmentId(ctx);
         if (!documentId) return safeError(ctx, 400, "CSRM assessment identifier is invalid.");
         if (actor(ctx) === "requestor") {
-          const released = await findReadableReleasedAssessment({ documents: documents(), viewer: requestorViewer(ctx), documentId });
-          return released ? { data: projectReleasedAssessmentDetail(released) } : safeError(ctx, 404, "CSRM assessment was not found.");
+          // Phase 17 (D-22 to D-25, D-27): the participant projection from the gate on; everyone else, the missing record.
+          const viewer = participantViewer(ctx);
+          const readable = await findReadableAssessment({ documents: documents(), rounds: rounds(), viewer, documentId, populate: structuredClone(PARTICIPANT_DETAIL_POPULATE) });
+          // Plan 17-09 (D-25, D-37): the open or latest round, with the viewer's own response status; 17.1-09 (D-47 as
+          // amended): the acceptance round, the review disclosure and the viewer's pending acts.
+          return readable
+            ? { data: projectParticipantAssessmentDetail(readable, await loadParticipantRoundSummary(strapi as never, documentId, viewer.documentId), {
+              facts: await loadAcceptanceReadFacts(strapi as never, documentId),
+              viewerId: viewer.documentId,
+            }) }
+            : safeError(ctx, 404, "CSRM assessment was not found.");
         }
         assertAnalystAssessmentScope(ctx.state);
         const document = await documents().findOne({ documentId, ...ASSESSMENT_DETAIL_QUERY });
@@ -372,15 +489,25 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         const requestId = isRecord(document.assessmentRequest) && typeof document.assessmentRequest.documentId === "string" ? document.assessmentRequest.documentId : null;
         const aiInputsChanged = humanAnalyst ? await assessmentAiInputsChanged(strapi as never, document) : null;
         const requestFacts = await loadAnalystRequestSummaryFacts(strapi as unknown as NotesStrapi, requestId, { documentId: identityDocumentId(ctx), humanAnalyst, eligibleHumanAnalyst: humanAnalyst && eligibleHumanAnalystFact(ctx) });
+        // 17.1-09 (D-08, D-09, D-40, D-48): the review, both readinesses, the acceptance round and the viewer's allowed
+        // actions, each from the operation's own rule; 17.1-10 (D-41; W6): release-and-close readiness, the checklist
+        // release and close refuses from, with Phase 17's two round keys.
+        const acceptance = await loadAnalystAcceptanceDetail(strapi as never, { assessmentDocumentId: documentId, viewerId: identityDocumentId(ctx), humanAnalyst });
         return { data: projectAnalystAssessmentDetail({
           assessment: document,
           risks,
           ownerLabels,
           aiLookups,
-          // Phase 16 D-42: the open risk AI proposals, derived from the runs as the release path reads them.
-          releaseReadiness: projectReleaseReadiness({ ...document, risks }, { openAiProposals: (await openRiskProposalSummary(strapi as never, documentId)).openCount }),
+          releaseReadiness: acceptance.releaseReadiness,
           aiInputsChanged,
           requestFacts,
+          // Plan 17-09 (D-06, D-10, D-13, D-37): the response stage, with who may release and close.
+          responseStage: await loadAnalystResponseStage(strapi as never, {
+            assessmentDocumentId: documentId,
+            viewerId: identityDocumentId(ctx),
+            eligibleHumanAnalyst: humanAnalyst && eligibleHumanAnalystFact(ctx),
+          }),
+          acceptance,
         }) };
       } catch (error) {
         if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError || error instanceof RiskWorkflowError) return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
@@ -414,6 +541,13 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         throw error;
       }
     },
+    /*
+     * Phase 17.1 (D-41 to D-44, D-46; 17.1-10): release and close, the existing release operation in place. The policy
+     * has required the human-analyst-only grant; the service runs the requestor and assignee rules, its own record and
+     * G-11 checks, the round and decision tokens of the body `{ roundNumber, lastDecisionId }` and release-and-close
+     * readiness, and answers 200 with the released assessment. RELEASE_NOT_READY names its outstanding assessment keys
+     * and waiting risks (ReleaseNotReadyErrorResponse); every other refusal is a review operation's, with its reason.
+     */
     async releaseAssessment(ctx: RecordValue) {
       try {
         assertAnalystAssessmentScope(ctx.state);
@@ -424,14 +558,18 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         const released = await releaseAssessmentWorkflow({
           strapi: strapi as never,
           assessmentDocumentId: documentId,
-          analystDocumentId,
+          caller: { documentId: analystDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
         });
         return { data: projectAssessmentDetail(released) };
       } catch (error) {
-        if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError) {
-          return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
+        if (error instanceof ReleaseNotReadyError) {
+          const details = { reason: error.reason, outstanding: [...error.outstandingKeys], risks: error.risks.map((risk) => ({ ...risk, waitingOn: [...risk.waitingOn] })) };
+          if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
+          ctx.status = 409;
+          return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
         }
-        throw error;
+        return reviewError(ctx, error);
       }
     },
     async decideAiProposals(ctx: RecordValue) {
@@ -450,9 +588,374 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         throw error;
       }
     },
+    /*
+     * Phase 17 (D-17, D-64): the policy has required the human-analyst-only grant; the handler requires the analyst
+     * assessment scope, takes the actor from the resolved IdamBox User and answers every refusal with a safe message and,
+     * for a 409, its closed reason.
+     */
+    async nominateRiskOwners(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM risk owner nomination is invalid.");
+        const owners = parseRiskOwnerNomination(isRecord(ctx.request) ? ctx.request.body : undefined);
+        return { data: await nominateRiskOwnersWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, actor: { documentId: actorDocumentId }, owners }) };
+      } catch (error) {
+        // The inner Risk update may refuse with its own RiskWorkflowError (a moved Risk); it is answered the same way.
+        if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError || error instanceof RiskWorkflowError) {
+          return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
+        }
+        throw error;
+      }
+    },
+    /*
+     * Phase 17.1 (D-15 to D-17, D-59; 17.1-06): "Set one executive approver for every High and Critical risk", one
+     * batch. The policy has required the human-analyst-only grant; the handler requires the analyst assessment scope and
+     * takes the actor from the resolved IdamBox User; the service runs the request lock, the one editable guard and every
+     * item rule. EXECUTIVE_APPROVER_NOT_ELIGIBLE names the Risk and why (ExecutiveApproverRefusalErrorResponse); every
+     * other refusal is the safe message and, for a 409, its closed reason.
+     */
+    async setExecutiveApprovers(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM executive approver naming is invalid.");
+        const items = parseExecutiveApproverBatch(isRecord(ctx.request) ? ctx.request.body : undefined);
+        return { data: await setExecutiveApproversWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, actor: { documentId: actorDocumentId }, items }) };
+      } catch (error) {
+        const approverRefusal = executiveApproverRefusalDetails(error);
+        if (approverRefusal && error instanceof AssessmentWorkflowError) {
+          if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, approverRefusal);
+          ctx.status = 409;
+          return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details: approverRefusal } };
+        }
+        // The inner Risk update may refuse with its own RiskWorkflowError (a moved Risk); it is answered the same way.
+        if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError || error instanceof RiskWorkflowError) {
+          return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
+        }
+        throw error;
+      }
+    },
+    /*
+     * Phase 17 (D-38 to D-43, D-64): the decisions on the submitted responses, one batch. The policy has required the
+     * human-analyst-only grant; the handler requires the analyst assessment scope and takes the actor from the resolved
+     * IdamBox User; the service runs the one editable guard and every item rule. Each refusal is a safe message and, for
+     * a 409, its closed reason; the inner control implementation and Risk steps answer theirs the same way.
+     */
+    async decideResponseItems(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM response decision is invalid.");
+        const decisions = parseResponseDecisions(isRecord(ctx.request) ? ctx.request.body : undefined);
+        return { data: await decideResponseItemsWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, actor: { documentId: actorDocumentId }, decisions }) };
+      } catch (error) {
+        if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError || error instanceof RiskWorkflowError || error instanceof ControlImplementationWorkflowError) {
+          return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
+        }
+        throw error;
+      }
+    },
+    /*
+     * Phase 17.1 (D-05, D-59): "Mark reviewed" and its Undo. The policy has required the human-analyst-only grant; the
+     * handler requires the analyst assessment scope and takes the caller from the resolved IdamBox User and the policy's
+     * human analyst fact; the service runs the requestor and assignee rules, the one editable guard and readiness.
+     */
+    async markReviewed(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM assessment review data is invalid.");
+        return { data: await markReviewedWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    async undoReview(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM assessment review data is invalid.");
+        return { data: await undoReviewWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17.1 (D-19 to D-22, D-59; 17.1-07): "Submit final assessment". The policy has required the human-analyst-only
+     * grant; the service runs the requestor and assignee rules, the one editable guard and submission readiness, and
+     * answers 201 with the acceptance round. SUBMISSION_NOT_READY names its outstanding items
+     * (AcceptanceReadinessErrorResponse).
+     */
+    async submitFinalAssessment(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM acceptance round data is invalid.");
+        const round = await submitFinalAssessmentWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        });
+        ctx.status = 201;
+        return { data: round };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17.1 (D-22, D-47 as amended, D-59; 17.1-07): the acceptance read, for human Security Analysts and the
+     * assessment's participants; the service decides which the caller is, from the fixed analyst read and the record-read
+     * check, never from the route's actor. The policy has refused the service identity.
+     */
+    /*
+     * Phase 17.1 (D-26 to D-36, D-59; 17.1-08): "Record decisions", one batch, each item by the person named on its risk.
+     * The policy has admitted the caller through the Requestor birthright and refused the service identity; the service
+     * reads the caller through the record-read check and the named-person rule. A per-item 409 names its Risk, and for
+     * DECISION_NOT_AVAILABLE why (RiskDecisionRefusalErrorResponse); every other refusal is a round operation's.
+     */
+    async recordRiskDecisions(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM risk decision data is invalid.");
+        const body = isRecord(ctx.request) ? ctx.request.body : undefined;
+        return { data: await recordRiskDecisionsWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller, body }) };
+      } catch (error) {
+        const details = riskDecisionRefusalDetails(error);
+        if (details && error instanceof Error) {
+          if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
+          ctx.status = 409;
+          return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
+        }
+        return roundError(ctx, error);
+      }
+    },
+    async listAcceptanceRounds(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM acceptance round data is invalid.");
+        return { data: await listAcceptanceRoundsWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller }) };
+      } catch (error) {
+        return roundError(ctx, error);
+      }
+    },
+    /* Phase 17.1 (D-25, D-59; 17.1-07): "Recall round {n}", the assigned analyst's, with a reason; 200 with the round. */
+    async recallAcceptanceRound(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        const params = isRecord(ctx.params) ? ctx.params : {};
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM acceptance round data is invalid.");
+        return { data: await recallAcceptanceRoundWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          roundNumber: params.roundNumber,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17.1 (D-13, D-59): the eligible-colleague read, `q` its only query key. The policy has required the
+     * human-analyst-only grant; the read takes the eligible human analyst fact (Phase 13's WR-101: never the Agent role,
+     * whatever else is held), as the assignable analysts read does.
+     */
+    async listPeerApprovers(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM assessment peer approval data is invalid.");
+        return { data: await listPeerApproversWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) && eligibleHumanAnalystFact(ctx) },
+          q: parsePeerApproverQuery(ctx.query),
+        }) };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    /* Phase 17.1 (D-12, D-54, D-59): asking a named colleague, the assigned analyst's; the service runs every rule. */
+    async setPeerApprover(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM assessment peer approval data is invalid.");
+        return { data: await setPeerApproverWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    /* Phase 17.1 (D-14, D-54, D-55, D-59): the named colleague's approval of the current review. */
+    async approveAsPeer(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM assessment peer approval data is invalid.");
+        return { data: await approveAsPeerWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          caller: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return reviewError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17 (D-09 to D-11, D-64): "Release for response". The policy has required the human-analyst-only grant; the
+     * service requires the request's assigned analyst, the one editable guard and release-for-response readiness, and
+     * answers 201 with the round. RELEASE_FOR_RESPONSE_NOT_READY carries its outstanding keys
+     * (ReleaseForResponseNotReadyErrorResponse).
+     */
+    async openResponseRound(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM response round data is invalid.");
+        const round = await openResponseRoundWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          actor: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        });
+        ctx.status = 201;
+        return { data: round };
+      } catch (error) {
+        return roundError(ctx, error);
+      }
+    },
+    /* Phase 17 (D-12, D-64): "Close round {n}", the assigned analyst's, through the same checks; 200 with the round. */
+    async closeResponseRound(ctx: RecordValue) {
+      try {
+        assertAnalystAssessmentScope(ctx.state);
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const actorDocumentId = identityDocumentId(ctx);
+        const params = isRecord(ctx.params) ? ctx.params : {};
+        if (!documentId || !actorDocumentId) return safeError(ctx, 400, "CSRM response round data is invalid.");
+        return { data: await closeResponseRoundWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          roundNumber: params.roundNumber,
+          actor: { documentId: actorDocumentId, humanAnalyst: humanAnalystFact(ctx) },
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return roundError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17 (D-31 to D-37): the caller's own response, read, saved and submitted. The policy has admitted the caller
+     * through the Requestor birthright and refused the service identity; the service reads the caller through the one
+     * record-read check and the participation rule, and answers every refusal with a safe message and its closed reason.
+     */
+    /*
+     * Phase 17 (D-36): the rounds read, for human Security Analysts and participants; the service decides which the
+     * caller is, from the fixed analyst read and the participation rule, never from the route's actor.
+     */
+    async listResponseRounds(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM response data is invalid.");
+        return { data: await listResponseRoundsWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller }) };
+      } catch (error) {
+        return responseError(ctx, error);
+      }
+    },
+    async getMyResponse(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM response data is invalid.");
+        return { data: await getMyResponseWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller }) };
+      } catch (error) {
+        return responseError(ctx, error);
+      }
+    },
+    async saveMyResponse(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM response data is invalid.");
+        return { data: await saveMyResponseWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller, body: isRecord(ctx.request) ? ctx.request.body : undefined }) };
+      } catch (error) {
+        return responseError(ctx, error);
+      }
+    },
+    async submitMyResponse(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM response data is invalid.");
+        return { data: await submitMyResponseWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller, body: isRecord(ctx.request) ? ctx.request.body : undefined }) };
+      } catch (error) {
+        return responseError(ctx, error);
+      }
+    },
+    /*
+     * GET /api/v1/my_risk_assessments (Phase 17 D-28; ASSESS-22 criterion 5): every assessment the viewer takes part in
+     * and may read now, for every actor, through the participation repository: the rows and their total from the one
+     * participant predicate, each item with the viewer's parts, stage and round.
+     */
     async listMyReleasedAssessments(ctx: RecordValue) {
       try {
-        return await listDocuments(ctx, "owner");
+        const viewer = myRiskAssessmentViewer(ctx.state);
+        const { filters, sort, pagination } = parseMyRiskAssessmentFilters(ctx.query, { paged: true });
+        const { page, pageSize } = pagination ?? { page: 1, pageSize: 25 };
+        const [data, total] = await Promise.all([
+          listMyRiskAssessments(strapi, { viewer, filters, sort, start: (page - 1) * pageSize, limit: pageSize }),
+          countMyRiskAssessments(strapi, { viewer, filters }),
+        ]);
+        return { data, meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } } };
       } catch (error) {
         if (error instanceof AssessmentScopeError) return safeError(ctx, error.status, error.message);
         throw error;
@@ -460,15 +963,10 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
     },
     async myRatingSummary(ctx: RecordValue) {
       try {
-        const viewer: AssessmentViewer = { kind: "requestor", documentId: assessmentOwnerCollectionDocumentId(ctx.state) };
+        const viewer = myRiskAssessmentViewer(ctx.state);
         assertClosedAssessmentQuery(ctx.query);
-        // D-14: the caller's released assessments by the one record-read check, as filters and again in memory.
-        const found = await documents().findMany({
-          filters: composeAssessmentFilters(RELEASED_ASSESSMENT_FILTERS, readableAssessmentFilters(viewer)),
-          populate: structuredClone(RELEASED_ASSESSMENT_POPULATE),
-          limit: 1_000,
-        });
-        return { data: projectAssessmentRatingSummary(found.filter((document) => isReadableReleasedAssessment(document, viewer))) };
+        // Phase 17 (D-28): the viewer's released participations, through the participant predicate and the released half.
+        return { data: await myRiskAssessmentRatingSummary(strapi, { viewer }) };
       } catch (error) {
         if (error instanceof AssessmentScopeError) return safeError(ctx, error.status, error.message);
         throw error;
@@ -479,10 +977,20 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         assertClosedAssessmentQuery(ctx.query);
         const documentId = routeId(ctx, "assessmentId");
         if (!documentId) return safeError(ctx, 400, "CSRM assessment identifier is invalid.");
-        if (actor(ctx) === "requestor" && !await findReadableReleasedAssessment({ documents: documents(), viewer: requestorViewer(ctx), documentId })) {
-          return safeError(ctx, 404, "CSRM assessment was not found.");
+        if (actor(ctx) === "requestor") {
+          // Phase 17 (D-22 to D-26): a participant's active Risks from the gate on, each masked while it is being prepared;
+          // 17.1-09 (D-26, D-36, D-47 as amended): each with the recommendation and its decision block for the viewer.
+          const viewer = participantViewer(ctx);
+          const readable = await findReadableAssessment({ documents: documents(), rounds: rounds(), viewer, documentId });
+          if (!readable) return safeError(ctx, 404, "CSRM assessment was not found.");
+          const preparing = await openProposalRiskIds(documentId);
+          const acceptance = { facts: await loadAcceptanceReadFacts(strapi as never, documentId), viewerId: viewer.documentId };
+          const released = readable.stage === "released";
+          return { data: (await readAssessmentRisks(documentId)).filter((risk) => isActiveRisk(risk)).map((risk) => projectParticipantRiskWithDecision(risk, {
+            beingPrepared: isRiskBeingPrepared(risk, preparing), released, acceptance,
+          })) };
         }
-        if (actor(ctx) !== "requestor") assertAnalystAssessmentScope(ctx.state);
+        assertAnalystAssessmentScope(ctx.state);
         return { data: (await readAssessmentRisks(documentId)).map(projectAssessmentRiskListItem) };
       } catch (error) {
         if (error instanceof AssessmentScopeError) return safeError(ctx, error.status, error.message);
@@ -500,13 +1008,16 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
           ? risk.assessment.documentId
           : null;
         if (!risk || !parentId) return safeError(ctx, 404, "CSRM Risk was not found.");
-        if (actor(ctx) === "requestor" && !await findReadableReleasedAssessment({ documents: documents(), viewer: requestorViewer(ctx), documentId: parentId })) {
-          return safeError(ctx, 404, "CSRM Risk was not found.");
+        if (actor(ctx) === "requestor") {
+          // Phase 17 (D-22 to D-26): a participant reads an active Risk's controls on a readable assessment; a withdrawn Risk
+          // (Phase 16 D-08) or an unreadable assessment is the unknown Risk's 404, and a Risk being prepared lists none.
+          const readable = await findReadableAssessment({ documents: documents(), rounds: rounds(), viewer: participantViewer(ctx), documentId: parentId });
+          if (!readable || !isActiveRisk(risk)) return safeError(ctx, 404, "CSRM Risk was not found.");
+          if (isRiskBeingPrepared(risk, await openProposalRiskIds(parentId))) return { data: [] };
+          return { data: await readRiskControlImplementations(riskId) };
         }
-        // Phase 16 D-08: a Requestor never learns a withdrawn Risk exists, so its read is the unknown Risk's 404. An
-        // analyst still reads a withdrawn Risk's control implementations (read-only history).
-        if (actor(ctx) === "requestor" && !isActiveRisk(risk)) return safeError(ctx, 404, "CSRM Risk was not found.");
-        if (actor(ctx) !== "requestor") assertAnalystAssessmentScope(ctx.state);
+        // An analyst still reads a withdrawn Risk's control implementations (read-only history).
+        assertAnalystAssessmentScope(ctx.state);
         return { data: await readRiskControlImplementations(riskId) };
       } catch (error) {
         if (error instanceof AssessmentScopeError) return safeError(ctx, error.status, error.message);
@@ -517,11 +1028,14 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
      * Phase 19 (D-03 group 2, D-14 to D-16, D-21; UI-D5): GET /api/v1/risk_assessments/{assessmentId}/export. The
      * released record, read through the one record-read check, as its Summary, Risks and Mitigation controls tables
      * (XLSX) or one of its two record tables (CSV), through the fixed-table pipeline: one file and one log line.
-     * - A Requestor who may not read the released record (another person's, or their own unreleased one) gets the
-     *   missing record's 404, with no export event: a 404 stays in the request log (D-16, D-18).
+     * - Phase 17 (D-29; T-17-21): a participant reads through the split record-read check. One who may not read the
+     *   assessment now (anyone who takes no part in it, or a participant before the gate) gets the missing record's 404,
+     *   with no export event: a 404 stays in the request log (D-16, D-18). One who may read it but for whom it is not
+     *   released yet is refused for what it is, 409 ASSESSMENT_NOT_RELEASED with one export.refused line; once released,
+     *   every participant exports the same tables.
      * - The analyst exports through the analyst read: a missing assessment is its 404; one it can read but that is not
      *   released is 409 ASSESSMENT_NOT_RELEASED with one export.refused line (D-15); a released one is read through the
-     *   same check with the analyst viewer, so both actors' files hold the same tables (D-21).
+     *   same check with the analyst viewer, so every reader's file holds the same tables (D-21).
      * The query holds only format, table and timeZone: columns or any other key is a 400 (UI-D5).
      */
     async exportReleasedAssessment(ctx: RecordValue) {
@@ -529,16 +1043,21 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
       try {
         const documentId = assessmentId(ctx);
         if (!documentId) return safeError(ctx, 400, "CSRM assessment identifier is invalid.");
-        let viewer: AssessmentViewer;
+        let record: RecordValue | null;
         if (actor(ctx) === "requestor") {
-          viewer = requestorViewer(ctx);
+          const viewer = participantViewer(ctx);
+          // Readable now, or the missing record's 404; readable and not released falls to ASSESSMENT_NOT_RELEASED below.
+          if (!await findReadableAssessment({ documents: documents(), rounds: rounds(), viewer, documentId })) {
+            return safeError(ctx, 404, "CSRM assessment was not found.");
+          }
+          record = await findReadableReleasedAssessment({ documents: documents(), viewer, documentId });
         } else {
           assertAnalystAssessmentScope(ctx.state);
-          viewer = { kind: "analyst" };
-        }
-        const record = await findReadableReleasedAssessment({ documents: documents(), viewer, documentId });
-        if (!record && (viewer.kind === "requestor" || !await documents().findOne({ documentId, fields: ["documentId"] }))) {
-          return safeError(ctx, 404, "CSRM assessment was not found.");
+          const viewer: AssessmentViewer = { kind: "analyst" };
+          record = await findReadableReleasedAssessment({ documents: documents(), viewer, documentId });
+          if (!record && !await documents().findOne({ documentId, fields: ["documentId"] })) {
+            return safeError(ctx, 404, "CSRM assessment was not found.");
+          }
         }
         const exporter = await resolveExportActor(strapi, ctx.state);
         const log = (strapi as { log: SecurityEventLogger }).log;

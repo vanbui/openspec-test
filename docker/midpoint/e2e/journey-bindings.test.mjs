@@ -90,7 +90,7 @@ test('default probe executes A1–A4 through private HTTP, mailbox, source opera
  const response=(status,value,location)=>({status,json:async()=>value,headers:new Headers(location?{location}:{})});
  const binding=createDefaultProbe({env,now:()=>now,pause:async ms=>{now+=ms;},
   smtp:{snapshot:async()=>smtp,set:async value=>{smtp=value;}},
-  command:async(program,args)=>{assert.equal(program,'docker');return args[0]==='inspect'?'quay.io/keycloak/keycloak:26.6.1 idp 127.0.0.1:8080 \n':'Keycloak - Version 26.6.1\n';},
+  command:async(program,args)=>{assert.equal(program,'docker');return args[0]==='inspect'?'quay.io/keycloak/keycloak:26.6.1 iam 127.0.0.1:8080 \n':'Keycloak - Version 26.6.1\n';},
   browser:{consume:async({user,receipt})=>{assert.deepEqual(receipt,{received:true,fresh:true});consumed++;users.get(user.id).requiredActions=[];return {consumed:true};}},
   operator:{prepare:async owner=>{const user={id:'sourced',username:`journey-contract-${owner}-99`,email:`journey-contract-${owner}-99@hr.idambox.test`,lifespan:43200};users.set(user.id,user);return {...user,owner,sourceManaged:true,documentId:'source-document'};},
    resend:async user=>{resends++;mail(users.get(user.id));return {accepted:true};},cleanup:async user=>{users.delete(user.id);cleaned=true;}},
@@ -135,9 +135,9 @@ test('probe SMTP control uses the bootstrap administrator for the realm only and
 });
 
 test('container version read refuses a foreign or unpinned Keycloak container',async()=>{
- for(const [owner,text] of [['quay.io/keycloak/keycloak:26.6.0 idp 127.0.0.1:8080','Keycloak - Version 26.6.1\n'],['quay.io/keycloak/keycloak:26.6.1 other 127.0.0.1:8080','Keycloak - Version 26.6.1\n'],['quay.io/keycloak/keycloak:26.6.1 idp 127.0.0.1:8080','Keycloak 26.6.1\n']])
+ for(const [owner,text] of [['quay.io/keycloak/keycloak:26.6.0 iam 127.0.0.1:8080','Keycloak - Version 26.6.1\n'],['quay.io/keycloak/keycloak:26.6.1 other 127.0.0.1:8080','Keycloak - Version 26.6.1\n'],['quay.io/keycloak/keycloak:26.6.1 iam 127.0.0.1:8080','Keycloak 26.6.1\n']])
   await assert.rejects(readKeycloakVersion(async(_,args)=>args[0]==='inspect'?owner:text),{code:'JOURNEY_CONTRACT_VERSION'});
- assert.equal(await readKeycloakVersion(async(_,args)=>args[0]==='inspect'?'quay.io/keycloak/keycloak:26.6.1 idp 127.0.0.1:8080 \n':'Keycloak - Version 26.6.1\n'),'26.6.1');
+ assert.equal(await readKeycloakVersion(async(_,args)=>args[0]==='inspect'?'quay.io/keycloak/keycloak:26.6.1 iam 127.0.0.1:8080 \n':'Keycloak - Version 26.6.1\n'),'26.6.1');
 });
 
 for(const defect of ['stale','replacement','ambiguous'])test(`mailbox rejects ${defect} mail against the pre-command baseline`,async()=>{

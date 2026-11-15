@@ -1,0 +1,26 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { ReleasedFeedbackView } from './released-feedback-view';
+const writing = { documentId: 's'.repeat(24), homeworkId: 'h'.repeat(24), submissionText: 'Own writing.', submissionStatus: 'SUBMITTED' as const, submittedAt: '2026-11-12T12:00:00Z' };
+const releasedAt = '2026-11-12T13:00:00Z';
+describe('submitted feedback surface', () => {
+  it('shows only own text and the release notice before release, with a read-only GET refresh', () => {
+    render(<ReleasedFeedbackView writing={writing} feedback={{ status: 'unreleased' }} />);
+    expect(screen.getByRole('region', { name: 'Your submitted writing' })).toHaveTextContent('Own writing.');
+    expect(screen.getByRole('region', { name: 'Writing feedback' })).toHaveTextContent('Feedback is not available yet.');
+    expect(screen.queryByText(/Score/)).not.toBeInTheDocument();
+    const form = screen.getByRole('button', { name: 'Refresh feedback' }).closest('form');
+    expect(form).toHaveAttribute('method', 'get'); expect(form).toHaveAttribute('action', `/submissions/${writing.documentId}`);
+  });
+  it.each([undefined, null])('uses explicit unavailable copy for released score %s', score => {
+    render(<ReleasedFeedbackView writing={writing} feedback={{ status: 'released', releasedAt, score, rubric: [] }} />);
+    expect(screen.getByText('Score not available')).toBeVisible();
+    expect(screen.getByText('No feedback was included with this release.')).toBeVisible();
+  });
+  it('renders zero, correction and supplied rubric as text without inventing a denominator', () => {
+    const { container } = render(<ReleasedFeedbackView writing={writing} feedback={{ status: 'released', releasedAt, score: 0, feedback: '<script>literal feedback</script>', correction: 'Reviewed correction.', rubric: [{ label: 'Reasoning', points: 0 }] }} />);
+    expect(screen.getByText('Score: 0', { exact: true })).toBeVisible(); expect(container.querySelector('script')).toBeNull();
+    expect(screen.getByText('<script>literal feedback</script>')).toBeVisible(); expect(screen.getByText('0 points')).toBeVisible();
+    expect(screen.getByText('Released 12 Nov 2026, 1:00 pm UTC')).toBeVisible();
+  });
+});

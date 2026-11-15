@@ -1,0 +1,39 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_risk_decisions",
+  "info": {
+    "singularName": "csrm-risk-decision",
+    "pluralName": "csrm-risk-decisions",
+    "displayName": "CSRM Risk Decision",
+    "description": "One act on one risk in one acceptance round (Phase 17.1, docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): a risk owner's or executive approver's decide, propose or approve, or a void. Append-only; written only by the decision, submission and withdrawal operations, never by a core route."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "risk": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-risk.csrm-risk" },
+    "assessment": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment.csrm-assessment" },
+    "round": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment-round.csrm-assessment-round" },
+    "actor": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "part": { "type": "string", "maxLength": 32 },
+    "act": { "type": "string", "required": true, "maxLength": 32 },
+    "choice": { "type": "enumeration", "enum": ["Accept", "Treat"] },
+    "rationale": { "type": "text" },
+    "comment": { "type": "text" },
+    "treatmentPlan": { "type": "text" },
+    "treatmentOwner": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "treatmentResolveDate": { "type": "date" },
+    "reviewDate": { "type": "date" },
+    "residualRating": { "type": "string", "maxLength": 16 },
+    "authority": { "type": "string", "maxLength": 64 },
+    "fingerprint": { "type": "string", "maxLength": 80 },
+    "fingerprintVersion": { "type": "integer" },
+    "snapshot": { "type": "json" },
+    "revision": { "type": "integer", "min": 1 },
+    "supersedes": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-risk-decision.csrm-risk-decision" },
+    "approves": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-risk-decision.csrm-risk-decision" },
+    "voids": { "type": "json" },
+    "voidCause": { "type": "string", "maxLength": 32 },
+    "voidRoundNumber": { "type": "integer" },
+    "recordedAt": { "type": "datetime", "required": true }
+  }
+}

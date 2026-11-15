@@ -3,7 +3,7 @@ import type { Database } from "@strapi/database";
 import { questionnaireProgress } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { isUtcDate, normalizeDateTime } from "../../../csrm/insights/utc-date";
 import { daysSinceSubmission, RELEASED_REQUEST_STATUSES, REVIEWABLE_REQUEST_STATUSES, type RequestStatus } from "./collection-scope";
-import { holderFor, projectRequestLifecycle, type RequestHolder } from "./request-lifecycle";
+import { holderFor, loadLifecycleRoundFacts, projectRequestLifecycle, roundFactsOf, type LifecycleRoundFacts, type RequestHolder } from "./request-lifecycle";
 import { projectRequestRelationships, REQUEST_RELATIONSHIP_POPULATE } from "./relationship-scope";
 import { PERSON_FIELDS, projectRequestorAssignment } from "./request-people";
 import {
@@ -11,6 +11,8 @@ import {
   countUnreadNotesByRequest,
   hasUnreadNotes,
   literalContains,
+  acceptanceActAwaited,
+  openRoundResponseAwaited,
   questionnaireReleased,
   questionnaireSubmitted,
   type UnreadNotesViewer,
@@ -33,9 +35,11 @@ import {
  *
  * The holder is decided in SQL from the review queue's own lifecycle facts, so
  * the page, its total and the holder counts share one definition, and it equals
- * the lifecycle's holderFor(currentKey) at every reachable step (proved by
+ * the lifecycle's holderFor(lifecycle) at every reachable step (proved by
  * tests/my-requests.integration.test.ts). Every column comes from a constant or
- * a closed map, and every value is a bound parameter.
+ * a closed map, and every value is a bound parameter. While a response round is
+ * open (Phase 17 D-08) the holder follows its responses: an EXISTS over
+ * csrm_round_responses joined to the open round (openRoundResponseAwaited).
  */
 
 type Knex = Database["connection"];
@@ -45,7 +49,9 @@ type Documents = { findMany: (query: RecordValue) => Promise<RecordValue[]> };
 
 const UID = "api::csrm-assessment-request.csrm-assessment-request";
 
-export const MY_REQUEST_HOLDERS = Object.freeze(["requestor", "analyst", "none"] as const satisfies readonly RequestHolder[]);
+export const MY_REQUEST_HOLDERS = Object.freeze(["requestor", "participants", "analyst", "none"] as const satisfies readonly RequestHolder[]);
+/** The holders the list filters and counts by: the members of MY_REQUEST_HOLDERS (Phase 17 D-08). */
+export type MyRequestHolder = (typeof MY_REQUEST_HOLDERS)[number];
 const HOLDER_SET: ReadonlySet<string> = new Set(MY_REQUEST_HOLDERS);
 export const MY_REQUEST_PAGE_SIZES = Object.freeze([10, 20, 50] as const);
 export type MyRequestPageSize = typeof MY_REQUEST_PAGE_SIZES[number];
@@ -88,7 +94,7 @@ export type MyRequestsQuery = {
   /** One term matched against the request number or the title. */
   q?: string;
   status?: RequestStatus;
-  holder?: RequestHolder;
+  holder?: MyRequestHolder;
   /** unread: only the requests with a note new to the caller as their Requestor (D-24). */
   notes?: MyRequestNotesFilter;
   sort: MyRequestSort;
@@ -157,11 +163,11 @@ function parseSort(value: unknown): MyRequestSort {
   return sort;
 }
 
-function parseHolder(value: unknown): RequestHolder | undefined {
+function parseHolder(value: unknown): MyRequestHolder | undefined {
   const text = single(value);
   if (text === undefined) return undefined;
   if (!HOLDER_SET.has(text)) throw new MyRequestsQueryError();
-  return text as RequestHolder;
+  return text as MyRequestHolder;
 }
 
 function parseNotes(value: unknown): MyRequestNotesFilter | undefined {
@@ -209,13 +215,17 @@ export function ownRequestorId(state: unknown): number | null {
 }
 
 /**
- * Adds the D-20 holder predicate over the outer request row `r`:
- * - requestor: a draft, or reviewable work whose questionnaire is released,
- *   not yet submitted, and has no Risk Assessment;
+ * Adds the D-20 holder predicate over the outer request row `r` (Phase 17 D-08 for the response round; Phase 17.1 D-49
+ * for the acceptance round, at most one round of either kind being open, D-22):
+ * - requestor: a draft; reviewable work whose questionnaire is released, not yet submitted, and has no Risk
+ *   Assessment; reviewable work whose open response round awaits the Requestor's response; or reviewable work whose
+ *   open acceptance round waits on a decision or an approval of the Requestor's;
+ * - participants: reviewable work whose open round no longer awaits the Requestor but awaits another participant, or
+ *   whose open acceptance round waits only on other deciders;
  * - none: released work (approved or closed);
- * - analyst: every other reviewable request.
+ * - analyst: every other reviewable request, an open acceptance round with every risk decided included.
  */
-export function applyRequestHolder(query: QueryBuilder, holder: RequestHolder): QueryBuilder {
+export function applyRequestHolder(query: QueryBuilder, holder: MyRequestHolder): QueryBuilder {
   switch (holder) {
     case "requestor":
       return query.where((held) => {
@@ -225,12 +235,33 @@ export function applyRequestHolder(query: QueryBuilder, holder: RequestHolder): 
               .whereExists(questionnaireReleased)
               .whereNotExists(questionnaireSubmitted)
               .whereNotExists(assessmentExists);
+          })
+          .orWhere((responding) => {
+            responding.whereIn("r.request_status", [...REVIEWABLE_REQUEST_STATUSES])
+              .whereExists(openRoundResponseAwaited("requestor"));
+          })
+          .orWhere((deciding) => {
+            deciding.whereIn("r.request_status", [...REVIEWABLE_REQUEST_STATUSES])
+              .whereExists(acceptanceActAwaited("requestor"));
           });
       });
+    case "participants":
+      return query.whereIn("r.request_status", [...REVIEWABLE_REQUEST_STATUSES])
+        .where((others) => {
+          others.where((responding) => {
+            responding.whereNotExists(openRoundResponseAwaited("requestor"))
+              .whereExists(openRoundResponseAwaited("others"));
+          }).orWhere((deciding) => {
+            deciding.whereNotExists(acceptanceActAwaited("requestor"))
+              .whereExists(acceptanceActAwaited("any"));
+          });
+        });
     case "none":
       return query.whereIn("r.request_status", [...RELEASED_REQUEST_STATUSES]);
     case "analyst":
       return query.whereIn("r.request_status", [...REVIEWABLE_REQUEST_STATUSES])
+        .whereNotExists(openRoundResponseAwaited("any"))
+        .whereNotExists(acceptanceActAwaited("any"))
         .where((withAnalyst) => {
           withAnalyst.whereNotExists(questionnaireReleased)
             .orWhereExists(questionnaireSubmitted)
@@ -275,11 +306,12 @@ function isoInstant(value: unknown): string | null {
  * the Requestor's next step, its age, the return facts of a returned draft and
  * the questionnaire's progress once it is released to the Requestor, the
  * assigned Security Analyst's display name alone (D-17) and the notes new to
- * the Requestor (D-24). It never carries a Risk Assessment field (T-11-06, T-11-53).
+ * the Requestor (D-24). It never carries a Risk Assessment field (T-11-06, T-11-53). `responseRounds` is the request's
+ * loadLifecycleRoundFacts answer, so the stage and holder follow an open response round (Phase 17 D-07, D-08).
  */
-export function projectMyRequest(document: RecordValue, today: string, unreadNotes = 0): RecordValue {
+export function projectMyRequest(document: RecordValue, today: string, responseRounds: LifecycleRoundFacts, unreadNotes = 0): RecordValue {
   const { assignee } = projectRequestorAssignment(document.assignedAnalyst);
-  const lifecycle = projectRequestLifecycle(document, REQUESTOR_VIEW, { assigneeName: assignee?.displayName ?? null });
+  const lifecycle = projectRequestLifecycle(document, REQUESTOR_VIEW, { assigneeName: assignee?.displayName ?? null, responseRounds });
   const relationships = projectRequestRelationships(document, REQUESTOR_VIEW);
   const relation = isRecord(relationships.questionnaire) ? relationships.questionnaire : {};
   const questionnaire = relation.availability === "available" && nonEmptyString(relation.documentId) && isRecord(document.questionnaire)
@@ -298,7 +330,7 @@ export function projectMyRequest(document: RecordValue, today: string, unreadNot
     dueDate: isUtcDate(document.dueDate) ? document.dueDate : null,
     updatedAt: isoInstant(document.updatedAt),
     daysSinceSubmission: daysSinceSubmission(document.submittedDate, today),
-    holder: holderFor(lifecycle.currentKey),
+    holder: holderFor(lifecycle),
     stage: { key: lifecycle.currentKey, label: lifecycle.currentLabel },
     nextAction,
     returned: revertedAt ? { reason: nonEmptyString(document.revertReason) ? document.revertReason : null, at: revertedAt } : null,
@@ -394,6 +426,8 @@ export async function listMyRequests(
   const found = await hydrate(documentIds);
   // One grouped read for the page's unread notes, never one per row (T-13-43).
   const unread = await countUnreadNotesByRequest(connection, documentIds, viewer);
-  const data = found.map((document) => projectMyRequest(document, today, unread.get(String(document.documentId)) ?? 0));
+  // One batched read of the page's response rounds (Phase 17 D-07, D-08), never one per row.
+  const rounds = await loadLifecycleRoundFacts(strapi, documentIds);
+  const data = found.map((document) => projectMyRequest(document, today, roundFactsOf(rounds, document.documentId), unread.get(String(document.documentId)) ?? 0));
   return { data, meta: { pagination } };
 }

@@ -1,8 +1,11 @@
+import { consumeEnrolmentIdentityCreate } from "../../lms/enrolment/approve";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core } from "@strapi/strapi";
 import { validateSourcePrincipal, type SourcePrincipal } from "./source-principal";
 import { withIdentityUserLock, lockIdentityUser } from "./user-lock";
 import { SOURCE_IDENTITY_FIELDS } from "./identity-input";
+import { APPLICATION_SLUGS } from "../../platform/application-slugs";
+import { serviceRoleOwnedByIam, serviceRolePopulate } from "../../platform/register-role-invariants";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -22,6 +25,7 @@ const registration = new AsyncLocalStorage<RegistrationContext>();
 type WriteAuthority = Readonly<{
   strapi: Core.Strapi; operation: "create" | "replace" | "patch" | "deactivate" | "delete" | "linkage" | "protection";
   target: string | undefined; fields: readonly string[]; principal?: SourcePrincipal;
+  enrolmentInitial?: Readonly<Record<string, unknown>>;
 }>;
 const writes = new AsyncLocalStorage<WriteAuthority>();
 const activeWrites = new WeakSet<WriteAuthority>();
@@ -51,8 +55,23 @@ export function identityWriteAuthority(strapi: Core.Strapi, action: string, targ
   const authority = writes.getStore();
   if (!authority || !activeWrites.has(authority) || authority.strapi !== strapi || authority.target !== target
     || (authority.operation === "create" ? action !== "create" : action !== "update")
-    || Object.keys(data).some((field) => !authority.fields.includes(field))) return null;
+    || Object.keys(data).some((field) => !authority.fields.includes(field))
+    || (authority.enrolmentInitial && (Object.keys(data).length !== authority.fields.length
+      || Object.entries(authority.enrolmentInitial).some(([key, value]) => data[key] !== value)))) return null;
   return authority;
+}
+
+/** No callback or caller fields: only the approval workflow's locked lead can supply this intent. */
+export async function runEnrolmentUserCreate(strapi: Core.Strapi) {
+  const data = await consumeEnrolmentIdentityCreate(strapi);
+  return withWriteAuthority(Object.freeze({ strapi, operation: "create", target: undefined,
+    fields: Object.freeze(Object.keys(data)), enrolmentInitial: data }),
+  () => strapi.documents(USER).create({ data: { ...data } as never }));
+}
+
+/** Provisioning reads the exact create intent before persistence adds generated values. */
+export function isEnrolmentUserCreate(strapi: Core.Strapi, action: string, target: string | undefined, data: Record<string, unknown>): boolean {
+  return !!identityWriteAuthority(strapi, action, target, data)?.enrolmentInitial;
 }
 
 /** Linkage cannot accept a callback or any fields beyond subject and password cleanup. */
@@ -106,12 +125,12 @@ function validateManifest(input: SourceRegistrationManifest): SourceRegistration
 
 async function provisioningRole(strapi: Core.Strapi) {
   const roles = await strapi.documents(ROLE).findMany({
-    filters: { name: "Identity Provisioning" }, populate: { functions: { populate: { application: true } } },
+    filters: { name: "Identity Provisioning" }, populate: serviceRolePopulate(strapi),
   });
   const role = roles[0];
   const fn = role?.functions?.[0];
-  if (roles.length !== 1 || role.functions?.length !== 1 || fn?.name !== "Identity Provisioning"
-    || fn.menuPath || fn.application?.slug !== "idambox-iam" || fn.application?.applicationStatus !== "active") {
+  if (roles.length !== 1 || !serviceRoleOwnedByIam(strapi, role as never) || role.functions?.length !== 1 || fn?.name !== "Identity Provisioning"
+    || fn.menuPath || fn.application?.slug !== APPLICATION_SLUGS.IAM || fn.application?.applicationStatus !== "active") {
     throw new Error("IAM_SOURCE_PROVISIONING_GRANT");
   }
   return role;
@@ -151,10 +170,11 @@ export async function runSourceRegistration(strapi: Core.Strapi, input: SourceRe
     if (collisions) throw new Error("IAM_SOURCE_REGISTRATION_COLLISION");
     const context: RegistrationContext = { strapi, manifest, roleDocumentId: role.documentId, phase: "create" };
     return registration.run(context, async () => {
+      // Exactly the keys isInitialSourceServiceCreate admits; grantsGeneration takes its schema default 0 (record 5).
       const user = await strapi.documents(USER).create({ data: {
         username: manifest.username, email: manifest.email, displayName: manifest.displayName,
         protected: true, accountStatus: "active", roles: [],
-      } });
+      } as never });
       context.userDocumentId = user.documentId;
       context.phase = "bind";
       const source = await strapi.documents(SOURCE).create({ data: { name: manifest.name, sourceStatus: "active", serviceUser: user.documentId } });

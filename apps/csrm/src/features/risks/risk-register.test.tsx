@@ -516,6 +516,58 @@ describe('RiskRegisterTable', () => {
     }
   });
 
+  /* Phase 17 (D-55; 17-UI-SPEC §11): the owner filters search people, so they wait for two letters and say so. */
+  it.each(['Risk owner', 'Treatment owner'])('sends no %s search below two letters and says why, then searches once', async (label) => {
+    vi.useFakeTimers();
+    try {
+      const searchRelations = vi.fn().mockResolvedValue({ ok: true, data: [{ documentId: 'user-alex', label: 'Alex Analyst' }] });
+      render(<RiskRegisterFilters activeCount={0} disabled={false} onChange={vi.fn()} pickerOptions={options} query={query} searchRelations={searchRelations} />);
+      fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+      const combobox = screen.getByRole('combobox', { name: label });
+
+      fireEvent.change(combobox, { target: { value: 'a' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      expect(searchRelations).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('Type at least 2 letters of a name.');
+      expect(screen.queryByText('No matching options.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('listbox', { name: `${label} results` })).not.toBeInTheDocument();
+
+      fireEvent.change(combobox, { target: { value: 'al' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(searchRelations).toHaveBeenCalledTimes(1);
+      expect(searchRelations).toHaveBeenCalledWith({ kind: 'owners', search: 'al' });
+      expect(screen.getByRole('option', { name: 'Alex Analyst' })).toBeInTheDocument();
+
+      fireEvent.change(combobox, { target: { value: 'a' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      expect(searchRelations).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('option', { name: 'Alex Analyst' })).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Type at least 2 letters of a name.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['Related assessment', 'assessments'],
+    ['Impacted system', 'systems'],
+    ['Impacted asset', 'assets'],
+  ] as const)('still searches the %s filter on one letter', async (label, kind) => {
+    vi.useFakeTimers();
+    try {
+      const searchRelations = vi.fn().mockResolvedValue({ ok: true, data: [] });
+      render(<RiskRegisterFilters activeCount={0} disabled={false} onChange={vi.fn()} pickerOptions={options} query={query} searchRelations={searchRelations} />);
+      fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+
+      fireEvent.change(screen.getByRole('combobox', { name: label }), { target: { value: 'c' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(searchRelations).toHaveBeenCalledWith({ kind, search: 'c' });
+      expect(screen.queryByText('Type at least 2 letters of a name.')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers the closed Risk state filter in More filters, as a chip and in the mobile Sheet (D-36)', async () => {
     const user = userEvent.setup();
     const view = renderRegister();

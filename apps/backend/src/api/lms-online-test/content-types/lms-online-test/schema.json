@@ -1,0 +1,22 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_online_tests",
+  "info": { "singularName": "lms-online-test", "pluralName": "lms-online-tests", "displayName": "LMS Online Test", "description": "Module test or entrance test" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string" },
+    "testType": { "type": "enumeration", "enum": ["MODULE", "ENTRANCE"], "default": "MODULE", "required": true, "column": { "notNullable": true } },
+    "deliveryMode": { "type": "enumeration", "enum": ["ONLINE", "OFFLINE"], "default": "ONLINE", "required": true, "column": { "notNullable": true } },
+    "answerKeyConfirmedAt": { "type": "datetime", "private": true },
+    "durationSeconds": { "type": "integer", "min": 60 },
+    "startDate": { "type": "datetime" },
+    "endDate": { "type": "datetime" },
+    "dueDate": { "type": "datetime" },
+    "module": { "type": "relation", "relation": "manyToOne", "target": "api::lms-module.lms-module", "inversedBy": "onlineTests" },
+    "subjectLevel": { "type": "relation", "relation": "manyToOne", "target": "api::lms-subject-level.lms-subject-level" },
+    "passages": { "type": "relation", "relation": "oneToMany", "target": "api::lms-online-test-passage.lms-online-test-passage", "mappedBy": "onlineTest" },
+    "questions": { "type": "relation", "relation": "oneToMany", "target": "api::lms-online-test-question.lms-online-test-question", "mappedBy": "onlineTest" },
+    "attempts": { "type": "relation", "relation": "oneToMany", "target": "api::lms-online-test-attempt.lms-online-test-attempt", "mappedBy": "onlineTest" }
+  }
+}

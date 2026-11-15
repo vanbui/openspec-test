@@ -32,7 +32,21 @@ export type SessionDraftKind =
   | 'risk-reinstate-reason'
   | 'risk-suggest-instruction'
   | 'risk-rewrite-instruction'
-  | 'risk-reject-reason';
+  | 'risk-reject-reason'
+  /*
+   * Phase 17 (17-UI-SPEC §2.2, §3.2; D-70): the release for response's message to participants and the nomination
+   * sheet's choice (as JSON), each keyed by the assessment until the change applies.
+   */
+  | 'response-round-message'
+  | 'risk-owner-nomination'
+  /*
+   * Phase 17 (17-UI-SPEC §9.1, §9.2; orchestrator amendment 1): the analyst's reason in a reject row (the item, or
+   * `reject-remaining:{riskId}`) and the add form's values (the item, as JSON), kept when Escape closes them.
+   */
+  | 'response-reject-reason'
+  | 'response-add-form'
+  /* Phase 17 (17-UI-SPEC §10.1): Reassess residual risk's instruction (the Risk, or the assessment for every Risk). */
+  | 'risk-residual-instruction';
 
 /** Every kept draft's key starts with it: `csrm-draft:{kind}:{ownerKey}:{requestId}`. */
 export const SESSION_DRAFT_PREFIX = 'csrm-draft:';

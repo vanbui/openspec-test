@@ -42,6 +42,9 @@ async function expectNoOverflow(page: Page, label: string): Promise<void> {
 
 /* Zero serious or critical axe violations, and no horizontal page scroll (16-UI-SPEC Accessibility contract). */
 async function expectAccessible(page: Page, label: string): Promise<void> {
+  // A Show change navigates with router.replace, and Next streams the page metadata after its content, so the document
+  // briefly has no title; axe reads document.title, so the scan waits for the title to settle (baseline fix, 2026-10-24).
+  await expect(page, `${label} at ${page.viewportSize()?.width}px has its document title`).toHaveTitle(/\| IdamBox CSRM$/);
   const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   const serious = scan.violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')
     .map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target.join(' ')).join(', ')}`);
@@ -54,14 +57,13 @@ async function switchTo(page: Page, role: SignInRole): Promise<void> {
   await signInAs(page, role);
 }
 
-/* Strapi, called as the web's transport calls it: the run's API token and the development identity header. */
+/* Strapi, called as the web's transport calls it: the guarded development identity header. */
 async function strapiAs(request: APIRequestContext, role: keyof typeof identities, method: 'GET' | 'POST', path: string, data?: unknown) {
   const origin = process.env.CSRM_E2E_STRAPI_ORIGIN;
-  const token = process.env.CSRM_E2E_DEVELOPMENT_API_TOKEN;
-  if (!origin || !token) throw new Error('E2E_STRAPI_API_UNAVAILABLE');
+  if (!origin) throw new Error('E2E_STRAPI_API_UNAVAILABLE');
   const response = await request.fetch(`${origin}/api${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, 'x-csrm-dev-identity': identities[role] },
+    headers: { 'x-csrm-dev-identity': identities[role] },
     ...(data === undefined ? {} : { data }),
   });
   return { status: response.status(), body: await response.text() };
@@ -132,8 +134,18 @@ function toast(page: Page, text: string): Locator {
   return page.locator('[data-sonner-toast]:not([data-removed="true"])').filter({ hasText: text });
 }
 
-async function chooseShow(page: Page, option: RegExp): Promise<void> {
+/**
+ * Chooses a Show option and waits for the page it opens. `view` is the `risks` value that page's address carries:
+ * `withdrawn` for Withdrawn, null (no `risks`) for Active. Each caller names it, so no option's wording decides it (TE-13).
+ */
+async function chooseShow(page: Page, option: RegExp, view: 'withdrawn' | null): Promise<void> {
   await page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: option }).click();
+  /*
+   * The choice navigates with router.replace (`?risks=withdrawn`, or no `risks` for Active), so what follows waits for the
+   * page address to carry it and reads the page the choice opened, never the one it left: Phase 19.1's full gate saw the
+   * title check pass on the old page, then axe scan the new one while its streamed metadata had no title yet.
+   */
+  await expect.poll(() => new URL(page.url()).searchParams.get('risks'), { message: `the Show choice ${option.source} reaches the page address` }).toBe(view);
 }
 
 async function withdraw(page: Page, risk: CardFacts, reason: string): Promise<void> {
@@ -293,7 +305,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       await expect(requirements.getByRole('link', { name: new RegExp(`^${target.number}: `) }), 'PH16_SC1_WITHDRAW_LEAVES_READINESS no readiness row for it').toHaveCount(0);
       softly((await page.getByRole('list', { name: 'Met release requirements', includeHidden: true }).allTextContents()).join(' '), 'no met readiness row names it').not.toContain(target.number);
 
-      await chooseShow(page, /^Withdrawn \(1\)$/);
+      await chooseShow(page, /^Withdrawn \(1\)$/, 'withdrawn');
       await expect(page).toHaveURL(/[?&]risks=withdrawn/);
       const card = cardById(page, target.id);
       await expect(card.getByText(`Reason: “${withdrawalReason}”`), 'PH16_SC1_WITHDRAW_LEAVES_READINESS the reason').toBeVisible();
@@ -323,7 +335,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       await reinstate.getByRole('textbox', { name: 'Reason for reinstating' }).fill(reinstatementReason);
       await reinstate.getByRole('button', { name: 'Reinstate risk', exact: true }).click();
       await expectDecisionRecorded(page, `${target.number} reinstated.`, `Reinstating ${target.number}`);
-      await chooseShow(page, /^Active \(/);
+      await chooseShow(page, /^Active \(/, null);
       await expect(cardById(page, target.id), 'PH16_UNDO_AND_REINSTATE the reinstated risk is active again').toBeVisible();
 
       await cardAction(page, cardById(page, target.id), target.number, `Withdraw risk ${target.number}`);
@@ -427,15 +439,24 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       const rewriteRemaining = card.getByRole('button', { name: /^Reject remaining \(\d+\)/ });
       await expect(rewriteRemaining, 'PH16_READINESS_WAITS_FOR_DECISIONS the rewrite offers Reject remaining').toBeVisible();
       await rewriteRemaining.click();
-      await card.getByRole('button', { name: /^Reject \d+ changes?$/ }).click();
-      await expectDecisionRecorded(page, 'rejected.', 'Rejecting the rewrite’s remaining changes');
+      /*
+       * Each bulk rejection is judged by its own toast, named from its button (`Reject {n} change(s)` reads
+       * `{n} change(s) rejected.`): the first one's Undo toast can still be up when the second is recorded, so a bare
+       * `rejected.` would match both (the Phase 17 gate's third run).
+       */
+      const rejectChanges = card.getByRole('button', { name: /^Reject \d+ changes?$/ });
+      const changesRejected = `${((await rejectChanges.innerText()).trim()).replace(/^Reject /, '')} rejected.`;
+      await rejectChanges.click();
+      await expectDecisionRecorded(page, changesRejected, 'Rejecting the rewrite’s remaining changes');
       const section = await openProposals(page);
       await expect(section).toBeVisible();
       const groupRemaining = section.getByRole('button', { name: /^Reject remaining \(\d+\)/ }).first();
       await expect(groupRemaining, 'PH16_READINESS_WAITS_FOR_DECISIONS the suggestion request offers Reject remaining').toBeVisible();
       await groupRemaining.click();
-      await section.getByRole('button', { name: /^Reject \d+ proposals?$/ }).click();
-      await expectDecisionRecorded(page, 'rejected.', 'Rejecting the remaining proposed risks');
+      const rejectProposals = section.getByRole('button', { name: /^Reject \d+ proposals?$/ });
+      const proposalsRejected = `${((await rejectProposals.innerText()).trim()).replace(/^Reject /, '')} rejected.`;
+      await rejectProposals.click();
+      await expectDecisionRecorded(page, proposalsRejected, 'Rejecting the remaining proposed risks');
       await closeProposals(page);
       await page.reload();
       await expect(requirements, 'the readiness list has rendered').toBeVisible();
@@ -472,7 +493,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       for (const name of [/^Withdraw risk/, /^Reinstate risk/, /^Rewrite this risk/, /^Suggest more risks$/, /^Actions for /, /^Confirm: /, /^Discard new risk$/]) {
         await softly(main.getByRole('button', { name }), `PH16_SC4_RELEASED_NO_CONTROLS no ${name}`).toHaveCount(0);
       }
-      await chooseShow(page, /^Withdrawn \(1\)$/);
+      await chooseShow(page, /^Withdrawn \(1\)$/, 'withdrawn');
       await expect(cardById(page, target.id).getByRole('button', { name: `History of ${target.number}` }), 'history stays after release').toBeVisible();
       await expectAccessible(page, 'the released editor under Withdrawn');
 
@@ -614,14 +635,14 @@ test('PH16_UNDO_KEEPS_PLACE @journey: after a Show change, Undo keeps the restor
   const show = page.getByRole('radiogroup', { name: 'Show' });
 
   await withdraw(page, target, withdrawalReason);
-  await chooseShow(page, /^Withdrawn \(1\)$/);
+  await chooseShow(page, /^Withdrawn \(1\)$/, 'withdrawn');
   await page.getByRole('button', { name: `Reinstate risk ${target.number}` }).click();
   const reinstate = page.getByRole('form', { name: `Reinstate ${target.number}` });
   await reinstate.getByRole('textbox', { name: 'Reason for reinstating' }).fill(reinstatementReason);
   await reinstate.getByRole('button', { name: 'Reinstate risk', exact: true }).click();
   await expectDecisionRecorded(page, `${target.number} reinstated.`, `Reinstating ${target.number}`);
   await page.waitForLoadState('networkidle');
-  await chooseShow(page, /^Active \(/);
+  await chooseShow(page, /^Active \(/, null);
   await expect(page).not.toHaveURL(/[?&]risks=/);
   // §6.3: choosing an option keeps focus on it.
   await expect(show.getByRole('radio', { name: /^Active \(/ }), 'PH16_UNDO_KEEPS_PLACE choosing Active keeps focus on it').toBeFocused();

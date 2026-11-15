@@ -1,0 +1,43 @@
+Proprietary License
+
+Copyright (c) 2025-2026 BProton Pty Ltd
+
+All rights reserved.
+
+NOTICE: All information contained in this repository is proprietary to BProton
+Pty Ltd and is protected by copyright. This software and associated
+documentation files (the "Software"), including IdamBox Cyber Risk Manager
+(CSRM), IdamBox LMS and the shared IdamBox platform, are the confidential and
+proprietary property of BProton Pty Ltd.
+
+Portions of IdamBox LMS are derived from the EdBright Portal, Copyright (c) 2025
+Dylan Bui. Dylan Bui, as copyright holder of the EdBright Portal and an owner
+and director of BProton Pty Ltd, has authorised BProton Pty Ltd to use, adapt,
+reproduce and distribute that work as part of the Software under this license.
+
+You are NOT permitted to:
+
+- Copy, reproduce, or distribute the Software in any form
+- Resell or redistribute the Software to any third party
+- Sublicense, rent, or lease the Software
+- Use the Software for commercial purposes without explicit written permission
+  from BProton Pty Ltd
+- Reverse engineer, decompile, or disassemble the Software
+- Remove or alter any copyright notices or proprietary markings from the Software
+
+Third-party components: open-source dependencies, fonts and other assets
+included in or used by the Software remain subject to their own licenses and
+are not licensed under this notice. Where those terms conflict with this
+license, the third-party terms govern that component.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+BProton Pty Ltd OR ITS ASSIGNS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+By using this Software, you acknowledge that you have read this license,
+understand it, and agree to be bound by its terms. If you do not agree to
+these terms, do not use the Software and delete all copies from your computer.

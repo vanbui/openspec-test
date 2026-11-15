@@ -3,7 +3,7 @@
 ## Milestones
 
 - ✅ **v1.0 Controlled Cyber Risk Assessment Workflow** — Phases 1–9 with 06.1–06.10 (shipped to `main` 2026-09-26; closed 2026-09-28). Full detail: `.planning/workstreams/csrm/milestones/v1.0-ROADMAP.md`.
-- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15).
+- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08).
 
 ## Phases
 
@@ -640,70 +640,70 @@ API for participant reads, owner nomination, response submission and residual pr
 5. An unrelated Requestor gets the refusal a missing record gets for the assessment, its risks, control implementations and responses, at every stage, in the API and the UI; each participant is told in the app when the response waits or arrives.
 6. Playwright, first slice of the post-demo journey: a Requestor raises a request; the analyst assesses it, nominates a different first-line risk owner for two of its risks (the two that owner later accepts and treats in Phase 17.1's slice) and releases it for response; the Requestor and that owner view it and respond; an unrelated Requestor is refused at each step, in the UI and the API.
 
-**Plans:** 19 plans (wave 1 pairs the contract records with the development persona; then one per wave, serialised by the spec, the catalogues, the matrix and Playwright)
+**Plans:** 19/19 plans complete (wave 1 pairs the contract records with the development persona; then one per wave, serialised by the spec, the catalogues, the matrix and Playwright)
 
 Plans:
 **Wave 1**
-- [ ] 17-01-PLAN.md — Record the 17-UI-SPEC's extensions X-36 to X-41 in the design direction (orchestrator constraint, D-71) and add the "Response round" and "Participant" glossary entries (D-73), both before any implemen
-- [ ] 17-02-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 files, because the risk-owner persona and the unrelated Requestor touch the development seed, the fixture subjects (ADR 0004), the realm import, the sign-in f
+- [x] 17-01-PLAN.md — Record the 17-UI-SPEC's extensions X-36 to X-41 in the design direction (orchestrator constraint, D-71) and add the "Response round" and "Participant" glossary entries (D-73), both before any implemen
+- [x] 17-02-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 files, because the risk-owner persona and the unrelated Requestor touch the development seed, the fixture subjects (ADR 0004), the realm import, the sign-in f
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 17-03-PLAN.md — Create the approved schema (D-01): the three new types and the private gate pair (D-11), proven on a fresh boot with legacy assessments unchanged (D-05, D-23). Build the pure participation module (D-0
+- [x] 17-03-PLAN.md — Create the approved schema (D-01): the three new types and the private gate pair (D-11), proven on a fresh boot with legacy assessments unchanged (D-05, D-23). Build the pure participation module (D-0
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 17-04-PLAN.md — Harden `GET /api/v1/users?search=` in place (D-52): two to 100 characters, no other parameter, at most 20 eligible people through Phase 19.1's `isEligiblePerson` with a set-level form (D-16), two fiel
+- [x] 17-04-PLAN.md — Harden `GET /api/v1/users?search=` in place (D-52): two to 100 characters, no other parameter, at most 20 eligible people through Phase 19.1's `isEligiblePerson` with a set-level form (D-16), two fiel
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 17-05-PLAN.md — Serve owner nomination (D-17): the batch operation and the risk update's `riskOwner`, with one validation (D-16, D-20): eligible people only through Phase 19.1's `isEligiblePerson`, never the request'
+- [x] 17-05-PLAN.md — Serve owner nomination (D-17): the batch operation and the risk update's `riskOwner`, with one validation (D-16, D-20): eligible people only through Phase 19.1's `isEligiblePerson`, never the request'
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 17-06-PLAN.md — Add G-11's owner rule to Phase 16's one editable guard (D-18, D-45), keep `isAssessmentEditable` record-level, extend Phase 13's assignment rules (assignee eligibility excludes named owners; assignmen
+- [x] 17-06-PLAN.md — Add G-11's owner rule to Phase 16's one editable guard (D-18, D-45), keep `isAssessmentEditable` record-level, extend Phase 13's assignment rules (assignee eligibility excludes named owners; assignmen
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 17-07-PLAN.md — Widen the existing Requestor branches of the detail, risks and control-implementation reads to the participant predicate (D-22, D-23, D-27), with the participant projection and the `beingPrepared` mas
+- [x] 17-07-PLAN.md — Widen the existing Requestor branches of the detail, risks and control-implementation reads to the participant predicate (D-22, D-23, D-27), with the participant projection and the `beingPrepared` mas
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 17-08-PLAN.md — Move "My risk assessments" and its rating summary from the owner filter onto a repository over the participant SQL predicate (D-28), with the stage, parts, round and awaited flag per item and closed f
+- [x] 17-08-PLAN.md — Move "My risk assessments" and its rating summary from the owner filter onto a repository over the participant SQL predicate (D-28), with the stage, parts, round and awaited flag per item and closed f
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 17-09-PLAN.md — Serve "Release for response" and "Close round {n}" (D-09, D-12, D-13) to the assigned analyst only, with release-for-response readiness (D-10), the gate pair on the first round (D-11), one requested r
+- [x] 17-09-PLAN.md — Serve "Release for response" and "Close round {n}" (D-09, D-12, D-13) to the assigned analyst only, with release-for-response readiness (D-10), the gate pair on the first round (D-11), one requested r
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 17-10-PLAN.md — Add the response step to the published lifecycle with the `skipped` state (D-07; X-41), the `participants` holder (D-08) in the pure rule, the My requests SQL and `byHolder`, the next-action sentences
+- [x] 17-10-PLAN.md — Add the response step to the published lifecycle with the `skipped` state (D-07; X-41), the `participants` holder (D-08) in the pure rule, the My requests SQL and `byHolder`, the next-action sentences
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 17-11-PLAN.md — Serve the participant's own response (D-31 to D-35, D-37): read, save and submit, with the draft envelope parser and completeness rules as a pure module, the participation rule per item (D-32), items 
+- [x] 17-11-PLAN.md — Serve the participant's own response (D-31 to D-35, D-37): read, save and submit, with the draft envelope parser and completeness rules as a pure module, the participation rule per item (D-32), items 
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 17-12-PLAN.md — Add D-57's two kinds to Phase 19.1's registry (`response-requested`, `response-submitted`) and the part `risk-owner`, with their facts, sentences and destinations (17-UI-SPEC §12), readability through
+- [x] 17-12-PLAN.md — Add D-57's two kinds to Phase 19.1's registry (`response-requested`, `response-submitted`) and the part `risk-owner`, with their facts, sentences and destinations (17-UI-SPEC §12), readability through
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 17-13-PLAN.md — Serve the response decisions batch (D-38): accept a proposed control into a library control through the existing control-implementation creation path, accept a proposed owner under the nomination rule
+- [x] 17-13-PLAN.md — Serve the response decisions batch (D-38): accept a proposed control into a library control through the existing control-implementation creation path, accept a proposed owner under the nomination rule
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 17-14-PLAN.md — Serve "Reassess residual risk" (D-46) as a new operation on Phase 16's risk proposal job family and Phase 15's registry (D-47), with a run per provider call, the AI data policy at enqueue and executio
+- [x] 17-14-PLAN.md — Serve "Reassess residual risk" (D-46) as a new operation on Phase 16's risk proposal job family and Phase 15's registry (D-47), with a run per provider call, the AI data policy at enqueue and executio
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 17-15-PLAN.md — Build the analyst's side of the response stage in the editor (D-69): the Participants section and the nomination sheet with the X-40 person picker (D-17, D-55), release-for-response readiness and its 
+- [x] 17-15-PLAN.md — Build the analyst's side of the response stage in the editor (D-69): the Participants section and the nomination sheet with the X-40 person picker (D-17, D-55), release-for-response readiness and its 
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 17-16-PLAN.md — Build the analyst's decisions and the reassessment in the editor: the Responses section under each risk (D-36; X-38), the add form, reject row and group reject with Undo and rollback (D-38, D-39; UI-D
+- [x] 17-16-PLAN.md — Build the analyst's decisions and the reassessment in the editor: the Responses section under each risk (D-36; X-38), the add form, reject row and group reject with Undo and rollback (D-38, D-39; UI-D
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 17-17-PLAN.md — Make the participant page stage-aware (D-25, D-27, D-69; 17-UI-SPEC §6), add the participant form of the round panel and the response form with autosave, the phone sheet and submission (D-31 to D-35; 
+- [x] 17-17-PLAN.md — Make the participant page stage-aware (D-25, D-27, D-69; 17-UI-SPEC §6), add the participant form of the round panel and the response form with autosave, the phone sheet and submission (D-31 to D-35; 
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 17-18-PLAN.md — Build the list and landing surfaces of the participant read (D-28): "My risk assessments" with stage, part, filters and empty states (17-UI-SPEC §14.1), the sidebar count of awaited responses (§14.2; 
+- [x] 17-18-PLAN.md — Build the list and landing surfaces of the participant read (D-28): "My risk assessments" with stage, part, filters and empty states (17-UI-SPEC §14.1), the sidebar count of awaited responses (§14.2; 
 
 **Wave 18** *(blocked on Wave 17 completion)*
-- [ ] 17-19-PLAN.md — Create `apps/csrm/e2e/risk-owner-journey.spec.ts` with its first slice (D-76; SC6; orchestrator constraint), its negative-case and Strapi API helpers, and the mobile project entry; write `response-sta
+- [x] 17-19-PLAN.md — Create `apps/csrm/e2e/risk-owner-journey.spec.ts` with its first slice (D-76; SC6; orchestrator constraint), its negative-case and Strapi API helpers, and the mobile project entry; write `response-sta
 
 ### Phase 17.1: Review, peer approval and risk acceptance (INSERTED)
 
 **Goal:** As a risk owner, I want to decide each of my risks, accepting it or approving its treatment, within my authority once the analyst submits the final assessment, and as a Security Analyst I want an explicit review, a colleague's approval for the most serious outcomes, and one confirmed step that releases the assessment and closes the request, so that every closed request carries accountable acceptance and independent review.
 **Mode:** mvp
 **UI hint:** yes
-**Requirements:** ASSESS-14, ASSESS-20, ASSESS-24, ASSESS-25
+**Requirements:** ASSESS-14, ASSESS-20, ASSESS-24, ASSESS-25, ASSESS-21, ASSESS-22 and ASSESS-23 (17.1's share)
 **Depends on:** Phase 17
 **Closes:** UAT-040
 **Intent:** F8, F10, PD-2, PD-4 (ISO/IEC 27001:2022 clause 6.1.3 f)
@@ -726,39 +726,39 @@ API for mark reviewed, peer approval, executive approver nomination, submit, rec
 6. The assigned analyst, another analyst and the service identity cannot decide a risk: the API refuses, and the UI shows them no decision control. Only the assigned analyst can submit, recall, and release and close. An unrelated Requestor gets the refusal a missing record gets at every route, in the API and the UI.
 7. Playwright, second slice: continuing Phase 17's journey, the analyst submits the final assessment; the different risk owner accepts one of their risks and treats the other with a plan, a treatment owner and a due date, and every other risk is decided by its owner; the analyst releases and closes, and the request reads "Closed"; the analyst cannot accept, and an unrelated Requestor is refused at each step, in the UI and the API.
 
-**Plans:** 18 plans (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright)
+**Plans:** 11/18 plans executed (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright)
 
 Plans:
 **Wave 1**
-- [ ] 17.1-01-PLAN.md — Record the 17.1-UI-SPEC's extensions X-42 to X-47 in the design direction (orchestrator constraint; D-64) and the glossary entries Acceptance round, Recall, Mark reviewed and Peer approval (D-66), bot
-- [ ] 17.1-02-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Build 
+- [x] 17.1-01-PLAN.md — Record the 17.1-UI-SPEC's extensions X-42 to X-47 in the design direction (orchestrator constraint; D-64) and the glossary entries Acceptance round, Recall, Mark reviewed and Peer approval (D-66), bot
+- [x] 17.1-02-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Build 
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 17.1-03-PLAN.md — After the pilot's approval, apply the schema changes of the three records (D-01) and prove them on a fresh boot with legacy rows unchanged; give the harness the `executive-approver` identity and the r
+- [x] 17.1-03-PLAN.md — After the pilot's approval, apply the schema changes of the three records (D-01) and prove them on a fresh boot with legacy rows unchanged; give the harness the `executive-approver` identity and the r
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 17.1-04-PLAN.md — Replace the accepted-edit transition in place (06.8 D-13, reversed per D-04 and D-06): no reviewer stamp, no regression, and the review's withdrawal by the first content edit with its edit descriptor 
+- [x] 17.1-04-PLAN.md — Replace the accepted-edit transition in place (06.8 D-13, reversed per D-04 and D-06): no reviewer stamp, no regression, and the review's withdrawal by the first content edit with its edit descriptor 
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 17.1-05-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Serve 
+- [x] 17.1-05-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Serve 
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 17.1-06-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Serve 
+- [x] 17.1-06-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Serve 
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 17.1-07-PLAN.md — Serve "Submit final assessment" (D-19 to D-22, D-38, D-54) and "Recall round {n}" (D-25) to the assigned analyst only, and the acceptance read for analysts and participants (D-22, D-47 as amended). Pu
+- [x] 17.1-07-PLAN.md — Serve "Submit final assessment" (D-19 to D-22, D-38, D-54) and "Recall round {n}" (D-25) to the assigned analyst only, and the acceptance read for analysts and participants (D-22, D-47 as amended). Pu
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 17.1-08-PLAN.md — Serve the decision operation (D-03 item 5) to the named people only (D-31), with Accept and Treat (D-27, D-28), the High and Critical sequences (D-29, D-30), immutable rows with fingerprints and snaps
+- [x] 17.1-08-PLAN.md — Serve the decision operation (D-03 item 5) to the named people only (D-31), with Accept and Treat (D-27, D-28), the High and Critical sequences (D-29, D-30), immutable rows with fingerprints and snaps
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 17.1-09-PLAN.md — Extend the analyst assessment detail (D-48) and the participant projection (D-47 as amended) with the review, peer, round, decision and readiness facts, through one projector shared with the acceptanc
+- [x] 17.1-09-PLAN.md — Extend the analyst assessment detail (D-48) and the participant projection (D-47 as amended) with the review, peer, round, decision and readiness facts, through one projector shared with the acceptanc
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 17.1-10-PLAN.md — Turn the existing release operation into release and close in place (D-42, D-46): its readiness (D-41), the compare-and-set body `{ roundNumber, lastDecisionId }` (Orchestrator Confirmation), the one 
+- [x] 17.1-10-PLAN.md — Turn the existing release operation into release and close in place (D-42, D-46): its readiness (D-41), the compare-and-set body `{ roundNumber, lastDecisionId }` (Orchestrator Confirmation), the one 
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 17.1-11-PLAN.md — Extend the published lifecycle with the review, acceptance and closed steps, the next actions and the holder (D-49); move the review queue and My requests' holder in the SQL and the oracle together (D
+- [x] 17.1-11-PLAN.md — Extend the published lifecycle with the review, acceptance and closed steps, the next actions and the holder (D-49); move the review queue and My requests' holder in the SQL and the oracle together (D
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 17.1-12-PLAN.md — Widen Phase 19's one released predicate to `closed` in both forms and prove it on every released route (D-45). Show the decisions in the released record, the A4 report, the export's Risks sheet and th
@@ -1017,38 +1017,38 @@ Plans:
 4. A notification whose record its recipient can no longer read leaves the list and the count; an unrelated Requestor never sees another person's notification or learns of its record, in the API and the UI, and the service identity receives none.
 5. The centre is a sheet at 375px and a panel from 768px, and works by keyboard alone.
 
-**Plans:** 10 plans (one per wave, a linear chain)
+**Plans:** 10/10 plans complete (one per wave, a linear chain)
 
 Plans:
 **Wave 1**
-- [ ] 19.1-01-PLAN.md — Record the 19.1-UI-SPEC's extensions X-33 to X-35 in the design direction (orchestrator constraint, D-30) and add the "Notification" glossary entry (D-31), both before any implementing task. Write `do
+- [x] 19.1-01-PLAN.md — Record the 19.1-UI-SPEC's extensions X-33 to X-35 in the design direction (orchestrator constraint, D-30) and add the "Notification" glossary entry (D-31), both before any implementing task. Write `do
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 19.1-02-PLAN.md — Create the approved `CsrmNotification` content type (D-01) and the pure modules D-41 places beside it: the kind registry (D-08, D-11, D-12), the facts envelope (D-09), the read-time projection (D-16, 
+- [x] 19.1-02-PLAN.md — Create the approved `CsrmNotification` content type (D-01) and the pure modules D-41 places beside it: the kind registry (D-08, D-11, D-12), the facts envelope (D-09), the read-time projection (D-16, 
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 19.1-03-PLAN.md — Build the notification service (`notify`, D-05 to D-08) and the repository whose one SQL readability predicate feeds the list, the total, the unread count and "Mark all as read" (D-13 to D-15), with e
+- [x] 19.1-03-PLAN.md — Build the notification service (`notify`, D-05 to D-08) and the repository whose one SQL readability predicate feeds the list, the total, the unread count and "Mark all as read" (D-13 to D-15), with e
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 19.1-04-PLAN.md — Serve the three operations (D-03) through standalone routes with the caller as the only scope and the service identity refused (D-35, D-36), publish them in the specification, both catalogue copies an
+- [x] 19.1-04-PLAN.md — Serve the three operations (D-03) through standalone routes with the caller as the only scope and the service identity refused (D-35, D-36), publish them in the specification, both catalogue copies an
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 19.1-05-PLAN.md — Hook the two Phase 13 events (D-11): `request-assigned` in `changeRequestAssignee` with the reversal read of the former assignee's analyst-part notifications (D-21, Orchestrator Confirmation), and `no
+- [x] 19.1-05-PLAN.md — Hook the two Phase 13 events (D-11): `request-assigned` in `changeRequestAssignee` with the reversal read of the former assignee's analyst-part notifications (D-21, Orchestrator Confirmation), and `no
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 19.1-06-PLAN.md — Hook the three workflow events (D-11): `questionnaire-released` in `releaseQuestionnaire`, `questionnaire-submitted` in `submitQuestionnaire` with the Requestor's acting read (D-20), and `assessment-r
+- [x] 19.1-06-PLAN.md — Hook the three workflow events (D-11): `questionnaire-released` in `releaseQuestionnaire`, `questionnaire-submitted` in `submitQuestionnaire` with the Requestor's acting read (D-20), and `assessment-r
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 19.1-07-PLAN.md — Add the `notification:read` capability (D-37), start the unread summary in the layout without awaiting it (D-25), and render the header control with its count capsule and accessible name in its place 
+- [x] 19.1-07-PLAN.md — Add the `notification:read` capability (D-37), start the unread summary in the layout without awaiting it (D-25), and render the header control with its count capsule and accessible name in its place 
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 19.1-08-PLAN.md — Build the panel (D-26, X-35) and the item (X-34) the header control opens, the one-step opening through Phase 10's guard (D-19), the client count store with optimistic changes reconciled by `asOf` (D-
+- [x] 19.1-08-PLAN.md — Build the panel (D-26, X-35) and the item (X-34) the header control opens, the one-step opening through Phase 10's guard (D-19), the client count store with optimistic changes reconciled by `asOf` (D-
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 19.1-09-PLAN.md — Add Mark all as read with its Undo toast to the panel through one shared hook the page reuses (D-19, D-29), the two remaining Server Actions, and the count's two event-driven refresh points: once afte
+- [x] 19.1-09-PLAN.md — Add Mark all as read with its Undo toast to the panel through one shared hook the page reuses (D-19, D-29), the two remaining Server Actions, and the count's two event-driven refresh points: once afte
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 19.1-10-PLAN.md — Build the Notifications page (D-27) with its views, pagination, per-item marks, Mark all as read with Undo and its states, then complete `notification-centre.spec.ts` with success criteria 1 to 5 and 
+- [x] 19.1-10-PLAN.md — Build the Notifications page (D-27) with its views, pagination, per-item marks, Mark all as read with Undo and its states, then complete `notification-centre.spec.ts` with success criteria 1 to 5 and 
 
 ### Phase 20: Oversight registers and post-release tracking
 

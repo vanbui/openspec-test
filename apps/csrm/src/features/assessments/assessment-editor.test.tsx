@@ -51,6 +51,19 @@ const curationActions = vi.hoisted(() => ({
 const routerRefresh = vi.hoisted(() => vi.fn());
 const routerReplace = vi.hoisted(() => vi.fn((href: string) => { window.history.replaceState(window.history.state, '', href); }));
 vi.mock('@/features/risk-curation/risk-curation-actions', () => curationActions);
+/* Phase 17 (17-15): the response stage's actions, which the round panel and the on-demand card send. */
+const responseActions = vi.hoisted(() => ({
+  releaseForResponseAction: vi.fn(),
+  closeResponseRoundAction: vi.fn(),
+  nominateRiskOwnersAction: vi.fn(),
+  /* 17-16: the rounds read once any round has opened, and the decisions on the responses. */
+  readResponseRoundsAction: vi.fn(async () => ({ ok: true, data: { rounds: [] } })),
+  decideResponseItemsAction: vi.fn(),
+  /* 17-17: an analyst who takes part saves and submits their own response. */
+  saveMyResponseAction: vi.fn(),
+  submitMyResponseAction: vi.fn(),
+}));
+vi.mock('@/features/responses/response-actions', () => responseActions);
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/review/assessments/assessment%2Fid',
   useRouter: () => ({ push: vi.fn(), refresh: routerRefresh, replace: routerReplace }),
@@ -68,6 +81,7 @@ Element.prototype.scrollIntoView ??= () => {};
 
 import { TimeZoneProvider } from '@/components/csrm/local-time';
 import { installTestResizeObserver } from '@/test/layout-stubs';
+import { analystAcceptanceFacts } from '@/test/analyst-acceptance-fixtures';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
 import {
   AssessmentEditor,
@@ -80,6 +94,8 @@ const analyst = { documentId: 'bob-id', displayName: 'Bob Doe' };
 const assessment: AnalystAssessmentDetail = {
   actor: 'analyst',
   released: false,
+  // Plan 17-09 (D-06, D-10, D-13, D-37): the response stage, before any round.
+  stage: 'not-shared' as const, participants: [], responseRounds: { current: null, latest: null, earlier: [], undecidedCount: 0 }, releaseForResponseReadiness: { ready: false, requirements: [], undecidedFromEarlierRounds: 0 }, releaseForResponse: { viewerMayAct: false, assignedAnalyst: null }, viewerParticipation: { parts: [], ownRiskIds: [], namedOwner: false },
   documentId: 'assessment/id',
   assessmentNumber: 'ASM-0042',
   assessmentStatus: 'in-review',
@@ -100,6 +116,14 @@ const assessment: AnalystAssessmentDetail = {
   ownerLabels: [analyst],
   generation: null,
   aiProvenance: null,
+  ...analystAcceptanceFacts,
+  // Phase 17.1 (17.1-10; D-41, D-42): a release-ready assessment has its acceptance round open, whose round number and
+  // newest decision the release control sends.
+  acceptanceRound: {
+    ...analystAcceptanceFacts.acceptanceRound,
+    current: { number: 1, openedAt: '2026-08-29T02:00:00.000Z', openedBy: null, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null },
+    lastDecisionId: 'decision-42',
+  },
   releaseReadiness: {
     ready: true,
     requirements: [
@@ -563,7 +587,7 @@ describe('analyst assessment editor contract', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add risk' }));
 
     await waitFor(() => expect(actionMocks.createRiskAction).toHaveBeenCalledWith(expect.objectContaining({ assessmentId: 'assessment/id', values: expect.objectContaining({ riskOwner: searchedOwner.documentId }) })));
-    expect(await screen.findByText('Selected owner: Zoe Owner')).toBeInTheDocument();
+    expect(await screen.findByText('Selected risk owner: Zoe Owner')).toBeInTheDocument();
   });
 
   it('enters the exemption review date as a date like every other, with no UTC hint (D-32, UI-SPEC §13.3)', () => {
@@ -1361,8 +1385,18 @@ describe('readiness-gated release', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
 
     await waitFor(() => expect(actionMocks.releaseAssessmentAction).toHaveBeenCalledTimes(1));
+    // Phase 17.1 (17.1-10; D-41, D-42): the round and the newest decision the page shows, as the analyst saw them.
+    expect(actionMocks.releaseAssessmentAction).toHaveBeenCalledWith({ assessmentId: assessment.documentId, roundNumber: 1, lastDecisionId: 'decision-42' });
     expect(await screen.findByText('Assessment released')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /save|add|remove|release/i })).not.toBeInTheDocument();
+  });
+
+  it('sends nothing to release without an open acceptance round, and says the assessment is not ready (17.1-10)', async () => {
+    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, acceptanceRound: analystAcceptanceFacts.acceptanceRound }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Release assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
+    expect(await screen.findByText('This assessment changed or is not ready for release. Reload and try again.')).toBeInTheDocument();
+    expect(actionMocks.releaseAssessmentAction).not.toHaveBeenCalled();
   });
 });
 
@@ -2310,7 +2344,7 @@ describe('the overall-rating hint and the locked states (16-14)', () => {
 
     render(<AssessmentEditor {...editorProps} assessment={{ ...releasedAssessment, overallRating: 'Moderate' }} riskListItems={[riskListItem]} risks={[highRisk]} />);
     expect(screen.queryByText(/^The highest residual rating among the active risks/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Use / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Use (Low|Moderate|High|Critical)$/ })).not.toBeInTheDocument();
   });
 
   it('offers no curation, AI or discard control once released, and keeps Show, withdrawn cards and History', async () => {
@@ -2338,5 +2372,262 @@ describe('the overall-rating hint and the locked states (16-14)', () => {
     const row = within(outstanding).getByText('Decisions on AI proposals').closest('li')!;
     expect(within(row).getByText('This assessment has open AI proposals. Another Security Analyst decides them before release.')).toBeInTheDocument();
     expect(within(row).queryByText(/\d+ open/)).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 17 (17-UI-SPEC §4.1, §5.1; D-14, D-43): while a response round is open the editor is read-only. The round panel
+ * comes first after the provenance header, Identified Risks opens with the pause line, the AI proposals section says the
+ * round pauses it, and Release assessment is not offered. Strapi refuses every edit with RESPONSE_ROUND_OPEN (17-09).
+ */
+describe('the editing pause while a response round is open (17-15; §5.1)', () => {
+  const allowed = { allowed: true, reason: null } as const;
+  const notMutable = { allowed: false, reason: 'ASSESSMENT_NOT_MUTABLE' } as const;
+  const round = {
+    number: 1,
+    openedAt: '2026-11-07T01:00:00.000Z',
+    openedBy: analyst,
+    message: null,
+    closedAt: null,
+    closedBy: null,
+    askedCount: 2,
+    submittedCount: 0,
+  };
+  const pausedAssessment: AnalystAssessmentDetail = {
+    ...assessment,
+    stage: 'released-for-response',
+    responseRounds: { current: round, latest: round, earlier: [], undecidedCount: 0 },
+    releaseForResponse: { viewerMayAct: true, assignedAnalyst: analyst },
+  };
+  const pausedProposals: RiskAiProposals = {
+    assessmentId: 'assessment/id', editable: false, openCount: 0, openByRisk: [], lastAskedAt: null,
+    actions: { suggest: notMutable, rewrite: notMutable, decide: notMutable }, runs: [], items: [], jobs: [],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: pausedAssessment });
+  });
+
+  it('renders read-only with the pause line, the round panel first and no Release assessment', () => {
+    render(<AssessmentEditor {...editorProps} assessment={pausedAssessment} controlImplementations={{}} proposals={pausedProposals} riskListItems={[riskListItem]} risks={[risk]} />);
+
+    const panelHeading = screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' });
+    const risksHeading = screen.getByRole('heading', { level: 2, name: 'Identified Risks' });
+    expect(panelHeading.compareDocumentPosition(risksHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Editing is paused while round 1 is open. Close the round to edit, decide responses or ask the AI.')).toBeInTheDocument();
+    expect(screen.getByText('Round 1 is open for responses, so the AI can’t be asked and proposals can’t be decided until you close it.')).toBeInTheDocument();
+    expect(screen.queryByText('This assessment can’t be changed now, so the AI can’t be asked and proposals can’t be decided.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release assessment' })).not.toBeInTheDocument();
+    for (const name of [/^Add Risk$/, /^Withdraw risk/, /^Rewrite this risk/, /^Suggest more risks/, /^Actions for/, /^Save/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Release for response' })).not.toBeInTheDocument();
+  });
+
+  it('keeps release readiness, with its round item outstanding, while the round is open', () => {
+    const requirements = [{ scope: 'assessment' as const, key: 'noResponseRoundOpen', label: 'No response round open', state: 'outstanding' as const, destination: 'response-round' }];
+    render(<AssessmentEditor {...editorProps} assessment={{ ...pausedAssessment, releaseReadiness: { ready: false, requirements } }} controlImplementations={{}} proposals={pausedProposals} riskListItems={[riskListItem]} risks={[risk]} />);
+    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
+    expect(within(outstanding).getByRole('link', { name: 'No response round open' })).toHaveAttribute('href', '#response-round');
+  });
+
+  it('offers the release for response card, loaded on demand, while editable with no round open', async () => {
+    const readyForResponse = {
+      ...assessment,
+      releaseForResponse: { viewerMayAct: true, assignedAnalyst: analyst },
+      releaseForResponseReadiness: { ready: true, undecidedFromEarlierRounds: 0, requirements: [{ key: 'activeRisk' as const, label: 'At least one Risk', state: 'met' as const, destination: 'identified-risks' }] },
+    };
+    render(<AssessmentEditor {...editorProps} assessment={readyForResponse} controlImplementations={{}} proposals={{ ...pausedProposals, editable: true, actions: { suggest: allowed, rewrite: allowed, decide: allowed } }} risks={[risk]} />);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Release for response' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Release for response' })).toBeInTheDocument();
+    const card = screen.getByRole('heading', { level: 2, name: 'Release for response' });
+    const readiness = screen.getByRole('heading', { level: 2, name: 'Release readiness' });
+    expect(card.compareDocumentPosition(readiness) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+/*
+ * Phase 17 (17-UI-SPEC §5.2; D-18, D-20): an analyst named as a risk owner reads the assessment, and one line under the
+ * header replaces every withheld control; nothing is shown disabled. Strapi refuses them every edit with
+ * ACTOR_IS_RISK_OWNER (17-06). §3.1: release readiness says how many responses await a decision.
+ */
+describe('the named-owner line and the responses readiness item (17-15; §5.2, §3.1)', () => {
+  const namedOwnerLine = 'You’re a risk owner on this assessment, so another Security Analyst edits it, sets its risk owners, decides its responses and asks the AI about it. You can still read it, and respond on your risks.';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: assessment });
+  });
+
+  it('shows the named owner one line under the header in place of every analyst control, none disabled', () => {
+    const owned: AnalystAssessmentDetail = {
+      ...assessment,
+      viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true },
+      releaseForResponse: { viewerMayAct: false, assignedAnalyst: { documentId: 'alex-id', displayName: 'Alex Analyst' } },
+    };
+    const { container } = render(<AssessmentEditor {...editorProps} assessment={owned} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.getAllByText(namedOwnerLine)).toHaveLength(1);
+    for (const name of [/^Release assessment$/, /^Release for response$/, /^Add Risk$/, /^Set one owner for every risk$/, /^Set owners by risk$/, /^Withdraw risk/, /^Save/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).not.toBeInTheDocument();
+    expect(container.querySelectorAll('button:disabled, [aria-disabled="true"]')).toHaveLength(0);
+  });
+
+  it('captions Responses decided with how many await a decision, linked to the first risk’s responses', () => {
+    const requirements = [
+      { scope: 'assessment' as const, key: 'noResponseRoundOpen', label: 'No response round open', state: 'met' as const, destination: 'response-round' },
+      { scope: 'assessment' as const, key: 'responsesDecided', label: 'Responses decided', state: 'outstanding' as const, destination: 'risk-risk-1-responses' },
+    ];
+    const decided = { ...assessment, releaseReadiness: { ready: false, requirements }, responseRounds: { current: null, latest: null, earlier: [], undecidedCount: 3 } };
+    render(<AssessmentEditor {...editorProps} assessment={decided} controlImplementations={{}} risks={[risk]} />);
+    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
+    expect(within(outstanding).getByRole('link', { name: 'Responses decided' })).toHaveAttribute('href', '#risk-risk-1-responses');
+    expect(within(outstanding).getByText('3 awaiting decision')).toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 17 (17-17 Task 3; 17-UI-SPEC §5.3; D-37): an analyst who takes part (a nominated risk owner here) responds from
+ * their own `Your response` panel after the round panel, and on each risk they may respond on; an analyst who does not
+ * sees neither, at any stage.
+ */
+describe('the analyst who takes part (17-17; §5.3)', () => {
+  const round = { number: 1, openedAt: '2026-11-07T01:00:00.000Z', openedBy: { documentId: 'alex-id', displayName: 'Alex Analyst' }, message: null, closedAt: null, closedBy: null, askedCount: 2, submittedCount: 0 };
+  const open: AnalystAssessmentDetail = { ...assessment, stage: 'released-for-response', responseRounds: { current: round, latest: round, earlier: [], undecidedCount: 0 } };
+  const mine = {
+    round: { number: 1, openedAt: round.openedAt, closedAt: null },
+    status: 'requested' as const,
+    savedAt: null,
+    submittedAt: null,
+    nothingToAdd: false,
+    carriedFromRound: null,
+    draft: { schemaVersion: 1 as const, nothingToAdd: false, risks: [] },
+    permittedRiskIds: ['risk-1'],
+    people: [],
+    assignedAnalystId: null,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: assessment });
+  });
+
+  it('gives an analyst who takes part their own response panel after the round panel, and Your response on their risk', async () => {
+    const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
+    render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
+    const panel = screen.getByRole('heading', { level: 2, name: 'Round 1: your response' });
+    const roundPanel = screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' });
+    expect(roundPanel.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 4, name: 'Your response' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Submit response' })).toBeInTheDocument();
+  });
+
+  it('names the people the analyst-participant’s draft names from MyResponse.people (amendment item 1)', async () => {
+    const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
+    const draft = { schemaVersion: 1 as const, nothingToAdd: false, risks: [{ riskId: 'risk-1', controls: [{ key: 'k1', status: 'Existing' as const, title: 'Quarterly access review', ownerId: 'sam-id', evidence: 'The review log.' }] }] };
+    const named = { ...mine, status: 'draft' as const, savedAt: '2026-11-07T02:00:00.000Z', draft, people: [{ documentId: 'sam-id', displayName: 'Sam Lee' }] };
+    render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={named} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(await screen.findByText('Selected control owner: Sam Lee')).toBeInTheDocument();
+  });
+
+  /*
+   * UR-18: an analyst who raised the request and owns no risk is known by their Requestor part, as the participant page
+   * knows them: their submitted responses are the ones whose parts include requestor, and the other participants are
+   * told apart from them by documentId, never by display name.
+   */
+  it('reads an analyst-Requestor’s submitted earlier round as Submitted, though they own no risk (UR-18)', async () => {
+    const roundOne = { ...round, closedAt: '2026-11-08T01:00:00.000Z', closedBy: round.openedBy };
+    const roundTwo = { ...round, number: 2, openedAt: '2026-11-09T01:00:00.000Z', closedAt: '2026-11-10T01:00:00.000Z', closedBy: round.openedBy };
+    const requestorAnalyst: AnalystAssessmentDetail = {
+      ...assessment,
+      // Once released, no round is open and the panel lists the rounds (§6.3), the earlier one from the rounds read.
+      stage: 'released',
+      responseRounds: { current: null, latest: roundTwo, earlier: [roundOne], undecidedCount: 0 },
+      viewerParticipation: { parts: ['requestor'], ownRiskIds: [], namedOwner: false },
+      participants: [{ documentId: 'alex-id', displayName: 'Alex Analyst', parts: ['requestor'], ownedRiskCount: 0, responseStatus: 'not-submitted', submittedAt: null }],
+    };
+    responseActions.readResponseRoundsAction.mockImplementation(async () => ({ ok: true, data: { rounds: [
+      { round: { ...roundOne, openedBy: null, closedBy: null }, responses: [{ documentId: 'response-1', responder: { documentId: 'alex-id', displayName: 'Alex Analyst' }, parts: ['requestor'], former: false, submittedAt: '2026-11-07T05:00:00.000Z', nothingToAdd: true, items: [] }] },
+      { round: { ...roundTwo, openedBy: null, closedBy: null }, responses: [] },
+    ] } }) as never);
+    const closedMine = { ...mine, round: { number: 2, openedAt: roundTwo.openedAt, closedAt: roundTwo.closedAt }, status: 'not-submitted' as const, permittedRiskIds: [] };
+    render(<AssessmentEditor {...editorProps} assessment={requestorAnalyst} controlImplementations={{}} myResponse={closedMine} riskListItems={[riskListItem]} risks={[risk]} viewer={{ documentId: '', displayName: 'Alex Analyst' }} />);
+    const panel = (await screen.findByRole('heading', { level: 2, name: 'Response rounds' })).closest('section') as HTMLElement;
+    await waitFor(() => expect(panel).toHaveTextContent(/Round 1 · .+ · Your response: Submitted/));
+    expect(panel).toHaveTextContent(/Round 2 · .+ · Your response: Not submitted/);
+    responseActions.readResponseRoundsAction.mockImplementation(async () => ({ ok: true, data: { rounds: [] } }));
+  });
+
+  it('names another participant who shares the analyst-Requestor’s display name in the submit confirmation (UR-18)', async () => {
+    const user = userEvent.setup();
+    const requestorAnalyst: AnalystAssessmentDetail = {
+      ...open,
+      viewerParticipation: { parts: ['requestor'], ownRiskIds: [], namedOwner: false },
+      participants: [
+        { documentId: 'alex-id', displayName: 'Alex Analyst', parts: ['requestor'], ownedRiskCount: 0, responseStatus: 'requested', submittedAt: null },
+        { documentId: 'other-alex-id', displayName: 'Alex Analyst', parts: ['risk-owner'], ownedRiskCount: 1, responseStatus: 'requested', submittedAt: null },
+      ],
+    };
+    const commented = { ...mine, status: 'draft' as const, savedAt: '2026-11-07T02:00:00.000Z', draft: { schemaVersion: 1 as const, nothingToAdd: false, risks: [{ riskId: 'risk-1', controls: [], comment: 'Reviewed.' }] } };
+    render(<AssessmentEditor {...editorProps} assessment={requestorAnalyst} controlImplementations={{}} myResponse={commented} riskListItems={[riskListItem]} risks={[risk]} viewer={{ documentId: '', displayName: 'Alex Analyst' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Submit response' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Submit your response to round 1?' });
+    expect(dialog).toHaveTextContent('The Security Analyst and the other participants (Alex Analyst) will see it.');
+  });
+
+  /* UR-20: a failed rounds read warns once; each later failed read replaces that warning instead of adding another. */
+  it('keeps one warning for a rounds read that fails on every refresh (UR-20)', async () => {
+    const warning = vi.spyOn(toast, 'warning').mockImplementation(() => 'rounds-not-refreshed');
+    responseActions.readResponseRoundsAction.mockImplementation(async () => ({ ok: false, kind: 'retryable', message: 'failed' }) as never);
+    const { rerender } = render(<AssessmentEditor {...editorProps} assessment={open} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
+    rerender(<AssessmentEditor {...editorProps} assessment={{ ...open }} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    await waitFor(() => expect(warning).toHaveBeenCalledTimes(2));
+    // The second warning takes the first one's id (the id Sonner returned), so Sonner replaces it in place.
+    const ids = warning.mock.calls.map(([, options]) => (options as { id?: string | number } | undefined)?.id);
+    expect(ids[1]).toBe('rounds-not-refreshed');
+    responseActions.readResponseRoundsAction.mockImplementation(async () => ({ ok: true, data: { rounds: [] } }));
+    warning.mockRestore();
+  });
+
+  /* UR-21: the response scope is always rendered, so a participation that starts or ends never remounts the editor. */
+  it('keeps the editor mounted when the viewer’s participation starts or ends (UR-21)', () => {
+    const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
+    const { rerender } = render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
+    const roundPanel = screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1: your response' })).toBeInTheDocument();
+    rerender(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={null} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.queryByRole('heading', { level: 2, name: 'Round 1: your response' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBe(roundPanel);
+    rerender(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1: your response' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBe(roundPanel);
+  });
+
+  /* UL-07 (17-UI-SPEC Review amendment R1 item 5): a failed own-response read is said in the round panel, with Try again. */
+  it('reads We couldn’t load your response with Try again, which refreshes the page, when the own response could not be read (UL-07)', async () => {
+    const user = userEvent.setup();
+    const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
+    render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponseError riskListItems={[riskListItem]} risks={[risk]} />);
+    const panel = screen.getByRole('region', { name: 'Round 1: your response' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' }).compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const alert = within(panel).getByRole('alert');
+    expect(within(alert).getByRole('heading', { level: 3, name: 'We couldn’t load your response' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your response' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit response' })).not.toBeInTheDocument();
+    routerRefresh.mockClear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives an analyst who does not take part no response panel or area', () => {
+    render(<AssessmentEditor {...editorProps} assessment={open} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Round 1: your response' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your response' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit response' })).not.toBeInTheDocument();
   });
 });

@@ -15,6 +15,7 @@ import {
   exportRiskAssessments,
   parseAssessmentCollectionQuery,
   parseAssessmentRequestReviewQuery,
+  parseMyRiskAssessmentQuery,
 } from '@/features/assessments/assessment-service';
 import type { ExportResult } from '@/features/exports/export-file-check';
 import { exportReport as reportExportSpec, exportViewColumns, exportVocabulary } from '@/features/exports/export-vocabulary';
@@ -145,9 +146,18 @@ export async function exportReportAction(reportKey: unknown, input: unknown): Pr
  * that parser's result without its page and page size. A key the list does not read, a page or a page size is refused
  * rather than silently dropped.
  */
-function urlQuerySchema<T extends { page: number; pageSize: number }>(keys: readonly string[], parse: (value: Record<string, string | undefined>) => T) {
+function urlQuerySchema<T extends { page: number; pageSize: number }>(
+  keys: readonly string[],
+  parse: (value: Record<string, string | undefined>) => T,
+  closedKeys: readonly (keyof T & string)[] = [],
+) {
   return z.record(z.string(), z.string().max(200).optional())
     .refine((query) => Object.keys(query).every((key) => keys.includes(key)))
+    // A closed filter's unknown value is refused, never dropped: the file must hold exactly the list's rows (17-18).
+    .refine((query) => {
+      const parsed = parse(query);
+      return closedKeys.every((key) => query[key] === undefined || parsed[key] === query[key]);
+    })
     .transform((query) => {
       const { page: _page, pageSize: _pageSize, ...rest } = parse(query);
       return rest;
@@ -213,7 +223,12 @@ export async function exportMyQuestionnairesAction(input: unknown): Promise<Expo
 const assessmentQueryKeys = ['q', 'status', 'overallRating', 'approvedFrom', 'approvedTo', 'sort'] as const;
 
 const riskAssessmentsExportInputSchema = listExportInputSchema(urlQuerySchema(assessmentQueryKeys, parseAssessmentCollectionQuery), 'risk-assessments');
-const myRiskAssessmentsExportInputSchema = listExportInputSchema(urlQuerySchema(assessmentQueryKeys, parseAssessmentCollectionQuery), 'my-risk-assessments');
+/* Plan 17-18 (D-28): My risk assessments' export takes the list's Part, Stage and Response filters too, each closed. */
+const myRiskAssessmentFilterKeys = ['part', 'stage', 'awaiting'] as const;
+const myRiskAssessmentsExportInputSchema = listExportInputSchema(
+  urlQuerySchema([...assessmentQueryKeys, ...myRiskAssessmentFilterKeys], parseMyRiskAssessmentQuery, myRiskAssessmentFilterKeys),
+  'my-risk-assessments',
+);
 
 /** Exports the analyst's Risk assessments list as its filters choose it. */
 export async function exportRiskAssessmentsAction(input: unknown): Promise<ExportActionResult> {

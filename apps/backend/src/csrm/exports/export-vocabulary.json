@@ -16,7 +16,7 @@
     "treatmentDueState": { "overdue": "Overdue", "due-soon": "Due soon", "later": "Due later", "no-target-date": "No target date", "complete-or-closed": "Complete or closed" },
     "riskStage": { "released": "Released", "under-assessment": "Under assessment" },
     "riskState": { "open": "Open", "closed": "Closed", "withdrawn": "Withdrawn" },
-    "requestHolder": { "requestor": "Needs your action", "analyst": "With the Security Analyst", "none": "No action needed" },
+    "requestHolder": { "requestor": "Needs your action", "participants": "With other participants", "analyst": "With the Security Analyst", "none": "No action needed" },
     "alertKind": {
       "risk-treatment-overdue": "Treatment overdue",
       "risk-treatment-due-soon": "Treatment due soon",
@@ -27,7 +27,12 @@
       "critical-residual-risk-untreated": "Critical Risk not treated",
       "ineffective-control": "Ineffective Control Implementation"
     },
-    "alertUrgency": { "overdue": "Overdue", "due-soon": "Due soon", "attention": "Needs attention" }
+    "alertUrgency": { "overdue": "Overdue", "due-soon": "Due soon", "attention": "Needs attention" },
+    "stage": { "not-shared": "Not shared", "released-for-response": "Released for response", "with-security-analyst": "With the Security Analyst", "released": "Released", "awaiting-acceptance": "Awaiting acceptance" },
+    "review": { "not-reviewed": "Not reviewed", "current": "Reviewed", "withdrawn": "Changed since review", "reviewed-before-reassignment": "Review needed again", "reviewed-before-recall": "Review needed again" },
+    "peerApproval": { "not-asked": "Peer approval needed", "asked": "Awaiting peer approval", "approved": "Peer approved" },
+    "decisionState": { "awaiting-owner": "Awaiting risk owner", "awaiting-executive": "Awaiting executive approver", "decided": "Decided" },
+    "viewerDecisionState": { "awaiting-your-decision": "Awaiting your decision", "awaiting-your-approval": "Awaiting your approval" }
   },
   "views": {
     "risk-register": {
@@ -109,7 +114,8 @@
         { "key": "riskCount", "label": "Risks", "type": "number", "visible": true, "width": 8 },
         { "key": "highestResidualRating", "label": "Highest residual rating", "type": "text", "visible": true, "width": 22 },
         { "key": "draftInitiatedBy", "label": "Draft initiated by", "type": "person", "visible": true, "width": 24 },
-        { "key": "releasedAt", "label": "Released", "type": "instant", "visible": true, "width": 14 }
+        { "key": "releasedAt", "label": "Released", "type": "instant", "visible": true, "width": 14 },
+        { "key": "stage", "label": "Stage", "type": "label", "family": "stage", "visible": false, "width": 26 }
       ]
     },
     "my-requests": {
@@ -146,6 +152,8 @@
       "columns": [
         { "key": "assessmentNumber", "label": "Assessment", "type": "record", "visible": true, "width": 14 },
         { "key": "requestTitle", "label": "Request title", "type": "text", "visible": true, "width": 40 },
+        { "key": "stage", "label": "Stage", "type": "label", "family": "stage", "visible": true, "width": 26 },
+        { "key": "yourPart", "label": "Your part", "type": "text", "visible": true, "width": 30 },
         { "key": "overallRating", "label": "Overall rating", "type": "text", "visible": true, "width": 16 },
         { "key": "releasedAt", "label": "Released", "type": "instant", "visible": true, "width": 14 }
       ]

@@ -21,9 +21,31 @@ export type RequestorHomeReleased = {
   ratings: Record<AssessmentRating, number>;
 };
 
+/**
+ * With others (Phase 17 D-08; 17-UI-SPEC §14.2) reads two lists: the requests whose open round waits on other
+ * participants, and those with the Security Analyst. The section keeps its Phase 11 key, `withAnalyst`, and its partial
+ * selector, so the guarded fixture that fails it is unchanged.
+ */
+export type WithOthersLists = { participants: MyRequestList; analyst: MyRequestList };
+
+/*
+ * Plan 17-18 (D-28; 17-UI-SPEC §14.2): a response awaited from the viewer, as the full My list serves it with
+ * awaiting=me, and the first page of them with their total. Home reads the round's number, its opening instant and
+ * whether the viewer's response is a draft; nothing else of the assessment.
+ */
+export type AwaitedResponse = Pick<ReleasedAssessmentSummary, 'documentId' | 'assessmentNumber' | 'requestTitle' | 'roundNumber' | 'roundOpenedAt' | 'yourResponseDraft'>;
+export type AwaitedResponseList = { records: readonly AwaitedResponse[]; total: number };
+
 export type RequestorHomeData = {
   needsAction: RequestorHomeSection<MyRequestList>;
-  withAnalyst: RequestorHomeSection<MyRequestList>;
+  /** The responses awaited from the viewer (17-18), which lead Needs your action; the section fails if this read does. */
+  awaitedResponses: RequestorHomeSection<AwaitedResponseList>;
+  /**
+   * How many assessments the viewer takes part in at any stage (17-18; UI-D13), or null when that read failed: a
+   * person who takes part in one is never offered the first-use state.
+   */
+  participations: number | null;
+  withAnalyst: RequestorHomeSection<WithOthersLists>;
   released: RequestorHomeSection<RequestorHomeReleased>;
   /**
    * The Requestor's requests with notes new to them (D-24), from the status summary. 0 when that read failed or was
@@ -42,7 +64,9 @@ const noRequests: MyRequestList = { items: [], pagination: { page: 1, pageSize: 
 /** The Home a Requestor with no request at all sees, and the empty fixture's safe data (D-23). */
 export const emptyRequestorHome: RequestorHomeData = {
   needsAction: { status: 'ready', data: noRequests },
-  withAnalyst: { status: 'ready', data: noRequests },
+  awaitedResponses: { status: 'ready', data: { records: [], total: 0 } },
+  participations: 0,
+  withAnalyst: { status: 'ready', data: { participants: noRequests, analyst: noRequests } },
   released: { status: 'ready', data: { records: [], total: 0, ratings: { Low: 0, Moderate: 0, High: 0, Critical: 0 } } },
   withUnreadNotes: 0,
 };
@@ -73,7 +97,7 @@ export const requestorHomeCopy = {
     heading: 'Needs your action',
     headingId: 'requestor-home-needs-action-heading',
     icon: ListChecksIcon,
-    description: 'Requests and questionnaires waiting for you.',
+    description: 'Requests, questionnaires and risk assessments waiting for you.',
     errorNoun: 'requests waiting for you',
     list: { name: 'My requests', href: '/app/requests?holder=requestor' },
     bound: 10,
@@ -82,25 +106,28 @@ export const requestorHomeCopy = {
       description: 'Start a request when you plan a change that needs a cyber risk assessment.',
       action: { label: 'New request', href: '/app/requests/new' },
     },
-    cleared: { noun: 'requests waiting for you', description: 'When a request or questionnaire needs you, it appears here.' },
-  } satisfies RequestorHomeSectionCopy,
+    cleared: { noun: 'work waiting for you', description: 'When a request, questionnaire or risk assessment needs you, it appears here.' },
+    /* 17-UI-SPEC §14.2: the awaited responses' list, which the footer opens; its total equals the figure (X-10). */
+    awaitedList: { name: 'My risk assessments', href: '/app/assessments?awaiting=me' },
+  } satisfies RequestorHomeSectionCopy & { awaitedList: { name: string; href: string } },
+  /* Phase 17 D-08 (17-UI-SPEC §14.2): With the Security Analyst becomes With others; its footer links each holder's list. */
   withAnalyst: {
-    heading: 'With the Security Analyst',
+    heading: 'With others',
     headingId: 'requestor-home-with-analyst-heading',
     icon: HourglassIcon,
-    description: 'Requests a Security Analyst is working on.',
-    errorNoun: 'requests with the Security Analyst',
-    list: { name: 'My requests', href: '/app/requests?holder=analyst' },
+    description: 'Requests a Security Analyst or another participant is working on.',
+    errorNoun: 'requests with others',
     bound: 5,
-    cleared: { noun: 'requests with the Security Analyst', description: 'Requests appear here while a Security Analyst works on them.' },
-  } satisfies RequestorHomeSectionCopy,
+    cleared: { noun: 'requests with others', description: 'Requests appear here while a Security Analyst or another participant works on them.' },
+  } satisfies Omit<RequestorHomeSectionCopy, 'list'>,
   released: {
     heading: 'Released assessments',
     headingId: 'requestor-home-released-heading',
     icon: ShieldCheckIcon,
     description: 'Your most recently released risk assessments.',
     errorNoun: 'released assessments',
-    list: { name: 'My risk assessments', href: '/app/assessments' },
+    /* UL-01 (X-10): My risk assessments holds every stage since 17-18, so the released footer opens its released stage. */
+    list: { name: 'My risk assessments', href: '/app/assessments?stage=released' },
     bound: 5,
     firstUse: { noun: 'released risk assessments', description: 'Assessments appear here after a Security Analyst releases them.' },
     chipsLabel: 'Released assessments by overall rating',
@@ -124,6 +151,84 @@ export function sectionFooter(copy: RequestorHomeSectionCopy, shown: number, tot
     note: shown < total ? `Showing ${formatCount(shown)} of ${formatCount(total)}` : null,
     links: [{ label: `View all ${formatCount(total)} in ${copy.list.name}`, href: copy.list.href }],
   };
+}
+
+/**
+ * Needs your action's footer (17-UI-SPEC §14.2): "Showing {shown} of {total}" over both lists when truncated, then
+ * "View all {r} in My requests" and "View all {a} in My risk assessments", each only above zero, each opening the list
+ * whose total equals it.
+ */
+export function needsActionFooter(shown: number, counts: { requests: number; responses: number; repeated?: number }): { note: string | null; links: HomeSectionLink[] } {
+  const copy = requestorHomeCopy.needsAction;
+  /* UL-02: a request that is the Requestor's own awaited response is one piece of work, so the note counts it once. */
+  const total = counts.requests + counts.responses - (counts.repeated ?? 0);
+  if (total === 0) return { note: null, links: [] };
+  const links: HomeSectionLink[] = [];
+  if (counts.requests > 0) links.push({ label: `View all ${formatCount(counts.requests)} in ${copy.list.name}`, href: copy.list.href });
+  if (counts.responses > 0) links.push({ label: `View all ${formatCount(counts.responses)} in ${copy.awaitedList.name}`, href: copy.awaitedList.href });
+  return { note: shown < total ? `Showing ${formatCount(shown)} of ${formatCount(total)}` : null, links };
+}
+
+/**
+ * UL-02 (17-UI-SPEC §14.2): the request rows that are not the Requestor's own awaited response. While a round awaits the
+ * Requestor, the request's next step (`Respond to round {n}.`) goes to the same response its awaited row does, so the row
+ * leads and the request is left out, and counted once.
+ */
+export function requestsNotAwaited<T extends { readonly nextAction: { readonly href?: string | null } | null }>(items: readonly T[], awaitedHrefs: readonly string[]): { items: T[]; repeated: number } {
+  const awaited = new Set(awaitedHrefs);
+  const kept = items.filter((item) => !(item.nextAction?.href && awaited.has(item.nextAction.href)));
+  return { items: kept, repeated: items.length - kept.length };
+}
+
+export type AwaitedResponseItemView = {
+  key: string;
+  /** `{assessment number} · {request title}`, linking to the viewer's response. */
+  title: string;
+  href: string;
+  /** Line 2's lead, `Round {n} · Released for response`, before the round's opening date. */
+  caption: string;
+  /** The round's opening instant, which the page shows as a date in the viewer's zone (X-3). */
+  openedAt: string | null;
+  /** ` · Draft saved` when the viewer's response is a draft, else null. */
+  draftNote: string | null;
+  /** Line 3, `Respond to round {n}.`: plain text, because the title already goes to the response (UI-D17). */
+  nextStep: string;
+};
+
+/** An awaited response (17-UI-SPEC §14.2), or null for an item with no round, which the server never awaits. */
+export function awaitedResponseItemView(item: AwaitedResponse): AwaitedResponseItemView | null {
+  if (item.roundNumber === null) return null;
+  return {
+    key: item.documentId,
+    title: named(item.assessmentNumber, item.requestTitle),
+    href: `/app/assessments/${encodeURIComponent(item.documentId)}#your-response`,
+    caption: `Round ${formatCount(item.roundNumber)} · Released for response`,
+    openedAt: item.roundOpenedAt,
+    draftNote: item.yourResponseDraft ? ' · Draft saved' : null,
+    nextStep: `Respond to round ${formatCount(item.roundNumber)}.`,
+  };
+}
+
+function named(identifier: string, name: string | null): string {
+  return name ? `${identifier} · ${name}` : identifier;
+}
+
+/**
+ * With others' footer (17-UI-SPEC §14.2): "Showing {shown} of {total}" when truncated, then `View {a} with the Security
+ * Analyst` and `View {p} with other participants`, each only above zero, each opening the list whose total equals it.
+ */
+export function withOthersFooter(shown: number, counts: { analyst: number; participants: number }): { note: string | null; links: HomeSectionLink[] } {
+  const total = counts.analyst + counts.participants;
+  if (total === 0) return { note: null, links: [] };
+  const links: HomeSectionLink[] = [];
+  if (counts.analyst > 0) links.push({ label: `View ${formatCount(counts.analyst)} with the Security Analyst`, href: '/app/requests?holder=analyst' });
+  if (counts.participants > 0) links.push({ label: `View ${formatCount(counts.participants)} with other participants`, href: '/app/requests?holder=participants' });
+  return { note: shown < total ? `Showing ${formatCount(shown)} of ${formatCount(total)}` : null, links };
+}
+
+/** With others' items: the requests with other participants first, then the Security Analyst's, up to the bound. */
+export function withOthersItems(lists: WithOthersLists): MyRequestItem[] {
+  return [...lists.participants.items, ...lists.analyst.items].slice(0, requestorHomeCopy.withAnalyst.bound);
 }
 
 function requestHref(item: Pick<MyRequestItem, 'documentId'>): string {
@@ -202,13 +307,18 @@ export function needsActionItemView(item: MyRequestItem): NeedsActionItemView {
 
 /**
  * Whether the Requestor has no request at all, so Needs your action offers New request rather than its cleared
- * state (UI-D18). Every request is held by the Requestor, by the Security Analyst, or by no one once its
- * assessment is released (D-20), so three known empty sections mean no request. An unavailable section is not
- * known to be empty, and the Home then shows the cleared state, which offers no action it cannot stand behind.
+ * state (UI-D18). Every request is held by the Requestor, by other participants, by the Security Analyst, or by no one
+ * once its assessment is released (D-20; Phase 17 D-08), so three known empty sections mean no request. An unavailable
+ * section is not known to be empty, and the Home then shows the cleared state, which offers no action it cannot stand
+ * behind.
  */
 export function isFirstUse(home: RequestorHomeData): boolean {
-  return home.needsAction.status === 'ready' && home.needsAction.data.pagination.total === 0
-    && home.withAnalyst.status === 'ready' && home.withAnalyst.data.pagination.total === 0
+  // 17-18 (UI-D13): a person who takes part in an assessment, or whose participations are unknown, is not new here.
+  return home.participations === 0
+    && home.awaitedResponses.status === 'ready' && home.awaitedResponses.data.total === 0
+    && home.needsAction.status === 'ready' && home.needsAction.data.pagination.total === 0
+    && home.withAnalyst.status === 'ready' && home.withAnalyst.data.participants.pagination.total === 0
+    && home.withAnalyst.data.analyst.pagination.total === 0
     && home.released.status === 'ready' && home.released.data.total === 0;
 }
 
@@ -230,7 +340,7 @@ export type WithAnalystItemView = {
   unread: UnreadMarker | null;
 };
 
-/** A request a Security Analyst is working on (UI-SPEC §5.2, With the Security Analyst; D-21). */
+/** A request a Security Analyst or another participant is working on (UI-SPEC §5.2, With others; D-21; Phase 17 D-08). */
 export function withAnalystItemView(item: MyRequestItem): WithAnalystItemView {
   return {
     key: item.documentId,
@@ -268,7 +378,10 @@ export type RatingChip = {
   rating: AssessmentRating;
   count: number;
   countText: string;
-  /** My risk assessments filtered by this overall rating, whose total equals the count; null for a zero, which is plain (X-10). */
+  /**
+   * My risk assessments filtered by this overall rating, whose total equals the count: Strapi matches the rating against
+   * released assessments only (UL-01, the pilot's revised fix). Null for a zero, which is plain (X-10).
+   */
   href: string | null;
   /** `{Rating}: {n} released risk {assessment|assessments}` (UI-SPEC §8.1), beginning with the visible rating (WCAG 2.5.3). */
   accessibleName: string;
@@ -316,12 +429,13 @@ export type OwnRequestsRow = {
 };
 
 /**
- * The two link rows of Your own requests, from the status summary's byHolder: the requests waiting for the
- * analyst as a Requestor, then those with a Security Analyst. A zero row still renders, because a zero is data.
- * The labels are the Requestor Home's section names, so one vocabulary runs from Home to My requests.
+ * The three link rows of Your own requests, from the status summary's byHolder: the requests waiting for the
+ * analyst as a Requestor, those waiting on other participants (Phase 17 D-08), then those with a Security Analyst. A
+ * zero row still renders, because a zero is data. The labels are My requests' holder words, so one vocabulary runs
+ * from Home to My requests.
  */
 export function ownRequestsRows(byHolder: Record<RequestHolder, number>): OwnRequestsRow[] {
-  return (['requestor', 'analyst'] as const).map((holder) => {
+  return (['requestor', 'participants', 'analyst'] as const).map((holder) => {
     const label = requestHolderPresentation[holder].label;
     const count = byHolder[holder];
     const countText = formatCount(count);

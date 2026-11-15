@@ -433,6 +433,30 @@ test("loading the review scope first leaves the notes window open for a submitte
 });
 
 /*
+ * Phase 19.1: the questionnaire and assessment workflows read the notification repository, so it keeps its own copy of
+ * the notes cap for the loader's reason; this keeps the copy equal to the policy's cap. Loaded first, each workflow
+ * leaves the notes window open too.
+ */
+test("the notification repository's note read reads as many note notifications as a request can hold", async () => {
+  const { NOTES_PER_REQUEST_MAX } = await import("../src/api/csrm-request-note/services/request-notes-policy");
+  const { NOTE_NOTIFICATIONS_READ_LIMIT } = await import("../src/api/csrm-notification/services/notification-repository");
+  assert.equal(NOTE_NOTIFICATIONS_READ_LIMIT, NOTES_PER_REQUEST_MAX);
+});
+
+test("loading a notifying workflow first leaves the notes window open for a submitted request (Phase 19.1)", () => {
+  const compiled = (...parts: string[]) => JSON.stringify(path.resolve(__dirname, "..", "src", ...parts));
+  for (const first of [
+    compiled("api", "csrm-assessment", "services", "assessment-workflow.js"),
+    compiled("api", "csrm-questionnaire", "services", "questionnaire-workflow.js"),
+    compiled("api", "csrm-questionnaire", "services", "questionnaire-governance-workflow.js"),
+    compiled("api", "csrm-notification", "services", "notification-repository.js"),
+  ]) {
+    const script = `require(${first}); process.stdout.write(String(require(${compiled("api", "csrm-request-note", "services", "request-notes-policy.js")}).acceptsNotes("submitted")));`;
+    assert.equal(execFileSync(process.execPath, ["-e", script], { encoding: "utf8" }), "true", `NOTES_WINDOW_EMPTIED_BY_A_MODULE_CYCLE_FROM_${first}`);
+  }
+});
+
+/*
  * Phase 14 D-33 (T-14-40): included file text has its own bound per run, 30,000 characters for the questionnaire and
  * 60,000 for the draft. Over it, or over the operation's whole budget with any file included, the context is too large,
  * refused before any run or provider call, and the refusal names the included files in upload order so the analyst can

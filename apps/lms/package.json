@@ -1,0 +1,51 @@
+{
+  "name": "@idambox/lms",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "start": "next start --port 3001",
+    "build": "next build",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit && node ../../scripts/lms/check-semantic-styles.mjs",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "api:generate": "openapi-typescript ../../docs/references/specification.json -o src/lib/api/generated/schema.d.ts",
+    "api:check": "node scripts/check-api-schema.mjs"
+  },
+  "dependencies": {
+    "@idambox/design-tokens": "workspace:*",
+    "@idambox/math-markdown": "workspace:*",
+    "@idambox/strapi-client": "workspace:*",
+    "@idambox/web-auth": "workspace:*",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.30.0",
+    "next": "16.3.6",
+    "next-auth": "5.0.0-beta.32",
+    "pdfjs-dist": "6.5.438",
+    "radix-ui": "1.6.7",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "server-only": "0.0.1",
+    "tailwind-merge": "3.4.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "@playwright/test": "1.58.2",
+    "@tailwindcss/postcss": "4.3.3",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.0",
+    "@testing-library/user-event": "14.6.1",
+    "@types/node": "24.10.0",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.1.1",
+    "jsdom": "27.4.0",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

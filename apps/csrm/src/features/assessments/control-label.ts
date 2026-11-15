@@ -48,6 +48,17 @@ export function controlLabel(control: ControlLabelSource): string {
   return framework ? `${number}${SEPARATOR}${framework}` : number;
 }
 
+/**
+ * A label the server composed as `{number} · {name}` (ResponseItemDecisionView.controlLabel; 17-UI-SPEC §8.2), named by
+ * this rule: a stored name that repeats the number before its separator loses that copy, so the number shows once. A
+ * label without the separator is the number alone and stays as served.
+ */
+export function servedControlLabel(label: string): string {
+  const at = label.indexOf(SEPARATOR);
+  if (at < 0) return label;
+  return controlLabel({ controlNumber: label.slice(0, at), name: label.slice(at + SEPARATOR.length) });
+}
+
 export type ControlPickerSource = ControlLabelSource & {
   readonly documentId: string;
   readonly framework: string;

@@ -1,0 +1,14 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_question_sets",
+  "info": { "singularName": "lms-question-set", "pluralName": "lms-question-sets", "displayName": "LMS Question Set", "description": "A Student's practice set for one subject-level" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "setKey": { "type": "string", "private": true, "maxLength": 255, "column": { "notNullable": true }, "pluginOptions": { "content-manager": { "visible": false } } },
+    "name": { "type": "string" },
+    "owner": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true },
+    "subjectLevel": { "type": "relation", "relation": "manyToOne", "target": "api::lms-subject-level.lms-subject-level", "required": true },
+    "items": { "type": "relation", "relation": "oneToMany", "target": "api::lms-question-set-item.lms-question-set-item", "mappedBy": "questionSet" }
+  }
+}

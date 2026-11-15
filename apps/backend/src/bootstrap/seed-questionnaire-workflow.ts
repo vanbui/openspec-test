@@ -1,7 +1,7 @@
 import type { Core } from "@strapi/strapi";
 
 import { parseQuestionnaireDefinition } from "../api/csrm-questionnaire/services/questionnaire-definition";
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { csrmUatFixturesEnabled } from "./seed-plan";
 import { seedRequestDetails } from "./seed-request-details";
 
 const JANE_EMAIL = "jane.doe@idambox.com";
@@ -159,7 +159,7 @@ function validateQuestionSeeds(): void {
 }
 
 export async function seedQuestionnaireWorkflow(strapi: Core.Strapi): Promise<void> {
-  if (process.env.IDAMBOX_SEED_CSRM !== "true" || !developmentIdentityEnabled()) return;
+  if (!csrmUatFixturesEnabled()) return;
 
   validateQuestionSeeds();
 

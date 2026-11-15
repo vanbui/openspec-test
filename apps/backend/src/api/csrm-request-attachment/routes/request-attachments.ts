@@ -20,7 +20,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/attachments",
       handler: "api::csrm-request-attachment.request-attachments.list",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_ATTACHMENT_OPERATIONS.list } },
@@ -32,7 +32,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/attachments",
       handler: "api::csrm-request-attachment.request-attachments.upload",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_ATTACHMENT_OPERATIONS.upload } },
@@ -45,7 +45,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/attachments/:attachmentId/content",
       handler: "api::csrm-request-attachment.request-attachments.download",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_ATTACHMENT_OPERATIONS.download } },
@@ -58,7 +58,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/attachments/:attachmentId/removal",
       handler: "api::csrm-request-attachment.request-attachments.setRemoval",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_ATTACHMENT_OPERATIONS.setRemoval } },
@@ -72,7 +72,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/attachments/:attachmentId/ai_input",
       handler: "api::csrm-request-attachment.request-attachments.setAiInput",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_ATTACHMENT_OPERATIONS.setAiInput } },
@@ -85,7 +85,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/attachments/:attachmentId/ai_text",
       handler: "api::csrm-request-attachment.request-attachments.getAiText",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_ATTACHMENT_OPERATIONS.getAiText } },

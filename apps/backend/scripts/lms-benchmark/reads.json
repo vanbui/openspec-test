@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "application": "csrm",
+  "reads": [
+    { "operation": "GET:/api/v1/me/access", "path": "/api/v1/me/access", "actor": "jane.doe@idambox.com", "actorRole": "implicit Requestor birthright only", "query": null, "assertion": "access", "displayName": "Jane Doe", "requiredOperation": "GET:/api/v1/my_requests" },
+    { "operation": "GET:/api/v1/my_requests", "path": "/api/v1/my_requests", "actor": "jane.doe@idambox.com", "actorRole": "implicit Requestor birthright only", "query": null, "assertion": "own-requests", "fixtureKey": "RAR-E2E-NAV-OWNER-001" },
+    { "operation": "GET:/api/v1/risks", "path": "/api/v1/risks", "actor": "bob.doe@idambox.com", "actorRole": "explicit Security Analyst", "query": null, "assertion": "risks", "fixtureKey": "RSK-DEV-MUTABLE-001" }
+  ]
+}

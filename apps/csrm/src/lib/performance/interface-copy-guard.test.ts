@@ -96,6 +96,8 @@ const guardedDirectories = [
   'src/features/quick-find', 'src/components/shell', 'src/config/navigation',
   // Phase 16 (16-UI-SPEC §16; plan 16-14): every shipped module of risk curation, its schema and service included.
   'src/features/risk-curation',
+  // Phase 17 (17-UI-SPEC; plan 17-15): every shipped module of the response stage.
+  'src/features/responses',
 ] as const;
 const excludedModules = new Set(['src/components/shell/role-switcher.tsx']);
 const directoryModules = guardedDirectories.flatMap((directory) => readdirSync(resolve(webRoot, directory), { recursive: true, encoding: 'utf8' })
@@ -241,6 +243,8 @@ export const guardedFiles = [...new Set([
   'src/features/home/requestor-home-presentation.ts',
   'src/features/home/requestor-home-service.ts',
   'src/features/home/requestor-home.tsx',
+  // Phase 19.1 (19.1-UI-SPEC §6.2; plan 19.1-08): family T, the notification centre's refusal copy.
+  'src/features/notifications/notification-refusal-copy.ts',
   // Phase 15 (15-UI-SPEC §16; plan 15-10): the questionnaire AI copy, families Q1 to Q3 and the presentation rules.
   'src/features/questionnaire-ai/questionnaire-ai-actions.ts',
   'src/features/questionnaire-ai/questionnaire-ai-domain.ts',
@@ -711,9 +715,14 @@ describe('the risk curation copy (plan 16-14; D-49)', () => {
  * `Export ${heading}` is admitted by `Export {page heading}`. Each sentence of a literal must appear, in order, within
  * one approved string, with the contract's own `{a|b}` choices expanded.
  */
-/* The guard's own checked-in copies of those contracts (approved-copy/README.md), so archiving the phase records cannot break it. */
+/*
+ * The guard's own checked-in copies of those contracts (approved-copy/README.md), so archiving the phase records cannot break it.
+ * Phase 17 (decision 8; 17-17) reads `17-UI-SPEC.md` beside `19-UI-SPEC.md` as phase17Contract, whose strings join
+ * phase19Approved: it admits the report route's state before release (§6.6, U7) and U7's sentence in the export dialog.
+ */
 const phase19ContractRoot = resolve(webRoot, 'src/lib/performance/approved-copy');
 const phase19Contract = readFileSync(resolve(phase19ContractRoot, '19-UI-SPEC.md'), 'utf8');
+const phase17Contract = readFileSync(resolve(phase19ContractRoot, '17-UI-SPEC.md'), 'utf8');
 const supersededContracts = ['10-UI-SPEC.md', '06-UI-SPEC.md'].map((path) => readFileSync(resolve(phase19ContractRoot, path), 'utf8'));
 
 /** The export, report and import modules whose every readable literal the contract must admit. */
@@ -784,7 +793,7 @@ const retiredByAmendmentR2 = ['{} CSV columns', 'CSV row', 'Future step'];
  */
 const awaitingThePilot: Readonly<Record<string, readonly string[]>> = {};
 
-const phase19Approved = [...contractStrings(phase19Contract), ...supersededContracts.flatMap(contractStrings)];
+const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...supersededContracts.flatMap(contractStrings)];
 const phase19Retired = [...retiredBySection10(phase19Contract), ...retiredByAmendmentR1, ...retiredByAmendmentR2];
 
 /** JSX attributes a person reads or hears; every other attribute (a class, a variant, a type, an id) is not copy. */

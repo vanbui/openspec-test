@@ -6,6 +6,13 @@ import type { Core } from "@strapi/strapi";
 import application from "../src/index";
 import { CsrmAiConfigurationError } from "../src/csrm/ai-config-validation";
 import * as identityDatabaseInvariants from "../src/iam/identity/database-invariants";
+import * as jobDatabaseInvariants from "../src/platform/jobs/database-invariants";
+import * as applicationSlugMigration from "../src/bootstrap/migrate-application-slugs";
+import * as applicationRoleMigration from "../src/bootstrap/migrate-application-roles";
+import * as roleInvariants from "../src/platform/register-role-invariants";
+import * as lmsRegister from "../src/lms/register";
+import * as lmsDatabaseInvariants from "../src/lms/model/database-invariants";
+import * as lmsIndexes from "../src/bootstrap/ensure-lms-indexes";
 
 /*
  * WR-207: the boot wiring, driven through the application's own lifecycle with a fake Strapi, as
@@ -21,6 +28,18 @@ const lifecycle = application as unknown as { register: Lifecycle; bootstrap: Li
 // The fake Strapi has no database. The IAM identity invariants run first in `bootstrap` and are proven against a real
 // database by iam-database-invariants.integration, so this file stands them in to reach the AI run sweep.
 mock.method(identityDatabaseInvariants, "ensureIdentityDatabaseInvariants", async () => undefined);
+// The job invariants follow them (02-10), proven on both engines by platform-job-invariants.integration.
+mock.method(jobDatabaseInvariants, "ensureJobDatabaseInvariants", async () => undefined);
+// So are the LMS Phase 1 boot steps that follow them (lms-application-slugs and lms-role-migration integration tests).
+mock.method(applicationSlugMigration, "migrateApplicationSlugs", async () => ({ direction: "forward", steps: [], blocks: [] }));
+mock.method(roleInvariants, "ensureRoleDatabaseInvariants", async () => undefined);
+mock.method(applicationRoleMigration, "migrateApplicationRoles", async () => ({ steps: [], blocks: [], unchanged: 0 }));
+mock.method(applicationRoleMigration, "backfillGrantsGeneration", async () => 0);
+// And the LMS Phase 3 steps: the model's lifecycle guards (lms-domain-writing and lms-domain-attempt integration tests),
+// its database invariants (lms-domain-invariants.integration) and the PostgreSQL-only indexes (lms-domain-indexes.integration).
+mock.method(lmsRegister, "registerLmsModel", () => undefined);
+mock.method(lmsDatabaseInvariants, "ensureLmsDatabaseInvariants", async () => undefined);
+mock.method(lmsIndexes, "ensureLmsIndexes", async () => undefined);
 
 const BOOT_ENV_KEYS = [
   "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "IDAMBOX_SEED_CORE", "IDAMBOX_SEED_CSRM", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN",
@@ -59,12 +78,19 @@ function fakeStrapi(input: { ai: unknown; runs?: FakeRun[] }) {
   const logs = { info: [] as string[], warn: [] as string[], error: [] as string[] };
   const state = { runReadsFail: false };
   const strapi = {
+    // register() first registers the idambox-keycloak content-API strategy (02-07).
+    get: () => ({ register: () => undefined }),
     // register() also validates the attachment settings (14-03), which reads the app root and stores its result.
     config: { get: (key: string) => (key === "ai" ? input.ai : undefined), set: () => undefined },
     dirs: { app: { root: process.cwd() } },
-    server: { routes: () => undefined },
+    // ...and the LMS admin path boundaries (08-08, 08-09, 08-10), which register whatever the LMS flag.
+    server: { routes: () => undefined, use: () => undefined },
+    // register() declares the LMS enrolment approval admin action; bootstrap subscribes the enrolment write guard.
+    service: () => ({ actionProvider: { registerMany: async () => undefined } }),
+    db: { lifecycles: { subscribe: () => undefined } },
     // ...installs the private local provider on the upload plugin and unmounts its content-API routes (14-04).
-    plugin: () => ({ provider: { extend: () => undefined }, routes: { "content-api": { routes: [] } } }),
+    // Strapi's upload provider extend() merges the supplied methods, as the private provider relies on.
+    plugin: () => ({ provider: { extend(methods: object) { Object.assign(this, methods); } }, routes: { "content-api": { routes: [] } } }),
     log: {
       info: (message: string) => logs.info.push(message),
       warn: (message: string) => logs.warn.push(message),

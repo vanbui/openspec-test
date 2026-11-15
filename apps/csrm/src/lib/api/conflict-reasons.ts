@@ -2,7 +2,9 @@
  * The closed vocabulary of refusal reasons CSRM names in `error.details.reason`: a workflow conflict (409), an
  * identity-relative refusal (403), since Phase 14 the request attachment refusals (400, 403, 409, 413, 415, 422), and
  * since the stage B amendment (2026-10-11) the one retryable 503, ATTACHMENT_BUSY, since Phase 15 the AI proposal,
- * gate (409) and instruction (400) refusals, and since Phase 16 the risk curation refusals (409).
+ * gate (409) and instruction (400) refusals, since Phase 16 the risk curation refusals (409), since Phase 19 the
+ * export and import refusals, since Phase 17 the response round and participant refusals (409 and 403), and since
+ * Phase 17.1 the review, peer approval, acceptance and release-and-close refusals (409 and 403).
  *
  * It mirrors the list Strapi raises (`apps/backend/src/csrm/conflict-reasons.ts`) and both conflict
  * response schemas of `docs/references/specification.json`; `conflict-reasons.test.ts` proves they
@@ -135,6 +137,58 @@ export const CONFLICT_REASONS = Object.freeze([
   // The import record's Phase 19 execution amendment (2026-10-17): a CSV the parser cannot read, a 422 served with
   // found.line (the 1-based source line) when the parser reports one.
   'IMPORT_CSV_MALFORMED',
+  // Phase 17 (D-03 item 11): the response round, participant and residual reassessment refusals, in the approved
+  // record's order; 409 except the 403s NOT_A_PARTICIPANT and RESPONSE_NOT_PERMITTED. RELEASE_FOR_RESPONSE_NOT_READY and
+  // RESPONSE_INCOMPLETE are served in their own error schemas, with the outstanding keys and the issue list.
+  'RESPONSE_ROUND_OPEN',
+  'RESPONSE_ROUND_NOT_OPEN',
+  'RELEASE_FOR_RESPONSE_NOT_READY',
+  'OWNER_NOT_ELIGIBLE',
+  'OWNER_IS_ASSIGNED_ANALYST',
+  'ACTOR_IS_RISK_OWNER',
+  'RESPONSE_ALREADY_SUBMITTED',
+  'CONTROL_ALREADY_ON_RISK',
+  'RESPONSES_UNDECIDED',
+  'RESPONSE_CHANGED',
+  'RESPONSE_INCOMPLETE',
+  'RESPONSE_ITEM_DECIDED',
+  'RESPONSE_DECISION_UNDO_UNAVAILABLE',
+  'RESPONSE_ROUND_LIMIT',
+  'RESIDUAL_REASSESSMENT_NOT_ELIGIBLE',
+  'NOT_A_PARTICIPANT',
+  'RESPONSE_NOT_PERMITTED',
+  // Phase 13's assigned-analyst refusals, published by Phase 17: 409 REQUEST_UNASSIGNED and 403 NOT_ASSIGNED_ANALYST.
+  'REQUEST_UNASSIGNED',
+  'NOT_ASSIGNED_ANALYST',
+  // Phase 17.1 (D-03 item 11): the review, peer approval, acceptance round, executive approver, decision and release and
+  // close refusals, in the approved records' order; 409 except the 403s NOT_PEER_APPROVER and DECISION_NOT_PERMITTED.
+  // REVIEW_NOT_READY, SUBMISSION_NOT_READY, EXECUTIVE_APPROVER_NOT_ELIGIBLE and RELEASE_NOT_READY are served in their own
+  // error schemas.
+  'REVIEW_NOT_READY',
+  'SUBMISSION_NOT_READY',
+  'REVIEW_NOT_CURRENT',
+  'PEER_APPROVAL_REQUIRED',
+  'PEER_APPROVER_NOT_ELIGIBLE',
+  'NOT_PEER_APPROVER',
+  'ACCEPTANCE_ROUND_OPEN',
+  'ACCEPTANCE_ROUND_NOT_OPEN',
+  'ACCEPTANCE_ROUND_CHANGED',
+  'ACCEPTANCE_ROUND_LIMIT',
+  'EXECUTIVE_APPROVER_NOT_ELIGIBLE',
+  'EXECUTIVE_APPROVER_NOT_NEEDED',
+  'ACTOR_IS_EXECUTIVE_APPROVER',
+  'DECISION_NOT_AVAILABLE',
+  'DECISION_CHANGED',
+  'ACCEPT_NOT_AVAILABLE',
+  'DECISION_FIELD_NOT_WRITABLE',
+  'RELEASE_NOT_READY',
+  'DECISION_NOT_PERMITTED',
+  // The assessment-side reasons (W-1, BE2-11), all 409s: the save paths' and release and close's closed reasons.
+  'ASSESSMENT_CHANGED',
+  'ASSESSMENT_RECORD_UNAVAILABLE',
+  'AI_PROPOSAL_NOT_APPLICABLE',
+  'RISK_LIMIT_REACHED',
+  'RELEASE_NOT_CONFIRMED',
 ] as const);
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];

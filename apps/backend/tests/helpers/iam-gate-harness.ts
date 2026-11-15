@@ -18,7 +18,7 @@ export class GateFailure extends Error {
 /** Fixed outage boundary: never operate on another project or a dependency service. */
 export function keycloakComposeArgs(action: "stop" | "start", appDir: string): string[] {
   if (action !== "stop" && action !== "start") throw new GateFailure("compose-action");
-  return ["compose", "--project-name", "idp", "--file", path.resolve(appDir, "../../docker/docker-compose.yaml"), action, "keycloak"];
+  return ["compose", "--project-name", "iam", "--file", path.resolve(appDir, "../../docker/docker-compose.yaml"), action, "keycloak"];
 }
 
 export async function composeKeycloak(action: "stop" | "start", appDir: string, timeoutMs: number): Promise<void> {

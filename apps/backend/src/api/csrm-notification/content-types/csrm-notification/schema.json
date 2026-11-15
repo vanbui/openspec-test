@@ -1,0 +1,24 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_notifications",
+  "info": {
+    "singularName": "csrm-notification",
+    "pluralName": "csrm-notifications",
+    "displayName": "CSRM Notification",
+    "description": "One person told, in one part, that work moved on a record (Phase 19.1, docs/contract-gaps/phase-19.1-notifications.md). Worded, linked and checked for readability at read time; written only by the notification service."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "recipient": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "recipientPart": { "type": "string", "required": true, "maxLength": 32 },
+    "kind": { "type": "string", "required": true, "maxLength": 64 },
+    "assessmentRequest": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment-request.csrm-assessment-request" },
+    "questionnaire": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-questionnaire.csrm-questionnaire" },
+    "assessment": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment.csrm-assessment" },
+    "risk": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-risk.csrm-risk" },
+    "facts": { "type": "json" },
+    "notifiedAt": { "type": "datetime", "required": true },
+    "readAt": { "type": "datetime" }
+  }
+}

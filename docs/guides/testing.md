@@ -10,7 +10,7 @@ The backend test script compiles application and test TypeScript, then runs Node
 Browser tests use Playwright 1.58.2. Install workspace dependencies first, then Chromium:
 
 ```bash
-pnpm --filter @csrm/web exec playwright install chromium
+pnpm --filter @idambox/csrm exec playwright install chromium
 ```
 
 CI uses the same install with --with-deps.
@@ -21,9 +21,9 @@ From the repository root:
 
 ```bash
 pnpm test
-pnpm --filter @csrm/web test
-pnpm --filter @csrm/strapi test
-pnpm --filter @csrm/web test:e2e
+pnpm --filter @idambox/csrm test
+pnpm --filter @idambox/backend test
+pnpm --filter @idambox/csrm test:e2e
 ```
 
 Root test uses Turbo dependencies; the package test command runs that package's script directly. Root E2E also depends on build and tests.
@@ -31,11 +31,11 @@ Root test uses Turbo dependencies; the package test command runs that package's 
 Target a web file or a browser spec:
 
 ```bash
-pnpm --filter @csrm/web test src/features/requests/request-service.test.ts
-pnpm --filter @csrm/web test:e2e e2e/requestor-request-workflow.spec.ts --project=desktop
+pnpm --filter @idambox/csrm test src/features/requests/request-service.test.ts
+pnpm --filter @idambox/csrm test:e2e e2e/requestor-request-workflow.spec.ts --project=desktop
 ```
 
-For interactive Vitest watching, use `pnpm --filter @csrm/web exec vitest`; no separate watch script is declared.
+For interactive Vitest watching, use `pnpm --filter @idambox/csrm exec vitest`; no separate watch script is declared.
 
 ## Browser harness isolation
 

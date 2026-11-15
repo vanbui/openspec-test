@@ -1,0 +1,12 @@
+[
+  { "route": "/app", "actor": "Requestor", "deliveredJsBytes": 300000 },
+  { "route": "/app/requests", "actor": "Requestor", "deliveredJsBytes": 300000 },
+  { "route": "/app/requests/{documentId}", "actor": "Requestor", "deliveredJsBytes": 300000 },
+  { "route": "/app/questionnaires/{documentId}", "actor": "Requestor", "deliveredJsBytes": 500000 },
+  { "route": "/app", "actor": "Security Analyst", "deliveredJsBytes": 300000 },
+  { "route": "/app/review/assessments/{documentId}", "actor": "Security Analyst", "deliveredJsBytes": 460000 },
+  { "route": "/app/risks", "actor": "Security Analyst", "deliveredJsBytes": 300000 },
+  { "route": "/app/risks/{documentId}", "actor": "Security Analyst", "deliveredJsBytes": 300000 },
+  { "route": "/app/reports/risk-exposure", "actor": "Security Analyst", "deliveredJsBytes": 300000 },
+  { "route": "/app/admin/controls", "actor": "Security Analyst", "deliveredJsBytes": 300000 }
+]

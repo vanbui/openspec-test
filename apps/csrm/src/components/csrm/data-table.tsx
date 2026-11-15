@@ -55,10 +55,19 @@ export type DataTableColumn<TData extends object> = {
    * so every column is named (1.3.1), and shows nothing in it.
    */
   headerHidden?: boolean;
+  /**
+   * UR-13 (17-UI-SPEC accessibility contract 1.3.1): the column names its row, so its body cells render as row headers
+   * (`<th scope="row">`) styled exactly as cells. Off by default, so every other table renders as before.
+   */
+  rowHeader?: boolean;
 };
 
-/** X-3 bounds as mapped utilities: `min-w-56` is 14rem and `max-w-md` is 28rem. */
-const wrapColumnClassName = 'whitespace-normal min-w-56 max-w-md';
+/**
+ * X-3 bounds as mapped utilities: `min-w-56` is 14rem and `max-w-md` is 28rem. `wrap-anywhere` lets an
+ * unbroken token (a URL, a file name) break, so the column's min-content never exceeds 14rem and one such
+ * value cannot push the columns after it off screen.
+ */
+const wrapColumnClassName = 'whitespace-normal wrap-anywhere min-w-56 max-w-md';
 
 /**
  * Container widths from which a list's table is chosen over its cards (`tableFrom`). Each names the width its table
@@ -453,23 +462,28 @@ export function DataTable<TData extends object>({
                       )}
                       {...(rowProps?.['data-pending'] ? { 'data-pending': true } : {})}
                     >
-                      {row.getAllCells().map((cell, index) => (
-                        <TableCell
-                          key={cell.id}
-                          className={cn(
-                            'border-b border-border px-4 py-0 text-[length:var(--text-table-size)] group-last:border-b-0',
-                            columnClasses(columns[index]?.numeric),
-                            columns[index]?.wrap && wrapColumnClassName,
-                            sticky
-                              && index === 0
-                              && // The hover tint is an alpha colour, so it is layered over the opaque
-                              // surface rather than replacing it; otherwise scrolled cells show through.
-                              'sticky left-0 z-10 border-r border-border bg-surface group-hover:bg-[image:linear-gradient(var(--surface-hover),var(--surface-hover))] group-data-[state=selected]:bg-surface-selected',
-                          )}
-                        >
-                          <table.FlexRender cell={cell} />
-                        </TableCell>
-                      ))}
+                      {row.getAllCells().map((cell, index) => {
+                        const cellClassName = cn(
+                          'border-b border-border px-4 py-0 text-[length:var(--text-table-size)] group-last:border-b-0',
+                          columnClasses(columns[index]?.numeric),
+                          columns[index]?.wrap && wrapColumnClassName,
+                          sticky
+                            && index === 0
+                            && // The hover tint is an alpha colour, so it is layered over the opaque
+                            // surface rather than replacing it; otherwise scrolled cells show through.
+                            'sticky left-0 z-10 border-r border-border bg-surface group-hover:bg-[image:linear-gradient(var(--surface-hover),var(--surface-hover))] group-data-[state=selected]:bg-surface-selected',
+                        );
+                        // UR-13: a row-header column's cell is the row's `th`, with the cell's slot, alignment and weight.
+                        return columns[index]?.rowHeader ? (
+                          <th key={cell.id} className={cn('p-2 text-left align-middle font-normal whitespace-nowrap', cellClassName)} data-slot="table-cell" scope="row">
+                            <table.FlexRender cell={cell} />
+                          </th>
+                        ) : (
+                          <TableCell key={cell.id} className={cellClassName}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        );
+                      })}
                     </TableRow>
                   );
                 })}

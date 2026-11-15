@@ -89,9 +89,9 @@ Strapi admin panel for inspecting data and configuration: `http://localhost:1337
 
 Continue the roadmap in order via GSD-through-Codex, gating quality yourself between phases.
 
-Definition of done per phase: capability-gated routes render real Strapi data; loading/empty/populated/error/permission-denied states all deliberate; unit + E2E green; axe clean; no console errors; verified in the browser at mobile and desktop widths; committed incrementally on the current branch.
+Definition of done per phase: capability-gated routes render real Strapi data; loading/empty/populated/error/permission-denied states all deliberate; the unit tests and E2E specs the phase's changes reach green (`SingleAgentPrompt.md`, "Validation scope"); axe clean; no console errors; verified in the browser at mobile and desktop widths; committed incrementally on the current branch.
 
-Run both apps while working: Strapi from `apps/backend` (`pnpm develop`, port 1337 — check `.env` for the seed flags and `csrmAppIsEnabled=true`) and web from `apps/csrm` (`pnpm dev`).
+Run both apps while working: Strapi from `apps/backend` (`pnpm develop`, port 1337 — check `.env` for the seed flags and `IDAMBOX_APP_CSRM_ENABLED=true`) and web from `apps/csrm` (`pnpm dev`).
 
 ## Styling
 

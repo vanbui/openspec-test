@@ -72,4 +72,17 @@ export const parserFreeModules: readonly ParserFreeModule[] = [
     parsers: [],
     reason: delegatesTo('risk-curation-service'),
   },
+  {
+    modulePath: 'features/notifications/notifications-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('notifications-service'),
+  },
+  /* Phase 17 (17-15): the response stage's Server Actions (nomination, release for response, close round). */
+  {
+    modulePath: 'features/responses/response-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('responses-service'),
+  },
 ];

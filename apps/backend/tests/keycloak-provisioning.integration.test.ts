@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
 
 import { IDAMBOX_USER_UID } from "../src/keycloak/provision-idambox-user";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 import {
   FAKE_KEYCLOAK_CLIENT_ID,
   FAKE_KEYCLOAK_CLIENT_SECRET,
@@ -190,9 +191,9 @@ test("a Keycloak failure on update rolls the Strapi change back", async () => {
 
 test("sourced claim cleanup uses narrow nested authority and cleanup failure rolls ownership back", async () => {
   const backend = strapi as unknown as Core.Strapi;
-  const application = await backend.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await backend.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await backend.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  await backend.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
+  await backend.documents("api::role.role").create({ data: { ...roleOwnership(backend, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
   const { registerIdentitySource } = require(path.join(compiledDir, "src/iam/identity/source-registration")) as typeof import("../src/iam/identity/source-registration");
   const { resolveSourcePrincipal } = require(path.join(compiledDir, "src/iam/identity/source-principal")) as typeof import("../src/iam/identity/source-principal");
   const { createIdentityService } = require(path.join(compiledDir, "src/iam/identity/identity-service")) as typeof import("../src/iam/identity/identity-service");

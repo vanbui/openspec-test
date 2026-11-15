@@ -3,6 +3,7 @@
 import { Equal, PenLine } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
 
+import { StatusBadge } from '@/components/csrm/status-badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
@@ -179,6 +180,44 @@ export function FieldComparison(props: FieldComparisonProps) {
         </ul>
       )}
       {toggle ? <Button className="w-fit max-md:min-h-11" data-print="hidden" onClick={() => setShowUnchanged(!showUnchanged)} size="sm" type="button" variant="outline">{toggle}</Button> : null}
+    </div>
+  );
+}
+
+/* ---- 17-UI-SPEC §10.2 (D-49; X-12): under a residual rationale's proposed value ---- */
+
+/** An English list: `A`, `A and B`, `A, B and C`. */
+function listed(items: readonly string[]): string {
+  return items.length <= 1 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+export type ResidualRationaleCitationsProps = {
+  /** Every control the rationale cites, as the server resolved them (17-16's execution amendment); none when uncited. */
+  readonly citedControls: readonly { readonly controlImplementationId: string; readonly label: string }[];
+  /** The cited Planned controls the residual rating counts as in place (G-14). */
+  readonly plannedControlsCounted: readonly { readonly controlImplementationId: string; readonly label: string }[];
+  /** What the sources are for, which names the list: `{change} on {risk number}`. */
+  readonly subject: string;
+};
+
+/**
+ * X-12 `Sources` listing the control labels a residual rationale cites, or the `No control cited` badge; and, when
+ * planned controls count, `Counts these planned controls as in place: {control labels}.` Labels are served text.
+ */
+export function ResidualRationaleCitations({ citedControls, plannedControlsCounted, subject }: ResidualRationaleCitationsProps) {
+  return (
+    <div className="grid gap-2">
+      {citedControls.length > 0 ? (
+        <div className="grid gap-1">
+          <p className="micro-label text-foreground-secondary">Sources</p>
+          <ul aria-label={`Sources for ${subject}`} className="flex min-w-0 flex-wrap gap-x-2 gap-y-1">
+            {citedControls.map((control) => <li className="min-w-0 text-xs text-foreground-secondary [overflow-wrap:anywhere]" key={control.controlImplementationId}>{control.label}</li>)}
+          </ul>
+        </div>
+      ) : <div><StatusBadge family="aiCitation" value="uncited" /></div>}
+      {plannedControlsCounted.length > 0
+        ? <p className="text-xs text-foreground-secondary">{`Counts these planned controls as in place: ${listed(plannedControlsCounted.map((control) => control.label))}.`}</p>
+        : null}
     </div>
   );
 }

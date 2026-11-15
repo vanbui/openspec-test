@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: 'IdamBox CSRM', description: 'IdamBox
 export const dynamic = 'force-dynamic';
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={fontVariableClassName}>
+    <html lang="en" className={fontVariableClassName} data-theme="bproton">
       <body>
         {children}
         <Toaster />

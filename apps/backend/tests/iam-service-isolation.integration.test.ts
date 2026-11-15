@@ -8,6 +8,7 @@ import { loadEffectiveGrants, isHumanSecurityAnalyst, type AuthorizationStrapi }
 import csrmAuthorization from "../src/policies/csrm-authorization";
 import { isEligiblePerson } from "../src/csrm/people/eligible-person";
 import { startFakeKeycloakServer, FAKE_KEYCLOAK_REALM, FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET } from "./helpers/fake-keycloak-server";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -19,10 +20,12 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "isolation.sqlite")),
   IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local", CSRM_ATTACHMENT_SCANNER: "development",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local", CSRM_ATTACHMENT_SCANNER: "development",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
   KEYCLOAK_BASE_URL: "", KEYCLOAK_REALM: FAKE_KEYCLOAK_REALM, KEYCLOAK_ADMIN_CLIENT_ID: FAKE_KEYCLOAK_CLIENT_ID,
   KEYCLOAK_ADMIN_CLIENT_SECRET: FAKE_KEYCLOAK_CLIENT_SECRET,
+  // The CSRM policy and grant loader run directly here; grants load only for an enabled application (LMS record 9).
+  IDAMBOX_APP_CSRM_ENABLED: "true",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
 const runtime = require("@strapi/strapi") as {
@@ -55,16 +58,18 @@ before(async () => {
   process.env.KEYCLOAK_BASE_URL = remote.baseUrl;
   compiled = await runtime.compileStrapi({ appDir });
   await boot();
-  const app = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const app = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   applicationId = app.documentId;
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: applicationId } });
   functionId = fn.documentId;
-  roleId = (await strapi.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [functionId] } })).documentId;
+  roleId = (await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, applicationId), name: "Identity Provisioning", functions: [functionId] } })).documentId;
   const api = await strapi.documents("api::function-api.function-api").create({ data: { name: "Review", url: operation } });
-  const humanFn = await strapi.documents("api::function.function").create({ data: { name: "Review", application: applicationId, functionApis: [api.documentId] } });
-  ordinaryRoleId = (await strapi.documents("api::role.role").create({ data: { name: "Ordinary Role" } })).documentId;
-  analystId = (await strapi.documents("api::role.role").create({ data: { name: "Security Analyst", functions: [humanFn.documentId] } })).documentId;
-  await strapi.documents("api::role.role").create({ data: { name: "Requestor", functions: [humanFn.documentId] } });
+  // The human side is CSRM's: grants load per application, and only csrm's Requestor is a birthright (LMS records 1-2).
+  const csrm = await strapi.documents("api::application.application").create({ data: { name: "IdamBox CSRM", slug: FIXTURE_APPLICATION_SLUGS.csrm, applicationStatus: "active" } });
+  const humanFn = await strapi.documents("api::function.function").create({ data: { name: "Review", application: csrm.documentId, functionApis: [api.documentId] } });
+  ordinaryRoleId = (await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, csrm.documentId), name: "Ordinary Role" } })).documentId;
+  analystId = (await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, csrm.documentId), name: "Security Analyst", functions: [humanFn.documentId] } })).documentId;
+  await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, csrm.documentId, { birthright: true }), name: "Requestor", functions: [humanFn.documentId] } });
 });
 after(async () => {
   await strapi?.destroy();
@@ -108,7 +113,7 @@ test("fresh branded principal refuses forged, stale, inactive and invalid servic
       assert.equal(await validateSourcePrincipal(strapi, principal), null);
       assert.equal(await isRegisteredSourceServiceUser(strapi, userId), true);
       assert.ok((await registeredSourceServiceUserDocumentIds(strapi)).includes(userId));
-      const grants = await loadEffectiveGrants(authorization(), { documentId: userId });
+      const grants = await loadEffectiveGrants(authorization(), { documentId: userId }, "csrm");
       if (grants) {
         assert.deepEqual(grants.requestorRoles, []);
         assert.deepEqual(grants.explicitRoles.map((role) => role.name).filter((name) => name !== "Identity Provisioning"), []);
@@ -130,13 +135,13 @@ test("protected humans and ordinary role holders retain human birthright; unboun
   await assert.rejects(strapi.documents(USER).create({ data: {
     username: "unbound-provisioning", email: "unbound-provisioning@idambox.test", displayName: "Unbound", protected: false,
     accountStatus: "active", roles: [roleId],
-  } }), /IAM_IDENTITY_FORBIDDEN/);
+  } as never }), /IAM_IDENTITY_FORBIDDEN/);
   for (const [label, protectedValue, roles] of [["protected-person", true, [analystId]], ["ordinary-person", false, []], ["ordinary-role", true, [ordinaryRoleId]]] as const) {
-    const user = await strapi.documents(USER).create({ data: { username: label, email: `${label}@idambox.test`, displayName: label, protected: false, accountStatus: "active", roles: [...roles] } });
+    const user = await strapi.documents(USER).create({ data: { username: label, email: `${label}@idambox.test`, displayName: label, protected: false, accountStatus: "active", roles: [...roles] } as never });
     if (protectedValue) await runManualProtection(strapi, user.documentId, true);
     assert.equal(await isRegisteredSourceServiceUser(strapi, user.documentId), false);
     const identity = { documentId: user.documentId };
-    const grants = await loadEffectiveGrants(authorization(), identity);
+    const grants = await loadEffectiveGrants(authorization(), identity, "csrm");
     assert.ok(grants);
     assert.equal(grants.registeredSourceService, false);
     assert.deepEqual(grants.requestorRoles.map((role) => role.name), ["Requestor"]);

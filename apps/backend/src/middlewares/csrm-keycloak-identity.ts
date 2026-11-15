@@ -1,14 +1,6 @@
 import type { Core } from "@strapi/strapi";
 
-import { createAccessTokenVerifier, type AccessTokenVerifier } from "../keycloak/access-token-verifier";
-import { readKeycloakTokenVerificationConfig } from "../keycloak/token-verification-config";
-
-/*
- * The web's OIDC session forwards the caller's own Keycloak access token in this
- * header. `Authorization` stays with the users-permissions API token, which
- * still guards the outer content-api gate (docs/adr/0004).
- */
-export const IDENTITY_TOKEN_HEADER = "x-csrm-identity-token";
+import type { AccessTokenVerifier, ApplicationAccessTokenVerifier } from "../keycloak/access-token-verifier";
 
 type KeycloakIdentity = {
   accountStatus?: string;
@@ -22,7 +14,7 @@ type KeycloakIdentityContext = {
 
 type KeycloakIdentityService = {
   findMany: (input: {
-    filters: { externalSubject: { $eq: string } };
+    filters: { externalSubject: { $eq: string }; accountStatus: { $eq: "active" } };
     limit: number;
   }) => Promise<KeycloakIdentity[]>;
 };
@@ -32,28 +24,39 @@ type Middleware = (context: KeycloakIdentityContext, next: () => Promise<unknown
 /*
  * A verified token's `sub` is matched to exactly one active IdamBox User by
  * `externalSubject` (ADR 0002 writes it back on provisioning). Anything else —
- * no header, a rejected token, an unknown subject, an inactive account or a
+ * no bearer, a rejected token, an unknown subject, an inactive account or a
  * failed lookup — leaves `idamboxUser` unset, so csrm-authorization answers the
  * same 403 it gives an absent identity today. The reason is logged by name only,
  * never with the token.
  */
-export function createKeycloakIdentityMiddleware(strapi: Core.Strapi, verify: AccessTokenVerifier): Middleware {
+export function createKeycloakIdentityMiddleware(strapi: Core.Strapi, verify: AccessTokenVerifier | ApplicationAccessTokenVerifier): Middleware {
   return async (context, next) => {
-    const token = context.get(IDENTITY_TOKEN_HEADER);
+    delete context.state.idamboxUser;
+    delete context.state.idamboxClient;
+    const authorization = context.get("authorization");
+    const token = /^Bearer ([A-Za-z0-9._~+\/-]+=*)$/i.exec(authorization)?.[1];
 
     if (token) {
       try {
-        const subject = await verify(token);
+        const verified = await verify(token);
+        const subject = typeof verified === "string" ? verified : verified.subject;
         const identityService = strapi.documents(
           "api::idambox-user.idambox-user",
         ) as unknown as KeycloakIdentityService;
-        const [identity] = await identityService.findMany({
-          filters: { externalSubject: { $eq: subject } },
-          limit: 1,
+        // ADR 0004: the subject must match exactly one active IdamBox User; an ambiguous match binds nobody.
+        const identities = await identityService.findMany({
+          filters: { externalSubject: { $eq: subject }, accountStatus: { $eq: "active" } },
+          limit: 2,
         });
 
-        if (identity?.accountStatus === "active") {
+        const [identity] = identities;
+        if (identities.length === 1 && identity?.accountStatus === "active") {
           context.state.idamboxUser = { documentId: identity.documentId };
+          // Only a token bound to its issuing client names an application; a bare subject binds
+          // none, so the route strategy refuses it rather than assuming one.
+          if (typeof verified !== "string") {
+            context.state.idamboxClient = { clientId: verified.clientId, application: verified.application };
+          }
         }
       } catch (error) {
         const name = error instanceof Error ? error.name : "UnknownError";
@@ -65,13 +68,7 @@ export function createKeycloakIdentityMiddleware(strapi: Core.Strapi, verify: Ac
   };
 }
 
-export default function csrmKeycloakIdentity(_config: unknown, { strapi }: { strapi: Core.Strapi }): Middleware {
-  const config = readKeycloakTokenVerificationConfig();
-  if (!config) {
-    return async (_context, next) => {
-      await next();
-    };
-  }
-
-  return createKeycloakIdentityMiddleware(strapi, createAccessTokenVerifier(config));
+/** Identity resolution belongs to the route authentication strategy, after global middleware. */
+export default function csrmKeycloakIdentity(_config: unknown, _host: { strapi: Core.Strapi }): Middleware {
+  return async (_context, next) => { await next(); };
 }

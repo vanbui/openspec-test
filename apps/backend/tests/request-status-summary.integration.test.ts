@@ -21,7 +21,8 @@ const SUMMARY_KEYS = [
   "approved", "byHolder", "closed", "draft", "questionnaireInProgress", "riskAssessmentDrafted", "submitted", "total", "underReview",
   "withUnreadNotes",
 ];
-const HOLDER_KEYS = ["analyst", "none", "requestor"];
+// Phase 17 D-08: the participants holder joins the counts.
+const HOLDER_KEYS = ["analyst", "none", "participants", "requestor"];
 const EMPTY_SUMMARY = Object.freeze({
   draft: 0,
   submitted: 0,
@@ -31,7 +32,7 @@ const EMPTY_SUMMARY = Object.freeze({
   approved: 0,
   closed: 0,
   total: 0,
-  byHolder: { requestor: 0, analyst: 0, none: 0 },
+  byHolder: { requestor: 0, participants: 0, analyst: 0, none: 0 },
   withUnreadNotes: 0,
 });
 
@@ -104,13 +105,13 @@ test("mounted request status summary counts only the caller's own requests, for 
     closed: 0,
     total: 5,
     // The draft waits on the owner, the submitted and under-review requests on the analyst, the approved one on nobody.
-    byHolder: { requestor: 1, analyst: 3, none: 1 },
+    byHolder: { requestor: 1, participants: 0, analyst: 3, none: 1 },
     // No note has been written on any of these requests (D-24).
     withUnreadNotes: 0,
   }, "OWNER_SUMMARY_NOT_OWNER_SCOPED");
   assert.deepEqual(
     await summaryFor(harness.identities.otherRequestor),
-    { ...EMPTY_SUMMARY, draft: 1, closed: 1, total: 2, byHolder: { requestor: 1, analyst: 0, none: 1 } },
+    { ...EMPTY_SUMMARY, draft: 1, closed: 1, total: 2, byHolder: { requestor: 1, participants: 0, analyst: 0, none: 1 } },
     "SECOND_REQUESTOR_SUMMARY_NOT_OWNER_SCOPED",
   );
 
@@ -133,7 +134,7 @@ test("mounted request status summary counts an analyst's own requests and nobody
 
   assert.deepEqual(
     await summaryFor(harness.identities.analyst),
-    { ...EMPTY_SUMMARY, underReview: 1, total: 1, byHolder: { requestor: 0, analyst: 1, none: 0 } },
+    { ...EMPTY_SUMMARY, underReview: 1, total: 1, byHolder: { requestor: 0, participants: 0, analyst: 1, none: 0 } },
     "ANALYST_SUMMARY_NOT_OWNER_SCOPED",
   );
   assert.deepEqual((await summaryFor(harness.identities.owner)).total, 5, "ANALYST_REQUEST_COUNTED_FOR_OWNER");
@@ -170,8 +171,8 @@ test("mounted request status summary counts the caller's own requests by holder,
   ]) {
     const summary = await summaryFor(identity);
     const byHolder = summary.byHolder as Record<string, number>;
-    assert.equal(byHolder.requestor + byHolder.analyst + byHolder.none, summary.total, `BY_HOLDER_DOES_NOT_SUM_TO_TOTAL_${identity}`);
-    for (const holder of ["requestor", "analyst", "none"]) {
+    assert.equal(byHolder.requestor + byHolder.participants + byHolder.analyst + byHolder.none, summary.total, `BY_HOLDER_DOES_NOT_SUM_TO_TOTAL_${identity}`);
+    for (const holder of ["requestor", "participants", "analyst", "none"]) {
       const response = await harness.request({ path: `/api/v1/my_requests?holder=${holder}&pageSize=10`, identity });
       assert.equal(response.status, 200, `MY_REQUESTS_HOLDER_READ_FAILED_${identity}_${holder}`);
       const total = (await response.json() as { meta?: { pagination?: { total?: unknown } } }).meta?.pagination?.total;

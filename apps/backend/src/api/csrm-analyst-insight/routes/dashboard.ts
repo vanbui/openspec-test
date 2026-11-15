@@ -20,7 +20,7 @@ const config: Core.RouterConfig = {
       path: "/v1/dashboard/summary",
       handler: "api::csrm-analyst-insight.dashboard.summary",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: insightPolicies(CSRM_ANALYST_INSIGHT_OPERATIONS.dashboardSummary),
       },
     },

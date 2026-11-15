@@ -1,0 +1,207 @@
+@theme inline {
+  /* Each family's companions come first, latin-ext then vietnamese (Plus Jakarta Sans
+     and IBM Plex Mono), then the latin face. Each companion's unicode-range claims
+     only its own characters, so its file downloads only when a page renders one
+     (G-10). Latin-ext comes before vietnamese because the two share letters such as
+     Ă, Đ, Ơ and Ư, so the vietnamese file then loads only for the Vietnamese tone
+     letters and combining marks no other subset covers. */
+  --font-sans:
+    var(--font-jakarta-latin-ext), var(--font-jakarta-vietnamese),
+    var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display:
+    var(--font-instrument-latin-ext), var(--font-instrument), "Instrument Serif",
+    "Plus Jakarta Sans", system-ui, serif;
+  --font-mono:
+    var(--font-plex-mono-latin-ext), var(--font-plex-mono-vietnamese),
+    var(--font-plex-mono), "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-overlay: var(--overlay-background);
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-selected: var(--surface-selected);
+  --color-surface-dark: var(--surface-dark);
+  --color-surface-dark-muted: var(--surface-dark-muted);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-text-link: var(--text-link);
+  --color-text-link-decoration: var(--text-link-decoration);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-line-ink-15: var(--line-ink-15);
+  --color-line-ink-20: var(--line-ink-20);
+  --color-grid-line: var(--grid-line);
+  --color-selection: var(--selection);
+  --color-line-on-dark: var(--line-on-dark);
+  --color-line-on-dark-strong: var(--line-on-dark-strong);
+  --color-line-on-dark-button: var(--line-on-dark-button);
+  --color-fill-on-dark: var(--fill-on-dark);
+  --color-fill-on-dark-button: var(--fill-on-dark-button);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-bg);
+  --color-info-border: var(--info-border);
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-bg);
+  --color-warning-border: var(--warning-border);
+  --color-destructive: var(--destructive);
+  --color-destructive-subtle: var(--destructive-bg);
+  --color-destructive-border: var(--destructive-border);
+  --color-destructive-solid: var(--destructive-solid);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-risk-low: var(--risk-low);
+  --color-risk-low-subtle: var(--risk-low-bg);
+  --color-risk-medium: var(--risk-medium);
+  --color-risk-medium-subtle: var(--risk-medium-bg);
+  --color-risk-high: var(--risk-high);
+  --color-risk-high-subtle: var(--risk-high-bg);
+  --color-risk-critical: var(--risk-critical);
+  --color-risk-critical-subtle: var(--risk-critical-bg);
+  --color-risk-critical-solid: var(--risk-critical-solid);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-grid: var(--chart-grid);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-2xl: var(--radius-2xl);
+  --radius-full: var(--radius-full);
+
+  --spacing-container-max: var(--container-max);
+  --spacing-grid-max: var(--grid-max);
+  --spacing-gutter-xs: var(--gutter-xs);
+  --spacing-gutter-sm: var(--gutter-sm);
+  --spacing-gutter-md: var(--gutter-md);
+  --spacing-gutter-lg: var(--gutter-lg);
+  --spacing-section-y-sm: var(--section-y-sm);
+  --spacing-section-y-md: var(--section-y-md);
+  --spacing-section-y-lg: var(--section-y-lg);
+  --spacing-section-y-xl: var(--section-y-xl);
+  --spacing-header-h-sm: var(--header-h-sm);
+  --spacing-header-h-md: var(--header-h-md);
+  --spacing-control-h: var(--control-h);
+  --spacing-chart-bar-thickness: var(--chart-bar-thickness);
+  --spacing-chart-plot-height: var(--chart-plot-height);
+  --spacing-chart-column-max-width: var(--chart-column-max-width);
+  --spacing-chart-bar-min-length: var(--chart-bar-min-length);
+
+  --ease-out-expo: var(--ease-out-expo);
+  --ease-out-soft: var(--ease-out-soft);
+  --ease-standard: var(--ease-standard);
+  --ease-exit: var(--ease-in);
+
+  --shadow-button: var(--shadow-button);
+  --shadow-button-hover: var(--shadow-button-hover);
+  --shadow-button-light: var(--shadow-button-light);
+  --shadow-button-light-hover: var(--shadow-button-light-hover);
+  --shadow-overlay: var(--shadow-overlay);
+
+  --text-button: var(--text-button-size);
+  --text-button--line-height: var(--text-button-line-height);
+  --text-button--letter-spacing: var(--text-button-tracking);
+  --text-button--font-weight: 500;
+  --text-heading-sm: var(--text-heading-sm-size);
+  --text-heading-sm--line-height: var(--text-heading-sm-line-height);
+  --text-heading-sm--letter-spacing: var(--text-heading-sm-tracking);
+  --text-heading-sm--font-weight: 600;
+  --text-heading-md: var(--text-heading-md-size);
+  --text-heading-md--line-height: var(--text-heading-md-line-height);
+  --text-heading-md--letter-spacing: var(--text-heading-md-tracking);
+  --text-heading-md--font-weight: 600;
+  --text-wordmark: var(--text-wordmark-size);
+  --text-wordmark--line-height: var(--text-wordmark-line-height);
+  --text-wordmark--letter-spacing: var(--text-wordmark-tracking);
+  --text-wordmark--font-weight: 400;
+  --text-heading-lg: var(--text-heading-lg-size);
+  --text-heading-lg--line-height: var(--text-heading-lg-line-height);
+  --text-heading-lg--letter-spacing: var(--text-heading-lg-tracking);
+  --text-heading-lg--font-weight: 400;
+  --text-display: var(--text-display-size);
+  --text-display--line-height: var(--text-display-line-height);
+  --text-display--letter-spacing: var(--text-display-tracking);
+  --text-display--font-weight: 600;
+
+  --animate-shimmer: shimmer var(--duration-shimmer) linear infinite;
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  /*
+   * §5 "Drawer / side panel / route swap | 260ms | expo | Fade + short slide" (14-UI-REVIEW UI-02): a sheet enters
+   * with a short slide (the 16px the navigation drawer travels) and a fade at --duration-slower on the expo curve, and
+   * leaves at --duration-base on --ease-in, because exits are at least 25% shorter than entrances (§3.11). Under
+   * reduced motion a sheet takes only the fade, which the global rule shortens.
+   */
+  --animate-drawer-in-bottom: drawer-in-bottom var(--duration-slower) var(--ease-out-expo);
+  --animate-drawer-out-bottom: drawer-out-bottom var(--duration-base) var(--ease-in) forwards;
+  --animate-drawer-in-end: drawer-in-end var(--duration-slower) var(--ease-out-expo);
+  --animate-drawer-out-end: drawer-out-end var(--duration-base) var(--ease-in) forwards;
+  --animate-drawer-fade-in: drawer-fade-in var(--duration-slower) var(--ease-out-expo);
+  --animate-drawer-fade-out: drawer-fade-out var(--duration-base) var(--ease-in) forwards;
+
+  @keyframes drawer-in-bottom {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  @keyframes drawer-out-bottom {
+    to {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  @keyframes drawer-in-end {
+    from {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+  }
+  @keyframes drawer-out-end {
+    to {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+  }
+  @keyframes drawer-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes drawer-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+}

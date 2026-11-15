@@ -308,3 +308,35 @@ Both stay backward compatible: the shape of `AiInputsChanged` is unchanged; the 
 Phase 16 amendment status: **approved by the pilot on 2026-10-15** (G-6).
 
 What the pilot checked (2026-10-15): the text against the frozen JDL (`docs/references/idambox-datamodel.jdl`: `CsrmRisk`, `CsrmAssessment`, `IdamBoxUser`, `CsrmTreatmentAction`; no competing entity or status, `closureDate` and `treatmentStatus` keep their meanings), `docs/references/specification.json` and the role-function catalogue (every new Function granted to `role.security_analyst` only, no existing grant changed), AGENTS.md (Strapi enforces every rule against the resolved IdamBox User; AI output is advisory and never accepts, releases or closes; JDL terminology; no hard delete; the released record stays immutable), 16-CONTEXT and the 2026-10-15 fresh plan check (iterations 2 to 4), and `.planning/PROJECT.md` "The shared backend": the Affected Workstreams section names `csrm` as the only reader, the `iam` grep is empty, and every changed endpoint stays backward compatible for existing callers. The pilot's ruling of 2026-10-15 is recorded as written: a completed `risk-suggestions` run moves the assessment's baseline, a `risk-rewrite` run never does, and the signal stays advisory and analyst-only.
+
+## Phase 19.1 amendment (2026-10-24): note notifications
+
+Decided in Phase 19.1 (19.1-CONTEXT D-11 and D-22) and written on 2026-10-24 by plan 19.1-01, before any code writes a notification. It refines "Read State" and the notification references in "What This Extension Does Not Add" and "Later Phases". It is not a change to either notes content type: no attribute of `CsrmRequestNote` or `CsrmRequestNoteReadState` changes. The notification itself is the new `CsrmNotification` of `docs/contract-gaps/phase-19.1-notifications.md`.
+
+- **Posting a note writes `note-added`.** `POST /api/v1/assessment_requests/{requestId}/notes` writes it, in the posting transaction under the request lock, through the one notification service, to the other part: the Requestor for an analyst's note (`requestor` part), the assigned analyst for a note in the Requestor's part (`security-analyst` part), and nobody for such a note while the request is unassigned. Its facts carry the note's documentId and its `sequence` (`noteDocumentId`, `noteSequence`), never its text. A note posted by an analyst who is not the assignee still tells the Requestor; a colleague's analyst note does not tell the assignee, matching this record's unread rule (notes in one's own part are never new to one). The author is never told, and recipients pass the existing `isEligiblePerson` predicate.
+- **Advancing the note read state reads them.** `POST /api/v1/assessment_requests/{requestId}/notes/read` reads, in its own transaction under the request lock, the reader's unread `note-added` notifications for that request whose note sequence is at most N, the `sequence` of the note it names (`throughNoteId`).
+- **Never the other way.** Reading a notification never moves the note read state, so the thread's "New" markers keep this record's rule.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the notes operations or reads the notifications they write.
+- **`iam`** and **`lms`**: on 2026-10-24, the Phase 19.1 record's grep A, run from the repository root, printed 32 files over `.planning/workstreams/iam/` and 21 over `.planning/workstreams/lms/` (the shared files each reads), and its grep B, Phase 19.1's names, printed nothing over either directory (exit status 1). Neither workstream reads the notification names this amendment adds (the record's "Affected Workstreams").
+- **Backward compatibility:** both note operations keep their requests, responses, refusals and read-state rule. The notification rows are additive, in a new table no existing reader reaches.
+
+Phase 19.1 amendment status: **approved by the pilot on 2026-10-24** (G-6). The pilot checked it against the Phase 19.1 record, 19.1-CONTEXT D-11 and D-22, and this record's unread rule: neither notes content type changes, the facts hold ids and the sequence only, and reading a notification never moves the note read state.
+
+## Phase 17 amendment (2026-11-06): the AI-input mark and named owners
+
+Decided in Phase 17 (17-CONTEXT D-18; G-11) and written on 2026-11-06 by plan 17-01, before any code changes the mark. It amends "The AI-Input Mark". It is not a change to either notes content type: no attribute of `CsrmRequestNote` or `CsrmRequestNoteReadState` changes, and `aiInputLog` is unchanged.
+
+- **A named owner never steers the AI inputs.** A Security Analyst currently named as a risk owner on the request's assessment (the owner of one of its non-withdrawn Risks; `docs/contract-gaps/phase-17-participant-read.md`, "Separation of Duties") cannot set or change a note's AI-input mark on that request, when posting or later: the change is refused with 409 `ACTOR_IS_RISK_OWNER`, nothing written and no `aiInputLog` event appended. Choosing what the AI reads about a risk one owns is the conflict G-11 removes.
+- **The order of refusals.** The existing checks come first and are unchanged: the mark's human-only grant and `canMarkNoteAiInputs`, `OWN_REQUEST` (403) for an analyst who raised the request, and `NOTES_CLOSED` outside `acceptsNotes`. The owner refusal follows them, so an identity-relative 403 still reads as today.
+- **Notes stay open.** The named owner may still read and post notes as any analyst may, and a note they post without the mark is unaffected; the Requestor's rules are unchanged.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the notes operations or the mark.
+- **`iam`** and **`lms`**: on 2026-11-06, the participant-read record's grep A, run from the repository root, printed 42 files over `.planning/workstreams/iam/` and 51 over `.planning/workstreams/lms/` (exit status 0 each); its grep B, Phase 17's names, printed nothing over either directory (exit status 1 each); and its direct-callers grep printed 4 files (exit status 0) (`docs/contract-gaps/phase-17-participant-read.md`, "Affected Workstreams"). On the same day, `grep -rlE "changesAiInputs|ai_input|note-ai-input"` printed 1 file over the iam directory (exit status 0), IAM phase 02's research, which lists `note-ai-input-log.ts` among the files it read, and nothing over the lms directory (exit status 1).
+- **Backward compatibility:** csrm only. One added refusal on an existing operation, returned only once a Security Analyst is named as a risk owner, which no assessment holds before this phase; the mark's request, response, log and window are unchanged.
+
+Phase 17 amendment status: **approved by the pilot on 2026-11-06** (G-6). What the pilot checked: the AI-input mark is refused on note create and to a named owner, and notes stay with the Requestor and the analysts.

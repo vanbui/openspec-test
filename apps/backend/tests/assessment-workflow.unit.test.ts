@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -21,16 +21,16 @@ import {
   type AssessmentMutationStrapi,
   assertMutableAssessment,
   isAssessmentRating,
+  isMutableAssessment,
   isReleased,
   parseWritableAssessmentFields,
   parseWritableControlImplementationFields,
   parseWritableRiskFields,
   projectReleaseReadiness,
-  transitionForAcceptedEdit,
   validateReleaseReadiness,
-  withMutableAssessmentMutation,
 } from "../src/api/csrm-assessment/services/assessment-workflow";
 import * as assessmentWorkflowModule from "../src/api/csrm-assessment/services/assessment-workflow";
+import type { DecisionRowFacts } from "../src/csrm/acceptance/decision-sequence";
 import {
   parseAssessmentDraftProposal,
 } from "../src/api/csrm-assessment/services/assessment-draft-provider";
@@ -47,50 +47,41 @@ import {
   safeAssessmentDraftFailure,
 } from "../src/api/csrm-assessment/services/assessment-draft-registry";
 import { buildAssessmentCollectionQuery } from "../src/api/csrm-assessment/services/assessment-scope";
-
-/*
- * The owner scope's released predicate, written out: 19-10 moved it into the one record-read check
- * (released-assessment-read.ts) with no change, so My risk assessments filters exactly as it did.
- */
-const ownerReleasedFilters = (ownerDocumentId: string) => ({
-  assessmentStatus: { $eq: "approved" },
-  approvalDate: { $notNull: true },
-  assessmentDate: { $notNull: true },
-  approvedBy: { documentId: { $notNull: true } },
-  assessmentRequest: { requestStatus: { $eq: "approved" }, requestor: { documentId: { $eq: ownerDocumentId } } },
-});
+import { parseMyRiskAssessmentFilters } from "../src/api/csrm-assessment/services/assessment-participation-repository";
 
 const CROCKFORD_PATTERN = "[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{6}";
 
 test("assessment collection queries compose scope before matching count and page data", () => {
   const analyst = { csrmAuthorization: { assessmentRequestActor: "analyst" as const } };
-  const built = buildAssessmentCollectionQuery({ q: "vendor", status: "in-review", sort: "approvalDate:desc", page: 2, pageSize: 25 }, analyst, "analyst");
+  const built = buildAssessmentCollectionQuery({ q: "vendor", status: "in-review", sort: "approvalDate:desc", page: 2, pageSize: 25 }, analyst);
   assert.deepEqual(built.pagination, { page: 2, pageSize: 25 });
   assert.deepEqual(built.dataQuery.filters, built.countQuery.filters);
   assert.equal(built.dataQuery.start, 25);
   for (const invalid of [
     { status: "submitted" }, { q: "x".repeat(201) }, { sort: "summary:asc" },
     { page: 0 }, { pageSize: 101 }, { extra: "query" }, { sort: ["approvalDate:asc"] },
-  ]) assert.throws(() => buildAssessmentCollectionQuery(invalid, analyst, "analyst"));
+  ]) assert.throws(() => buildAssessmentCollectionQuery(invalid, analyst));
 
   // An empty search box is the absence of a search, not a malformed query: the
   // collection screens submit `q=` before the user has typed anything.
   for (const blank of [{ q: "" }, { q: "   " }]) {
-    const unfiltered = buildAssessmentCollectionQuery(blank, analyst, "analyst");
+    const unfiltered = buildAssessmentCollectionQuery(blank, analyst);
     assert.doesNotMatch(JSON.stringify(unfiltered.countQuery.filters), /containsi/);
   }
 
+  // Phase 17 (17-08, D-28): My risk assessments reads its own participation repository, so this query is the analyst
+  // list's alone, and an owner scope never reaches it.
   const owner = { csrmAuthorization: { assessmentRequestActor: "requestor" as const, assessmentOwnerCollectionScope: "own" as const, assessmentOwnerDocumentId: "owner-1" } };
-  const owned = buildAssessmentCollectionQuery({}, owner, "owner");
-  assert.match(JSON.stringify(owned.countQuery.filters), /owner-1/);
-  assert.throws(() => buildAssessmentCollectionQuery({}, analyst, "owner"));
+  assert.throws(() => buildAssessmentCollectionQuery({}, owner));
 });
 
 /*
  * GAP-1 (06.9-04): the assessment status filter accepts the complete datamodel
  * vocabulary. Every status, closed included, is inside the analyst assessment
- * scope. The owner collection keeps its released-owner predicate beside any
- * status, so a status can narrow that scope but never widen it.
+ * scope. For My risk assessments (Phase 17 D-28) this only asserts that its
+ * filter parser accepts each status and returns it as given; that the status
+ * narrows the participant scope and never widens it is proven mounted, in
+ * assessment-workflow.integration.test.ts (a closed status lists nothing for Jane).
  */
 test("assessment collection status filters accept every assessment status without widening either scope", () => {
   const assessmentStatuses = (JSON.parse(readFileSync(
@@ -100,9 +91,8 @@ test("assessment collection status filters accept every assessment status withou
   assert.deepEqual(assessmentStatuses, ["draft", "in-review", "approved", "closed"], "ASSESSMENT_STATUS_VOCABULARY_CHANGED");
 
   const analyst = { csrmAuthorization: { assessmentRequestActor: "analyst" as const } };
-  const owner = { csrmAuthorization: { assessmentRequestActor: "requestor" as const, assessmentOwnerCollectionScope: "own" as const, assessmentOwnerDocumentId: "owner-1" } };
   for (const status of assessmentStatuses) {
-    const analystQuery = buildAssessmentCollectionQuery({ status }, analyst, "analyst");
+    const analystQuery = buildAssessmentCollectionQuery({ status }, analyst);
     assert.deepEqual(analystQuery.countQuery.filters, status === "approved" ? {
       $and: [
         { assessmentStatus: { $eq: status } },
@@ -110,15 +100,12 @@ test("assessment collection status filters accept every assessment status withou
       ],
     } : { assessmentStatus: { $eq: status } }, `ANALYST_STATUS_FILTER_${status}`);
     assert.deepEqual(analystQuery.dataQuery.filters, analystQuery.countQuery.filters, `ANALYST_STATUS_PAGE_FILTER_${status}`);
-
-    const ownerQuery = buildAssessmentCollectionQuery({ status }, owner, "owner");
-    assert.deepEqual(ownerQuery.countQuery.filters, {
-      $and: [{ assessmentStatus: { $eq: status } }, ownerReleasedFilters("owner-1")],
-    }, `OWNER_STATUS_FILTER_WIDENED_${status}`);
+    // Phase 17 (17-08, D-28): My risk assessments parses the same status inside its participant scope.
+    assert.equal(parseMyRiskAssessmentFilters({ status }, { paged: true }).filters.status, status, `MY_STATUS_FILTER_${status}`);
   }
 
   for (const status of ["Closed", "", "submitted", ["closed"], ["closed", "approved"], { $eq: "closed" }]) {
-    assert.throws(() => buildAssessmentCollectionQuery({ status }, analyst, "analyst"), `MALFORMED_ASSESSMENT_STATUS_ACCEPTED_${JSON.stringify(status)}`);
+    assert.throws(() => buildAssessmentCollectionQuery({ status }, analyst), `MALFORMED_ASSESSMENT_STATUS_ACCEPTED_${JSON.stringify(status)}`);
   }
 });
 
@@ -126,7 +113,7 @@ test("the analyst Released filter selects the complete release population while 
   const analyst = { csrmAuthorization: { assessmentRequestActor: "analyst" as const } };
   const released = buildAssessmentCollectionQuery({
     status: "approved", approvedFrom: "2026-09-01", approvedTo: "2026-09-30",
-  }, analyst, "analyst");
+  }, analyst);
   assert.deepEqual(released.countQuery.filters, {
     $and: [
       { assessmentStatus: { $eq: "approved" } },
@@ -136,7 +123,7 @@ test("the analyst Released filter selects the complete release population while 
     ],
   });
   assert.deepEqual(released.dataQuery.filters, released.countQuery.filters);
-  assert.deepEqual(buildAssessmentCollectionQuery({}, analyst, "analyst").countQuery.filters, { $and: [] });
+  assert.deepEqual(buildAssessmentCollectionQuery({}, analyst).countQuery.filters, { $and: [] });
 });
 
 const draftInput = () => {
@@ -479,80 +466,77 @@ test("release requires the complete three-part fact and every partial combinatio
   assert.equal(isReleased({ assessmentStatus: "approved", approvedBy: "analyst-1", approvalDate: "not-a-date" }), false);
 });
 
-test("an accepted edit to a reviewed and release-ready assessment regresses it to draft while every other accepted edit keeps the first reviewer", () => {
-  // Unchanged: the first accepted edit on a freshly drafted assessment opens the
-  // review and stamps the acting analyst.
-  assert.deepEqual(transitionForAcceptedEdit({
-    assessmentStatus: "draft",
-    requestStatus: "risk-assessment-drafted",
-    reviewedBy: null,
-    releaseReady: false,
-  }, "analyst-1"), {
-    assessmentStatus: "in-review",
-    requestStatus: "under-review",
-    reviewedBy: "analyst-1",
-  });
+/*
+ * Phase 17.1 (D-04, D-06, D-08; docs/contract-gaps/phase-17.1-review-and-peer-approval.md "The Replaced Edit
+ * Transition"): an accepted edit never stamps a reviewer and never returns an assessment to draft. It withdraws a
+ * recorded review that is not yet withdrawn, naming the edit, and later edits record nothing more. The transition reads
+ * the module namespace so this file compiles before the new signature exists (the RED step fails on assertions).
+ */
+type ReplacedTransition = (
+  current: { assessmentStatus?: unknown; requestStatus?: unknown; reviewedAt?: unknown; reviewWithdrawnAt?: unknown },
+  edit: { descriptor: unknown; by: string; at: string },
+) => Record<string, unknown>;
 
-  // Unchanged: a later edit to an assessment that is still incomplete stays in
-  // review and keeps the original reviewer. The regression must not fire here.
-  assert.deepEqual(transitionForAcceptedEdit({
-    assessmentStatus: "in-review",
-    requestStatus: "under-review",
-    reviewedBy: { documentId: "analyst-1" },
-    releaseReady: false,
-  }, "analyst-2"), {
-    assessmentStatus: "in-review",
-    requestStatus: "under-review",
-    reviewedBy: { documentId: "analyst-1" },
-  });
+function replacedTransition(): ReplacedTransition {
+  return (assessmentWorkflowModule as unknown as { transitionForAcceptedEdit: ReplacedTransition }).transitionForAcceptedEdit;
+}
 
-  // New (D-13): the review was complete and the assessment was release-ready, so
-  // the edit withdraws that review by storing draft. The reviewer of record
-  // survives, which is the retained evidence of the superseded review.
-  assert.deepEqual(transitionForAcceptedEdit({
-    assessmentStatus: "in-review",
-    requestStatus: "under-review",
-    reviewedBy: { documentId: "analyst-1" },
-    releaseReady: true,
-  }, "analyst-2"), {
-    assessmentStatus: "draft",
-    requestStatus: "under-review",
-    reviewedBy: { documentId: "analyst-1" },
-  });
+const EDIT_AT = "2026-11-08T10:00:00.000Z";
+const FIELDS_EDIT = { target: "assessment", kind: "fields" } as const;
 
-  // New: the fresh-review pass that recovers a regressed assessment, so nothing
-  // can be stranded in draft. Release readiness is unreachable while the status
-  // is draft, but the recovery holds either way.
-  for (const releaseReady of [false, true]) {
-    assert.deepEqual(transitionForAcceptedEdit({
-      assessmentStatus: "draft",
-      requestStatus: "under-review",
-      reviewedBy: { documentId: "analyst-1" },
-      releaseReady,
-    }, "analyst-2"), {
-      assessmentStatus: "in-review",
-      requestStatus: "under-review",
-      reviewedBy: { documentId: "analyst-1" },
-    }, `recovery with releaseReady ${releaseReady}`);
+test("an accepted edit moves draft to in-review, keeps in-review, never stamps a reviewer and refuses any other pair with ASSESSMENT_CHANGED (D-04, D-06)", () => {
+  const transition = replacedTransition();
+  const edit = { descriptor: FIELDS_EDIT, by: "analyst-2", at: EDIT_AT };
+  const accepted: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ["DRAFTED", { assessmentStatus: "draft", requestStatus: "risk-assessment-drafted", reviewedAt: null, reviewWithdrawnAt: null },
+      { assessmentStatus: "in-review", requestStatus: "under-review", withdrawReview: null }],
+    // The legacy 06.8 D-13 regressed row (draft on an under-review request) moves to in-review, its request unchanged.
+    ["LEGACY_REGRESSED", { assessmentStatus: "draft", requestStatus: "under-review", reviewedAt: null, reviewWithdrawnAt: null },
+      { assessmentStatus: "in-review", requestStatus: "under-review", withdrawReview: null }],
+    // Pitfall 1: an in-review edit with no reviewer of record stays in review; it is never a 409.
+    ["IN_REVIEW", { assessmentStatus: "in-review", requestStatus: "under-review", reviewedAt: null, reviewWithdrawnAt: null },
+      { assessmentStatus: "in-review", requestStatus: "under-review", withdrawReview: null }],
+  ];
+  for (const [label, current, expected] of accepted) {
+    const result = transition(current, edit);
+    assert.deepEqual(result, expected, `TRANSITION_${label}`);
+    assert.equal(Object.prototype.hasOwnProperty.call(result, "reviewedBy"), false, `TRANSITION_${label}_STAMPS_A_REVIEWER`);
   }
-
-  // Unchanged refusals: the 409 vocabulary is identical for every other input.
-  for (const state of [
-    { assessmentStatus: "draft", requestStatus: "under-review", reviewedBy: null },
-    { assessmentStatus: "in-review", requestStatus: "risk-assessment-drafted", reviewedBy: "analyst-1" },
-    { assessmentStatus: "approved", requestStatus: "approved", reviewedBy: "analyst-1" },
+  const changed = (error: unknown) => error instanceof AssessmentWorkflowError && error.status === 409 && error.reason === "ASSESSMENT_CHANGED";
+  for (const current of [
+    { assessmentStatus: "approved", requestStatus: "approved" },
+    { assessmentStatus: "in-review", requestStatus: "risk-assessment-drafted" },
+    { assessmentStatus: "closed", requestStatus: "under-review" },
+    { assessmentStatus: "draft", requestStatus: "approved" },
   ]) {
-    for (const releaseReady of [false, true]) {
-      assert.throws(
-        () => transitionForAcceptedEdit({ ...state, releaseReady }, "analyst-1"),
-        /transition/i,
-        `${state.assessmentStatus} on ${state.requestStatus} with releaseReady ${releaseReady}`,
-      );
+    assert.throws(() => transition({ ...current, reviewedAt: null, reviewWithdrawnAt: null }, edit), changed, `${current.assessmentStatus}_ON_${current.requestStatus}`);
+  }
+  // No route reaches it (the wrapper refuses an empty actor first with a 400), but the transition names its reason too.
+  const unavailable = (error: unknown) => error instanceof AssessmentWorkflowError && error.status === 409 && error.reason === "ASSESSMENT_RECORD_UNAVAILABLE";
+  assert.throws(() => transition({ assessmentStatus: "in-review", requestStatus: "under-review", reviewedAt: null, reviewWithdrawnAt: null }, { ...edit, by: "" }), unavailable, "EMPTY_EDITOR");
+});
+
+test("the first accepted edit after a recorded review withdraws it with the edit's descriptor, and an already withdrawn review records nothing more (D-06, D-08)", () => {
+  const transition = replacedTransition();
+  const riskEdit = { target: "risk", riskId: "risk-1", riskNumber: "RSK-2026-ABCDEF", kind: "control-added" } as const;
+  for (const [label, descriptor] of [["ASSESSMENT", FIELDS_EDIT], ["RISK", riskEdit]] as const) {
+    for (const status of [
+      { assessmentStatus: "draft", requestStatus: "risk-assessment-drafted" },
+      { assessmentStatus: "draft", requestStatus: "under-review" },
+      { assessmentStatus: "in-review", requestStatus: "under-review" },
+    ]) {
+      const reviewed = { ...status, reviewedAt: "2026-11-07T09:00:00.000Z", reviewWithdrawnAt: null };
+      const result = transition(reviewed, { descriptor, by: "analyst-2", at: EDIT_AT });
+      assert.deepEqual(result.withdrawReview, {
+        at: EDIT_AT,
+        by: "analyst-2",
+        entry: { action: "withdrawn", by: "analyst-2", at: EDIT_AT, edit: descriptor },
+      }, `WITHDRAWAL_${label}_${status.assessmentStatus}_${status.requestStatus}`);
+      assert.equal(result.assessmentStatus, "in-review", `WITHDRAWAL_${label}_STATUS`);
+      const already = transition({ ...reviewed, reviewWithdrawnAt: "2026-11-07T10:00:00.000Z" }, { descriptor, by: "analyst-2", at: EDIT_AT });
+      assert.equal(already.withdrawReview, null, `ALREADY_WITHDRAWN_${label}_RECORDED_AGAIN`);
     }
   }
-  assert.throws(() => transitionForAcceptedEdit({
-    assessmentStatus: "in-review", requestStatus: "under-review", reviewedBy: "analyst-1", releaseReady: true,
-  }, ""), /transition/i);
 });
 
 const readyRisk = {
@@ -572,54 +556,87 @@ const readyRisk = {
 const readyAssessment = {
   assessmentStatus: "in-review",
   reviewedBy: "analyst-1",
+  // Phase 17.1 (D-10): v1 release counts an explicit review only, recorded at reviewedAt and not withdrawn.
+  reviewedAt: "2026-11-07T09:00:00.000Z",
   summary: "Reviewed assessment",
   overallRating: "High",
   overallRiskRationale: "Material exposure remains.",
   risks: [readyRisk],
 };
 
-test("a mutation selects its review transition from its result and pre-edit readiness", async () => {
+test("the field-completeness check counts a review only while reviewedAt is set and the review is not withdrawn; the legacy stamp alone is no review (D-10)", () => {
+  assert.deepEqual(validateReleaseReadiness(readyAssessment), { ready: true, missing: [] }, "AN_EXPLICIT_REVIEW_IS_NOT_A_REVIEW");
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ["LEGACY_STAMP", { reviewedAt: null }],
+    ["WITHDRAWN", { reviewWithdrawnAt: "2026-11-07T10:00:00.000Z" }],
+    ["NO_REVIEWER", { reviewedBy: null }],
+  ];
+  for (const [label, facts] of cases) {
+    const readiness = validateReleaseReadiness({ ...readyAssessment, ...facts });
+    assert.deepEqual(readiness, { ready: false, missing: ["reviewedBy"] }, label);
+  }
+});
+
+/*
+ * The wrapper read through the module namespace with a loose input, so the cases compile before `editDescriptor` exists
+ * on its option (the RED step fails on assertions).
+ */
+type LooseMutation = (input: Record<string, unknown>) => Promise<unknown>;
+const runMutation = (input: Record<string, unknown>) => (assessmentWorkflowModule.withMutableAssessmentMutation as unknown as LooseMutation)(input);
+
+/* A stub Strapi over one assessment row and its request: the lock, the round read, and every write recorded. */
+function mutationStub(assessment: Record<string, unknown>) {
+  const assessmentWrites: Record<string, unknown>[] = [];
+  const requestWrites: Record<string, unknown>[] = [];
+  const query = {
+    select: () => query, where: () => query, forUpdate: () => query,
+    transacting: () => query, execute: async () => [],
+  };
+  const strapi = {
+    db: { queryBuilder: () => query, transaction: async (work: (input: { trx: unknown }) => Promise<unknown>) => work({ trx: {} }) },
+    // Plan 17-09 (W13, RB-B1): the lock reads the open response round in its transaction; this assessment has none.
+    documents: (uid: string) => uid === "api::csrm-assessment-round.csrm-assessment-round"
+      ? { findMany: async () => [] }
+      : uid === "api::csrm-assessment.csrm-assessment"
+      ? {
+        findOne: async () => assessment,
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          assessmentWrites.push(data);
+          Object.assign(assessment, data);
+          return assessment;
+        },
+      }
+      : {
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          requestWrites.push(data);
+          Object.assign(assessment.assessmentRequest as Record<string, unknown>, data);
+          return data;
+        },
+      },
+  } as unknown as AssessmentMutationStrapi;
+  return { strapi, assessmentWrites, requestWrites };
+}
+
+test("a mutation selects its edit transition from its result, never stamps a reviewer and never returns an assessment to draft (D-04, D-06, D-23)", async () => {
   for (const startingStatus of ["draft", "in-review"] as const) {
     for (const choice of ["default", "none", "changed", "unchanged"] as const) {
+      const reviewedBy = startingStatus === "draft" ? null : { documentId: "analyst-1" };
       const assessment: Record<string, unknown> = {
         ...readyAssessment,
         assessmentStatus: startingStatus,
-        reviewedBy: startingStatus === "draft" ? null : { documentId: "analyst-1" },
+        reviewedBy,
+        reviewedAt: null,
         assessmentRequest: {
           documentId: "request-1",
           requestStatus: startingStatus === "draft" ? "risk-assessment-drafted" : "under-review",
         },
       };
-      const assessmentWrites: Record<string, unknown>[] = [];
-      const requestWrites: Record<string, unknown>[] = [];
-      const query = {
-        select: () => query, where: () => query, forUpdate: () => query,
-        transacting: () => query, execute: async () => [],
-      };
-      const strapi = {
-        db: { queryBuilder: () => query, transaction: async (work: (input: { trx: unknown }) => Promise<unknown>) => work({ trx: {} }) },
-        documents: (uid: string) => uid === "api::csrm-assessment.csrm-assessment"
-          ? {
-            findOne: async () => assessment,
-            update: async ({ data }: { data: Record<string, unknown> }) => {
-              assessmentWrites.push(data);
-              Object.assign(assessment, data);
-              return assessment;
-            },
-          }
-          : {
-            update: async ({ data }: { data: Record<string, unknown> }) => {
-              requestWrites.push(data);
-              Object.assign(assessment.assessmentRequest as Record<string, unknown>, data);
-              return data;
-            },
-          },
-      } as unknown as AssessmentMutationStrapi;
+      const { strapi, assessmentWrites, requestWrites } = mutationStub(assessment);
       const contentChanged = choice === "changed";
       const options = choice === "none" ? { transition: "none" as const }
-        : choice === "default" ? {}
-          : { transition: (result: { contentChanged: boolean }) => result.contentChanged ? "accepted-edit" as const : "none" as const };
-      const result = await withMutableAssessmentMutation({
+        : choice === "default" ? { editDescriptor: FIELDS_EDIT }
+          : { transition: (result: { contentChanged: boolean }) => result.contentChanged ? "accepted-edit" as const : "none" as const, editDescriptor: FIELDS_EDIT };
+      const result = await runMutation({
         strapi,
         assessmentDocumentId: "assessment-1",
         analystDocumentId: "analyst-2",
@@ -633,15 +650,84 @@ test("a mutation selects its review transition from its result and pre-edit read
       const shouldTransition = choice === "default" || choice === "changed";
       assert.equal(assessmentWrites.length, shouldTransition ? 1 : 0, `${startingStatus}/${choice} assessment writes`);
       assert.equal(requestWrites.length, shouldTransition && startingStatus === "draft" ? 1 : 0, `${startingStatus}/${choice} request writes`);
-      assert.equal(assessment.assessmentStatus, shouldTransition
-        ? startingStatus === "draft" ? "in-review" : "draft"
-        : startingStatus, `${startingStatus}/${choice} status`);
-      assert.deepEqual(assessment.reviewedBy, startingStatus === "draft" && shouldTransition
-        ? "analyst-2" : startingStatus === "draft" ? null : shouldTransition ? "analyst-1" : { documentId: "analyst-1" });
+      assert.equal(assessment.assessmentStatus, shouldTransition ? "in-review" : startingStatus, `${startingStatus}/${choice} status`);
+      assert.ok(assessmentWrites.every((write) => !Object.prototype.hasOwnProperty.call(write, "reviewedBy")), `${startingStatus}/${choice} WROTE_A_REVIEWER`);
+      assert.deepEqual(assessment.reviewedBy, reviewedBy, `${startingStatus}/${choice} reviewer`);
+      assert.equal(assessment.reviewWithdrawnAt, undefined, `${startingStatus}/${choice} WITHDREW_A_REVIEW_THAT_WAS_NEVER_RECORDED`);
       assert.equal((assessment.assessmentRequest as Record<string, unknown>).requestStatus,
         shouldTransition ? "under-review" : startingStatus === "draft" ? "risk-assessment-drafted" : "under-review");
     }
   }
+});
+
+test("the first accepted edit after a recorded review writes the withdrawal and its log entry in the edit's write, the descriptor read from the result (D-06, D-08)", async () => {
+  const reviewedAt = "2026-11-07T09:00:00.000Z";
+  const reviewedEntry = { action: "undone", by: "analyst-1", at: "2026-11-06T09:00:00.000Z" };
+  const assessment: Record<string, unknown> = {
+    ...readyAssessment,
+    reviewedBy: { documentId: "analyst-1" },
+    reviewedAt,
+    reviewWithdrawnAt: null,
+    reviewLog: { schemaVersion: 1, entries: [reviewedEntry] },
+    assessmentRequest: { documentId: "request-1", requestStatus: "under-review" },
+  };
+  const { strapi, assessmentWrites } = mutationStub(assessment);
+  const descriptor = { target: "risk", riskId: "risk-1", riskNumber: "RSK-2026-ABCDEF", kind: "created" } as const;
+  const seen: unknown[] = [];
+  await runMutation({
+    strapi,
+    assessmentDocumentId: "assessment-1",
+    analystDocumentId: "analyst-2",
+    editDescriptor: (result: unknown) => {
+      seen.push(result);
+      return descriptor;
+    },
+    mutate: async () => ({ riskId: "risk-1" }),
+  });
+  assert.deepEqual(seen, [{ riskId: "risk-1" }], "THE_DESCRIPTOR_DID_NOT_READ_THE_RESULT");
+  assert.equal(assessmentWrites.length, 1, "THE_WITHDRAWAL_IS_NOT_IN_THE_EDIT'S_ONE_WRITE");
+  const write = assessmentWrites[0];
+  assert.equal(write.assessmentStatus, "in-review");
+  assert.equal(write.reviewWithdrawnBy, "analyst-2");
+  assert.equal(typeof write.reviewWithdrawnAt, "string");
+  assert.deepEqual(write.reviewLog, {
+    schemaVersion: 1,
+    entries: [reviewedEntry, { action: "withdrawn", by: "analyst-2", at: write.reviewWithdrawnAt, edit: descriptor }],
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(write, "reviewedBy") || Object.prototype.hasOwnProperty.call(write, "reviewedAt"), false, "THE_WITHDRAWAL_REWROTE_THE_REVIEW");
+
+  // A later edit records nothing more in the review facts.
+  await runMutation({ strapi, assessmentDocumentId: "assessment-1", analystDocumentId: "analyst-1", editDescriptor: FIELDS_EDIT, mutate: async () => ({}) });
+  assert.equal(assessmentWrites.length, 2);
+  assert.deepEqual(Object.keys(assessmentWrites[1]), ["assessmentStatus"], "A_SECOND_EDIT_WROTE_REVIEW_FACTS");
+});
+
+test("a withdrawal the review log can't record (at its 1,000-entry bound or unreadable) refuses the edit with HISTORY_UNAVAILABLE and writes nothing", async () => {
+  const full = { schemaVersion: 1, entries: Array.from({ length: 1000 }, () => ({ action: "undone", by: "analyst-1", at: "2026-11-06T09:00:00.000Z" })) };
+  for (const [label, reviewLog] of [["FULL", full], ["UNREADABLE", { schemaVersion: 2, entries: [] }]] as const) {
+    const assessment: Record<string, unknown> = {
+      ...readyAssessment,
+      reviewedBy: { documentId: "analyst-1" },
+      reviewedAt: "2026-11-07T09:00:00.000Z",
+      reviewWithdrawnAt: null,
+      reviewLog,
+      assessmentRequest: { documentId: "request-1", requestStatus: "under-review" },
+    };
+    const { strapi, assessmentWrites, requestWrites } = mutationStub(assessment);
+    await assert.rejects(
+      runMutation({ strapi, assessmentDocumentId: "assessment-1", analystDocumentId: "analyst-2", editDescriptor: FIELDS_EDIT, mutate: async () => ({}) }),
+      (error: unknown) => error instanceof AssessmentWorkflowError && error.status === 409 && error.reason === "HISTORY_UNAVAILABLE",
+      `${label}_LOG_WAS_NOT_REFUSED`,
+    );
+    assert.equal(assessmentWrites.length + requestWrites.length, 0, `${label}_LOG_REFUSAL_WROTE`);
+  }
+  // With no recorded review, the log is never read: an unreadable one blocks no edit.
+  const unreviewed: Record<string, unknown> = {
+    ...readyAssessment, reviewedAt: null, reviewWithdrawnAt: null, reviewLog: { schemaVersion: 2 },
+    assessmentRequest: { documentId: "request-1", requestStatus: "under-review" },
+  };
+  const { strapi } = mutationStub(unreviewed);
+  await runMutation({ strapi, assessmentDocumentId: "assessment-1", analystDocumentId: "analyst-2", editDescriptor: FIELDS_EDIT, mutate: async () => ({}) });
 });
 
 /*
@@ -666,20 +752,20 @@ test("the one editable guard refuses a released or release-stamped assessment wi
   const actor = { documentId: "analyst-1" };
   const notMutable = (error: unknown) => error instanceof AssessmentWorkflowError && error.status === 409 && error.reason === "ASSESSMENT_NOT_MUTABLE";
   const refused: Array<[string, Record<string, unknown>]> = [
-    ["APPROVED", { assessmentStatus: "approved", approvedBy: { documentId: "analyst-1" }, approvalDate: releaseDate }],
-    ["APPROVAL_DATE_ONLY", { assessmentStatus: "in-review", approvedBy: null, approvalDate: releaseDate }],
-    ["DRAFT_WITH_APPROVAL_DATE", { assessmentStatus: "draft", approvedBy: null, approvalDate: releaseDate }],
+    ["APPROVED", { assessmentStatus: "approved", approvedBy: { documentId: "analyst-1" }, approvalDate: releaseDate, openResponseRound: null, openAcceptanceRound: null }],
+    ["APPROVAL_DATE_ONLY", { assessmentStatus: "in-review", approvedBy: null, approvalDate: releaseDate, openResponseRound: null, openAcceptanceRound: null }],
+    ["DRAFT_WITH_APPROVAL_DATE", { assessmentStatus: "draft", approvedBy: null, approvalDate: releaseDate, openResponseRound: null, openAcceptanceRound: null }],
   ];
   for (const [label, assessment] of refused) {
     assert.throws(() => assertAssessmentEditable({ assessment, actor }), notMutable, `GUARD_ADMITTED_${label}`);
     assert.equal(isAssessmentEditable({ assessment, actor }), false, `IS_EDITABLE_${label}`);
   }
   for (const status of ["draft", "in-review"]) {
-    const assessment = { assessmentStatus: status, approvedBy: null, approvalDate: null };
+    const assessment = { assessmentStatus: status, approvedBy: null, approvalDate: null, openResponseRound: null, openAcceptanceRound: null };
     assert.doesNotThrow(() => assertAssessmentEditable({ assessment, actor }), `GUARD_REFUSED_${status}`);
     assert.equal(isAssessmentEditable({ assessment, actor }), true, `IS_EDITABLE_${status}`);
   }
-  const draft = { assessmentStatus: "draft", approvedBy: null, approvalDate: null };
+  const draft = { assessmentStatus: "draft", approvedBy: null, approvalDate: null, openResponseRound: null, openAcceptanceRound: null };
   const badRequest = (error: unknown) => error instanceof AssessmentWorkflowError && error.status === 400;
   for (const blank of [{ documentId: "" }, { documentId: "   " }, {} as { documentId: string }]) {
     assert.throws(() => assertAssessmentEditable({ assessment: draft, actor: blank }), badRequest, "GUARD_ADMITTED_A_BLANK_ACTOR");
@@ -687,7 +773,18 @@ test("the one editable guard refuses a released or release-stamped assessment wi
   }
 });
 
-test("a mutation that reports no change keeps a release-ready in-review assessment in review and writes no status (D-23)", async () => {
+/* Plan 17-09 (W13, RB-B1): a mutable assessment loaded without its round fact is refused with a plain error, never read as editable. */
+test("the guard and isAssessmentEditable refuse an assessment whose round fact was not loaded with a plain error (W13)", () => {
+  const { assertAssessmentEditable, isAssessmentEditable } = editableGuard();
+  const actor = { documentId: "analyst-1" };
+  const unloaded = { assessmentStatus: "draft", approvedBy: null, approvalDate: null };
+  const notLoaded = (error: unknown) => error instanceof Error && !(error instanceof AssessmentWorkflowError)
+    && error.message === "CSRM assessment round state was not loaded.";
+  assert.throws(() => assertAssessmentEditable({ assessment: unloaded, actor }), notLoaded, "GUARD_READ_A_MISSING_ROUND_FACT");
+  assert.throws(() => isAssessmentEditable({ assessment: unloaded, actor }), notLoaded, "IS_EDITABLE_READ_A_MISSING_ROUND_FACT");
+});
+
+test("a mutation that reports no change keeps a release-ready in-review assessment in review and writes nothing; one that changes keeps it in review too (D-23, D-06)", async () => {
   for (const changed of [false, true]) {
     const assessment: Record<string, unknown> = {
       ...readyAssessment,
@@ -699,6 +796,8 @@ test("a mutation that reports no change keeps a release-ready in-review assessme
     const strapi = {
       db: { queryBuilder: () => query, transaction: async (work: (input: { trx: unknown }) => Promise<unknown>) => work({ trx: {} }) },
       documents: () => ({
+        // Plan 17-09 (W13, RB-B1): the lock's open response round read answers none.
+        findMany: async () => [],
         findOne: async () => assessment,
         update: async ({ data }: { data: Record<string, unknown> }) => {
           writes.push(data);
@@ -707,15 +806,16 @@ test("a mutation that reports no change keeps a release-ready in-review assessme
         },
       }),
     } as unknown as AssessmentMutationStrapi;
-    await withMutableAssessmentMutation({
+    await runMutation({
       strapi,
       assessmentDocumentId: "assessment-1",
       analystDocumentId: "analyst-2",
       transition: (result: { changed: boolean }) => result.changed ? "accepted-edit" : "none",
+      editDescriptor: FIELDS_EDIT,
       mutate: async () => ({ changed }),
     });
     assert.equal(writes.length, changed ? 1 : 0, `STATUS_WRITES_WHEN_CHANGED_${changed}`);
-    assert.equal(assessment.assessmentStatus, changed ? "draft" : "in-review", `STATUS_WHEN_CHANGED_${changed}`);
+    assert.equal(assessment.assessmentStatus, "in-review", `STATUS_WHEN_CHANGED_${changed}`);
   }
 });
 
@@ -742,80 +842,84 @@ test("release readiness reports every required assessment and Risk field", () =>
   }
 });
 
-test("release readiness projects the complete named set with stable Risk destinations", () => {
-  const completeRisk = { ...readyRisk, documentId: "risk-document-2", riskNumber: "RSK-002" };
-  const incompleteRisk = { ...readyRisk, documentId: "risk-document-1", riskNumber: "RSK-001", riskOwner: null };
-  const readiness = projectReleaseReadiness({ ...readyAssessment, risks: [completeRisk, incompleteRisk] });
+/*
+ * Phase 17.1 (17.1-10; D-41; 17.1-PLAN-CHECK iteration 2, W6): the analyst's release checklist is release-and-close
+ * readiness: the acceptance round open, Phase 17's two round keys kept as fail-closed checks, then one "Valid decision"
+ * row per active risk, in the assessment's risk order, naming who an outstanding one waits on. v1's per-risk field
+ * rows retired with v1 release (record 3, "Readiness"); field completeness stays validateReleaseReadiness's.
+ */
+type ReleaseFactsInput = Parameters<typeof projectReleaseReadiness>[0];
+const QUIET_ROUNDS = { openRoundNumber: null, undecidedCount: 0, firstUndecidedRiskId: null } as const;
+function ownerDecide(riskId: string): DecisionRowFacts {
+  return {
+    id: `decision-${riskId}`, act: "decide", part: "risk-owner", actorId: "owner-1", choice: "Accept", revision: 1, supersedesId: null,
+    approvesId: null, voidsIds: null, fingerprint: "sha256:current", fingerprintVersion: 1, roundNumber: 1, reviewDate: "2027-11-09",
+    recordedAt: "2026-11-09T00:00:00.000Z",
+  };
+}
+function releaseRisk(documentId: string, riskNumber: string, decided: boolean, extra: Record<string, unknown> = {}): ReleaseFactsInput["risks"][number] {
+  return {
+    documentId, riskNumber, residualRating: "Moderate", rows: decided ? [ownerDecide(documentId)] : [], currentFingerprint: () => "sha256:current",
+    ownerName: "Risk Owner", executiveApproverName: null, ...extra,
+  };
+}
+function releaseFacts(risks: ReleaseFactsInput["risks"], overrides: Partial<ReleaseFactsInput> = {}): ReleaseFactsInput {
+  return { mutable: true, openAcceptanceRoundNumber: 1, responseRounds: QUIET_ROUNDS, risks, ...overrides };
+}
 
+test("release readiness projects release and close's named set in the risks' order with stable destinations and who each waits on (D-41)", () => {
+  const readiness = projectReleaseReadiness(releaseFacts([releaseRisk("risk-document-2", "RSK-002", true), releaseRisk("risk-document-1", "RSK-001", false)]));
   assert.equal(readiness.ready, false);
-  assert.equal(readiness.requirements.length, 26);
-  // The checklist follows the assessment's own Risk order so it reads in the
-  // same order as the Identified Risks section, rather than being re-sorted by
-  // number into an order the page never shows.
-  assert.deepEqual(
-    readiness.requirements.filter((requirement) => requirement.scope === "risk").map((requirement) => requirement.riskNumber),
-    Array(10).fill("RSK-002").concat(Array(10).fill("RSK-001")),
-  );
-  assert.deepEqual(
-    readiness.requirements.find((requirement) => requirement.key === "riskOwner" && requirement.riskNumber === "RSK-001"),
-    {
-      scope: "risk",
-      key: "riskOwner",
-      label: "Risk owner",
-      state: "outstanding",
-      riskNumber: "RSK-001",
-      destination: "risk-risk-document-1",
-    },
-  );
-  assert.ok(readiness.requirements.every((requirement) => requirement.state === "met" || requirement.state === "outstanding"));
+  assert.deepEqual(readiness.requirements, [
+    { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: "met", destination: "acceptance-round" },
+    { scope: "assessment", key: "noResponseRoundOpen", label: "No response round open", destination: "response-round", state: "met" },
+    { scope: "assessment", key: "responsesDecided", label: "Responses decided", state: "met" },
+    { scope: "risk", key: "decision", label: "Valid decision", state: "met", riskNumber: "RSK-002", destination: "risk-risk-document-2" },
+    { scope: "risk", key: "decision", label: "Valid decision", state: "outstanding", riskNumber: "RSK-001", destination: "risk-risk-document-1", waitingOn: ["Risk Owner"] },
+  ]);
+  assert.equal(projectReleaseReadiness(releaseFacts([releaseRisk("risk-document-1", "RSK-001", true)])).ready, true, "EVERY_DECISION_VALID");
+  // A decision whose risk changed since (its fingerprint no longer matches) is no valid decision.
+  assert.equal(projectReleaseReadiness(releaseFacts([releaseRisk("risk-document-1", "RSK-001", true, { currentFingerprint: () => "sha256:moved" })])).ready, false, "A_MOVED_FINGERPRINT");
 });
 
-test("release readiness rejects unpopulated Risk identity and keeps the no-Risk requirement", () => {
-  assert.throws(
-    () => projectReleaseReadiness({ ...readyAssessment, risks: [{ ...readyRisk, riskNumber: "RSK-001" }] }),
-    /Risk identity is invalid/i,
-  );
-  const readiness = projectReleaseReadiness({ ...readyAssessment, risks: [] });
-  assert.equal(readiness.ready, false);
-  assert.deepEqual(readiness.requirements.at(-1), {
-    scope: "assessment",
-    key: "risks",
-    label: "At least one Risk",
-    state: "outstanding",
-    destination: "identified-risks",
-  });
+test("release readiness keeps Phase 17's two round keys as fail-closed checks, and lists the acceptance round outstanding when none is open (D-41; W6)", () => {
+  const risks = [releaseRisk("risk-document-1", "RSK-001", true)];
+  const open = projectReleaseReadiness(releaseFacts(risks, { responseRounds: { openRoundNumber: 2, undecidedCount: 0, firstUndecidedRiskId: null } }));
+  assert.equal(open.ready, false);
+  assert.equal(open.requirements.find((row) => row.key === "noResponseRoundOpen")?.state, "outstanding");
+  const undecided = projectReleaseReadiness(releaseFacts(risks, { responseRounds: { openRoundNumber: null, undecidedCount: 1, firstUndecidedRiskId: "risk-document-1" } }));
+  assert.deepEqual(undecided.requirements.find((row) => row.key === "responsesDecided"),
+    { scope: "assessment", key: "responsesDecided", label: "Responses decided", state: "outstanding", destination: "risk-risk-document-1-responses" });
+  const noRound = projectReleaseReadiness(releaseFacts(risks, { openAcceptanceRoundNumber: null }));
+  assert.equal(noRound.ready, false);
+  assert.equal(noRound.requirements[0]?.state, "outstanding", "THE_ROUND_IS_NOT_OUTSTANDING");
+});
+
+test("release readiness rejects an unpopulated Risk identity, and an assessment without an active risk is never ready (D-12, D-13, D-41)", () => {
+  assert.throws(() => projectReleaseReadiness(releaseFacts([releaseRisk("", "RSK-001", true)])), /Risk identity is invalid/i);
+  const empty = projectReleaseReadiness(releaseFacts([]));
+  assert.equal(empty.ready, false);
+  assert.equal(empty.requirements.some((requirement) => requirement.scope === "risk"), false);
+  // A withdrawn Risk drops out: an incomplete withdrawn Risk never blocks release and has no row.
+  const withdrawnAt = "2026-10-01T00:00:00.000Z";
+  const mixed = projectReleaseReadiness(releaseFacts([releaseRisk("risk-withdrawn", "RSK-001", false, { withdrawnAt }), releaseRisk("risk-active", "RSK-002", true)]));
+  assert.equal(mixed.ready, true);
+  assert.deepEqual(mixed.requirements.filter((row) => row.scope === "risk").map((row) => row.riskNumber), ["RSK-002"], "A_WITHDRAWN_RISK_HAS_A_READINESS_ROW");
+  assert.equal(projectReleaseReadiness(releaseFacts([releaseRisk("risk-withdrawn", "RSK-001", true, { withdrawnAt })])).ready, false, "ONLY_WITHDRAWN_RISKS");
 });
 
 /*
- * Phase 16 D-12, D-13 (16-RESEARCH Pitfall 2): both readiness functions count the active Risks only, from the same
- * list, so a `risks[index]` path names the same Risk in each. An incomplete withdrawn Risk never blocks release, and an
- * assessment whose Risks are all withdrawn has "At least one Risk" outstanding.
+ * Phase 16 D-12, D-13 (16-RESEARCH Pitfall 2): the field-completeness check counts the active Risks only, so a
+ * `risks[index]` path names an active Risk. An incomplete withdrawn Risk never blocks it, and an assessment whose Risks
+ * are all withdrawn has "risks" missing.
  */
-test("release readiness counts only active Risks, with the same risks[index] paths in both functions (D-12, D-13)", () => {
+test("the field-completeness check counts only active Risks, with risks[index] paths over the active list (D-12, D-13)", () => {
   const withdrawnAt = "2026-10-01T00:00:00.000Z";
   const withdrawnIncomplete = { ...readyRisk, documentId: "risk-withdrawn", riskNumber: "RSK-001", riskOwner: null, residualRating: null, withdrawnAt };
   const active = { ...readyRisk, documentId: "risk-active", riskNumber: "RSK-002", withdrawnAt: null };
-  const mixed = { ...readyAssessment, risks: [withdrawnIncomplete, active] };
-
-  assert.deepEqual(validateReleaseReadiness(mixed), { ready: true, missing: [] });
-  const projected = projectReleaseReadiness(mixed);
-  assert.equal(projected.ready, true);
-  const riskRows = projected.requirements.filter((requirement) => requirement.scope === "risk");
-  assert.equal(riskRows.length, 10);
-  assert.ok(riskRows.every((requirement) => requirement.riskNumber === "RSK-002" && requirement.destination === "risk-risk-active"), "A_WITHDRAWN_RISK_HAS_A_READINESS_ROW");
-
-  // The active Risk is risks[0] in both functions: its own gap is reported at that path and projected onto it.
-  const activeGap = { ...readyAssessment, risks: [withdrawnIncomplete, { ...active, riskOwner: null }] };
-  assert.deepEqual(validateReleaseReadiness(activeGap), { ready: false, missing: ["risks[0].riskOwner"] });
-  const gapRows = projectReleaseReadiness(activeGap).requirements.filter((requirement) => requirement.state === "outstanding");
-  assert.deepEqual(gapRows.map(({ key, riskNumber }) => ({ key, riskNumber })), [{ key: "riskOwner", riskNumber: "RSK-002" }]);
-
-  const onlyWithdrawn = { ...readyAssessment, risks: [{ ...active, withdrawnAt }, withdrawnIncomplete] };
-  assert.deepEqual(validateReleaseReadiness(onlyWithdrawn), { ready: false, missing: ["risks"] });
-  const empty = projectReleaseReadiness(onlyWithdrawn);
-  assert.equal(empty.ready, false);
-  assert.equal(empty.requirements.some((requirement) => requirement.scope === "risk"), false);
-  assert.deepEqual(empty.requirements.at(-1), { scope: "assessment", key: "risks", label: "At least one Risk", state: "outstanding", destination: "identified-risks" });
+  assert.deepEqual(validateReleaseReadiness({ ...readyAssessment, risks: [withdrawnIncomplete, active] }), { ready: true, missing: [] });
+  assert.deepEqual(validateReleaseReadiness({ ...readyAssessment, risks: [withdrawnIncomplete, { ...active, riskOwner: null }] }), { ready: false, missing: ["risks[0].riskOwner"] });
+  assert.deepEqual(validateReleaseReadiness({ ...readyAssessment, risks: [{ ...active, withdrawnAt }, withdrawnIncomplete] }), { ready: false, missing: ["risks"] });
 });
 
 test("Treat readiness adds plan, owner, resolve date, and reusable Control requirements", () => {
@@ -847,14 +951,8 @@ test("release readiness requires review of proposed fields at each record scope"
   const riskProvenance = { schemaVersion: 1, runId: "run-1", proposalKey: "proposal-1", fields: { issueStatement: fact }, uncitedClaims: [], suggestions: [], adjustments: [] };
   const value = { ...readyAssessment, aiProvenance: assessmentProvenance, risks: [{ ...readyRisk, documentId: "risk-document-1", riskNumber: "RSK-001", aiProvenance: riskProvenance }] };
   assert.deepEqual(validateReleaseReadiness(value).missing, ["aiProposalsReviewed", "risks[0].aiProposalsReviewed"]);
-  const projected = projectReleaseReadiness(value).requirements.filter((item) => item.key === "aiProposalsReviewed");
-  assert.deepEqual(projected.map(({ label, scope, state, destination }) => ({ label, scope, state, destination })), [
-    { label: "Review of AI proposals", scope: "assessment", state: "outstanding", destination: "assessment-details" },
-    { label: "Review of AI proposals", scope: "risk", state: "outstanding", destination: "risk-risk-document-1" },
-  ]);
   const legacy = { ...value, aiProvenance: null, risks: [{ ...value.risks[0], aiProvenance: null }] };
   assert.equal(validateReleaseReadiness(legacy).ready, true);
-  assert.equal(projectReleaseReadiness(legacy).requirements.some((item) => item.key === "aiProposalsReviewed"), false);
 });
 
 /*
@@ -866,24 +964,10 @@ test("an AI review record that is present but unreadable keeps the review outsta
   const risk = { ...readyRisk, documentId: "risk-document-1", riskNumber: "RSK-001", aiProvenance: null };
   const legacy = { ...readyAssessment, aiProvenance: null, risks: [risk] };
   assert.deepEqual(validateReleaseReadiness(legacy), { ready: true, missing: [] });
-  assert.equal(projectReleaseReadiness(legacy).ready, true);
-  const aiReview = (candidate: unknown) => projectReleaseReadiness(candidate).requirements
-    .filter((item) => item.key === "aiProposalsReviewed")
-    .map(({ label, scope, state, destination }) => ({ label, scope, state, destination }));
   for (const malformed of [{ invalid: true }, { schemaVersion: 99 }, { schemaVersion: 1, runId: "run-1" }, [], "corrupted"]) {
     const name = JSON.stringify(malformed);
-    const assessmentScope = { ...legacy, aiProvenance: malformed };
-    assert.deepEqual(validateReleaseReadiness(assessmentScope), { ready: false, missing: ["aiProposalsReviewed"] }, `assessment ${name}`);
-    assert.equal(projectReleaseReadiness(assessmentScope).ready, false, `assessment ${name}`);
-    assert.deepEqual(aiReview(assessmentScope), [
-      { label: "Review of AI proposals", scope: "assessment", state: "outstanding", destination: "assessment-details" },
-    ], `assessment ${name}`);
-    const riskScope = { ...legacy, risks: [{ ...risk, aiProvenance: malformed }] };
-    assert.deepEqual(validateReleaseReadiness(riskScope), { ready: false, missing: ["risks[0].aiProposalsReviewed"] }, `risk ${name}`);
-    assert.equal(projectReleaseReadiness(riskScope).ready, false, `risk ${name}`);
-    assert.deepEqual(aiReview(riskScope), [
-      { label: "Review of AI proposals", scope: "risk", state: "outstanding", destination: "risk-risk-document-1" },
-    ], `risk ${name}`);
+    assert.deepEqual(validateReleaseReadiness({ ...legacy, aiProvenance: malformed }), { ready: false, missing: ["aiProposalsReviewed"] }, `assessment ${name}`);
+    assert.deepEqual(validateReleaseReadiness({ ...legacy, risks: [{ ...risk, aiProvenance: malformed }] }), { ready: false, missing: ["risks[0].aiProposalsReviewed"] }, `risk ${name}`);
   }
 });
 
@@ -894,24 +978,21 @@ test("an AI review record that is present but unreadable keeps the review outsta
  * contract's ReleaseReadiness: not ready (it can't be released again) and an empty list.
  */
 test("an assessment that can no longer change presents no release requirements", () => {
-  const value = { ...readyAssessment, risks: [{ ...readyRisk, documentId: "risk-document-1", riskNumber: "RSK-001" }] };
-  assert.equal(projectReleaseReadiness(value).ready, true);
-  assert.equal(projectReleaseReadiness(value).requirements.every((item) => item.state === "met"), true);
-  const released = { assessmentStatus: "approved", approvedBy: "analyst-1", approvalDate: "2026-10-01T00:00:00.000Z" };
+  const ready = releaseFacts([releaseRisk("risk-document-1", "RSK-001", true)]);
+  assert.equal(projectReleaseReadiness(ready).ready, true);
+  assert.equal(projectReleaseReadiness(ready).requirements.every((item) => item.state === "met"), true);
+  // The caller reads `mutable` from isMutableAssessment: released, closed, or carrying any release fact.
   for (const [name, facts] of [
-    ["released", released],
+    ["released", { assessmentStatus: "approved", approvedBy: "analyst-1", approvalDate: "2026-10-01T00:00:00.000Z" }],
     ["closed", { assessmentStatus: "closed" }],
     ["approved without its other facts", { assessmentStatus: "approved" }],
-    ["in review with an approver", { approvedBy: "analyst-1" }],
-    ["in review with an approval date", { approvalDate: "2026-10-01T00:00:00.000Z" }],
+    ["in review with an approver", { assessmentStatus: "in-review", approvedBy: "analyst-1" }],
+    ["in review with an approval date", { assessmentStatus: "in-review", approvalDate: "2026-10-01T00:00:00.000Z" }],
   ] as const) {
-    assert.deepEqual(projectReleaseReadiness({ ...value, ...facts }), { ready: false, requirements: [] }, name);
+    assert.equal(isMutableAssessment({ ...readyAssessment, ...facts }), false, name);
+    assert.deepEqual(projectReleaseReadiness({ ...ready, mutable: isMutableAssessment({ ...readyAssessment, ...facts }) }), { ready: false, requirements: [] }, name);
   }
-  const incomplete = { ...value, ...released, summary: null, aiProvenance: { invalid: true }, risks: [{ ...value.risks[0], riskOwner: null }] };
-  assert.deepEqual(projectReleaseReadiness(incomplete), { ready: false, requirements: [] }, "released with gaps");
-  const draft = projectReleaseReadiness({ ...value, assessmentStatus: "draft" });
-  assert.equal(draft.ready, false);
-  assert.ok(draft.requirements.some((item) => item.key === "assessmentStatus" && item.state === "outstanding"), "a draft keeps its checklist");
+  assert.deepEqual(projectReleaseReadiness(releaseFacts([releaseRisk("risk-document-1", "RSK-001", false)], { mutable: false })), { ready: false, requirements: [] }, "released with gaps");
 });
 
 test("rating validation is closed to the four contract values", () => {
@@ -921,7 +1002,7 @@ test("rating validation is closed to the four contract values", () => {
 
 const writableRisk = {
   issueStatement: "Issue", riskStatement: "Risk", riskCategory: "Security", riskSubCategory: "Access",
-  riskCause: "Cause", potentialImpact: "Impact", riskType: "risk-type-1", riskOwner: "owner-1",
+  riskCause: "Cause", potentialImpact: "Impact", riskType: "risk-type-1", riskOwner: "owner-1", executiveApprover: "approver-1",
   informationSystemImpacted: "system-1", informationAssetImpacted: "asset-1", dataClassification: "Restricted",
   inherentLikelihood: "Likely", highestInherentConsequence: "Major", inherentRating: "High", inherentRatingRationale: "Reason",
   residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate", residualRatingRationale: "Reason",
@@ -1015,4 +1096,61 @@ test("all writable parsers reject workflow, release, parent, identity, and audit
       assert.throws(() => parse({ [field]: field === "id" ? 1 : "hostile" }), /invalid/i, field);
     }
   }
+});
+
+/*
+ * Phase 17.1 (D-07; research Pitfall 2; T-17.1-11): every call of withMutableAssessmentMutation in apps/backend/src
+ * that can take the accepted-edit transition names its edit, so no content path skips the review's withdrawal. The type
+ * requires it; this scan proves no caller reaches around the type, and lists exactly the callers there are.
+ */
+function sourceFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return entry.isFile() && entry.name.endsWith(".ts") ? [full] : [];
+  });
+}
+
+/* The argument text of each call of `name` in `source`: from its opening parenthesis to the one that closes it. */
+function callArguments(source: string, name: string): string[] {
+  const calls: string[] = [];
+  const pattern = new RegExp(`(?<!function )${name}(<[^>(]*>)?\\(`, "g");
+  for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
+    let depth = 0;
+    let end = match.index + match[0].length - 1;
+    for (; end < source.length; end += 1) {
+      if (source[end] === "(") depth += 1;
+      else if (source[end] === ")" && --depth === 0) break;
+    }
+    calls.push(source.slice(match.index + match[0].length, end));
+  }
+  return calls;
+}
+
+test("every caller of withMutableAssessmentMutation that can take the accepted-edit transition passes editDescriptor (D-07, Pitfall 2)", () => {
+  const sourceRoot = path.resolve(__dirname, "..", "..", "..", "src");
+  const callers = new Map<string, number>();
+  for (const file of sourceFiles(sourceRoot)) {
+    const source = readFileSync(file, "utf8");
+    for (const args of callArguments(source, "withMutableAssessmentMutation")) {
+      const relative = path.relative(sourceRoot, file).split(path.sep).join("/");
+      callers.set(relative, (callers.get(relative) ?? 0) + 1);
+      if (/transition:\s*"none"/.test(args)) continue;
+      assert.match(args, /\beditDescriptor:/, `A_CALLER_NAMES_NO_EDIT_${relative}`);
+    }
+  }
+  assert.deepEqual(Object.fromEntries([...callers].sort(([left], [right]) => left.localeCompare(right))), {
+    "api/csrm-assessment/services/ai-proposal-decisions.ts": 1,
+    // Phase 17.1 (17.1-05): Mark reviewed, its Undo and asking a colleague, each `transition: "none"` (a review is no edit);
+    // 17.1-07's "Submit final assessment" runs through the same wrapper (withAssignedAnalystAct), so the count holds.
+    "api/csrm-assessment/services/assessment-review.ts": 1,
+    "api/csrm-assessment/services/assessment-workflow.ts": 1,
+    // Phase 17.1 (17.1-06): the executive approver batch, accepted-edit only when an item applied, with its descriptor.
+    "api/csrm-assessment/services/executive-approvers.ts": 1,
+    "api/csrm-assessment/services/response-decisions.ts": 1,
+    "api/csrm-assessment/services/risk-owner-nomination.ts": 1,
+    "api/csrm-control-implementation/services/control-implementation-workflow.ts": 3,
+    "api/csrm-risk/services/risk-curation.ts": 2,
+    "api/csrm-risk/services/risk-workflow.ts": 2,
+  }, "THE_CALLERS_OF_THE_WRAPPER_CHANGED");
 });

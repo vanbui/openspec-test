@@ -2,7 +2,7 @@ import type { Core } from "@strapi/strapi";
 import { createProposalJobRegistry, ProposalJobFailure, ProposalJobRegistryError, type AssessmentProposalJobTarget, type ProposalJob, type ProposalJobReport } from "../proposal-job-registry";
 import { InstructionShapeError, parseAnalystInstruction, repeatsRequestorText, type SlotInstruction } from "../analyst-instruction";
 import { AssessmentContextTooLargeError } from "../assessment-context";
-import { buildAssessmentContextFor, failureAttachmentIds, loadRiskProposalClassifications, failureAttachmentsEntry, resolveContextAttachments, type AssessmentContextStrapi, type ContextAttachmentReader, type ResolvedContextAttachment } from "../assessment-context-loader";
+import { buildAssessmentContextFor, failureAttachmentIds, loadResidualRiskRows, loadRiskProposalClassifications, failureAttachmentsEntry, residualContextRisks, resolveContextAttachments, type AssessmentContextStrapi, type ContextAttachmentReader, type ResolvedContextAttachment } from "../assessment-context-loader";
 import { aiPolicyRefusalMessage, evaluateAiDataPolicy, readAiDataPolicyConfiguration } from "../data-policy";
 import { foldItemStates } from "../proposal-items";
 import { isActiveRisk } from "../../active-risk";
@@ -18,11 +18,15 @@ import {
   type AssessmentMutationStrapi,
 } from "../../../api/csrm-assessment/services/assessment-workflow";
 import { loadRequestorTextCorpus, type ProposalWorkflowStrapi } from "../../../api/csrm-questionnaire/services/questionnaire-proposals-workflow";
+import { loadOpenResponseRound } from "../../../api/csrm-assessment/services/response-rounds";
+import { loadOpenAcceptanceRound } from "../../../api/csrm-assessment/services/acceptance-round-fact";
 import type { FocusPart } from "./field-units";
 import type { RiskDecisionEvent, RiskProposalOperation, RiskProposalV1 } from "./risk-proposal-envelope";
 import { toRiskRewriteProposal, toRiskSuggestionsProposal } from "./risk-proposal-adapter";
 import { parseRewriteFocus } from "./risk-proposal-context";
 import { selectRiskProposalProvider } from "./risk-proposal-provider";
+import { RESIDUAL_REASSESSMENT_RISKS_MAX, residualEligibility, toResidualReassessmentProposal, type ResidualIneligibility } from "../residual-reassessment/residual-reassessment";
+import { selectResidualReassessmentProvider } from "../residual-reassessment/residual-reassessment-providers";
 
 /*
  * Phase 16 targeted AI re-runs as jobs (D-22, D-24 to D-27, D-29, D-40, D-43; 16-RESEARCH "The proposal jobs (D-26)").
@@ -41,6 +45,11 @@ import { selectRiskProposalProvider } from "./risk-proposal-provider";
  *     There it records every item lapsed when the assessment stopped being editable, a rewrite's units superseded when
  *     its Risk was withdrawn, and a newer rewrite's supersession of the older open units of the same Risk (D-40).
  * Any failure after the run exists closes it as failed with a safe code. A retry is the retrying analyst's new run.
+ *
+ * Phase 17 (D-46 to D-50; plan 17-14) adds "Reassess residual risk" to the same family (`residual:{assessmentId}`,
+ * single flight for the whole assessment): for one named Risk, several, or every eligible Risk, the job resolves its
+ * eligible targets again before the run, and its completion supersedes the older open residual units of the same Risks,
+ * the reassessment's and a rewrite's alike, as a newer rewrite proposing those fields supersedes the reassessment's.
  */
 
 type Row = Record<string, unknown>;
@@ -67,8 +76,11 @@ export class RiskProposalWorkflowError extends Error {
   }
 }
 
-/** What a job carries beyond its target: the request it reads, the validated instruction and a rewrite's focus. */
-export type RiskProposalJobInput = { requestId: string; instruction: string | null; focus: FocusPart[] | null };
+/**
+ * What a job carries beyond its target: the request it reads, the validated instruction, a rewrite's focus and a
+ * residual reassessment's named Risks (null: every eligible Risk of the assessment).
+ */
+export type RiskProposalJobInput = { requestId: string; instruction: string | null; focus: FocusPart[] | null; riskIds?: string[] | null };
 export type RiskProposalJob = ProposalJob<RiskProposalJobInput, AssessmentProposalJobTarget>;
 
 /**
@@ -99,10 +111,13 @@ function registry(strapi: RiskProposalStrapi) {
  * The rules a start meets, each read again by the job where it can change
  * ------------------------------------------------------------------------------------------------------------------- */
 
-/** D-31 and the Phase 16 amendment: an assessment holds at most 100 completed risk proposal runs of both operations. */
+/**
+ * D-31 and the Phase 16 amendment: an assessment holds at most 100 completed risk proposal runs of its risk proposal
+ * operations together, Phase 17's residual reassessment among them.
+ */
 export const RISK_PROPOSAL_RUN_LIMIT = 100;
 const RUN_LIMIT_MESSAGE = "This risk assessment has reached its limit of AI proposal runs.";
-const RISK_PROPOSAL_RUN_OPERATIONS: readonly RiskProposalOperation[] = ["risk-suggestions", "risk-rewrite"];
+const RISK_PROPOSAL_RUN_OPERATIONS: readonly RiskProposalOperation[] = ["risk-suggestions", "risk-rewrite", "residual-reassessment"];
 const NOT_EDITABLE_MESSAGE = "The risk assessment can no longer change, so the AI was not asked.";
 
 async function completedRunCount(strapi: RiskProposalStrapi, assessmentId: string): Promise<number> {
@@ -219,6 +234,59 @@ async function assertRewriteTarget(strapi: RiskProposalStrapi, riskId: string, a
   if (!isActiveRisk(risk)) throw new RiskProposalWorkflowError(409, RISK_WITHDRAWN_MESSAGE, "RISK_WITHDRAWN");
 }
 
+/*
+ * Phase 17 D-46: the Risks a residual reassessment targets. Named Risks must each be a Risk of the assessment (404
+ * otherwise) and eligible: active, with an inherent likelihood and consequence, and with at least one control
+ * implementation; the first that is not refuses the start with 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE, naming it. With
+ * none named, every eligible active Risk; none eligible is the same 409. The job resolves them again before its run.
+ */
+const RESIDUAL_NONE_ELIGIBLE = "No risk is eligible for residual reassessment: a risk needs inherent ratings and at least one mitigation control.";
+const INELIGIBLE_BECAUSE: Readonly<Record<ResidualIneligibility, string>> = {
+  "risk-withdrawn": "it is withdrawn",
+  "inherent-rating-missing": "it has no inherent likelihood and consequence",
+  "no-control-implementation": "it has no mitigation control",
+};
+type ResidualTargets = { ok: true; rows: Row[] } | { ok: false; status: 404 | 409; code: string; message: string; reason?: ConflictReason };
+
+async function residualTargets(strapi: RiskProposalStrapi, assessmentId: string, riskIds: readonly string[] | null): Promise<ResidualTargets> {
+  const rows = await loadResidualRiskRows(strapi as unknown as AssessmentContextStrapi, { assessmentId, riskIds });
+  if (riskIds !== null) {
+    for (const riskId of riskIds) {
+      const row = rows.find((candidate) => candidate.documentId === riskId);
+      if (!row || relationId(row.assessment) !== assessmentId) return { ok: false, status: 404, code: "RISK_NOT_FOUND", message: RISK_NOT_FOUND };
+    }
+    for (const row of rows) {
+      const verdict = residualEligibility(row);
+      if (!verdict.eligible) {
+        const named = typeof row.riskNumber === "string" && row.riskNumber.trim() ? `Risk ${row.riskNumber.trim()}` : "A named risk";
+        return { ok: false, status: 409, code: "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE", reason: "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE", message: `${named} is not eligible for residual reassessment: ${INELIGIBLE_BECAUSE[verdict.reason ?? "no-control-implementation"]}.` };
+      }
+    }
+    return { ok: true, rows };
+  }
+  const eligible = rows.filter((row) => residualEligibility(row).eligible);
+  if (eligible.length === 0) return { ok: false, status: 409, code: "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE", reason: "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE", message: RESIDUAL_NONE_ELIGIBLE };
+  return { ok: true, rows: eligible };
+}
+
+async function assertResidualTargets(strapi: RiskProposalStrapi, assessmentId: string, riskIds: readonly string[] | null): Promise<void> {
+  const targets = await residualTargets(strapi, assessmentId, riskIds);
+  if (!targets.ok) throw new RiskProposalWorkflowError(targets.status, targets.message, targets.reason);
+}
+
+/* The closed body `{ riskIds?, instruction? }`: absent or null riskIds is every eligible Risk; otherwise 1 to 50 distinct ids. */
+function parseResidualBody(body: unknown): { riskIds: string[] | null; instruction: unknown } {
+  if (body === undefined || body === null) return { riskIds: null, instruction: undefined };
+  if (!record(body) || Object.keys(body).some((key) => key !== "riskIds" && key !== "instruction")) throw new RiskProposalWorkflowError(400, BODY_INVALID);
+  if (body.instruction !== undefined && body.instruction !== null && typeof body.instruction !== "string") throw new RiskProposalWorkflowError(400, BODY_INVALID);
+  if (body.riskIds === undefined || body.riskIds === null) return { riskIds: null, instruction: body.instruction };
+  const riskIds = body.riskIds;
+  if (!Array.isArray(riskIds) || riskIds.length === 0 || riskIds.length > RESIDUAL_REASSESSMENT_RISKS_MAX || !riskIds.every((id) => nonEmpty(id) && id.trim() === id) || new Set(riskIds).size !== riskIds.length) {
+    throw new RiskProposalWorkflowError(400, BODY_INVALID);
+  }
+  return { riskIds: [...riskIds] as string[], instruction: body.instruction };
+}
+
 /* The closed body `{ instruction?, focus? }`; a focus is a non-empty array of distinct parts (absent or null: every part). */
 function parseRewriteBody(body: unknown): { instruction: unknown; focus: FocusPart[] | null } {
   if (body === undefined || body === null) return { instruction: undefined, focus: null };
@@ -258,10 +326,21 @@ async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskPropo
   const core = strapi as unknown as Core.Strapi;
   // 1. The guard may have moved since the start: no run is created when the assessment can no longer change.
   const assessment = await strapi.documents(ASSESSMENT_UID).findOne({ documentId: assessmentId, populate: assessmentReleasePopulate });
+  // Phase 17 (W13): the open response round, so a job that reaches execution while a round is open fails as not editable.
+  if (assessment) assessment.openResponseRound = await loadOpenResponseRound(strapi, assessmentId);
+  // Phase 17.1 (B3): and the open acceptance round, so one reaching execution during an acceptance round fails likewise.
+  if (assessment) assessment.openAcceptanceRound = await loadOpenAcceptanceRound(strapi, assessmentId);
   const requestId = assessment && record(assessment.assessmentRequest) ? relationId(assessment.assessmentRequest) : null;
   if (!assessment || requestId !== job.input.requestId) throw new ProposalJobFailure("ASSESSMENT_NOT_FOUND", "The risk assessment was not found.");
   if (!isAssessmentEditable({ assessment, actor: { documentId: job.initiatingAnalystDocumentId } })) throw new ProposalJobFailure("ASSESSMENT_NOT_MUTABLE", NOT_EDITABLE_MESSAGE);
-  if (riskId !== null) {
+  const residualReassessment = operation === "residual-reassessment";
+  // Phase 17 D-46: a residual reassessment's eligible targets, resolved again now (a Risk may have changed since the start).
+  let residual: { rows: Row[] } | null = null;
+  if (residualReassessment) {
+    const targets = await residualTargets(strapi, assessmentId, job.input.riskIds ?? null);
+    if (!targets.ok) throw new ProposalJobFailure(targets.code, targets.message);
+    residual = { rows: targets.rows };
+  } else if (riskId !== null) {
     const risk = await loadRisk(strapi, riskId);
     if (!risk || relationId(risk.assessment) !== assessmentId) throw new ProposalJobFailure("RISK_NOT_FOUND", "The risk was not found.");
     if (!isActiveRisk(risk)) throw new ProposalJobFailure("RISK_WITHDRAWN", RISK_WITHDRAWN_MESSAGE);
@@ -275,12 +354,15 @@ async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskPropo
   try {
     built = await buildAssessmentContextFor(strapi as unknown as AssessmentContextStrapi, {
       operation, requestId, assessmentId, instruction: job.input.instruction as SlotInstruction | null,
-      ...(riskId !== null ? { targetRiskId: riskId, focus: job.input.focus } : {}),
+      ...(residual
+        ? { residualRisks: await residualContextRisks(strapi as unknown as AssessmentContextStrapi, residual.rows), residualScope: riskId !== null ? "risk" as const : "assessment" as const }
+        : riskId !== null ? { targetRiskId: riskId, focus: job.input.focus } : {}),
     });
   } catch (error) {
     throw toProposalJobFailure(error);
   }
   if (built.policy.status === "refused") throw new ProposalJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
+  if (residualReassessment) return executeResidualReassessment(strapi, job, report, { requestId, built });
   const provider = selectRiskProposalProvider();
   // 4. The run, just before the one provider call (Phase 12 D-19, D-20).
   const run = await createRunningAiRun(core, {
@@ -307,7 +389,42 @@ async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskPropo
   }
 }
 
-type Completion = { job: RiskProposalJob; runId: string; proposal: RiskProposalV1 };
+type BuiltContext = Awaited<ReturnType<typeof buildAssessmentContextFor>>;
+
+/*
+ * Phase 17 D-47: steps 4 to 6 of a residual reassessment: the run just before the one provider call (the `risk`
+ * relation for a one-Risk run), the provider outside any lock, the residual adapter, and the completion under the lock.
+ */
+async function executeResidualReassessment(strapi: RiskProposalStrapi, job: RiskProposalJob, report: ProposalJobReport, input: { requestId: string; built: BuiltContext }): Promise<{ runId: string }> {
+  const { assessmentId, riskId } = job.target;
+  const { built } = input;
+  const core = strapi as unknown as Core.Strapi;
+  const residual = built.residual;
+  if (!residual) throw new ProposalJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
+  const provider = selectResidualReassessmentProvider();
+  const run = await createRunningAiRun(core, {
+    operation: "residual-reassessment", initiatedBy: job.initiatingAnalystDocumentId, providerName: provider.name, providerVersion: provider.version,
+    assessmentRequest: input.requestId, assessment: assessmentId, ...(riskId !== null ? { risk: riskId } : {}), contextSummary: built.context.summary,
+    jobId: job.jobId, attempt: job.attempt, ...(job.input.instruction ? { instruction: job.input.instruction } : {}),
+  });
+  const runId = String(run.documentId);
+  report.recordRun(runId);
+  try {
+    const proposal = toResidualReassessmentProposal(await provider.reassess({ context: built.context, residual, instruction: built.steering.instruction }), residual);
+    await completeRiskProposalRun(strapi, { job, runId, proposal, targetRiskIds: residual.risks.map((risk) => risk.riskDocumentId) });
+    return { runId };
+  } catch (error) {
+    const failure = toProposalJobFailure(error);
+    try { await failAiRun(core, runId, { code: failure.code, message: failure.safeMessage }); } catch { /* already closed */ }
+    throw failure;
+  }
+}
+
+/**
+ * A completed run: its job, run and proposal, and for a residual reassessment the Risks it targeted (the job's targets as
+ * resolved at execution), over which a newer reassessment supersedes older open units (17-REVIEW BR-07).
+ */
+type Completion = { job: RiskProposalJob; runId: string; proposal: RiskProposalV1; targetRiskIds?: readonly string[] };
 
 const decision = (event: Omit<RiskDecisionEvent, "schemaVersion">): RiskDecisionEvent => ({ schemaVersion: 2, ...event }) as RiskDecisionEvent;
 
@@ -317,7 +434,7 @@ const decision = (event: Omit<RiskDecisionEvent, "schemaVersion">): RiskDecision
  * the newer run as its cause. A damaged older run (a proposal, decisions or fold that does not read) is left as it is:
  * nothing may decide it anyway.
  */
-async function supersedeOlderRewrites(strapi: RiskProposalStrapi, input: { assessmentId: string; riskId: string; runId: string; by: string; at: string }): Promise<void> {
+async function supersedeOlderRewrites(strapi: RiskProposalStrapi, input: { assessmentId: string; riskId: string; runId: string; by: string; at: string; fields: readonly string[] }): Promise<void> {
   const core = strapi as unknown as Core.Strapi;
   const runs = await strapi.documents(RUN_UID).findMany({
     filters: { assessment: { documentId: { $eq: input.assessmentId } }, risk: { documentId: { $eq: input.riskId } }, operation: { $eq: "risk-rewrite" }, status: { $eq: "completed" } },
@@ -334,6 +451,38 @@ async function supersedeOlderRewrites(strapi: RiskProposalStrapi, input: { asses
       .map((item) => decision({ at: input.at, by: input.by, item: item.key, action: "superseded", cause: { kind: "newer-rewrite", runId: input.runId } }));
     if (superseded.length) await appendAiRunDecisions(core, run.documentId, superseded);
   }
+  // Phase 17 D-50: a newer rewrite proposing a Risk's residual fields supersedes a reassessment's open units on them.
+  const residualFields = input.fields.filter((field) => RESIDUAL_FIELDS.includes(field));
+  if (residualFields.length) await supersedeOpenUnits(strapi, { ...input, operations: ["residual-reassessment"], riskIds: [input.riskId], fields: residualFields });
+}
+
+/* The residual fields a reassessment proposes (D-49): its two units' fields. */
+const RESIDUAL_FIELDS: readonly string[] = ["residualLikelihood", "highestResidualConsequence", "residualRating", "residualRatingRationale"];
+
+/*
+ * Phase 17 D-50: records `superseded` (cause `newer-rewrite`, naming the newer run whichever operation it was, by its
+ * initiating analyst) on every open unit of the given operations' other completed runs of the assessment whose Risk is
+ * one of `riskIds` and whose fields touch `fields`. A damaged run is left as it is: nothing may decide it anyway.
+ */
+async function supersedeOpenUnits(strapi: RiskProposalStrapi, input: { assessmentId: string; runId: string; by: string; at: string; operations: readonly RiskProposalOperation[]; riskIds: readonly string[]; fields: readonly string[] }): Promise<void> {
+  const core = strapi as unknown as Core.Strapi;
+  const risks = new Set(input.riskIds);
+  const runs = await strapi.documents(RUN_UID).findMany({
+    filters: { assessment: { documentId: { $eq: input.assessmentId } }, operation: { $in: [...input.operations] }, status: { $eq: "completed" } },
+    fields: ["documentId", "operation", "proposal", "decisions"], sort: ["completedAt:asc", "id:asc"], limit: RISK_PROPOSAL_RUN_LIMIT + 1,
+  });
+  for (const run of runs) {
+    const operation = input.operations.find((candidate) => candidate === run.operation);
+    if (!operation || typeof run.documentId !== "string" || run.documentId === input.runId) continue;
+    const proposal = parseRunProposalFor(operation, run.proposal);
+    const events = parseRunDecisionsFor(operation, run.decisions);
+    const states = proposal && events ? foldItemStates(proposal.items.map(({ key }) => key), events) : null;
+    if (!proposal || !states) continue;
+    const superseded = proposal.items
+      .filter((item) => item.kind === "change" && risks.has(item.riskDocumentId) && states.get(item.key) === "open" && item.fields.some((field) => input.fields.includes(field)))
+      .map((item) => decision({ at: input.at, by: input.by, item: item.key, action: "superseded", cause: { kind: "newer-rewrite", runId: input.runId } }));
+    if (superseded.length) await appendAiRunDecisions(core, run.documentId, superseded);
+  }
 }
 
 /*
@@ -344,7 +493,7 @@ async function supersedeOlderRewrites(strapi: RiskProposalStrapi, input: { asses
  *  - otherwise a rewrite with at least one unit supersedes the older open units of the same Risk.
  */
 async function completeRiskProposalRun(strapi: RiskProposalStrapi, completion: Completion): Promise<void> {
-  const { job, runId, proposal } = completion;
+  const { job, runId, proposal, targetRiskIds } = completion;
   const { assessmentId, riskId } = job.target;
   const core = strapi as unknown as Core.Strapi;
   await withAssessmentLock(strapi as unknown as AssessmentMutationStrapi, assessmentId, async ({ assessment }) => {
@@ -353,9 +502,19 @@ async function completeRiskProposalRun(strapi: RiskProposalStrapi, completion: C
     const risk = editable && riskId !== null ? await loadRisk(strapi, riskId) : null;
     const withdrawnMeanwhile = risk !== null && !isActiveRisk(risk);
     await completeAiRun(core, runId, { proposal, assessment: assessmentId });
-    if (proposal.items.length === 0) return;
+    if (proposal.items.length === 0) {
+      // BR-07: a reassessment that proposes no change still judged its targets' current values sound.
+      if (editable && proposal.operation === "residual-reassessment") {
+        await completeResidualSupersession(strapi, { assessmentId, runId, proposal, targetRiskIds: targetRiskIds ?? [], by: job.initiatingAnalystDocumentId, at });
+      }
+      return;
+    }
     if (!editable) {
       await appendAiRunDecisions(core, runId, proposal.items.map((item) => decision({ at, by: "system", item: item.key, action: "lapsed", cause: { kind: "assessment-not-editable" } })));
+      return;
+    }
+    if (proposal.operation === "residual-reassessment") {
+      await completeResidualSupersession(strapi, { assessmentId, runId, proposal, targetRiskIds: targetRiskIds ?? [], by: job.initiatingAnalystDocumentId, at });
       return;
     }
     if (withdrawnMeanwhile && riskId !== null) {
@@ -363,8 +522,29 @@ async function completeRiskProposalRun(strapi: RiskProposalStrapi, completion: C
       await appendAiRunDecisions(core, runId, proposal.items.map((item) => decision({ at, by, item: item.key, action: "superseded", cause: { kind: "risk-withdrawn", riskDocumentId: riskId } })));
       return;
     }
-    if (riskId !== null) await supersedeOlderRewrites(strapi, { assessmentId, riskId, runId, by: job.initiatingAnalystDocumentId, at });
+    if (riskId !== null) await supersedeOlderRewrites(strapi, { assessmentId, riskId, runId, by: job.initiatingAnalystDocumentId, at, fields: proposal.items.flatMap((item) => item.kind === "change" ? [...item.fields] : []) });
   });
+}
+
+/*
+ * Phase 17 D-50, under the completing run's lock: a unit whose Risk was withdrawn while the job ran is superseded by the
+ * analyst who withdrew it (as a rewrite's are); every other Risk's older open units are superseded by this run, every
+ * open residual unit of an earlier reassessment and every open rewrite unit touching the Risk's residual fields. The
+ * Risks are the run's targets, with or without a unit of their own (17-REVIEW BR-07: "the same Risks" of the Phase 12
+ * amendment are the Risks the run reassessed, so a "no change" result also closes an older reassessment's units).
+ */
+async function completeResidualSupersession(strapi: RiskProposalStrapi, input: { assessmentId: string; runId: string; proposal: RiskProposalV1; targetRiskIds: readonly string[]; by: string; at: string }): Promise<void> {
+  const core = strapi as unknown as Core.Strapi;
+  const units = input.proposal.items.flatMap((item) => item.kind === "change" ? [item] : []);
+  const riskIds = [...new Set([...input.targetRiskIds, ...units.map((unit) => unit.riskDocumentId)])];
+  if (riskIds.length === 0) return;
+  const rows = await strapi.documents(RISK_UID).findMany({ filters: { documentId: { $in: riskIds } }, fields: ["documentId", "withdrawnAt"], populate: { withdrawnBy: { fields: ["documentId"] } }, limit: riskIds.length });
+  const withdrawn = new Map(rows.filter((row) => !isActiveRisk(row) && typeof row.documentId === "string").map((row) => [row.documentId as string, relationId(row.withdrawnBy) ?? "system"]));
+  const closed = units.filter((unit) => withdrawn.has(unit.riskDocumentId))
+    .map((unit) => decision({ at: input.at, by: withdrawn.get(unit.riskDocumentId) as string, item: unit.key, action: "superseded", cause: { kind: "risk-withdrawn", riskDocumentId: unit.riskDocumentId } }));
+  if (closed.length) await appendAiRunDecisions(core, input.runId, closed);
+  const live = riskIds.filter((riskId) => !withdrawn.has(riskId));
+  if (live.length) await supersedeOpenUnits(strapi, { assessmentId: input.assessmentId, runId: input.runId, by: input.by, at: input.at, operations: ["residual-reassessment", "risk-rewrite"], riskIds: live, fields: RESIDUAL_FIELDS });
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -380,7 +560,11 @@ type StartInput = { strapi: RiskProposalStrapi; body?: unknown; viewer: RiskProp
  * RISK_WITHDRAWN) → the instruction is valid (400) and repeats no Requestor text (400) → the run cap (409
  * AI_PROPOSAL_RUN_LIMIT) → the AI data policy (409) → enqueue, or the active job on the same key (202 either way).
  */
-async function startRiskProposalJob(input: StartInput & { assessmentId: string }, operation: RiskProposalOperation, riskId: string | null, body: { instruction: unknown; focus: FocusPart[] | null }): Promise<Row> {
+/* What a start asks for: the operation, its job key, a rewrite's (or a one-Risk reassessment's) Risk and a reassessment's named Risks. */
+type StartTarget = { operation: RiskProposalOperation; key: string; riskId: string | null; residualRiskIds: string[] | null };
+
+async function startRiskProposalJob(input: StartInput & { assessmentId: string }, target: StartTarget, body: { instruction: unknown; focus: FocusPart[] | null }): Promise<Row> {
+  const { operation, riskId, key } = target;
   const analystId = humanAnalyst(input.viewer);
   const { strapi } = input;
   const assessmentId = input.assessmentId;
@@ -393,11 +577,11 @@ async function startRiskProposalJob(input: StartInput & { assessmentId: string }
     await withAssessmentLock(strapi as unknown as AssessmentMutationStrapi, assessmentId, async ({ assessment }) => {
       assertNotOwnRequest(assessment, analystId);
       assertEditable(assessment, analystId);
-      if (riskId !== null) await assertRewriteTarget(strapi, riskId, assessmentId);
+      if (operation === "residual-reassessment") await assertResidualTargets(strapi, assessmentId, target.residualRiskIds);
+      else if (riskId !== null) await assertRewriteTarget(strapi, riskId, assessmentId);
       const requestId = requestIdOf(assessment);
       const instruction = validatedInstruction(body.instruction);
       await assertInstructionAllowed(strapi, requestId, instruction);
-      const key = riskId === null ? `suggestions:${assessmentId}` : `rewrite:${riskId}`;
       const active = registry(strapi).activeFor(assessmentId);
       const existing = active.find((job) => job.key === key);
       if (!existing) await assertRunCapacity(strapi, assessmentId, active.length);
@@ -407,7 +591,7 @@ async function startRiskProposalJob(input: StartInput & { assessmentId: string }
       try {
         reserved = existing ?? registry(strapi).enqueue({
           key, operation, target: { kind: "assessment", assessmentId, riskId },
-          input: { requestId, instruction, focus: body.focus }, initiatingAnalystDocumentId: analystId,
+          input: { requestId, instruction, focus: body.focus, ...(operation === "residual-reassessment" ? { riskIds: target.residualRiskIds } : {}) }, initiatingAnalystDocumentId: analystId,
         }, true);
       } catch (error) {
         // As the retry does: the registry's own 400 or 409 answers as this workflow's error, never a 500 (BE2-10).
@@ -427,7 +611,7 @@ async function startRiskProposalJob(input: StartInput & { assessmentId: string }
 /** D-30: "Suggest more risks" for an editable assessment, optionally steered by an instruction (the default task without one). */
 export function startRiskSuggestions(input: StartInput & { assessmentId: string }): Promise<Row> {
   const body = parseSuggestionsBody(input.body);
-  return startRiskProposalJob(input, "risk-suggestions", null, { instruction: body.instruction, focus: null });
+  return startRiskProposalJob(input, { operation: "risk-suggestions", key: `suggestions:${input.assessmentId}`, riskId: null, residualRiskIds: null }, { instruction: body.instruction, focus: null });
 }
 
 /**
@@ -440,7 +624,22 @@ export async function startRiskRewrite(input: StartInput & { riskId: string }): 
   const risk = await loadRisk(input.strapi, input.riskId);
   const assessmentId = risk ? relationId(risk.assessment) : null;
   if (!risk || !assessmentId) throw new RiskProposalWorkflowError(404, RISK_NOT_FOUND);
-  return startRiskProposalJob({ ...input, assessmentId }, "risk-rewrite", input.riskId, body);
+  return startRiskProposalJob({ ...input, assessmentId }, { operation: "risk-rewrite", key: `rewrite:${input.riskId}`, riskId: input.riskId, residualRiskIds: null }, body);
+}
+
+/**
+ * Phase 17 D-46 and D-47: "Reassess residual risk" for one named Risk, several, or (with no `riskIds`) every eligible
+ * Risk of an editable assessment with no response round open, optionally steered by an instruction. One job at a time
+ * per assessment (`residual:{assessmentId}`): a second start while one is queued or running answers that job. The
+ * enqueue order: the closed body (400) → the human analyst fact (403) → the assessment (404) → OWN_REQUEST (403) →
+ * under the lock: the guard (409 ASSESSMENT_NOT_MUTABLE, RESPONSE_ROUND_OPEN, ACTOR_IS_RISK_OWNER) → the targets (404
+ * for a Risk of another assessment, 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE) → the instruction (400) → the run cap (409)
+ * → the AI data policy (409) → enqueue (202).
+ */
+export function startResidualReassessment(input: StartInput & { assessmentId: string }): Promise<Row> {
+  const body = parseResidualBody(input.body);
+  const riskId = body.riskIds !== null && body.riskIds.length === 1 ? body.riskIds[0] : null;
+  return startRiskProposalJob(input, { operation: "residual-reassessment", key: `residual:${input.assessmentId}`, riskId, residualRiskIds: body.riskIds }, { instruction: body.instruction, focus: null });
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -504,7 +703,8 @@ export async function retryRiskProposalJob(input: JobRequest): Promise<Row> {
       assertNotOwnRequest(assessment, analystId);
       if (!mayRetryRiskJob(strapi, job)) throw new RiskProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
       assertEditable(assessment, analystId);
-      if (riskId !== null) await assertRewriteTarget(strapi, riskId, assessmentId);
+      if (job.operation === "residual-reassessment") await assertResidualTargets(strapi, assessmentId, job.input.riskIds ?? null);
+      else if (riskId !== null) await assertRewriteTarget(strapi, riskId, assessmentId);
       const requestId = requestIdOf(assessment);
       await assertInstructionAllowed(strapi, requestId, job.input.instruction);
       await assertRunCapacity(strapi, assessmentId, registry(strapi).activeFor(assessmentId).length);

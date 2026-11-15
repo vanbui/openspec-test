@@ -108,6 +108,13 @@ describe('route boundaries repeat the page heading (UI-SPEC §2.1)', () => {
     expect(screen.getByRole('status', { name: 'Loading new request' })).toBeInTheDocument();
   });
 
+  /* UL-13 (17-UI-SPEC §15, My risk assessments, Error): the list's boundary reads the list's own error copy. */
+  it('names My risk assessments’ error as §15’s We couldn’t load risk assessments (UL-13)', () => {
+    render(<AssessmentsError {...errorProps} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t load risk assessments');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('We couldn’t load this page');
+  });
+
   it('names the Risk register in sentence case when it cannot load (UI-SPEC §2.2)', () => {
     render(<RisksError {...errorProps} />);
     expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t load the Risk register');

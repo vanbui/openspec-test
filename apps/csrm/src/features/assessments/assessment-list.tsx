@@ -7,6 +7,7 @@ import { type FormEvent } from 'react';
 
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
 import { LocalInstant } from '@/components/csrm/local-time';
+import { ParticipationStatusBadge } from '@/components/csrm/participation-status-badge';
 import { PageHeader } from '@/components/csrm/page-header';
 import { RecordLink } from '@/components/csrm/record-link';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
@@ -224,7 +225,8 @@ function Controls({ label, onNavigate, query, showAssignee = false, statuses }: 
 const reviewQueues = ['requires-attention', 'awaiting-requestor', 'generation-in-progress', 'open', 'released', 'all'] as const satisfies readonly AssessmentRequestReviewQuery['queue'][];
 const queueLabels: Readonly<Record<AssessmentRequestReviewQuery['queue'], string>> = {
   'requires-attention': 'Requires attention',
-  'awaiting-requestor': 'Awaiting Requestor',
+  // Phase 17 D-08 (UI-D15): the queue now holds requests waiting on risk owners too.
+  'awaiting-requestor': 'Awaiting the business',
   'generation-in-progress': 'Generation in progress',
   open: 'All open',
   released: 'Released',
@@ -393,6 +395,27 @@ const triageColumns: DataTableColumn<AssessmentRequestQueueItem>[] = [
  * the server's Risk count and highest residual rating show how much risk it holds. The release instant reads in the
  * viewer's time zone (D-55).
  */
+/*
+ * Plan 17-18 (D-06; 17-UI-SPEC §14.3; UI-D17): while the business responds or the analyst decides the responses, the
+ * status gains the stage badge on a second line, in the cell and on the card. No new column or filter.
+ */
+function stageLine(assessment: Pick<AssessmentSummary, 'stage'>) {
+  return assessment.stage === 'released-for-response' || assessment.stage === 'with-security-analyst'
+    ? <ParticipationStatusBadge family="stage" value={assessment.stage} />
+    : null;
+}
+
+function AssessmentStatusBadge({ align = 'start', assessment }: { align?: 'start' | 'end'; assessment: Pick<AssessmentSummary, 'assessmentStatus' | 'stage'> }) {
+  const stage = stageLine(assessment);
+  if (!stage) return <StatusBadge family="assessment" value={assessment.assessmentStatus} />;
+  return (
+    <div className={align === 'end' ? 'flex flex-col items-end gap-1' : 'flex flex-col items-start gap-1'}>
+      <StatusBadge family="assessment" value={assessment.assessmentStatus} />
+      {stage}
+    </div>
+  );
+}
+
 const assessmentColumns: DataTableColumn<AssessmentSummary>[] = [
   {
     accessorKey: 'assessmentNumber',
@@ -411,7 +434,7 @@ const assessmentColumns: DataTableColumn<AssessmentSummary>[] = [
   {
     accessorKey: 'assessmentStatus',
     header: 'Status',
-    cell: (_value, assessment) => <StatusBadge family="assessment" value={assessment.assessmentStatus} />,
+    cell: (_value, assessment) => <AssessmentStatusBadge assessment={assessment} />,
   },
   {
     accessorKey: 'riskCount',
@@ -692,7 +715,7 @@ export function AssessmentList({
               <RecordLink className="inline-flex min-h-6 items-center text-xs tabular-nums" href={assessmentHref(assessment.documentId)}>
                 {assessment.assessmentNumber}
               </RecordLink>
-              <StatusBadge family="assessment" value={assessment.assessmentStatus} />
+              <AssessmentStatusBadge align="end" assessment={assessment} />
             </div>
             <p className="line-clamp-3 break-words">{assessment.requestTitle ?? NOT_RECORDED}</p>
             <AssessmentCardRisks assessment={assessment} />

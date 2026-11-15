@@ -19,7 +19,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/notes",
       handler: "api::csrm-request-note.request-notes.list",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_NOTE_OPERATIONS.list } },
@@ -31,7 +31,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/notes",
       handler: "api::csrm-request-note.request-notes.create",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_NOTE_OPERATIONS.create } },
@@ -43,7 +43,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/notes/read",
       handler: "api::csrm-request-note.request-notes.markRead",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_NOTE_OPERATIONS.markRead } },
@@ -56,7 +56,7 @@ const config: Core.RouterConfig = {
       path: "/v1/assessment_requests/:requestId/notes/:noteId/ai_input",
       handler: "api::csrm-request-note.request-notes.setAiInput",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           { name: "global::csrm-authorization", config: { operation: CSRM_REQUEST_NOTE_OPERATIONS.setAiInput } },

@@ -5,8 +5,8 @@
   "phases": [],
   "next": {
     "command": "/gsd:progress --next",
-    "label": "Advance to the next step (plan phase 19.1)",
-    "reason": "Phase 19.1 of 16 — needs a plan"
+    "label": "Phase 17.1's fresh plan check, then /gsd-execute-phase 17.1 --ws csrm",
+    "reason": "Phase 17 complete on the pilot's verification ruling (2026-11-08); the execution order continues with Phase 17.1 (18 plans), which needs a fresh plan check against today's tree"
   },
-  "updated_at": "2026-10-17T13:54:15.308Z"
+  "updated_at": "2026-11-07T18:54:48.819Z"
 }

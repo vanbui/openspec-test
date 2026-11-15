@@ -5,9 +5,10 @@ import type { Core } from "@strapi/strapi";
 
 import catalogue from "./idambox-csrm-role-function-api-catalogue.json";
 import { DEVELOPMENT_FIXTURE_SUBJECTS, developmentFixtureSubject } from "../keycloak/development-fixture-subjects";
+import { APPLICATION_SLUGS } from "../platform/application-slugs";
 
-const CSRM_APPLICATION_SLUG = "idambox-csrm";
-const IAM_APPLICATION_SLUG = "idambox-iam";
+export const CSRM_APPLICATION_SLUG = APPLICATION_SLUGS.CSRM;
+export const IAM_APPLICATION_SLUG = APPLICATION_SLUGS.IAM;
 const IDENTITY_PROVISIONING_FUNCTION_ID = "function.identity_provisioning.api";
 const CSRM_SECURITY_ANALYST_ROLE_NAME = "Security Analyst";
 const CONTROL_CATALOGUE_FILES = [
@@ -1041,14 +1042,24 @@ export async function seedCapabilityCatalogue(
       return seededFunction.documentId;
     });
 
+    // Records 1 and 2: the catalogue names each Role's owner and birthright. An older catalogue without them falls
+    // back to the seed's own Function partition, and to no birthright.
+    const ownership = roleSeed as { application?: string; birthright?: boolean };
+    const ownerSlug = ownership.application
+      ?? (roleSeed.functionIds.includes(IDENTITY_PROVISIONING_FUNCTION_ID) ? IAM_APPLICATION_SLUG : CSRM_APPLICATION_SLUG);
+    const owner = seededApplications.get(ownerSlug);
+    if (!owner) throw new Error("CATALOGUE_APPLICATION_NOT_SEEDED");
+    const birthright = ownership.birthright ?? false;
+
     const existingRoles = await roleService.findMany({
       filters: {
         name: {
           $eq: roleSeed.name,
         },
       },
+      populate: { application: true },
       limit: 1,
-    });
+    } as never) as Array<{ documentId: string; birthright?: boolean | null; application?: { documentId: string } | null }>;
 
     const role =
       existingRoles[0] ??
@@ -1057,10 +1068,14 @@ export async function seedCapabilityCatalogue(
           name: roleSeed.name,
           description: roleSeed.description,
           functions: functionDocumentIds,
-        },
+          application: owner.documentId,
+          birthright,
+        } as never,
       }));
 
     if (existingRoles.length > 0) {
+      // The ownership migration owns every existing Role before seeds run; the seed never reassigns one.
+      if (existingRoles[0].application?.documentId !== owner.documentId) throw new Error("CATALOGUE_ROLE_APPLICATION_CONFLICT");
       await roleService.update({
         documentId: role.documentId,
         data: {
@@ -1068,6 +1083,13 @@ export async function seedCapabilityCatalogue(
           functions: functionDocumentIds,
         },
       });
+      if (existingRoles[0].birthright !== birthright) {
+        try {
+          await roleService.update({ documentId: role.documentId, data: { birthright } as never });
+        } catch {
+          throw new Error("CATALOGUE_ROLE_BIRTHRIGHT_CONFLICT");
+        }
+      }
     }
 
     seededRoles.set(roleSeed.id, role);
@@ -1120,6 +1142,7 @@ export async function seedCsrmData(strapi: Core.Strapi) {
         ...CSRM_USERS.jane,
         ...developmentFixtureSubject(CSRM_USERS.jane.email),
         protected: false,
+        grantsGeneration: 0,
         roles: [],
       },
     });
@@ -1150,6 +1173,7 @@ export async function seedCsrmData(strapi: Core.Strapi) {
         ...CSRM_USERS.bob,
         ...developmentFixtureSubject(CSRM_USERS.bob.email),
         protected: false,
+        grantsGeneration: 0,
         roles: [securityAnalystRole.documentId],
       },
     });
@@ -1194,5 +1218,7 @@ export async function seedCsrmData(strapi: Core.Strapi) {
     });
   }
 
-  strapi.log.info("IdamBox CSRM sample data seed complete");
+  strapi.log.info(
+    `IdamBox CSRM sample data seed complete: ${CSRM_USERS.jane.displayName} (Requestor), ${CSRM_USERS.bob.displayName} (${CSRM_SECURITY_ANALYST_ROLE_NAME}), the Customer portal information system and the Customer records information asset`,
+  );
 }

@@ -1,0 +1,10 @@
+{
+  "collectionName": "components_lms_test_options",
+  "info": { "displayName": "Test option", "description": "One answer option of an online test question" },
+  "options": {},
+  "attributes": {
+    "text": { "type": "customField", "customField": "global::math-markdown-inline", "required": false },
+    "image": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["images"], "private": true },
+    "isCorrect": { "type": "boolean", "default": false, "private": true }
+  }
+}

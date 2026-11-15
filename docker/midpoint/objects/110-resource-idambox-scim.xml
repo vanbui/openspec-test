@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   IdamBox SCIM resource: the Strapi SCIM 2.0 service (apps/backend, /scim/v2),
-  reached on the host at host.docker.internal:1337, as the dev Identity Source
+  reached on the host at host.docker.internal:1337 unless IDAMBOX_SCIM_URL says
+  otherwise, as the dev Identity Source
   "midPoint (dev)". The bearer token is rendered in from MIDPOINT_SCIM_TOKEN
   (docker/midpoint/render.sh); it is never committed.
 
@@ -47,7 +48,7 @@
     <connectorConfiguration>
         <icfc:legacySchema>false</icfc:legacySchema>
         <icfc:configurationProperties>
-            <cfg:serviceUrl>http://host.docker.internal:1337/scim/v2</cfg:serviceUrl>
+            <cfg:serviceUrl>@@IDAMBOX_SCIM_URL@@</cfg:serviceUrl>
             <cfg:token>
                 <t:clearValue>@@MIDPOINT_SCIM_TOKEN@@</t:clearValue>
             </cfg:token>

@@ -23,10 +23,10 @@ const CANARY = "CSRM_HARNESS_ENVIRONMENT_CANARY";
 
 /** The keys a default (local storage, development scanner) harness boot clears. */
 const CLEARED = [
-  "CSRM_ATTACHMENT_S3_BUCKET",
-  "CSRM_ATTACHMENT_S3_REGION",
-  "CSRM_ATTACHMENT_S3_KMS_KEY_ID",
-  "CSRM_ATTACHMENT_S3_ENDPOINT",
+  "IDAMBOX_PRIVATE_S3_BUCKET",
+  "IDAMBOX_PRIVATE_S3_REGION",
+  "IDAMBOX_PRIVATE_S3_KMS_KEY_ID",
+  "IDAMBOX_PRIVATE_S3_ENDPOINT",
   "CSRM_CLAMAV_HOST",
   "CSRM_CLAMAV_PORT",
   "CSRM_CLAMAV_TIMEOUT_MS",
@@ -43,7 +43,7 @@ const CLEARED = [
 
 /** The keys the same boot pins, with the value it pins. */
 const PINNED = {
-  CSRM_ATTACHMENT_STORAGE: "local",
+  IDAMBOX_PRIVATE_STORAGE: "local",
   CSRM_ATTACHMENT_SCANNER: "development",
 } as const;
 
@@ -51,10 +51,10 @@ const scratchDirectory = mkdtempSync(path.join(os.tmpdir(), "csrm-harness-enviro
 const scratchEnvironmentFile = path.join(scratchDirectory, "sentinel.env");
 writeFileSync(
   scratchEnvironmentFile,
-  [...CLEARED, ...Object.keys(PINNED), "CSRM_ATTACHMENT_LOCAL_DIR"].map((name) => `${name}=${SENTINEL}`).concat(`${CANARY}=loaded`).join("\n") + "\n",
+  [...CLEARED, ...Object.keys(PINNED), "IDAMBOX_PRIVATE_LOCAL_DIR"].map((name) => `${name}=${SENTINEL}`).concat(`${CANARY}=loaded`).join("\n") + "\n",
 );
 const previousEnvPath = process.env.ENV_PATH;
-const before = new Map([...CLEARED, ...Object.keys(PINNED), "CSRM_ATTACHMENT_LOCAL_DIR"].map((name) => [name, process.env[name]] as const));
+const before = new Map([...CLEARED, ...Object.keys(PINNED), "IDAMBOX_PRIVATE_LOCAL_DIR"].map((name) => [name, process.env[name]] as const));
 assert.equal(process.env[CANARY], undefined, "THE_CANARY_IS_ALREADY_SET");
 process.env.ENV_PATH = scratchEnvironmentFile;
 
@@ -82,8 +82,8 @@ test("a key the harness clears stays empty after boot, even when Strapi's dotenv
   const refilled = CLEARED.filter((name) => (process.env[name] ?? "") !== "");
   assert.deepEqual(refilled, [], `A_CLEARED_KEY_WAS_REFILLED: ${refilled.map((name) => `${name}=${process.env[name]}`).join(", ")}`);
   for (const [name, value] of Object.entries(PINNED)) assert.equal(process.env[name], value, `${name}_IS_NOT_PINNED`);
-  assert.equal(process.env.CSRM_ATTACHMENT_LOCAL_DIR, harness.attachmentStorageDirectory(), "THE_STORAGE_DIRECTORY_IS_NOT_PINNED");
-  assert.notEqual(process.env.CSRM_ATTACHMENT_LOCAL_DIR, SENTINEL);
+  assert.equal(process.env.IDAMBOX_PRIVATE_LOCAL_DIR, harness.attachmentStorageDirectory(), "THE_STORAGE_DIRECTORY_IS_NOT_PINNED");
+  assert.notEqual(process.env.IDAMBOX_PRIVATE_LOCAL_DIR, SENTINEL);
 });
 
 test("closing the harness restores every key it cleared or pinned (WR-306)", async () => {

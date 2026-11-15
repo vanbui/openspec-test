@@ -188,6 +188,27 @@ describe('the Risk register relation search', () => {
     expect(listRiskRegisterAssessments).not.toHaveBeenCalled();
   });
 
+  /* Phase 17 (D-52, D-55): the owners branch searches people, so it needs two letters; the other kinds keep one. */
+  it('refuses a one-letter owner search without a service call, and keeps one letter for the other relations', async () => {
+    await expect(actions.searchRiskRegisterRelationsAction({ kind: 'owners', search: 'a' })).resolves.toEqual({ ok: false, formError: 'Enter a valid relation search.' });
+    await expect(actions.searchRiskRegisterRelationsAction({ kind: 'owners', search: ' a ' })).resolves.toMatchObject({ ok: false });
+    expect(searchRiskRegisterOwners).not.toHaveBeenCalled();
+
+    searchRiskRegisterSystems.mockResolvedValue({ data: [{ documentId: 'system-a', label: 'Accounts' }], error: null });
+    await expect(actions.searchRiskRegisterRelationsAction({ kind: 'systems', search: 'a' })).resolves.toEqual({ ok: true, data: [{ documentId: 'system-a', label: 'Accounts' }] });
+    expect(searchRiskRegisterSystems).toHaveBeenCalledWith('a');
+    searchRiskRegisterAssets.mockResolvedValue({ data: [], error: null });
+    await actions.searchRiskRegisterRelationsAction({ kind: 'assets', search: 'a' });
+    expect(searchRiskRegisterAssets).toHaveBeenCalledWith('a');
+    listRiskRegisterAssessments.mockResolvedValue({ data: [], error: null });
+    await actions.searchRiskRegisterRelationsAction({ kind: 'assessments', search: 'a' });
+    expect(listRiskRegisterAssessments).toHaveBeenCalledWith('a');
+
+    searchRiskRegisterOwners.mockResolvedValue({ data: [], error: null });
+    await actions.searchRiskRegisterRelationsAction({ kind: 'owners', search: 'al' });
+    expect(searchRiskRegisterOwners).toHaveBeenCalledWith('al');
+  });
+
   it('reports an unavailable assessment search without its detail', async () => {
     listRiskRegisterAssessments.mockResolvedValue(failure(503));
 

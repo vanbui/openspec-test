@@ -15,7 +15,7 @@ const config: Core.RouterConfig = {
       path: "/v1/my_requests/status_summary",
       handler: "api::csrm-assessment-request.my-request-status-summary.statusSummary",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: [
           "global::csrm-app-enabled",
           {

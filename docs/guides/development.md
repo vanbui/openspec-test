@@ -18,26 +18,26 @@ All commands below run from the repository root.
 | `pnpm test` | Workspace tests, with typecheck dependency |
 | `pnpm test:e2e` | Uncached E2E task after build/test dependencies |
 | `pnpm verify:csrm-seed` | Static and runtime seed verification |
-| `pnpm --filter @csrm/web dev` | Next development server |
-| `pnpm --filter @csrm/web build` | Next production build |
-| `pnpm --filter @csrm/web lint` | Next type generation and TypeScript checking |
-| `pnpm --filter @csrm/web typecheck` | Same defined type-generation/typecheck command |
-| `pnpm --filter @csrm/web test` | Vitest |
-| `pnpm --filter @csrm/web test:e2e` | Playwright |
-| `pnpm --filter @csrm/web api:generate` | Regenerate schema types from the reference specification |
-| `pnpm --filter @csrm/web api:check` | Regenerate and require no generated-schema diff |
-| `pnpm --filter @csrm/strapi dev` | Strapi development server |
-| `pnpm --filter @csrm/strapi develop` | Same Strapi development command |
-| `pnpm --filter @csrm/strapi build` | Build Strapi |
-| `pnpm --filter @csrm/strapi start` | Start built Strapi |
-| `pnpm --filter @csrm/strapi console` | Strapi console |
-| `pnpm --filter @csrm/strapi strapi` | Strapi CLI |
-| `pnpm --filter @csrm/strapi test` | Compile and run serial Node tests |
-| `pnpm --filter @csrm/strapi served-operations:write` | Compile and run served-operation integration proof |
-| `pnpm --filter @csrm/strapi authorization-matrix:observe` | Compile and run mounted authorisation-matrix proof |
-| `pnpm --filter @csrm/strapi deploy` | Declared Strapi deploy CLI; no repository deployment pipeline is implied |
-| `pnpm --filter @csrm/strapi upgrade:dry` | Declared Strapi upgrade dry run |
-| `pnpm --filter @csrm/strapi upgrade` | Declared Strapi upgrade command; treat as a dependency migration |
+| `pnpm --filter @idambox/csrm dev` | Next development server |
+| `pnpm --filter @idambox/csrm build` | Next production build |
+| `pnpm --filter @idambox/csrm lint` | Next type generation and TypeScript checking |
+| `pnpm --filter @idambox/csrm typecheck` | Same defined type-generation/typecheck command |
+| `pnpm --filter @idambox/csrm test` | Vitest |
+| `pnpm --filter @idambox/csrm test:e2e` | Playwright |
+| `pnpm --filter @idambox/csrm api:generate` | Regenerate schema types from the reference specification |
+| `pnpm --filter @idambox/csrm api:check` | Regenerate and require no generated-schema diff |
+| `pnpm --filter @idambox/backend dev` | Strapi development server |
+| `pnpm --filter @idambox/backend develop` | Same Strapi development command |
+| `pnpm --filter @idambox/backend build` | Build Strapi |
+| `pnpm --filter @idambox/backend start` | Start built Strapi |
+| `pnpm --filter @idambox/backend console` | Strapi console |
+| `pnpm --filter @idambox/backend strapi` | Strapi CLI |
+| `pnpm --filter @idambox/backend test` | Compile and run serial Node tests |
+| `pnpm --filter @idambox/backend served-operations:write` | Compile and run served-operation integration proof |
+| `pnpm --filter @idambox/backend authorization-matrix:observe` | Compile and run mounted authorisation-matrix proof |
+| `pnpm --filter @idambox/backend deploy` | Declared Strapi deploy CLI; no repository deployment pipeline is implied |
+| `pnpm --filter @idambox/backend upgrade:dry` | Declared Strapi upgrade dry run |
+| `pnpm --filter @idambox/backend upgrade` | Declared Strapi upgrade command; treat as a dependency migration |
 
 Turbo only runs tasks defined by each package. The backend has no lint or typecheck script; its test script compiles backend and test TypeScript. A root lint run is not a separate backend lint gate.
 

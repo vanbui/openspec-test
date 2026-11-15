@@ -1,0 +1,30 @@
+{
+  "kind": "collectionType",
+  "collectionName": "idambox_jobs",
+  "info": {
+    "singularName": "idambox-job",
+    "pluralName": "idambox-jobs",
+    "displayName": "IdamBox Job"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "application": { "type": "string", "required": true, "maxLength": 32 },
+    "type": { "type": "string", "required": true, "maxLength": 120 },
+    "dedupeKey": { "type": "string", "required": true, "maxLength": 255 },
+    "scopedDedupeKey": { "type": "string", "required": true, "unique": true, "maxLength": 64 },
+    "payload": { "type": "json", "private": true },
+    "payloadVersion": { "type": "integer", "required": true, "default": 1, "min": 1 },
+    "status": { "type": "enumeration", "enum": ["pending", "processing", "completed", "cancelled", "dead-letter"], "required": true, "default": "pending" },
+    "attempts": { "type": "integer", "required": true, "default": 0, "min": 0 },
+    "maxAttempts": { "type": "integer", "required": true, "default": 10, "min": 1, "max": 100 },
+    "generation": { "type": "integer", "required": true, "default": 1, "min": 1 },
+    "nextAttemptAt": { "type": "datetime", "required": true },
+    "leaseOwner": { "type": "string", "private": true, "maxLength": 36 },
+    "leaseExpiresAt": { "type": "datetime", "private": true },
+    "completedAt": { "type": "datetime" },
+    "lastErrorCode": { "type": "string", "maxLength": 120 },
+    "userDocumentId": { "type": "string", "maxLength": 24 },
+    "idamboxUser": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" }
+  }
+}

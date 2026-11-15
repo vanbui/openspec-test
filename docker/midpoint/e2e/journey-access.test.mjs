@@ -17,17 +17,17 @@ test('access driver uses ordinary API credentials and keeps the first verified s
  const person={documentId:'a'.repeat(24),sourceExternalId:'900000000001',identitySource:{documentId:'source'},externalSubject:'subject',accountStatus:'active',roles:[]};const calls=[];
  const app={documents:uid=>{
   if(uid==='api::idambox-user.idambox-user')return {findMany:async()=>[person]};
-  assert.equal(uid,'api::keycloak-sync-outbox.keycloak-sync-outbox');return {findFirst:async()=>({syncStatus:'pending'})};
+  assert.equal(uid,'api::idambox-job.idambox-job');return {findFirst:async options=>{assert.deepEqual(options,{filters:{application:'iam',type:'keycloak-sync',userDocumentId:person.documentId}});return {status:'pending'};}};
  },service:uid=>uid==='admin::api-token-content-api'?{create:async()=>({accessKey:'outer-private'})}:{create:async()=>({documentId:'c'.repeat(24)})}};
  const modules={'keycloak/access-token-verifier.js':{createAccessTokenVerifier:()=>async token=>{assert.ok([old,refreshed].includes(token));return 'subject';}},
   'iam/identity/source-principal.js':{resolveSourcePrincipal:async()=>({sourceDocumentId:'source'})},'iam/identity/identity-service.js':{createFromSource:async()=>({ok:true,value:{documentId:'foreign-person'}})}};
  const driver=createAccessDriver({app,mod:name=>modules[name],env:{KEYCLOAK_ISSUER:'http://localhost:8080/realms/idambox'},catalogue,now:()=>now,
   admin:{json:async route=>route.endsWith('/sessions')?[{}]:{enabled:true}},transport:async(url,init)=>{
-   assert.ok(!url.includes('/scim/'));assert.equal(init.headers.Authorization,'Bearer outer-private');assert.equal(init.headers['x-csrm-identity-token'],old);calls.push({url,method:init.method});
+   assert.ok(!url.includes('/scim/'));assert.equal(init.headers.Authorization,`Bearer ${old}`);assert.equal(init.headers['x-csrm-identity-token'],undefined);calls.push({url,method:init.method});
    const status=person.accountStatus==='inactive'||url.endsWith('/api/v1/risk_types')||url.endsWith('/api/v1/dashboard/summary')||url.endsWith('c'.repeat(24))?403:200;
    return {status,json:async()=>url.endsWith('/api/v1/me/access')?{data:{operations:requestorOperations(catalogue)}}:{data:{documentId:'b'.repeat(24),title:'Journey owner request'}}};
   }});
- await driver.initialize();const ctx=token=>({path:'/api/v1/me/access',get:name=>name==='authorization'?'Bearer outer-private':token});
+ const ctx=token=>({path:'/api/v1/me/access',get:name=>name==='authorization'?`Bearer ${token}`:''});
  await driver.capture(ctx(old));await driver.capture(ctx(refreshed));const proof=await driver.prepare(person.sourceExternalId);
  assert.equal(proof.requestorOnly,true);assert.equal(proof.foreignRecordRefused,true);assert.equal((await driver.mover(person.sourceExternalId)).sessionKey,proof.sessionKey);
  person.accountStatus='inactive';const refusal=await driver.refuse(person.sourceExternalId);assert.equal(refusal.beforeRemoteLogout,true);assert.equal(refusal.writeStatus,403);

@@ -1,0 +1,574 @@
+/*
+ * BProton brand layer: the opt-in brand-site styles from the BProton brand pack
+ * (BProton-Brand-Pack/09-Tailwind, bproton.css + bproton-theme.css).
+ *
+ * The app frame does NOT use this layer. docs/design/csrm-design-direction.md
+ * §3.10–3.11 keep fixed px type and 80–260ms motion in the product; this file
+ * carries the brand pack's marketing scale (fluid clamp() display type, 16px/1.75
+ * body, 450ms–1s motion) and components for brand surfaces that opt in, such as
+ * a landing, sign-in hero or print/brand page.
+ *
+ * Import it after bproton.css and semantic.css:
+ *   @import "tailwindcss";
+ *   @import "@idambox/design-tokens/bproton.css";
+ *   @import "@idambox/design-tokens/semantic.css";
+ *   @import "@idambox/design-tokens/bproton-brand.css";
+ *
+ * Every colour comes from a bproton.css token, so this file holds no raw colour.
+ * Nothing here changes an existing utility: all utilities are emitted only when
+ * used, and none of their names existed before this layer.
+ *
+ * Naming against the brand pack:
+ *   - Brand type-scale tokens live under `brand-` (text-brand-body, text-brand-caption,
+ *     ...) because the product already defines its own text-body / text-caption /
+ *     text-heading-* roles with different values (direction §3.10).
+ *   - The brand components keep the brand pack's names verbatim (type-*, bp-*,
+ *     btn, btn-*, lift, stagger-*), so the brand pack's example markup works as is.
+ *   - The brand pack's `--color-*: initial` palette reset is not applied; the
+ *     semantic-style lint already forbids palette colours in feature code.
+ *   - The brand pack's logo-mark hues (mark-magenta/sky/green) are not tokens here:
+ *     they colour only the logo artwork, which ships as an image asset, and
+ *     bproton.css is frozen by the CSRM visual gate.
+ */
+
+@theme {
+  /* Display / Instrument Serif (ceilings are the token values) */
+  --text-brand-display-xl: clamp(2.75rem, 12vw, 8.5rem);
+  --text-brand-display-xl--line-height: 0.95;
+  --text-brand-display-xl--letter-spacing: -0.04em;
+  --text-brand-display-xl--font-weight: 400;
+
+  --text-brand-display-lg: clamp(2rem, 5vw, 3.75rem);
+  --text-brand-display-lg--line-height: 1.05;
+  --text-brand-display-lg--letter-spacing: -0.03em;
+  --text-brand-display-lg--font-weight: 400;
+
+  --text-brand-title: 3rem;
+  --text-brand-title--line-height: 1.12;
+  --text-brand-title--letter-spacing: -0.02em;
+  --text-brand-title--font-weight: 400;
+
+  --text-brand-heading: 2.25rem;
+  --text-brand-heading--line-height: 1.1111;
+  --text-brand-heading--letter-spacing: -0.02em;
+  --text-brand-heading--font-weight: 400;
+
+  --text-brand-subheading: 1.5rem;
+  --text-brand-subheading--line-height: 1.3333;
+  --text-brand-subheading--letter-spacing: -0.02em;
+  --text-brand-subheading--font-weight: 400;
+
+  --text-brand-wordmark: 1.25rem;
+  --text-brand-wordmark--line-height: 1.4;
+  --text-brand-wordmark--letter-spacing: -0.02em;
+  --text-brand-wordmark--font-weight: 400;
+
+  /* Text / Plus Jakarta Sans */
+  --text-brand-editorial: clamp(1.375rem, 2.5vw, 2rem);
+  --text-brand-editorial--line-height: 1.45;
+  --text-brand-editorial--letter-spacing: -0.015em;
+  --text-brand-editorial--font-weight: 400;
+
+  --text-brand-body-lg: 1.125rem;
+  --text-brand-body-lg--line-height: 1.75;
+
+  --text-brand-body: 1rem;
+  --text-brand-body--line-height: 1.75;
+
+  --text-brand-body-sm: 0.9375rem;
+  --text-brand-body-sm--line-height: 1.7;
+
+  --text-brand-small: 0.875rem;
+  --text-brand-small--line-height: 1.4286;
+
+  --text-brand-button: 0.875rem;
+  --text-brand-button--line-height: 1.4286;
+  --text-brand-button--letter-spacing: -0.025em;
+  --text-brand-button--font-weight: 500;
+
+  --text-brand-section-eyebrow: 0.6875rem;
+  --text-brand-section-eyebrow--letter-spacing: 0.22em;
+  --text-brand-section-eyebrow--font-weight: 500;
+
+  /* Labels / IBM Plex Mono (always uppercase) */
+  --text-brand-eyebrow: 0.6875rem;
+  --text-brand-eyebrow--letter-spacing: 0.2em;
+
+  --text-brand-caption: 0.6875rem;
+  --text-brand-caption--letter-spacing: 0.18em;
+
+  --text-brand-label: 0.6875rem;
+  --text-brand-label--letter-spacing: 0.14em;
+
+  --text-brand-label-tight: 0.6875rem;
+  --text-brand-label-tight--letter-spacing: 0.12em;
+
+  --text-brand-tag: 0.625rem;
+  --text-brand-tag--letter-spacing: 0.1em;
+
+  /* Brand-site motion (marketing pacing; the product keeps direction §3.11) */
+  --animate-fade-up: bp-fade-up 1s var(--ease-out-expo) both; /* hero copy, 100ms steps */
+  --animate-reveal: bp-reveal 700ms var(--ease-out-expo) both; /* sections on scroll */
+  --animate-panel-in: bp-panel-in 550ms var(--ease-out-expo) both; /* module panel */
+
+  @keyframes bp-fade-up {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes bp-reveal {
+    from { opacity: 0; transform: translateY(28px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes bp-panel-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@theme inline {
+  /* max-w-content, max-w-grid */
+  --container-content: var(--container-max);
+  --container-grid: var(--grid-max);
+}
+
+/* ====================================================================== */
+/* Type styles: family, case and the scale token in one class              */
+/* ====================================================================== */
+
+@utility type-display-xl {
+  font-family: --theme(--font-display);
+  font-size: --theme(--text-brand-display-xl);
+  line-height: --theme(--text-brand-display-xl--line-height);
+  letter-spacing: --theme(--text-brand-display-xl--letter-spacing);
+  font-weight: 400;
+}
+
+@utility type-display-lg {
+  font-family: --theme(--font-display);
+  font-size: --theme(--text-brand-display-lg);
+  line-height: --theme(--text-brand-display-lg--line-height);
+  letter-spacing: --theme(--text-brand-display-lg--letter-spacing);
+  font-weight: 400;
+}
+
+/* 2rem below 768px, 3rem from 768px */
+@utility type-title {
+  font-family: --theme(--font-display);
+  font-size: 2rem;
+  line-height: --theme(--text-brand-title--line-height);
+  letter-spacing: --theme(--text-brand-title--letter-spacing);
+  font-weight: 400;
+  @variant md { font-size: --theme(--text-brand-title); }
+}
+
+/* 1.875rem below 768px, 2.25rem from 768px */
+@utility type-heading {
+  font-family: --theme(--font-display);
+  font-size: 1.875rem;
+  line-height: --theme(--text-brand-heading--line-height);
+  letter-spacing: --theme(--text-brand-heading--letter-spacing);
+  font-weight: 400;
+  @variant md { font-size: --theme(--text-brand-heading); }
+}
+
+/* 1.125rem, 1.25rem and 1.5rem across the breakpoints */
+@utility type-subheading {
+  font-family: --theme(--font-display);
+  font-size: 1.125rem;
+  line-height: --theme(--text-brand-subheading--line-height);
+  letter-spacing: --theme(--text-brand-subheading--letter-spacing);
+  font-weight: 400;
+  @variant sm { font-size: 1.25rem; }
+  @variant md { font-size: --theme(--text-brand-subheading); }
+}
+
+/* 1.125rem below 768px */
+@utility type-wordmark {
+  font-family: --theme(--font-display);
+  font-size: 1.125rem;
+  line-height: --theme(--text-brand-wordmark--line-height);
+  letter-spacing: --theme(--text-brand-wordmark--letter-spacing);
+  font-weight: 400;
+  @variant md { font-size: --theme(--text-brand-wordmark); }
+}
+
+/* Hero tagline, in muted-foreground */
+@utility type-editorial {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-editorial);
+  line-height: --theme(--text-brand-editorial--line-height);
+  letter-spacing: --theme(--text-brand-editorial--letter-spacing);
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+/* Lead paragraph; 1rem below 768px */
+@utility type-body-lg {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-body);
+  line-height: --theme(--text-brand-body-lg--line-height);
+  font-weight: 400;
+  @variant md { font-size: --theme(--text-brand-body-lg); }
+}
+
+@utility type-body {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-body);
+  line-height: --theme(--text-brand-body--line-height);
+  font-weight: 400;
+}
+
+/* Section description; 1rem from 768px */
+@utility type-body-sm {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-body-sm);
+  line-height: --theme(--text-brand-body-sm--line-height);
+  font-weight: 400;
+  @variant md { font-size: --theme(--text-brand-body); }
+}
+
+@utility type-small {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-small);
+  line-height: --theme(--text-brand-small--line-height);
+  font-weight: 400;
+}
+
+@utility type-button {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-button);
+  line-height: --theme(--text-brand-button--line-height);
+  letter-spacing: --theme(--text-brand-button--letter-spacing);
+  font-weight: 500;
+}
+
+/* Uppercase sans label above a section title */
+@utility type-section-eyebrow {
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-section-eyebrow);
+  letter-spacing: --theme(--text-brand-section-eyebrow--letter-spacing);
+  font-weight: 500;
+  text-transform: uppercase;
+}
+
+/* Mono labels: uppercase, regular, tracked wide */
+@utility type-eyebrow {
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-eyebrow);
+  letter-spacing: --theme(--text-brand-eyebrow--letter-spacing);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+/* Counters ("03 / 08"), column heads, image captions */
+@utility type-caption {
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-caption);
+  letter-spacing: --theme(--text-brand-caption--letter-spacing);
+  font-weight: 400;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Navigation links, Menu control, form field labels */
+@utility type-label {
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-label);
+  letter-spacing: --theme(--text-brand-label--letter-spacing);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+/* Footer copyright, Contact pill, two-digit list numbers */
+@utility type-label-tight {
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-label-tight);
+  letter-spacing: --theme(--text-brand-label-tight--letter-spacing);
+  font-weight: 400;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+@utility type-tag {
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-tag);
+  letter-spacing: --theme(--text-brand-tag--letter-spacing);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+/* ====================================================================== */
+/* Layout                                                                  */
+/* ====================================================================== */
+
+/* Centred content column with the gutter steps as side padding */
+@utility bp-container {
+  width: 100%;
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding-inline: var(--gutter-xs);
+  @variant sm { padding-inline: var(--gutter-sm); }
+  @variant md { padding-inline: var(--gutter-md); }
+  @variant lg { padding-inline: var(--gutter-lg); }
+}
+
+/* Standard section padding: 4 / 5 / 7rem */
+@utility bp-section {
+  padding-block: var(--section-y-sm);
+  @variant sm { padding-block: var(--section-y-md); }
+  @variant md { padding-block: var(--section-y-lg); }
+}
+
+/* Statement and platform sections: 4 / 5 / 7 / 8rem */
+@utility bp-section-lg {
+  padding-block: var(--section-y-sm);
+  @variant sm { padding-block: var(--section-y-md); }
+  @variant md { padding-block: var(--section-y-lg); }
+  @variant lg { padding-block: var(--section-y-xl); }
+}
+
+/* 12-column grid with a gutter-sm gap. Copy takes col-span-5 or 7, the image or panel the rest. */
+@utility bp-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--gutter-sm);
+}
+
+/* Full-width 1px hairline between sections */
+@utility bp-rule {
+  display: block;
+  width: 100%;
+  height: 1px;
+  border: 0;
+  background-color: var(--border);
+  .bp-dark & { background-color: var(--line-on-dark); }
+}
+
+/* Fixed header heights: 3.5rem, 4rem from 768px */
+@utility bp-header-h {
+  height: var(--header-h-sm);
+  @variant md { height: var(--header-h-md); }
+}
+
+/* The one dark section per page. Headings in accent-foreground, body in surface-dark-muted. */
+@utility bp-dark {
+  --bp-ring: var(--accent-foreground);
+  background-color: var(--surface-dark);
+  color: var(--accent-foreground);
+}
+
+/* Module detail panel on surface-dark */
+@utility bp-panel {
+  border-radius: var(--radius-2xl);
+  border: 1px solid var(--line-on-dark);
+  background-color: var(--fill-on-dark);
+}
+
+/* ====================================================================== */
+/* Brand elements                                                          */
+/* ====================================================================== */
+
+/* The logo mark sits on a foreground tile on light grounds */
+@utility bp-logo-tile {
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background-color: var(--foreground);
+}
+
+/* 4:3 image frame, radius-sm, muted while loading */
+@utility bp-frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm);
+  background-color: var(--muted);
+  & > img, & > picture > img, & > video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+/* White mono caption over an image, difference blend */
+@utility bp-frame-caption {
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-caption);
+  letter-spacing: --theme(--text-brand-caption--letter-spacing);
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--card);
+  mix-blend-mode: difference;
+}
+
+/* Tag chip: mono pill. Border on light grounds, line-on-dark-strong inside .bp-dark */
+@utility bp-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  padding: 0.25rem 0.75rem;
+  color: var(--muted-foreground);
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-tag);
+  letter-spacing: --theme(--text-brand-tag--letter-spacing);
+  text-transform: uppercase;
+  .bp-dark & {
+    border-color: var(--line-on-dark-strong);
+    color: var(--surface-dark-muted);
+  }
+}
+
+/* Mono nav link whose underline draws from the left */
+@utility bp-nav-link {
+  position: relative;
+  font-family: --theme(--font-mono);
+  font-size: --theme(--text-brand-label);
+  letter-spacing: --theme(--text-brand-label--letter-spacing);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  transition: color 450ms var(--ease-out-expo);
+  &::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -0.25rem;
+    height: 1px;
+    background-color: currentColor;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 450ms var(--ease-out-expo);
+  }
+  &:hover, &[aria-current="page"] { color: var(--foreground); }
+  &:hover::after, &[aria-current="page"]::after { transform: scaleX(1); }
+  .bp-dark & { color: var(--surface-dark-muted); }
+  .bp-dark &:hover, .bp-dark &[aria-current="page"] { color: var(--accent-foreground); }
+}
+
+/* ====================================================================== */
+/* Buttons: always pills. Combine btn with one variant:                    */
+/*   btn btn-primary | btn-secondary | btn-ghost      (light grounds)      */
+/*   btn btn-primary-light | btn-ghost-light          (surface-dark)       */
+/* Add btn-cta for the 3rem minimum call-to-action height.                 */
+/* Hover lifts 1px and shifts a border or fill a few percent; it never     */
+/* recolours a button. Press scales to 0.995.                              */
+/* ====================================================================== */
+
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.875rem 1.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-family: --theme(--font-sans);
+  font-size: --theme(--text-brand-button);
+  line-height: --theme(--text-brand-button--line-height);
+  letter-spacing: --theme(--text-brand-button--letter-spacing);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition-property: transform, box-shadow, background-color, border-color;
+  transition-duration: 450ms;
+  transition-timing-function: var(--ease-out-expo);
+  &:hover { transform: translateY(-1px); }
+  &:active { transform: translateY(0) scale(0.995); }
+  &:disabled, &[aria-disabled="true"] {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--bp-ring, var(--focus-ring));
+    outline-offset: 2px;
+  }
+}
+
+@utility btn-cta {
+  min-height: var(--control-h);
+}
+
+@utility btn-primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: var(--shadow-button);
+  &:hover { box-shadow: var(--shadow-button-hover); }
+}
+
+@utility btn-secondary {
+  background-color: var(--card);
+  border-color: var(--border);
+  color: var(--foreground);
+  &:hover { background-color: var(--muted); }
+}
+
+@utility btn-ghost {
+  background-color: transparent;
+  border-color: var(--line-ink-20);
+  color: var(--foreground);
+  &:hover { background-color: color-mix(in oklab, var(--foreground) 4%, transparent); }
+}
+
+/* On surface-dark */
+@utility btn-primary-light {
+  --bp-ring: var(--accent-foreground);
+  background-color: var(--card);
+  border-color: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow-button-light);
+  &:hover { box-shadow: var(--shadow-button-light-hover); }
+}
+
+@utility btn-ghost-light {
+  --bp-ring: var(--accent-foreground);
+  background-color: var(--fill-on-dark-button);
+  border-color: var(--line-on-dark-button);
+  color: var(--accent-foreground);
+  &:hover { background-color: color-mix(in oklab, var(--card) 8%, transparent); }
+}
+
+/* ====================================================================== */
+/* Motion helpers                                                          */
+/* ====================================================================== */
+
+/* Hero lines fade up in 100ms steps: animate-fade-up stagger-1, stagger-2, ... */
+@utility stagger-* {
+  animation-delay: calc(--value(integer) * 100ms);
+}
+
+/* Hover lift for any control or card link */
+@utility lift {
+  transition: transform 450ms var(--ease-out-expo);
+  &:hover { transform: translateY(-1px); }
+  &:active { transform: translateY(0) scale(0.995); }
+}
+
+/* 12-column overlay for layout work; keep it behind content */
+@utility bp-grid-overlay {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  margin-inline: auto;
+  max-width: var(--grid-max);
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--grid-line) 0 1px,
+    transparent 1px calc(100% / 12)
+  );
+}
+
+/* Brand surfaces honour reduced motion: the brand animations and lifts collapse. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up, .animate-reveal, .animate-panel-in {
+    animation-duration: 0.01ms;
+    animation-delay: 0ms;
+  }
+  .btn, .lift, .bp-nav-link, .bp-nav-link::after {
+    transition-duration: 0.01ms;
+  }
+  .btn:hover, .lift:hover { transform: none; }
+}

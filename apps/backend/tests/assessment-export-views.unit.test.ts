@@ -14,7 +14,7 @@ import { exportViewColumns } from "../src/csrm/exports/export-vocabulary";
 type Doc = Record<string, unknown>;
 
 const OWNER = "user-ann";
-const OWNER_STATE = { csrmAuthorization: { assessmentOwnerCollectionScope: "own", assessmentOwnerDocumentId: OWNER } } as const;
+const OWNER_STATE = { csrmAuthorization: { assessmentOwnerCollectionScope: "own", assessmentOwnerDocumentId: OWNER, viewerId: 7 } } as const;
 const ANALYST_STATE = { csrmAuthorization: { assessmentRequestActor: "analyst" } } as const;
 
 function assessment(documentId: string, changes: { requestStatus?: string; requestor?: string; assessmentStatus?: string } = {}): Doc {
@@ -28,6 +28,10 @@ function assessment(documentId: string, changes: { requestStatus?: string; reque
     approvedBy: { documentId: "user-max", displayName: "Max Analyst" },
     reviewedBy: null,
     overallRating: "High",
+    // Phase 17 (17-07): the participation facts the hydrate now loads (PARTICIPATION_POPULATE): a legacy assessment with no
+    // Risk, so its Requestor alone reads it once released.
+    sharedWithParticipantsAt: null,
+    risks: [],
     assessmentRequest: {
       documentId: `request-${documentId}`,
       title: `Request for ${documentId}`,
@@ -37,13 +41,35 @@ function assessment(documentId: string, changes: { requestStatus?: string; reque
   };
 }
 
-/** A fake Strapi: the Document Service records every findMany, and the Risk summary aggregate returns no rows. */
-function fakeStrapi(hydrated: readonly Doc[]) {
+/*
+ * A fake Strapi: the Document Service records every findMany, and every knex read (the Risk summary aggregate, the round
+ * read, the My list's id selection) is one chainable builder. The id selection (the only read that selects
+ * `a.document_id`) returns `selectedIds`, as if the SQL predicate kept them all; every other read returns no rows. The
+ * metadata names the rounds and responses links as Strapi resolves them.
+ */
+function fakeStrapi(hydrated: readonly Doc[], selectedIds: readonly string[] = []) {
   const findMany: Doc[] = [];
-  const chain: Record<string, unknown> = {};
-  for (const method of ["join", "whereIn", "whereRaw", "groupBy"]) chain[method] = () => chain;
-  chain.select = async () => [];
-  const connection = Object.assign(() => chain, { raw: (sql: string) => sql });
+  const builder = (): unknown => {
+    let selected: unknown[] = [];
+    const chain: Record<string | symbol, unknown> = new Proxy({}, {
+      get(_target, property) {
+        if (property === "then") {
+          const rows = selected.includes("a.document_id") ? selectedIds.map((documentId) => ({ document_id: documentId })) : [];
+          return (resolve: (value: unknown) => unknown) => resolve(rows);
+        }
+        if (property === "select") return (...columns: unknown[]) => { selected = columns; return chain; };
+        return () => chain;
+      },
+    });
+    return chain;
+  };
+  const connection = Object.assign(() => builder(), { raw: (sql: string) => sql, queryBuilder: () => builder() });
+  const link = (name: string, from: string, to: string) => ({ joinTable: { name, joinColumn: { name: from }, inverseJoinColumn: { name: to } } });
+  const metadata = {
+    get: (uid: string) => (uid.includes("csrm-assessment-round")
+      ? { tableName: "csrm_assessment_rounds", attributes: { assessment: link("csrm_assessment_rounds_assessment_lnk", "csrm_assessment_round_id", "csrm_assessment_id"), kind: { columnName: "kind" }, number: { columnName: "number" }, openedAt: { columnName: "opened_at" }, closedAt: { columnName: "closed_at" } } }
+      : { tableName: "csrm_round_responses", attributes: { round: link("csrm_round_responses_round_lnk", "csrm_round_response_id", "csrm_assessment_round_id"), responder: link("csrm_round_responses_responder_lnk", "csrm_round_response_id", "idambox_user_id"), status: { columnName: "status" } } }),
+  };
   const strapi = {
     documents: () => ({
       count: async () => hydrated.length,
@@ -52,7 +78,7 @@ function fakeStrapi(hydrated: readonly Doc[]) {
         return [...hydrated];
       },
     }),
-    db: { connection },
+    db: { connection, metadata },
   };
   return { strapi, findMany };
 }
@@ -62,20 +88,28 @@ function filterText(query: Doc): string {
   return JSON.stringify(query.filters);
 }
 
-test("the My risk assessments export hydrates within the owner's released scope and drops a record that left it (BE1-06)", async () => {
+/*
+ * Phase 17 (17-08; D-28, 19 D-05): the My export reads its list's own repository, whose SQL predicate selects and re-reads
+ * each batch; the hydrate then checks every record again in memory with the participant rule (participationOf over the
+ * loaded facts), so a record the predicate let through that the rule refuses is not written.
+ */
+test("the My risk assessments export re-checks each record in memory with the participant rule and drops one that left it (BE1-06)", async () => {
   const kept = assessment("a1");
   const closed = assessment("a2", { requestStatus: "rejected" });
   const someoneElse = assessment("a3", { requestor: "user-zed" });
-  const { strapi, findMany } = fakeStrapi([kept, closed, someoneElse]);
+  const { strapi, findMany } = fakeStrapi([kept, closed, someoneElse], ["a1", "a2", "a3"]);
   const view = myRiskAssessmentsExportView(strapi);
   view.parseExportQuery({}, OWNER_STATE);
   const documents = await view.hydrate(["a1", "a2", "a3"], exportViewColumns("my-risk-assessments"));
   assert.deepEqual(documents.map((document) => document.documentId), ["a1"]);
   const hydrate = findMany.at(-1)!;
-  const filters = filterText(hydrate);
-  assert.match(filters, /"\$in":\["a1","a2","a3"\]/);
-  assert.match(filters, new RegExp(`"documentId":\\{"\\$eq":"${OWNER}"\\}`), "the owner rule is a hydrate filter");
-  assert.match(filters, /"requestStatus":\{"\$eq":"approved"\}/, "the released rule is a hydrate filter");
+  assert.match(filterText(hydrate), /"\$in":\["a1","a2","a3"\]/);
+  // The in-memory check asks the participant rule, so the hydrate loads its facts, and never the generator (D-23).
+  // Phase 17.1 (D-18; 17.1-08): with each Risk's named executive approver, a participant too.
+  assert.deepEqual((hydrate.populate as Doc).risks, { sort: ["riskNumber:asc"], populate: { riskOwner: true, executiveApprover: true } }, "the participation facts are not loaded");
+  assert.equal("generatedBy" in (hydrate.populate as Doc), false, "the generator is loaded");
+  assert.equal(documents[0]?.generatedBy, null, "the item names the generator");
+  assert.deepEqual([documents[0]?.stage, documents[0]?.parts], ["released", ["requestor"]], "the item's stage and parts");
 });
 
 test("the analyst Risk assessments export hydrates with the list's own filters, not by id alone (BE1-06)", async () => {
@@ -87,4 +121,22 @@ test("the analyst Risk assessments export hydrates with the list's own filters, 
   const filters = filterText(findMany.at(-1)!);
   assert.match(filters, /"\$in":\["a1"\]/);
   assert.match(filters, /"assessmentStatus":\{"\$eq":"in-review"\}/, "the list's filter is a hydrate filter");
+  // Phase 17 (D-06): the item carries its derived stage.
+  assert.equal(view.project(documents[0]!, "2026-11-06").stage, "not-shared");
+});
+
+/*
+ * 17-UI-SPEC §14.1 (the pilot's open item 5c): the My list shows `Overall rating` only once released, else `Not
+ * released`, so the export never writes a rating the list does not show: an unreleased row's overall rating cell is
+ * empty, as its Released cell already is.
+ */
+test("the My risk assessments export writes an unreleased row's overall rating as empty, and a released row's as its rating (open item 5c)", () => {
+  const view = myRiskAssessmentsExportView(fakeStrapi([]).strapi);
+  const extract = view.extractors as Readonly<Record<string, (row: never) => unknown>>;
+  const row = (stage: string) => ({ ...assessment("a1"), stage, parts: ["requestor"], overallRating: "High" }) as never;
+  for (const stage of ["released-for-response", "with-security-analyst"]) {
+    assert.equal(extract.overallRating(row(stage)), null, `UNRELEASED_${stage}_RATING_WRITTEN`);
+    assert.equal(extract.releasedAt(row(stage)), null, `UNRELEASED_${stage}_RELEASED_WRITTEN`);
+  }
+  assert.equal(extract.overallRating(row("released")), "High", "RELEASED_RATING_WITHHELD");
 });

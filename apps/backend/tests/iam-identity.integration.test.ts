@@ -7,6 +7,7 @@ import type { createIdentityService } from "../src/iam/identity/identity-service
 import type { SourcePrincipal } from "../src/iam/identity/source-principal";
 import { DEVELOPMENT_FIXTURE_SUBJECTS } from "../src/keycloak/development-fixture-subjects";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const appDir = path.resolve(__dirname, "../../..");
@@ -17,8 +18,8 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "identity.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -35,7 +36,7 @@ function value<T>(outcome: { ok: true; value: T } | { ok: false; code: string })
   assert.ok(outcome.ok, JSON.stringify(outcome)); return outcome.value;
 }
 async function manual(name: string) {
-  return strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false, roles: [roleId] } });
+  return strapi.documents(USER).create({ data: { ...dto(name), sourceExternalId: undefined, protected: false, roles: [roleId] } as never });
 }
 before(async () => {
   Object.assign(process.env, environment);
@@ -44,10 +45,10 @@ before(async () => {
   const compiled = await runtime.compileStrapi({ appDir });
   assert.ok(compiled.distDir); compiledDir = compiled.distDir;
   strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  await strapi.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
-  roleId = (await strapi.documents("api::role.role").create({ data: { name: "Human role" } })).documentId;
+  await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
+  roleId = (await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Human role" } })).documentId;
   const { registerIdentitySource } = require(path.join(compiledDir, "src/iam/identity/source-registration")) as typeof import("../src/iam/identity/source-registration");
   const { resolveSourcePrincipal } = require(path.join(compiledDir, "src/iam/identity/source-principal")) as typeof import("../src/iam/identity/source-principal");
   for (const name of ["first", "second"]) {
@@ -116,10 +117,10 @@ test("persisted principal revocation is checked on every operation", async () =>
 test("development reseed preserves a claimed fixture's HR values, roles, subject and references", async () => {
   const jane = await strapi.documents(USER).create({ data: { username: "jane.doe", email: "jane.doe@idambox.com",
     externalSubject: DEVELOPMENT_FIXTURE_SUBJECTS["jane.doe@idambox.com"],
-    displayName: "Original", accountStatus: "active", protected: false, roles: [roleId] } });
+    displayName: "Original", accountStatus: "active", protected: false, roles: [roleId] } as never });
   const bob = await strapi.documents(USER).create({ data: { username: "bob.doe", email: "bob.doe@idambox.com",
     externalSubject: DEVELOPMENT_FIXTURE_SUBJECTS["bob.doe@idambox.com"],
-    displayName: "Original Bob", accountStatus: "active", protected: false, roles: [roleId] } });
+    displayName: "Original Bob", accountStatus: "active", protected: false, roles: [roleId] } as never });
   const { runSourceMutation } = require(path.join(compiledDir, "src/iam/identity/write-context")) as typeof import("../src/iam/identity/write-context");
   await runSourceMutation(strapi, first, "replace", jane.documentId, () => strapi.documents(USER).update({ documentId: jane.documentId,
     data: { ...dto("hr-jane", "jane-hr"), displayName: "HR Name", department: "HR Dept",
@@ -145,7 +146,7 @@ test("development reseed preserves a claimed fixture's HR values, roles, subject
   // Reuse of a fixture's old email by another person must never select a
   // different document over the stable fixture subject on a later seed.
   await strapi.documents(USER).create({ data: { username: "new-person", email: "jane.doe@idambox.com",
-    displayName: "New person", accountStatus: "active", protected: false } });
+    displayName: "New person", accountStatus: "active", protected: false } as never });
   process.env.IDAMBOX_SEED_CSRM = "true";
   try { await assert.rejects(seedCsrmData(strapi), /CSRM_FIXTURE_IDENTITY_CONFLICT/); }
   finally { process.env.IDAMBOX_SEED_CSRM = "false"; }

@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_materials",
+  "info": { "singularName": "lms-material", "pluralName": "lms-materials", "displayName": "LMS Material", "description": "PDF material of a module" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "description": { "type": "string" },
+    "pdf": { "type": "media", "multiple": false, "required": true, "allowedTypes": ["files"], "private": true },
+    "module": { "type": "relation", "relation": "manyToOne", "target": "api::lms-module.lms-module", "inversedBy": "materials", "required": true }
+  }
+}

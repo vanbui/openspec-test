@@ -4,7 +4,10 @@ import test, { after } from "node:test";
 import { PAYMENT_FILE_RISK } from "../src/csrm/ai/risk-proposals/deterministic-risk-proposal-provider";
 import { fieldRunId, parseRiskAiProvenance } from "../src/api/csrm-assessment/services/ai-provenance";
 import { AiRunRecordError } from "../src/api/csrm-ai-run/services/ai-run-record";
-import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness, fieldCompletenessOf } from "./helpers/strapi-http-harness";
+import { AssessmentWorkflowError } from "../src/api/csrm-assessment/services/assessment-workflow";
+import * as riskWorkflowModule from "../src/api/csrm-risk/services/risk-workflow";
+import * as riskProposalDecisionsModule from "../src/csrm/ai/risk-proposals/risk-proposal-decisions";
 
 /*
  * Phase 16 decisions on risk AI proposals on a mounted Strapi (16-10; D-23, D-25, D-28, D-33, D-36 to D-40, D-42,
@@ -154,6 +157,8 @@ async function completeReleaseFields(harness: Harness, assessmentId: string): Pr
       inherentLikelihood: "Likely", highestInherentConsequence: "Major", inherentRating: "High",
       residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate",
       riskOwner: harness.users.owner, treatmentAction: "Accept", targetDate: "2027-08-30",
+      // Phase 17.1 (D-20): the recommendation names its advice, which submission readiness requires.
+      treatmentPlan: "Accept the residual risk within appetite.",
     });
     assert.equal(patch.status, 200, `RISK_UPDATE_FAILED_${String(risk.documentId)}`);
   }
@@ -173,6 +178,28 @@ async function completeReleaseFields(harness: Harness, assessmentId: string): Pr
     assert.equal(fresh.status, 200, "FRESH_REVIEW_FAILED");
   }
   assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "in-review", "NOT_IN_REVIEW");
+  // Phase 17.1 (17.1-10): release and close is the request's assigned analyst's act, so the request names Bob.
+  const requestId = String(((await harness.getAssessment(assessmentId))?.assessmentRequest as Json | undefined)?.documentId);
+  await harness.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", requestId, { assignedAnalyst: harness.users.analyst });
+}
+
+/* Phase 17.1 (17.1-10): Jane owns every risk completeReleaseFields completes, so she is the one decider. */
+async function releaseAndClose(harness: Harness, assessmentId: string): Promise<void> {
+  await releaseThroughAcceptance(harness, { assessmentDocumentId: assessmentId, analyst: harness.identities.analyst, deciders: [{ identity: harness.identities.owner, documentId: harness.users.owner }] });
+  const requestId = String(((await harness.getAssessment(assessmentId))?.assessmentRequest as Json | undefined)?.documentId);
+  assert.equal((await harness.getRequest(requestId))?.requestStatus, "closed", "THE_REQUEST_IS_NOT_CLOSED");
+}
+
+/* Phase 17.1 (D-10): v1 release counts an explicit review only, recorded here as Mark reviewed would, by the analyst. */
+async function markReviewed(harness: Harness, assessmentId: string): Promise<void> {
+  await harness.setReviewFactsFixture(assessmentId, { reviewedByDocumentId: harness.users.analyst, reviewedAt: new Date().toISOString() });
+}
+
+/* The review facts an accepted edit writes when it withdraws a recorded review (Phase 17.1 D-06, D-08). */
+async function reviewWithdrawal(harness: Harness, assessmentId: string): Promise<{ assessmentStatus: unknown; withdrawnAt: unknown; entries: Json[] }> {
+  const assessment = await harness.getAssessment(assessmentId);
+  const log = assessment?.reviewLog as { entries?: Json[] } | null | undefined;
+  return { assessmentStatus: assessment?.assessmentStatus, withdrawnAt: assessment?.reviewWithdrawnAt ?? null, entries: log?.entries ?? [] };
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -240,19 +267,23 @@ test("Add to assessment: Bob's accept of a suggestion creates the risk with the 
   assert.equal(eventsOf(await storedRun(harness, runId)).length, 1, "REPEAT_STORED_AN_EVENT");
 });
 
-test("on a release-ready in-review assessment the addition returns it to draft, and the added risk makes Review of AI proposals outstanding (D-23, D-33)", async () => {
+test("on a release-ready in-review assessment the addition withdraws its review, naming the added risk, and the added risk makes Review of AI proposals outstanding (D-23, D-33; Phase 17.1 D-06, D-07)", async () => {
   const harness = await harnessPromise;
   const { assessmentId } = await draftedAssessment(harness, "DECIDE-ADD-REVIEW");
   const run = await suggest(harness, assessmentId);
   await completeReleaseFields(harness, assessmentId);
+  await markReviewed(harness, assessmentId);
   const item = paymentItem(run);
   const added = await decide(harness, assessmentId, [proposal(run.documentId, item, "accept")]);
   assert.equal(added.status, 200, `ADD_${added.status}_${added.reason}`);
-  assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "draft", "ADDITION_DID_NOT_WITHDRAW_THE_REVIEW");
   const addedRiskId = String((eventsOf(await storedRun(harness, String(run.documentId)))[0].applied as Json).riskDocumentId);
   const risk = await harness.getRisk(addedRiskId);
-  const readiness = (await detail(harness, assessmentId)).releaseReadiness as Json;
-  assert.equal(requirement(readiness, "aiProposalsReviewed", String(risk?.riskNumber))?.state, "outstanding", "ADDED_RISK_REVIEW_NOT_OUTSTANDING");
+  const withdrawal = await reviewWithdrawal(harness, assessmentId);
+  assert.equal(withdrawal.assessmentStatus, "in-review", "THE_ADDITION_RETURNED_THE_ASSESSMENT_TO_DRAFT");
+  assert.ok(withdrawal.withdrawnAt, "ADDITION_DID_NOT_WITHDRAW_THE_REVIEW");
+  assert.deepEqual(withdrawal.entries.map((entry) => entry.edit), [{ target: "risk", riskId: addedRiskId, riskNumber: risk?.riskNumber, kind: "ai-accepted" }], "THE_WITHDRAWAL_DOES_NOT_NAME_THE_ADDED_RISK");
+  // Phase 17.1 (17.1-10): the review of AI proposals of one record is field completeness's (v1's checklist retired).
+  assert.equal((await fieldCompletenessOf(harness, assessmentId)).isMissing("aiProposalsReviewed", addedRiskId), true, "ADDED_RISK_REVIEW_NOT_OUTSTANDING");
 });
 
 test("readiness lists Decisions on AI proposals outstanding while a proposal is open and release refuses with nothing written; a batch rejecting the rest meets it and release succeeds (D-42)", async () => {
@@ -260,14 +291,21 @@ test("readiness lists Decisions on AI proposals outstanding while a proposal is 
   const { assessmentId, requestId } = await draftedAssessment(harness, "DECIDE-READINESS");
   const run = await suggest(harness, assessmentId);
   await completeReleaseFields(harness, assessmentId);
+  await markReviewed(harness, assessmentId);
 
-  let readiness = (await detail(harness, assessmentId)).releaseReadiness as Json;
+  // Phase 17.1 (17.1-10): Decisions on AI proposals is submission readiness's requirement.
+  let readiness = (await detail(harness, assessmentId)).submissionReadiness as Json;
   const decided = requirement(readiness, "aiProposalsDecided");
   assert.deepEqual(decided, { scope: "assessment", key: "aiProposalsDecided", label: "Decisions on AI proposals", state: "outstanding", destination: "ai-proposals" });
   assert.equal(readiness.ready, false);
+  // Phase 17.1 (17.1-10): an open proposal keeps the assessment from submission, so from release and close.
   const before = await persistence(harness, assessmentId, requestId);
-  const refused = await call(harness, harness.identities.analyst, "POST", `${assessmentPath(assessmentId)}/release`);
+  const notSubmitted = await call(harness, harness.identities.analyst, "POST", `${assessmentPath(assessmentId)}/acceptance_rounds`, {});
+  assert.equal(notSubmitted.status, 409, "SUBMITTED_WITH_AN_OPEN_PROPOSAL");
+  assert.equal(notSubmitted.reason, "SUBMISSION_NOT_READY", "THE_OPEN_PROPOSAL_REFUSAL_REASON");
+  const refused = await call(harness, harness.identities.analyst, "POST", `${assessmentPath(assessmentId)}/release`, { roundNumber: 1, lastDecisionId: "no-such-decision" });
   assert.equal(refused.status, 409, "RELEASED_WITH_AN_OPEN_PROPOSAL");
+  assert.equal(refused.reason, "RELEASE_NOT_READY", "THE_UNSUBMITTED_RELEASE_REASON");
   assert.deepEqual(await persistence(harness, assessmentId, requestId), before, "REFUSED_RELEASE_WROTE");
 
   const open = itemsOf(run).map((entry) => String(entry.key));
@@ -275,11 +313,11 @@ test("readiness lists Decisions on AI proposals outstanding while a proposal is 
   assert.equal(rejected.status, 200, `REJECT_${rejected.status}_${rejected.reason}`);
   assert.deepEqual(rejected.data, { applied: open.length, unchanged: 0 });
   assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "in-review", "REJECTIONS_WITHDREW_THE_REVIEW");
-  readiness = (await detail(harness, assessmentId)).releaseReadiness as Json;
+  readiness = (await detail(harness, assessmentId)).submissionReadiness as Json;
   assert.equal(requirement(readiness, "aiProposalsDecided")?.state, "met");
-  assert.equal(readiness.ready, true, `NOT_READY_${JSON.stringify((readiness.requirements as Json[]).filter((entry) => entry.state === "outstanding"))}`);
-  const released = await call(harness, harness.identities.analyst, "POST", `${assessmentPath(assessmentId)}/release`);
-  assert.equal(released.status, 200, `RELEASE_${released.status}_${released.message}`);
+  const complete = await fieldCompletenessOf(harness, assessmentId);
+  assert.equal(complete.ready, true, `NOT_READY_${JSON.stringify(complete.missing)}`);
+  await releaseAndClose(harness, assessmentId);
 });
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -343,6 +381,7 @@ test("confirming two changes of a rewrite in one batch writes one updated histor
   const harness = await harnessPromise;
   const { assessmentId, riskIds } = await draftedAssessment(harness, "DECIDE-CONFIRM");
   await completeReleaseFields(harness, assessmentId);
+  await markReviewed(harness, assessmentId);
   const riskId = riskIds[0];
   const draftRunId = (await provenanceOf(harness, riskId)).runId;
   const run = await rewrite(harness, riskId);
@@ -389,7 +428,9 @@ test("confirming two changes of a rewrite in one batch writes one updated histor
   assert.equal(events[2].reason, "The ratings stay as reviewed.");
   assert.deepEqual((events[0].before as Json).values, statement.base);
   assert.deepEqual((events[0].applied as Json).values, statement.proposed);
-  assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "draft", "THE_CONTENT_BATCH_DID_NOT_WITHDRAW_THE_REVIEW_ONCE");
+  const withdrawal = await reviewWithdrawal(harness, assessmentId);
+  assert.equal(withdrawal.assessmentStatus, "in-review", "THE_CONTENT_BATCH_RETURNED_THE_ASSESSMENT_TO_DRAFT");
+  assert.deepEqual(withdrawal.entries.map((entry) => [entry.action, entry.edit]), [["withdrawn", { target: "risk", riskId, riskNumber: after?.riskNumber, kind: "ai-accepted" }]], "THE_CONTENT_BATCH_DID_NOT_WITHDRAW_THE_REVIEW_ONCE");
 });
 
 test("a change whose base the analyst has since edited is refused with AI_PROPOSAL_STALE, nothing is written, and the read shows it stale (D-37)", async () => {
@@ -669,7 +710,7 @@ test("a run whose stored decisions do not read counts no open item, readiness ig
     const read = await readProposals(harness, assessmentId);
     assert.equal(read.openCount, 0, "A_DAMAGED_RUN_COUNTED_OPEN_ITEMS");
     await readProposals(harness, assessmentId);
-    const readiness = (await detail(harness, assessmentId)).releaseReadiness as Json;
+    const readiness = (await detail(harness, assessmentId)).submissionReadiness as Json;
     assert.equal(requirement(readiness, "aiProposalsDecided")?.state, "met", "A_DAMAGED_RUN_BLOCKS_RELEASE");
   } finally {
     restore();
@@ -760,17 +801,16 @@ test("an added risk is reviewed on its suggestion run: a human analyst's edit of
 
   // The item fold reads only the v2 events: the proposals read is as it was before the field review.
   assert.deepEqual(await readProposals(harness, assessmentId), foldBefore, "THE_FIELD_REVIEW_CHANGED_THE_ITEM_FOLD");
-  const readiness = (await detail(harness, assessmentId)).releaseReadiness as Json;
-  assert.notEqual(requirement(readiness, "aiProposalsReviewed", riskNumber)?.state, "outstanding", "THE_ADDED_RISK_REVIEW_IS_STILL_OUTSTANDING");
+  assert.equal((await fieldCompletenessOf(harness, assessmentId)).isMissing("aiProposalsReviewed", riskId), false, "THE_ADDED_RISK_REVIEW_IS_STILL_OUTSTANDING");
 
   // The E1 journey ends in release with the added risk kept.
   await completeReleaseFields(harness, assessmentId);
+  await markReviewed(harness, assessmentId);
   const open = ((await readProposals(harness, assessmentId)).items as Json[]).filter((entry) => entry.runId === runId && entry.state === "open").map((entry) => String(entry.itemKey));
   if (open.length) assert.equal((await decide(harness, assessmentId, open.map((key) => proposal(runId, key, "reject", "Not a risk for this request")))).status, 200, "REJECT_REST_FAILED");
-  const ready = (await detail(harness, assessmentId)).releaseReadiness as Json;
-  assert.equal(ready.ready, true, `NOT_READY_${JSON.stringify((ready.requirements as Json[]).filter((entry) => entry.state === "outstanding"))}`);
-  const released = await call(harness, harness.identities.analyst, "POST", `${assessmentPath(assessmentId)}/release`);
-  assert.equal(released.status, 200, `RELEASE_${released.status}_${released.message}`);
+  const ready = await fieldCompletenessOf(harness, assessmentId);
+  assert.equal(ready.ready, true, `NOT_READY_${JSON.stringify(ready.missing)}`);
+  await releaseAndClose(harness, assessmentId);
   assert.ok(!(await harness.getRisk(riskId))?.withdrawnAt, "THE_ADDED_RISK_WAS_WITHDRAWN_TO_RELEASE");
 });
 
@@ -903,4 +943,74 @@ test("on a drafted Risk, an edit of a field a rewrite confirmed is recorded on t
   assert.equal((await provenanceOf(harness, riskId)).fields.riskCause?.state, "edited");
   assert.deepEqual(v1Of(await storedRun(harness, runId)).map((event) => [event.kind, event.target, event.fields]), [["edited", riskId, ["riskCause"]]], "THE_EDIT_IS_NOT_ON_THE_REWRITE_RUN");
   assert.deepEqual(eventsOf(await storedRun(harness, draftRunId)), draftBefore, "THE_EDIT_WAS_APPENDED_TO_THE_DRAFT_RUN");
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Phase 17.1 (carried BE2-11; 17.1-PLAN-CHECK decision 6, X9; record 1 "The assessment-side reasons"): a decision maps a
+ * Risk write's refusal by what failed. Only a record the proposal names that no longer exists is stale; values that fail
+ * the Risk's own validation are not applicable, and a limit is reached. Read through the module namespaces, so this file
+ * compiles before the mapping exists (the RED step fails on assertions).
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+type DecisionErrorMapping = (error: unknown) => unknown;
+type FailureClass = "missing-relation" | "limit" | "invalid";
+const RiskWorkflowFailure = riskWorkflowModule.RiskWorkflowError as unknown as new (status: number, message: string, failure?: FailureClass) => Error;
+
+function decisionErrorMapping(): DecisionErrorMapping {
+  const mapping = (riskProposalDecisionsModule as unknown as { decisionErrorOf?: DecisionErrorMapping }).decisionErrorOf;
+  assert.equal(typeof mapping, "function", "DECISION_ERROR_MAPPING_NOT_EXPORTED");
+  return mapping as DecisionErrorMapping;
+}
+
+function reasonOfError(error: unknown): [number | undefined, string | undefined] {
+  return error instanceof AssessmentWorkflowError ? [error.status, error.reason] : [undefined, undefined];
+}
+
+test("the decision's mapping reads each Risk write refusal by its class: a missing relation is AI_PROPOSAL_STALE, each limit RISK_LIMIT_REACHED, any other 400 AI_PROPOSAL_NOT_APPLICABLE, and a 409 keeps its reason (BE2-11)", () => {
+  const map = decisionErrorMapping();
+  assert.deepEqual(reasonOfError(map(new RiskWorkflowFailure(400, "CSRM Risk reference is invalid.", "missing-relation"))), [409, "AI_PROPOSAL_STALE"], "MISSING_RELATION");
+  for (const message of ["CSRM assessment Risk limit is exceeded.", "CSRM assessment owner label limit is exceeded."]) {
+    assert.deepEqual(reasonOfError(map(new RiskWorkflowFailure(400, message, "limit"))), [409, "RISK_LIMIT_REACHED"], message);
+  }
+  for (const message of ["CSRM Risk mutation data is invalid.", "CSRM Risk reference is invalid.", "CSRM assessment Risk relation is invalid.", "CSRM assessment Risk owner is invalid."]) {
+    assert.deepEqual(reasonOfError(map(new RiskWorkflowFailure(400, message))), [409, "AI_PROPOSAL_NOT_APPLICABLE"], `INVALID_${message}`);
+  }
+  // The Risk's own field parser refuses with the assessment workflow's 400: the proposal's values do not apply.
+  assert.deepEqual(reasonOfError(map(new AssessmentWorkflowError(400, "CSRM assessment mutation data is invalid."))), [409, "AI_PROPOSAL_NOT_APPLICABLE"], "FIELD_PARSER");
+  const changed = new AssessmentWorkflowError(409, "CSRM Risk ancestor changed.", "ASSESSMENT_CHANGED");
+  assert.equal(map(changed), changed, "A_409_LOST_ITS_REASON");
+  assert.deepEqual(reasonOfError(map(new RiskWorkflowFailure(404, "CSRM Risk was not found."))), [404, undefined], "NOT_FOUND");
+});
+
+/* The stored run with one item's proposed values replaced, written straight to the run (a record changed under it). */
+async function replaceProposed(harness: Harness, runId: string, item: string, values: Json): Promise<void> {
+  const run = await storedRun(harness, runId);
+  const proposal = JSON.parse(JSON.stringify(run.proposal)) as Json;
+  const target = (proposal.items as Json[]).find((entry) => entry.key === item) as Json;
+  target.proposed = { ...(target.proposed as Json), ...values };
+  await harness.updateFixtureDocument("api::csrm-ai-run.csrm-ai-run", runId, { proposal });
+}
+
+/*
+ * A stored suggestion is read through Phase 12's closed draft parser, which refuses an empty statement before any Risk
+ * write: that run reads as damaged (AI_RUN_RECORD_UNAVAILABLE), never stale. The Risk write's own validation classes,
+ * AI_PROPOSAL_NOT_APPLICABLE and RISK_LIMIT_REACHED, are pinned by the mapping above.
+ */
+test("accepting a proposed risk whose Risk type or system no longer exists is 409 AI_PROPOSAL_STALE, and one whose statement is empty is never read as stale; nothing is written for any (BE2-11)", async () => {
+  const harness = await harnessPromise;
+  const cases: Array<[label: string, values: Json, reason: string]> = [
+    ["RISK_TYPE_GONE", { riskTypeName: "A risk type no longer in the library" }, "AI_PROPOSAL_STALE"],
+    ["SYSTEM_GONE", { informationSystem: "a-system-no-longer-in-the-library" }, "AI_PROPOSAL_STALE"],
+    ["EMPTY_STATEMENT", { riskStatement: "" }, "AI_RUN_RECORD_UNAVAILABLE"],
+  ];
+  for (const [label, values, reason] of cases) {
+    const { assessmentId, requestId } = await draftedAssessment(harness, `DECIDE-BE2-11-${label}`);
+    const run = await suggest(harness, assessmentId);
+    const item = paymentItem(run);
+    await replaceProposed(harness, String(run.documentId), item, values);
+    const before = await persistence(harness, assessmentId, requestId);
+    const refused = await decide(harness, assessmentId, [proposal(run.documentId, item, "accept")]);
+    assert.deepEqual([refused.status, refused.reason], [409, reason], `${label}: ${refused.message}`);
+    assert.deepEqual(await persistence(harness, assessmentId, requestId), before, `${label}_WROTE`);
+  }
 });

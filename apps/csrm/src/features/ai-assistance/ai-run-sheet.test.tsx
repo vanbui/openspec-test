@@ -429,6 +429,13 @@ describe('What the AI used for risk proposals (Phase 16; 16-UI-SPEC §10.3)', ()
     expect(group).toHaveTextContent('Mitigation controls listed2');
   });
 
+  it('says a residual reassessment without an instruction reassessed residual risk from the mitigation controls (17-16; decision 16)', async () => {
+    getAiRunAction.mockResolvedValue({ ok: true, data: riskRun({ operation: 'residual-reassessment' }, { operation: 'residual-reassessment' }) });
+    const dialog = await openRiskSheet('R-3');
+    expect(within(dialog).getByRole('heading', { name: 'Instruction' }).parentElement).toHaveTextContent('Given byNone: the AI reassessed residual risk from the mitigation controls');
+    expect(within(dialog).getByRole('heading', { name: 'Instruction' }).parentElement).not.toHaveTextContent('questions');
+  });
+
   it('names who gave a risk instruction and shows it quoted, as text', async () => {
     getAiRunAction.mockResolvedValue({ ok: true, data: riskRun({ instruction: 'Risks about <i>payment</i> files' }, { instruction: { source: 'analyst' } }) });
     const dialog = await openRiskSheet();

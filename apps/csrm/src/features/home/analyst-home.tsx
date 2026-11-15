@@ -17,7 +17,7 @@ function withFailedTopAlerts(dashboard: AnalystDashboardData): AnalystDashboardD
 }
 
 /** The empty fixture's own requests: zero rows, never the counts the read returned. */
-const noOwnRequests: RequestorHomeSection<OwnRequestHolderCounts> = { status: 'ready', data: { requestor: 0, analyst: 0, none: 0 } };
+const noOwnRequests: RequestorHomeSection<OwnRequestHolderCounts> = { status: 'ready', data: { requestor: 0, participants: 0, analyst: 0, none: 0 } };
 
 /**
  * The analyst Home: the review summary (DASH-01, D-16, D-18), ending with the analyst's own requests (D-18 item 7).

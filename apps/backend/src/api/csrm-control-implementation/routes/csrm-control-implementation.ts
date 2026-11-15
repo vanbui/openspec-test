@@ -14,19 +14,19 @@ const config: Core.RouterConfig = {
       method: "POST",
       path: "/v1/risks/:riskId/control_implementations",
       handler: "api::csrm-control-implementation.csrm-control-implementation.createRiskControlImplementation",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.create) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.create) },
     },
     {
       method: "PATCH",
       path: "/v1/control_implementations/:implementationId",
       handler: "api::csrm-control-implementation.csrm-control-implementation.updateControlImplementation",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.update) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.update) },
     },
     {
       method: "DELETE",
       path: "/v1/control_implementations/:implementationId",
       handler: "api::csrm-control-implementation.csrm-control-implementation.deleteControlImplementation",
-      config: { auth: { strategies: ["content-api-token"] }, policies: policies(CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.delete) },
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.delete) },
     },
   ],
 };

@@ -26,7 +26,7 @@ const config: Core.RouterConfig = {
       path: "/v1/reports",
       handler: "api::csrm-analyst-insight.reports.list",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: insightPolicies(CSRM_ANALYST_INSIGHT_OPERATIONS.listReports),
       },
     },
@@ -35,7 +35,7 @@ const config: Core.RouterConfig = {
       path: "/v1/reports/:reportKey",
       handler: "api::csrm-analyst-insight.reports.get",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: insightPolicies(CSRM_ANALYST_INSIGHT_OPERATIONS.getReport),
       },
     },
@@ -45,7 +45,7 @@ const config: Core.RouterConfig = {
       path: "/v1/reports/:reportKey/export",
       handler: "api::csrm-analyst-insight.reports.export",
       config: {
-        auth: { strategies: ["content-api-token"] },
+        auth: { strategies: ["idambox-keycloak"] },
         policies: insightPolicies(CSRM_ANALYST_INSIGHT_EXPORT_OPERATIONS.exportReport, CSRM_ANALYST_INSIGHT_OPERATIONS.getReport),
       },
     },

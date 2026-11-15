@@ -10,7 +10,7 @@ import {
   type ControlImplementationWorkflowStrapi,
 } from "../../csrm-control-implementation/services/control-implementation-workflow";
 import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, fieldEventsByRun, parseAssessmentAiProvenance, parseRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, type AiFieldFact, type AiSuggestionFact, type AssessmentAiProvenanceV1, type RiskAiProvenanceV1 } from "./ai-provenance";
-import { AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, withMutableAssessmentMutation } from "./assessment-workflow";
+import { ASSESSMENT_FIELDS_EDIT, AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, loadRiskEditDescriptor, withMutableAssessmentMutation } from "./assessment-workflow";
 import { assertRiskActive, type HistorySource } from "../../csrm-risk/services/risk-workflow";
 import {
   applyRiskProposalDecisions,
@@ -154,7 +154,14 @@ function eventKind(action: FieldDecision["action"]): AiRunDecisionEventV1["kind"
   return action === "accept" ? "accepted" : action === "dismiss" ? "dismissed" : "restored";
 }
 
-type Counts = { applied: number; unchanged: number; contentChanged: boolean };
+/* Phase 17.1 (D-07): `firstEdit` is the target of the batch's first content change, which names the edit. */
+type Counts = { applied: number; unchanged: number; contentChanged: boolean; firstEdit: Target | null };
+
+/* The edit an AI decision batch names: the assessment's fields, or its first changed Risk as `ai-accepted`. */
+function editOf(strapi: DecisionStrapi, target: Target | null) {
+  if (target === null) throw new Error("CSRM AI proposal decision edit is not named.");
+  return target.kind === "assessment" ? ASSESSMENT_FIELDS_EDIT : loadRiskEditDescriptor(strapi, target.riskId, "ai-accepted");
+}
 
 /*
  * Phase 16 (G-1; Phase 15 D-32): an analyst who raised the request takes no decision on its risk AI proposals. Checked
@@ -196,6 +203,8 @@ export async function decideAiProposals(input: {
     analystDocumentId: input.analystDocumentId,
     /* Phase 16 D-23: only a change to the assessment's content records or withdraws a review. */
     transition: (result) => result.contentChanged ? "accepted-edit" : "none",
+    /* Phase 17.1 (D-07): an accepted AI unit or suggested control; the batch's first content change names it. */
+    editDescriptor: (result) => editOf(input.strapi, result.firstEdit),
     mutate: async ({ assessment }) => {
       const strapi = input.strapi as unknown as Parameters<typeof loadRiskProposalDecisionRuns>[0];
       /*
@@ -204,14 +213,15 @@ export async function decideAiProposals(input: {
        * before, and the run-scoped decisions after them, in the order sent, against the Risks as those left them.
        */
       const runs = proposalDecisions.length ? await loadRiskProposalDecisionRuns(strapi, input.assessmentDocumentId, proposalDecisions) : null;
-      const fields = fieldDecisions.length ? await applyFieldDecisions(input, assessment, fieldDecisions) : { applied: 0, unchanged: 0, contentChanged: false };
+      const fields: Counts = fieldDecisions.length ? await applyFieldDecisions(input, assessment, fieldDecisions) : { applied: 0, unchanged: 0, contentChanged: false, firstEdit: null };
       const proposals = runs ? await applyRiskProposalDecisions({
         strapi, assessment, analystDocumentId: input.analystDocumentId, humanAnalyst: input.humanAnalyst === true, runs, decisions: proposalDecisions,
-      }) : { applied: 0, unchanged: 0, contentChanged: false };
+      }) : { applied: 0, unchanged: 0, contentChanged: false, firstEditRiskId: null };
       return {
         applied: fields.applied + proposals.applied,
         unchanged: fields.unchanged + proposals.unchanged,
         contentChanged: fields.contentChanged || proposals.contentChanged,
+        firstEdit: fields.firstEdit ?? (proposals.firstEditRiskId === null ? null : { kind: "risk", riskId: proposals.firstEditRiskId }),
       };
     },
   });
@@ -233,6 +243,7 @@ async function applyFieldDecisions(
   let applied = 0;
   let unchanged = 0;
   let contentChanged = false;
+  let firstEdit: Target | null = null;
   const riskDocuments = input.strapi.documents("api::csrm-risk.csrm-risk");
   const addEvent = (runId: string, event: AiRunDecisionEventV1) => {
     const list = events.get(runId) ?? [];
@@ -313,7 +324,10 @@ async function applyFieldDecisions(
           }));
         }
       }
-      if (step.effect) contentChanged = true;
+      if (step.effect) {
+        contentChanged = true;
+        firstEdit ??= decision.target;
+      }
       const suggestions = [...envelope.suggestions];
       suggestions[index] = next;
       entry.envelope = { ...envelope, suggestions };
@@ -356,6 +370,7 @@ async function applyFieldDecisions(
       written.add(key);
       applied += 1;
       contentChanged = true;
+      firstEdit ??= decision.target;
     } else unchanged += 1;
   }
   /* G-14 runs after the whole batch, so a planned control just added from a suggestion counts too. */
@@ -375,5 +390,5 @@ async function applyFieldDecisions(
   }
   /* WR-103: a history that can't take these events refuses the whole batch, and the transaction rolls it back. */
   for (const [runId, additions] of events) await appendAiRunDecisionsWithinMutation(input.strapi, runId, additions);
-  return { applied, unchanged, contentChanged };
+  return { applied, unchanged, contentChanged, firstEdit };
 }

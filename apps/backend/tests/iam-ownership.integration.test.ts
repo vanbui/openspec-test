@@ -7,6 +7,7 @@ import { deriveSourceIdentityKey, resolveIdentityUniqueness } from "../src/iam/i
 import { withIdentityUserLock } from "../src/iam/identity/user-lock";
 import { KeycloakAdminClient } from "../src/keycloak/admin-client";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -19,8 +20,8 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "ownership.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -34,6 +35,7 @@ let serviceId: string;
 let sourceId: string;
 let roleId: string;
 let ordinaryRoleId: string;
+let iamApplicationId: string;
 let remote: Awaited<ReturnType<typeof startFakeKeycloakServer>>;
 before(async () => {
   Object.assign(process.env, environment);
@@ -47,11 +49,12 @@ before(async () => {
   createIdamboxUserProvisioningMiddleware = require(path.join(compiled.distDir, "src/keycloak/register-idambox-user-provisioning")).createIdamboxUserProvisioningMiddleware;
   strapi = await runtime.createStrapi(compiled).load();
   strapi.cron?.destroy();
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
+  iamApplicationId = application.documentId;
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  const role = await strapi.documents(ROLE).create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
+  const role = await strapi.documents(ROLE).create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
   roleId = role.documentId;
-  ordinaryRoleId = (await strapi.documents(ROLE).create({ data: { name: "Ordinary analyst" } })).documentId;
+  ordinaryRoleId = (await strapi.documents(ROLE).create({ data: { ...roleOwnership(strapi, application.documentId), name: "Ordinary analyst" } })).documentId;
   const source = await registerIdentitySource(strapi, { name: "Ownership source", username: "ownership-service", email: "service@ownership.test", displayName: "Service" });
   serviceId = source.serviceUser.documentId;
   sourceId = source.documentId;
@@ -78,7 +81,7 @@ for (const enabled of [false, true]) {
       displayName: "Sourced", accountStatus: "active" as const, protected: false, identitySource: sourceId, sourceExternalId: ` 00Ab-${enabled} `,
       firstName: "Given", lastName: "Family", employeeNumber: "001", department: "HR", jobTitle: "Manager",
       roles: [], lastSyncedAt: "2026-10-14T00:00:00.000Z" };
-    const user = await runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data }));
+    const user = await runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data: data as never }));
     assert.equal(user.sourceIdentityKey, deriveSourceIdentityKey(sourceId, ` 00Ab-${enabled} `));
     assert.equal(user.sourceExternalId, ` 00Ab-${enabled} `);
     const contentManager = strapi.plugin("content-manager").service("document-manager") as {
@@ -111,12 +114,12 @@ test("server-owned tuple and protection cannot be forged through data or params"
     { sourceIdentityKey: "a".repeat(64) }, { lastSyncedAt: new Date().toISOString() }]) {
     await assert.rejects(strapi.documents(USER).create({ data: {
       username: "forged", email: "forged@ownership.test", displayName: "Forged", accountStatus: "active", ...data, protected: data.protected ?? false,
-    } }), /IAM_IDENTITY_FORBIDDEN/);
+    } as never }), /IAM_IDENTITY_FORBIDDEN/);
   }
 });
 
 test("service bindings and inverse Role writes cannot overgrant or unprotect a service", async () => {
-  const otherRole = await strapi.documents(ROLE).create({ data: { name: "Other" } });
+  const otherRole = await strapi.documents(ROLE).create({ data: { ...roleOwnership(strapi, iamApplicationId), name: "Other" } });
   await assert.rejects(strapi.documents(ROLE).update({ documentId: otherRole.documentId, data: { idamboxUsers: [serviceId] } }), /IAM_SOURCE_SERVICE_INVARIANT/);
   await assert.rejects(strapi.documents(ROLE).update({ documentId: roleId, data: { idamboxUsers: [] } }), /IAM_SOURCE_SERVICE_INVARIANT/);
   await assert.rejects(strapi.documents(USER).update({ documentId: serviceId, data: { protected: false } }), /IAM_IDENTITY_FORBIDDEN/);
@@ -131,7 +134,7 @@ test("service bindings and inverse Role writes cannot overgrant or unprotect a s
 
 test("manual protection is a concrete human-only maintenance operation", async () => {
   const user = await strapi.documents(USER).create({ data: { username: "manual-human", email: "human@ownership.test",
-    displayName: "Human", accountStatus: "active", protected: false } });
+    displayName: "Human", accountStatus: "active", protected: false } as never });
   await runManualProtection(strapi, user.documentId, true);
   assert.equal((await strapi.documents(USER).findOne({ documentId: user.documentId }))?.protected, true);
   await assert.rejects(strapi.documents(USER).update({ documentId: user.documentId, data: { protected: false } }), /IAM_IDENTITY_FORBIDDEN/);
@@ -212,7 +215,7 @@ test("SQLite write coordination precedes every ownership deciding read", async (
   try {
     await assert.rejects(strapi.documents(USER).update({ documentId: serviceId, data: { protected: false } }), /IAM_IDENTITY_FORBIDDEN/);
   } finally { strapi.db.connection.removeListener("query", listener); }
-  const coordination = statements.findIndex((sql) => /update.*keycloak_sync_outboxes/i.test(sql));
+  const coordination = statements.findIndex((sql) => /update.*idambox_jobs/i.test(sql));
   // The guard's deciding read addresses the stable documentId. Earlier rejected
   // relation-population promises can finish their framework id lookups on this turn.
   const deciding = statements.findIndex((sql) => /select.*idambox_users.*where.*document_id/i.test(sql));
@@ -238,7 +241,7 @@ test("one-time manual claims preserve roles, clear optional replacement fields a
   const principal = await resolveSourcePrincipal(strapi, sourceId);
   assert.ok(principal);
   const manual = await strapi.documents(USER).create({ data: { username: "claim-human", email: "claim@ownership.test", displayName: "Human",
-    accountStatus: "active", protected: false, department: "Old", employeeNumber: "Old", roles: [ordinaryRoleId] } });
+    accountStatus: "active", protected: false, department: "Old", employeeNumber: "Old", roles: [ordinaryRoleId] } as never });
   const claim = { username: "claim-human", email: "claim@ownership.test", displayName: "Claimed", accountStatus: "active" as const,
     identitySource: sourceId, sourceExternalId: "00001" };
   const claimed = await runSourceMutation(strapi, principal, "replace", manual.documentId,
@@ -253,7 +256,7 @@ test("one-time manual claims preserve roles, clear optional replacement fields a
     () => strapi.documents(USER).update({ documentId: manual.documentId, data: { ...claim, sourceExternalId: "00002" } })), /IAM_IDENTITY_IMMUTABLE_SOURCE_KEY/);
   const duplicate = { username: "claim-duplicate", email: "duplicate@ownership.test", displayName: "Duplicate", accountStatus: "active" as const,
     identitySource: sourceId, sourceExternalId: "00001", protected: false, roles: [] };
-  await assert.rejects(runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data: duplicate })));
+  await assert.rejects(runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data: duplicate as never })));
   assert.equal(strapi.db.inTransaction(), false);
   assert.deepEqual(await resolveIdentityUniqueness(strapi, sourceId, "00001"), { ok: false, code: "uniqueness" });
   assert.equal(await strapi.documents(USER).count({ filters: { username: "claim-duplicate" } }), 0);
@@ -270,7 +273,7 @@ test("reserved provisioning role rejects manual create/update and content-manage
   assert.ok(role);
   const refs = [roleId, role.id, { documentId: roleId }, { id: role.id }];
   const forms = refs.flatMap((ref) => [[ref], { set: [ref] }, { connect: [ref] }]);
-  const user = await strapi.documents(USER).create({ data: { username: "grant-target", email: "grant-target@ownership.test", displayName: "Target", protected: false, accountStatus: "active" } });
+  const user = await strapi.documents(USER).create({ data: { username: "grant-target", email: "grant-target@ownership.test", displayName: "Target", protected: false, accountStatus: "active" } as never });
   const manager = strapi.plugin("content-manager").service("document-manager") as {
     update(id: string, uid: string, params: { data: Record<string, unknown> }): Promise<unknown>;
   };
@@ -278,7 +281,7 @@ test("reserved provisioning role rejects manual create/update and content-manage
     const relationData: Record<string, unknown> = { roles };
     const createData = { username: "illegal-grant", email: "illegal@ownership.test", displayName: "Illegal", protected: false, accountStatus: "active" as const, ...relationData };
     const updateData: Record<string, unknown> = { roles };
-    await assert.rejects(strapi.documents(USER).create({ data: createData }), /IAM_IDENTITY_FORBIDDEN/);
+    await assert.rejects(strapi.documents(USER).create({ data: createData as never }), /IAM_IDENTITY_FORBIDDEN/);
     await assert.rejects(strapi.documents(USER).update({ documentId: user.documentId, data: updateData }), /IAM_IDENTITY_FORBIDDEN/);
     await assert.rejects(manager.update(user.documentId, USER, { data: { roles } }), /IAM_IDENTITY_FORBIDDEN/);
   }
@@ -289,7 +292,7 @@ test("reserved provisioning role rejects manual create/update and content-manage
   assert.ok(reserved?.functions?.[0]);
   await assert.rejects(strapi.documents(ROLE).create({ data: {
     name: "Forged provisioning", functions: [reserved.functions[0].documentId], idamboxUsers: { connect: [user.documentId] },
-  } }), /IAM_IDENTITY_FORBIDDEN|IAM_SOURCE_PROVISIONING_GRANT/);
+  } as never }), /IAM_IDENTITY_FORBIDDEN|IAM_SOURCE_PROVISIONING_GRANT/);
   assert.deepEqual((await strapi.documents(USER).findOne({ documentId: user.documentId, populate: { roles: true } }))?.roles, []);
 });
 
@@ -298,7 +301,7 @@ test("reserved provisioning role rejects sourced-person updates and preserves va
   const person = await runSourceMutation(strapi, principal, "create", undefined, () => strapi.documents(USER).create({ data: {
     displayName: "Sourced target", username: "sourced-grant-target", email: "sourced-grant@ownership.test", identitySource: sourceId,
     sourceExternalId: "grant-target", accountStatus: "active", protected: false, roles: [],
-  } }));
+  } as never }));
   for (const roles of [[roleId], { set: [{ documentId: roleId }] }, { connect: [roleId] }]) {
     await assert.rejects(strapi.documents(USER).update({ documentId: person.documentId, data: { roles } }), /IAM_IDENTITY_FORBIDDEN/);
     await strapi.documents(USER).update({ documentId: serviceId, data: { roles } });

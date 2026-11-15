@@ -30,7 +30,7 @@ const overriddenEnvironmentKeys = [
   "IDAMBOX_SEED_CORE",
   "IDAMBOX_SEED_CSRM",
   "IDAMBOX_KEYCLOAK_PROVISIONING",
-  "csrmAppIsEnabled",
+  "IDAMBOX_APP_CSRM_ENABLED",
 ];
 const catalogue = createRequire(import.meta.url)(
   path.join(
@@ -619,7 +619,7 @@ try {
     IDAMBOX_SEED_CORE: "false",
     IDAMBOX_SEED_CSRM: "true",
     IDAMBOX_KEYCLOAK_PROVISIONING: "false",
-    csrmAppIsEnabled: "false",
+    IDAMBOX_APP_CSRM_ENABLED: "false",
   });
 
   // Strapi is the backend's dependency, so resolve it from the backend package, not from this script.

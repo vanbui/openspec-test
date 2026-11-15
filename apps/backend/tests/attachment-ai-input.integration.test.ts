@@ -198,7 +198,7 @@ test("the AI inclusion and the preview are served by their own human Security An
     assert.equal(row.apiName, "csrm-request-attachment", `AI_OPERATION_API_${url}`);
     assert.equal(row.routerFile, "csrm-request-attachment/routes/request-attachments.ts", `AI_OPERATION_ROUTER_${url}`);
     assert.equal(row.handler, `api::csrm-request-attachment.request-attachments.${handler}`, `AI_OPERATION_HANDLER_${url}`);
-    assert.deepEqual(row.authStrategies, ["content-api-token"], `AI_OPERATION_NOT_TOKEN_ONLY_${url}`);
+    assert.deepEqual(row.authStrategies, ["idambox-keycloak"], `AI_OPERATION_NOT_TOKEN_ONLY_${url}`);
     assert.deepEqual(row.policyConfig, { operation: url }, `AI_OPERATION_POLICY_${url}`);
     assert.deepEqual(row.functionApiIds, [apiId], `AI_OPERATION_FUNCTION_${url}`);
     assert.deepEqual(row.roleIds, ["role.security_analyst"], `AI_OPERATION_ROLES_${url}`);

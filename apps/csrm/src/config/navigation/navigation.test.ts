@@ -1,4 +1,5 @@
 import {
+  AlarmClockIcon,
   BellIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
@@ -91,6 +92,8 @@ describe('page headings (D-09, UI-SPEC §2.1)', () => {
       riskRegister: 'Risk register',
       alerts: 'Alerts',
       reports: 'Reports',
+      // Phase 19.1 (D-27): the Notifications page's heading; the page is not a sidebar item.
+      notifications: 'Notifications',
     });
   });
 
@@ -157,7 +160,7 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
         collapsible: null,
         items: [
           ['Risk register', '/app/risks', 'risk:manage', Table2Icon],
-          ['Alerts', '/app/alerts', 'assessment:review', BellIcon],
+          ['Alerts', '/app/alerts', 'assessment:review', AlarmClockIcon],
           ['Reports', '/app/reports', 'assessment:review', FileChartColumnIcon],
         ],
       },
@@ -191,6 +194,19 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
     expect(labels.indexOf('Assessment work')).toBeLessThan(ownIndex);
     const beforeReview = analystNavigationProfile.sections.slice(0, labels.indexOf('Assessment work')).flatMap((section) => section.items);
     expect(beforeReview.map((item) => item.label)).toEqual(['Home']);
+  });
+
+  /*
+   * Phase 19.1 (UI-D1; pilot ruling 2026-10-18): the bell belongs to the header's notification control, so the Alerts
+   * item, a derived due or overdue signal, takes the alarm clock, and no navigation item shows a bell.
+   */
+  it('gives Alerts the alarm clock and no navigation item the bell (UI-D1)', () => {
+    const alerts = profileItems(navigationProfileFor(analystGranted)).find((item) => item.href === '/app/alerts');
+    expect(alerts?.icon).toBe(AlarmClockIcon);
+    for (const profile of [requestorNavigationProfile, analystNavigationProfile]) {
+      for (const item of profileItems(profile)) expect(item.icon, item.label).not.toBe(BellIcon);
+      if (profile.primaryAction) expect(profile.primaryAction.icon).not.toBe(BellIcon);
+    }
   });
 
   it('holds no analyst item in the Requestor profile (T-11-18)', () => {
@@ -300,10 +316,12 @@ function countedItems(profile: NavigationProfile) {
 }
 
 describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
-  it('counts the Requestor’s My requests (needs your action) and My questionnaires (to answer) only', () => {
+  it('counts the Requestor’s My requests (needs your action), My questionnaires (to answer) and My risk assessments (needs your response) only', () => {
     expect(countedItems(requestorNavigationProfile)).toEqual([
       ['my-work', '/app/requests', 'myRequestsNeedingAction'],
       ['my-work', '/app/questionnaires', 'questionnairesToAnswer'],
+      // Plan 17-18 (D-28; 17-UI-SPEC §14.2): the responses awaited from the viewer.
+      ['my-work', '/app/assessments', 'myRiskAssessmentsAwaitingResponse'],
     ]);
     expect(requestorNavigationProfile.primaryAction?.count).toBeUndefined();
   });
@@ -346,6 +364,8 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
     ['requestsWaitingForPickUp', 4, 'waiting for pick-up'],
     ['overdueAlerts', 1, 'overdue'],
     ['overdueAlerts', 6, 'overdue'],
+    ['myRiskAssessmentsAwaitingResponse', 1, 'needs your response'],
+    ['myRiskAssessmentsAwaitingResponse', 2, 'need your response'],
   ] as const)('says what %s counts at %i: "%s"', (key, count, meaning) => {
     expect(navigationCountMeaning(key, count)).toBe(meaning);
   });

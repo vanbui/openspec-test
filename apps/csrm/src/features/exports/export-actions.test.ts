@@ -264,8 +264,8 @@ const listActions: ListActionCase[] = [
     name: 'exportMyRiskAssessmentsAction',
     action: actions.exportMyRiskAssessmentsAction,
     service: mocks.exportMyRiskAssessments,
-    input: { query: { q: '', sort: 'generatedDate:desc', approvedFrom: '2026-01-01' }, format: 'csv' },
-    expected: { query: expect.objectContaining({ q: '', sort: 'generatedDate:desc', approvedFrom: '2026-01-01' }), format: 'csv' },
+    input: { query: { q: '', sort: 'generatedDate:desc', approvedFrom: '2026-01-01', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' }, format: 'csv' },
+    expected: { query: expect.objectContaining({ q: '', sort: 'generatedDate:desc', approvedFrom: '2026-01-01', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' }), format: 'csv' },
     column: 'overallRating',
   },
   {
@@ -304,6 +304,17 @@ describe('the list export actions', () => {
       await expect(action(refused), JSON.stringify(refused)).resolves.toEqual({ ok: false, refusal: invalidCopy });
     }
     expect(service).not.toHaveBeenCalled();
+  });
+
+  /* Plan 17-18 (D-28): My risk assessments' Part, Stage and Response filters are closed; an unknown value is refused. */
+  it.each([
+    ['an unknown part', { part: 'executive' }],
+    ['an unknown stage', { stage: 'not-shared' }],
+    ['an unknown response filter', { awaiting: 'them' }],
+    ['an unknown key', { holder: 'participants' }],
+  ])('exportMyRiskAssessmentsAction refuses %s with the 400 copy without calling the service', async (_case, filter) => {
+    await expect(actions.exportMyRiskAssessmentsAction({ query: { sort: 'generatedDate:desc', ...filter }, format: 'csv' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportMyRiskAssessments).not.toHaveBeenCalled();
   });
 
   it('words a 403 from any list export with family S1', async () => {

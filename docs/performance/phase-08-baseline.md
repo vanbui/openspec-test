@@ -126,6 +126,26 @@ With more than 150,000 bytes of headroom, the budget can no longer catch the reg
 
 **Derivation rule (D-24 triage).** A route whose median exceeds a ceiling is investigated first for a real defect, which is fixed at its source. Examples: a client component pulling in a module a server component could own, an unnecessary `'use client'` boundary, a loader without a limit, a duplicated fetch, a blocking font or stylesheet. Only an inherent cost earns an override, set at 1.5 × the measured median rounded up to the next 10,000 bytes or 50 ms, with a one-line reason in the spec and here.
 
+### Routes measured since Phase 8
+
+The spec now measures an eleventh key route. It is held to the default ceilings above, with no override:
+
+| Route | Actor | Added by | Budget |
+|---|---|---|---|
+| `/app/notifications` | Requestor | Phase 19.1 (D-27, D-32), commit `0714c4e9` | Default: delivered JavaScript 300,000 bytes, TTFB 500 ms, LCP candidate 2,500 ms |
+
+The route opens Jane's notification list, or its first-use state ("No notifications yet") when the spec runs before any journey has notified her. The same page modules render both.
+
+First recorded measurement: 2026-11-06, quick task 261106-cl7, on a macOS 15.7 host (Intel Core i7-8750H, 6 cores, 12 threads, 16 GB RAM), Node 24.20.0, Chromium 145.0.7632.6. The run had 12 tests, all passed. The figures are medians of five samples:
+
+| Route | Actor | Scripts | Delivered JS (bytes) | Decoded JS (bytes) | Delivered CSS (bytes) | TTFB (ms) | DOMContentLoaded (ms) | Load (ms) | LCP candidate (ms) |
+|---|---|---|---|---|---|---|---|---|---|
+| `/app/notifications` | Requestor | 20 | 242,246 | 771,503 | 22,659 | 21.5 | 201.5 | 273.7 | 212 |
+
+That is 80.7 % of the delivered JavaScript ceiling. The host differs from the Phase 8 workstation, so these timings are not comparable with the Results table above. Only the delivered and decoded bytes are host-independent.
+
+The LMS go/no-go harness (`apps/backend/scripts/lms-benchmark/web-routes.json`) keeps its ten frozen route/actor pairs, so its before/after comparison stays like-for-like. It lists this route as measured outside the frozen set and does not judge it. This baseline and the spec's own budget assertion hold it to its budget.
+
 ## Fixes
 
 The first measurement found seven of the ten routes over 300,000 bytes. Each carried zod's full classic API (`ZodObject`, `toJSONSchema` …; 64,389 bytes delivered) as first load. Only the questionnaire uses it in the browser. On the other six, a client component took a constant, a formatter or a sibling component from a module that also defines zod schemas, so the whole library followed.

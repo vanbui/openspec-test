@@ -33,13 +33,21 @@ export type RiskHistoryFieldChange = { readonly field: string; readonly from: Ri
 export type RiskHistoryControl = { readonly documentId: string; readonly controlNumber: string; readonly name: string };
 export type RiskHistoryChanges = { readonly schemaVersion: 1; readonly fields: readonly RiskHistoryFieldChange[]; readonly control?: RiskHistoryControl };
 
+/*
+ * Where a change comes from (D-19): the analyst, an AI run, (Phase 17) the owner nomination batch and an accepted
+ * response item, and (Phase 17.1) the decision release and close writes. The presentation names every source but an AI
+ * run as the analyst's change.
+ */
+export const RISK_HISTORY_SOURCES = ['analyst', 'ai-run', 'nomination', 'response', 'decision'] as const;
+export type RiskHistorySource = (typeof RISK_HISTORY_SOURCES)[number];
+
 /** One history event; `changes` is null when the stored envelope could not be read (the read never fails for it). */
 export type RiskHistoryEvent = {
   readonly id: string;
   readonly kind: RiskHistoryKind;
   readonly occurredAt: string | null;
   readonly actor: RiskPerson | null;
-  readonly sourceKind: 'analyst' | 'ai-run';
+  readonly sourceKind: RiskHistorySource;
   readonly aiRunId: string | null;
   readonly proposalItem: string | null;
   readonly reason: string | null;
@@ -58,7 +66,8 @@ export type RiskHistoryPage = {
 
 /* ---- Risk AI proposals (D-24 to D-41) ---- */
 
-export type RiskAiOperation = 'risk-suggestions' | 'risk-rewrite';
+/* Phase 16's two operations and Phase 17's "Reassess residual risk" (D-46), on the same job and decision machinery. */
+export type RiskAiOperation = 'risk-suggestions' | 'risk-rewrite' | 'residual-reassessment';
 export const RISK_REWRITE_FOCUS = ['statement', 'ratings', 'treatment'] as const;
 export type RiskRewriteFocus = (typeof RISK_REWRITE_FOCUS)[number];
 
@@ -100,6 +109,8 @@ export const RISK_AI_ADJUSTMENT_CODES = [
   'suggestions-capped',
   'outside-focus',
   'no-change',
+  // Phase 17 (D-49): a residual score above the inherent score, left out.
+  'residual-above-inherent-dropped',
 ] as const;
 export type RiskAiAdjustmentCode = (typeof RISK_AI_ADJUSTMENT_CODES)[number];
 export type RiskAiAdjustment = { readonly code: RiskAiAdjustmentCode; readonly count: number };
@@ -173,6 +184,20 @@ export type RiskAiProposalItem = {
   readonly decision: RiskAiDecisionFacts | null;
   readonly addedRisk: { readonly riskId: string; readonly riskNumber: string | null } | null;
   readonly canUndo: boolean;
+  /** Phase 17 (D-49, G-14): on a residual reassessment's rationale item only, the cited planned controls it counts as in place. */
+  readonly plannedControlsCounted?: readonly RiskAiPlannedControl[];
+  /** 17-16: on a residual reassessment's rationale item only, every control it cites, with its status (X-12 `Sources`). */
+  readonly citedControls?: readonly RiskAiCitedControl[];
+};
+
+/** A cited Planned control implementation a residual rationale counts as in place, with its control's number and name. */
+export type RiskAiPlannedControl = { readonly controlImplementationId: string; readonly label: string };
+
+/** A control implementation a residual rationale cites, resolved by the server, with its stored status or null (17-16). */
+export type RiskAiCitedControl = {
+  readonly controlImplementationId: string;
+  readonly label: string;
+  readonly status: 'Existing' | 'Planned' | 'Implemented' | 'Retired' | null;
 };
 
 /** An assessment's AI proposals (D-41): open items first by run newest first, then the 50 most recently decided. */
@@ -256,6 +281,8 @@ export function reasonTooLong(length?: number): string {
 
 const formatCount = (count: number): string => count.toLocaleString('en-AU');
 const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
+/** 17-UI-SPEC §10.1, §10.2 (R1 item 2; UR-19): a whole-assessment reassessment's count, `{e} risk` or `{e} risks`. */
+export const residualRiskCount = (count: number): string => `${formatCount(count)} ${plural(count, 'risk', 'risks')}`;
 /** The person a record names, or the role when that person can no longer be read (15's decided proposals). */
 const nameOf = (person: RiskPerson | null): string => person?.displayName ?? 'a Security Analyst';
 /** Voice: a reason is quoted with typographic quotes. */
@@ -266,6 +293,26 @@ const reasonLine = (reason: string): string => `Reason: “${reason}”`;
 /** A Risk card's element id: `risk-{documentId}`, as it is looked up by `getElementById` and named by a decoded hash. */
 export const riskCardId = (riskId: string, part = ''): string => `risk-${riskId}${part}`;
 /** A link to a Risk card or to one of its parts (`-rewrite`): the id encoded, which the hash landing decodes. */
+/**
+ * 17-UI-SPEC §10.1 (D-46): a Risk the AI may reassess: active, with an inherent likelihood and consequence and at least
+ * one mitigation control (17-14's eligibility). A courtesy for the control and its reason line; Strapi decides again.
+ */
+export function residualEligible(risk: { readonly inherentLikelihood?: string | null; readonly highestInherentConsequence?: string | null }, controlCount: number): boolean {
+  return Boolean(risk.inherentLikelihood?.trim()) && Boolean(risk.highestInherentConsequence?.trim()) && controlCount > 0;
+}
+
+/** 17-UI-SPEC §10.2: a Risk's latest completed residual reassessment that proposed on it, whose changes its section lists. */
+export function latestResidualRun<T extends { readonly runId: string; readonly operation: string; readonly riskId: string | null; readonly completedAt: string | null; readonly startedAt: string | null }>(
+  runs: readonly T[],
+  items: readonly { readonly runId: string; readonly riskId: string | null }[],
+  riskId: string,
+): T | null {
+  const time = (run: T) => Date.parse(run.completedAt ?? run.startedAt ?? '') || 0;
+  return runs
+    .filter((run) => run.operation === 'residual-reassessment' && (run.riskId === riskId || items.some((item) => item.runId === run.runId && item.riskId === riskId)))
+    .reduce<T | null>((latest, run) => (latest === null || time(run) > time(latest) ? run : latest), null);
+}
+
 export const riskCardHref = (riskId: string, part = ''): string => `#${riskCardId(encodeURIComponent(riskId), part)}`;
 /** The withdraw or reinstate form's id, which its card action names with `aria-controls` (Accessibility contract 4.1.2; UI-01). */
 export const curationFormId = (act: CurationAct, riskId: string): string => riskCardId(riskId, `-${act}-form`);
@@ -507,6 +554,8 @@ const LEFT_OUT_LINES: Readonly<Partial<Record<RiskAiAdjustmentCode, string>>> = 
   'invalid-item': 'A proposal that was incomplete or too long.',
   'outside-focus': 'A change outside what you asked to rewrite.',
   'no-change': 'A change that left the value as it was.',
+  /* 17-UI-SPEC §10.2 (D-49): a residual score above the inherent score, which the adapter drops. */
+  'residual-above-inherent-dropped': 'A residual rating above the inherent rating, which CSRM never proposes.',
 };
 const NOT_LEFT_OUT: ReadonlySet<string> = new Set(['accept-not-permitted', 'accept-with-planned-control', 'sources-dropped', 'suggestions-dropped', 'suggestions-capped']);
 

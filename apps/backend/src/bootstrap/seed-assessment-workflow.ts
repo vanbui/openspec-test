@@ -4,7 +4,7 @@ import {
   DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES,
   type DeterministicAssessmentRiskTypeName,
 } from "../api/csrm-assessment/services/deterministic-assessment-draft-provider";
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { csrmUatFixturesEnabled } from "./seed-plan";
 
 type RiskTypeSeed = {
   description: string;
@@ -38,8 +38,18 @@ function service(strapi: Core.Strapi, uid: string): SeedDocumentService {
 }
 
 export async function seedAssessmentWorkflow(strapi: Core.Strapi): Promise<void> {
-  if (process.env.IDAMBOX_SEED_CSRM !== "true" || !developmentIdentityEnabled()) return;
+  if (!csrmUatFixturesEnabled()) return;
 
+  await reconcileAssessmentRiskTypes(strapi);
+  strapi.log.info("CSRM assessment workflow RiskType fixtures reconciled.");
+}
+
+/**
+ * Creates or updates the Risk Types the deterministic assessment draft provider proposes Risks for, each linked to its
+ * applicable controls. Unguarded: the development seed above and the Demo bootstrap (`demo:bootstrap reference-data`)
+ * both call it. Returns how many Risk Types it reconciled.
+ */
+export async function reconcileAssessmentRiskTypes(strapi: Core.Strapi): Promise<number> {
   const riskTypeService = service(strapi, "api::csrm-risk-type.csrm-risk-type");
   const controlService = service(strapi, "api::csrm-control.csrm-control");
   const requiredControlNumbers = [...new Set(DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES
@@ -75,6 +85,5 @@ export async function seedAssessmentWorkflow(strapi: Core.Strapi): Promise<void>
     if (existing) await riskTypeService.update({ documentId: existing.documentId, data });
     else await riskTypeService.create({ data });
   }
-
-  strapi.log.info("CSRM assessment workflow RiskType fixtures reconciled.");
+  return DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES.length;
 }

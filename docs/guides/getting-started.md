@@ -17,7 +17,7 @@ Clone the repository using your authorised Git remote, then enter its root. Run:
 ```bash
 pnpm install
 cp apps/backend/.env.example apps/backend/.env
-cp apps/csrm/.env.local.example apps/csrm/.env.local
+cp apps/csrm/.env.example apps/csrm/.env.local
 ```
 
 Do not overwrite existing local environment files. The examples enable development seeds, the fixture identity bridge and CSRM routes. Replace placeholder secrets before using any non-development environment.
@@ -25,11 +25,10 @@ Do not overwrite existing local environment files. The examples enable developme
 ## First run
 
 1. Run `pnpm dev` from the root to start Strapi and Next.js.
-2. At http://localhost:1337/admin, complete initial administrator setup. Under **Settings → API Tokens**, create a **Full access** token.
-3. Put the token in `CSRM_API_TOKEN` in the web's ignored .env.local, then restart the servers.
-4. Visit http://localhost:3000. Development sign-in offers fixture identities; the seeded Requestor and Security Analyst exercise different access scopes.
+2. At http://localhost:1337/admin, complete initial administrator setup.
+3. Visit http://localhost:3000. Development sign-in offers fixture identities; the seeded Requestor and Security Analyst exercise different access scopes.
 
-The server token is the transport credential. Strapi still checks each person's IdamBox grants and record scope.
+The development bridge supplies a guarded fixture identity without a static API token. Strapi checks each person's IdamBox grants and record scope.
 
 ## Local Keycloak sign-in
 
@@ -40,7 +39,7 @@ cd docker
 docker compose up -d
 ```
 
-Return to the repository root. In the backend environment enable `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true` and use the local issuer and token client from its example. In the web environment enable `CSRM_AUTH_OIDC_ENABLED=true` and configure all five AUTH_* values from its example. Generate AUTH_SECRET with `openssl rand -base64 32`. Keep `CSRM_API_TOKEN` configured.
+Return to the repository root. In the backend environment enable `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true` and use the local issuer and token client from its example. In the web environment enable `CSRM_AUTH_OIDC_ENABLED=true` and configure all five AUTH_* values from its example. Generate AUTH_SECRET with `openssl rand -base64 32`. The web sends only the signed-in user's access token as an Authorization bearer.
 
 Use the imported local accounts described in the identity-provider README. Optional Keycloak provisioning mirrors IdamBox User changes and passwords; its configuration and failure behaviour are described in [Backend README](../../apps/backend/README.md). Start Keycloak before Strapi when provisioning is enabled.
 

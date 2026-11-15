@@ -5,23 +5,180 @@ on:
   push:
     branches: [main]
 
+# A newer push to the same branch or pull request supersedes the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Each job runs on its own runner, so the slow serial Strapi suite never competes
+# for CPU with the web tests (its wall-clock guards fail under that load), and a
+# failure names the stage that broke. Jobs are listed fastest first, so the longest
+# runs sit at the bottom. Timeouts are about twice the uncached times measured
+# locally; revisit them from real runner timings.
+# Runners are pinned to ubuntu-24.04: ubuntu-latest moved to 26.04, which
+# Playwright 1.58.2 cannot install Chromium on. Move all jobs together, and only
+# after upgrading @playwright/test to a release that supports the new image.
+#
+# Test scripts each job covers:
+#   backend  test (served-operations:write and authorization-matrix:observe run
+#            single files that test already includes)          -> backend-test
+#   csrm     test                                                -> unit
+#            test:e2e                                            -> csrm-e2e
+#            scripts/*.test.mjs                                  -> static
+#            e2e/showcase/lib logic (the scenarios need a running stack) -> unit
+#   lms      test                                                -> unit
+#            test:e2e, each mode that runs specs                 -> lms-e2e, lms-e2e-real-backend
+#            scripts/verify-theme-builds.mjs (themes.spec.ts)    -> lms-theme-proof
+#            scripts/*.test.mjs                                  -> static
+# Not run here: csrm playwright.iam-journey.config.ts and the showcase scenarios
+# need a live Keycloak stack, and lms e2e/csrm-token-regression.spec.ts runs only
+# through scripts/lms/capture-phase5-csrm-visual.mjs.
 jobs:
-  web-quality:
-    runs-on: ubuntu-latest
+  static:
+    name: All apps - lint, typecheck and script tests
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.24.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
+      # typecheck depends on api:check, so the generated Strapi contract is verified here.
+      - run: pnpm turbo run lint typecheck
+      - name: Repository script tests
+        run: node --test docker/tests/images.test.mjs docker/showcase/tests/lib.test.mjs infra/demo/tests/demo.test.mjs infra/demo/tests/environment.test.mjs
+      - name: CSRM and LMS script tests
+        run: node --test apps/csrm/scripts/*.test.mjs apps/lms/scripts/*.test.mjs
+
+  build:
+    name: All apps - build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm turbo run build
+
+  unit:
+    name: CSRM, LMS and shared packages - unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm turbo run test --filter='!@idambox/backend'
+      # Pure helpers only; this project launches no browser and needs no stack.
+      - name: CSRM showcase logic tests
+        run: pnpm --filter @idambox/csrm exec playwright test --config playwright.showcase.config.ts --project logic
+
+  lms-e2e:
+    # Without an explicit mode every authenticated LMS spec skips and Playwright still
+    # exits 0, so each entry names the mode it proves. These are the three runs of the
+    # Phase 5 gate; the API, OIDC protocol and attestation are local fixtures, so no
+    # Strapi or Keycloak is started.
+    # The Student and Tutor journey specs fail rather than skip outside the OIDC journey
+    # mode (critical tests must not skip), so the development shell entry runs only the
+    # specs with tests for that mode: shell.spec.ts, the development chooser in
+    # auth.spec.ts, and the sign-in checks in accessibility.spec.ts. An empty specs value
+    # runs every spec.
+    name: LMS - end-to-end (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    # Each run took about three minutes locally on 2026-11-12, build included.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: OIDC journey, EdBright
+            auth: oidc
+            journey: '1'
+            shell: ''
+            theme: edbright
+            specs: ''
+          - name: OIDC journey, BProton
+            auth: oidc
+            journey: '1'
+            shell: ''
+            theme: bproton
+            specs: ''
+          - name: development shell
+            auth: development
+            journey: ''
+            shell: '1'
+            theme: edbright
+            specs: e2e/shell.spec.ts e2e/auth.spec.ts e2e/accessibility.spec.ts
+    env:
+      LMS_E2E_AUTH_MODE: ${{ matrix.auth }}
+      LMS_E2E_JOURNEY_FIXTURE: ${{ matrix.journey }}
+      LMS_E2E_SHELL_FIXTURE: ${{ matrix.shell }}
+      IDAMBOX_LMS_THEME: ${{ matrix.theme }}
+      LMS_API_BASE_URL: http://127.0.0.1:3902/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
       - name: Install Playwright Chromium
-        run: pnpm --filter @csrm/web exec playwright install --with-deps chromium
-      - name: Verify generated Strapi contract
-        run: pnpm --filter @csrm/web api:check
-      - name: Run finite web quality suite
-        run: pnpm turbo run lint typecheck test build test:e2e
+        run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
+      # Called directly rather than through turbo, as for CSRM: the Playwright config
+      # builds its own Next app in an isolated directory.
+      - run: pnpm --filter @idambox/lms test:e2e ${{ matrix.specs }}
+
+  lms-theme-proof:
+    # themes.spec.ts skips under test:e2e; only this runner enables it. It builds both
+    # themes and proves each production sign-in page, original and with the theme
+    # switched at start, at desktop and mobile widths.
+    name: LMS - end-to-end (production theme proof)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
+      - run: node apps/lms/scripts/verify-theme-builds.mjs
+
+  lms-e2e-real-backend:
+    # Runs student-real-backend.spec.ts and private-media.spec.ts against a real Strapi
+    # on SQLite, started by e2e/real-backend.ts from the compiled backend test helpers.
+    name: LMS - end-to-end (OIDC, real Strapi backend)
+    runs-on: ubuntu-24.04
+    # Strapi alone may take up to ten minutes to start (real-backend.ts).
+    timeout-minutes: 45
+    env:
+      LMS_E2E_AUTH_MODE: oidc
+      LMS_E2E_REAL_BACKEND: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
+      - name: Compile the backend test helpers
+        run: |
+          pnpm --filter @idambox/backend run grading:build
+          pnpm --filter @idambox/backend exec tsc -p tests/tsconfig.json --pretty false
+      - run: pnpm --filter @idambox/lms test:e2e
+
+  csrm-e2e:
+    name: CSRM - end-to-end (Playwright)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/csrm exec playwright install --with-deps chromium
+      # Called directly rather than through turbo: turbo's test:e2e depends on build and
+      # test, which the jobs above already cover, and the Playwright config starts its own
+      # Strapi and builds its own Next app in isolated directories.
+      - run: pnpm --filter @idambox/csrm test:e2e
+
+  backend-test:
+    name: Backend (Strapi) - tests
+    runs-on: ubuntu-24.04
+    # The suite runs one file at a time and takes about 2h20m locally.
+    timeout-minutes: 240
+    steps:
+      # Full history: lms-role-migration boots the backend as committed at an earlier
+      # release (git archive <revision>), which a single-commit checkout does not have.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: pnpm turbo run test --filter=@idambox/backend

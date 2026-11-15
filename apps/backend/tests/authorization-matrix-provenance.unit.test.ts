@@ -101,3 +101,23 @@ test("a probe that issues its allowed requests needs no citation", () => {
     seeAlso: [cite("the analyst creates a record")],
   })], readCitedTest), []);
 });
+
+/* Phase 17 (D-75): the seventh caller, a risk owner who is not the Requestor, is proven by a test naming its identity. */
+test("a risk owner's success is proven only by a test that sends a request as the risk owner", () => {
+  const source = [
+    'test("the risk owner reads the assessment", async () => {',
+    '  await request("/x", harness.identities.riskOwner);',
+    "});",
+    "",
+    'test("the Requestor reads the assessment", async () => {',
+    '  await request("/x", harness.identities.owner);',
+    "});",
+  ].join("\n");
+  const read = (citation: string) => citedTestBody(source, citation.split(" › ")[1] ?? "");
+  const cited = (title: string) => `participant.integration.test.ts › ${title}`;
+  assert.deepEqual(provenanceFailures([probe({ allowedActors: ["riskOwner"], provenBy: { riskOwner: [cited("the risk owner reads the assessment")] } })], read), []);
+  assert.deepEqual(provenanceFailures([probe({ allowedActors: ["riskOwner"], provenBy: { riskOwner: [cited("the Requestor reads the assessment")] } })], read), [
+    "MATRIX_CITATION_DOES_NOT_EXERCISE_ACTOR_POST:/x_riskOwner: participant.integration.test.ts › the Requestor reads the assessment",
+  ]);
+  assert.deepEqual(provenanceFailures([probe({ allowedActors: ["riskOwner"] })], read), ["MATRIX_ALLOWED_OUTCOME_UNPROVEN_POST:/x_riskOwner"]);
+});

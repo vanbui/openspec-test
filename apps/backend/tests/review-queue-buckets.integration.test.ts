@@ -3,6 +3,7 @@ import test, { after } from "node:test";
 
 import { startAuthorizationHttpHarness, type ReviewQueueBucketFixture } from "./helpers/strapi-http-harness";
 import { selectReviewQueueBucket } from "../src/api/csrm-assessment-request/services/collection-scope";
+import { loadLifecycleRoundFacts } from "../src/api/csrm-assessment-request/services/request-lifecycle";
 import { utcToday } from "../src/csrm/insights/utc-date";
 
 /*
@@ -265,6 +266,135 @@ test("a request whose assessment is released is in no action queue, whatever its
   await assertQueueMemberships([{ step: "X2", documentId: requestDocumentId, expected: "none" }]);
 });
 
+/*
+ * Phase 17 D-08 (17-UI-SPEC §14.6): an open response round with a response not yet submitted waits on the business, so
+ * its request is in awaiting-requestor ("Awaiting the business"); an open round with every response submitted, and a
+ * closed round, are the analyst's, so requires-attention. The SQL buckets equal selectReviewQueueBucket over the same
+ * round facts.
+ */
+test("a response round puts its request where its work waits, and the SQL equals the oracle over the round facts (D-08)", async () => {
+  const harness = await harnessPromise;
+  const { analyst, owner, riskOwner } = harness.users;
+  const at = (minute: number) => `2026-11-06T03:${String(minute).padStart(2, "0")}:00.000Z`;
+  const cases: Array<{ label: string; documentId: string; expected: Bucket }> = [];
+  const build = async (label: string, closed: boolean, statuses: readonly [string, string], expected: Bucket) => {
+    const documentId = await harness.createAssessmentRequestFixture({
+      requestNumber: `RQB-ROUND-${label}`, title: `Response round ${label}`, requestStatus: "under-review", requestor: "owner",
+      submittedDate: "2026-05-14T00:00:00.000Z",
+    });
+    await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: documentId, released: true, answerState: "submitted" });
+    const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `ASM-RQB-ROUND-${label}`, summary: `Response round ${label} assessment`, assessmentRequest: documentId,
+      assessmentStatus: "in-review", reviewedBy: analyst, sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst,
+    });
+    const round = await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+      assessment, kind: "response", number: 1, openedAt: at(1), openedBy: analyst, ...(closed ? { closedAt: at(5), closedBy: analyst } : {}),
+    });
+    for (const [responder, status] of [[owner, statuses[0]], [riskOwner, statuses[1]]] as const) {
+      await harness.createFixtureDocument("api::csrm-round-response.csrm-round-response", {
+        round, assessment, responder, status, ...(status === "submitted" ? { submittedAt: at(3) } : {}),
+      });
+    }
+    cases.push({ label, documentId, expected });
+  };
+  await build("REQUESTOR", false, ["requested", "draft"], "awaiting-requestor");
+  await build("PARTICIPANTS", false, ["submitted", "requested"], "awaiting-requestor");
+  await build("SUBMITTED", false, ["submitted", "submitted"], "requires-attention");
+  await build("CLOSED", true, ["submitted", "not-submitted"], "requires-attention");
+
+  const rounds = await harness.withBackendFixture((backend) => loadLifecycleRoundFacts(backend, cases.map((entry) => entry.documentId)));
+  const scope: Array<readonly [string, string]> = [["filters[requestNumber]", "RQB-ROUND-"], ["pagination[pageSize]", "100"]];
+  for (const bucket of BUCKETS) {
+    const members = new Set(idsOf(await readQueue([...scope, ["filters[queue]", bucket]])));
+    for (const entry of cases) {
+      const document = await harness.getRequestLifecycleDocument(entry.documentId);
+      assert.ok(document, `ROUND_DOCUMENT_MISSING_${entry.label}`);
+      const label = `${entry.label}_${bucket}`;
+      const served = members.has(entry.documentId);
+      assert.equal(served, entry.expected === bucket, `ROUND_BUCKET_MEMBERSHIP_${label}`);
+      const oracle = QUEUE_STATUSES[bucket].includes(String(document.requestStatus))
+        && selectReviewQueueBucket(bucket, document, () => false, rounds.get(entry.documentId));
+      assert.equal(served, oracle, `ROUND_ORACLE_DISAGREES_${label}`);
+    }
+  }
+  // The shared counter counts with the same predicates.
+  for (const bucket of ["awaiting-requestor", "requires-attention"] as const) {
+    const total = (await readQueue([["filters[queue]", bucket], ["pagination[pageSize]", "1"]])).pagination.total;
+    assert.equal(await harness.countReviewQueueBucketFixture(bucket, []), total, `ROUND_SHARED_COUNTER_${bucket}`);
+  }
+});
+
+/*
+ * Phase 17.1 (D-49; 17.1-UI-SPEC §11.5): an open acceptance round with a risk still awaiting its owner or its executive
+ * approver waits on the business, so its request is in awaiting-requestor ("Awaiting the business"); an open round with
+ * every active risk decided is the analyst's to release and close, so requires-attention; a recalled round (none open)
+ * leaves the request in the analyst's bucket as before; a closed request is released. The SQL buckets equal
+ * selectReviewQueueBucket over the same round facts.
+ */
+test("an acceptance round puts its request where its decisions wait, and the SQL equals the oracle over the round facts (D-49)", async () => {
+  const harness = await harnessPromise;
+  const { analyst, owner, riskOwner, executiveApprover } = harness.users;
+  const at = (minute: number) => `2026-11-08T04:${String(minute).padStart(2, "0")}:00.000Z`;
+  type RiskFacts = { owner: string; approver?: string; rating: "Moderate" | "High" | "Critical"; state: string; withdrawn?: boolean };
+  const cases: Array<{ label: string; documentId: string; expected: Bucket }> = [];
+  const build = async (label: string, round: "open" | "recalled" | "completed", risks: readonly RiskFacts[], expected: Bucket) => {
+    const closed = round === "completed";
+    const documentId = await harness.createAssessmentRequestFixture({
+      requestNumber: `RQB-ACC-${label}`, title: `Acceptance round ${label}`, requestStatus: closed ? "closed" : "under-review", requestor: "owner",
+      submittedDate: "2026-05-15T00:00:00.000Z",
+    });
+    await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: documentId, released: true, answerState: "submitted" });
+    const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `ASM-RQB-ACC-${label}`, summary: `Acceptance round ${label} assessment`, assessmentRequest: documentId,
+      assessmentStatus: closed ? "approved" : "in-review", reviewedBy: analyst, sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst,
+      ...(closed ? { approvedBy: analyst, approvalDate: at(9), assessmentDate: at(9) } : {}),
+    });
+    await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+      assessment, kind: "acceptance", number: 1, openedAt: at(1), openedBy: analyst,
+      ...(round === "open" ? {} : { closedAt: at(8), closedBy: analyst, outcome: round === "recalled" ? "recalled" : "completed" }),
+    });
+    for (const [index, risk] of risks.entries()) {
+      await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+        riskNumber: `RSK-RQB-ACC-${label}-${index + 1}`, riskStatement: `Acceptance round ${label} risk ${index + 1}`, assessment,
+        inherentRating: risk.rating, residualRating: risk.rating, riskOwner: risk.owner, acceptanceState: risk.state,
+        ...(risk.approver ? { executiveApprover: risk.approver } : {}), ...(risk.withdrawn ? { withdrawnAt: at(2) } : {}),
+      });
+    }
+    cases.push({ label, documentId, expected });
+  };
+  await build("OWNER", "open", [{ owner: riskOwner, rating: "Moderate", state: "awaiting-owner" }, { owner, rating: "Moderate", state: "decided" }], "awaiting-requestor");
+  await build("REQUESTOR", "open", [{ owner, rating: "Moderate", state: "awaiting-owner" }], "awaiting-requestor");
+  await build("EXECUTIVE", "open", [{ owner: riskOwner, approver: executiveApprover, rating: "Critical", state: "awaiting-executive" }], "awaiting-requestor");
+  await build("DECIDED", "open", [
+    { owner: riskOwner, rating: "Moderate", state: "decided" }, { owner: riskOwner, approver: executiveApprover, rating: "High", state: "decided" },
+    // A withdrawn risk waits on nobody (the active-risk rule).
+    { owner, rating: "Moderate", state: "awaiting-owner", withdrawn: true },
+  ], "requires-attention");
+  await build("RECALLED", "recalled", [{ owner: riskOwner, rating: "Moderate", state: "awaiting-owner" }], "requires-attention");
+  await build("CLOSED", "completed", [{ owner: riskOwner, rating: "Moderate", state: "decided" }], "released");
+
+  const rounds = await harness.withBackendFixture((backend) => loadLifecycleRoundFacts(backend, cases.map((entry) => entry.documentId)));
+  const scope: Array<readonly [string, string]> = [["filters[requestNumber]", "RQB-ACC-"], ["pagination[pageSize]", "100"]];
+  for (const bucket of BUCKETS) {
+    const members = new Set(idsOf(await readQueue([...scope, ["filters[queue]", bucket]])));
+    for (const entry of cases) {
+      const document = await harness.getRequestLifecycleDocument(entry.documentId);
+      assert.ok(document, `ACCEPTANCE_DOCUMENT_MISSING_${entry.label}`);
+      const label = `${entry.label}_${bucket}`;
+      const served = members.has(entry.documentId);
+      assert.equal(served, entry.expected === bucket, `ACCEPTANCE_BUCKET_MEMBERSHIP_${label}`);
+      const oracle = QUEUE_STATUSES[bucket].includes(String(document.requestStatus))
+        && selectReviewQueueBucket(bucket, document, () => false, rounds.get(entry.documentId));
+      assert.equal(served, oracle, `ACCEPTANCE_ORACLE_DISAGREES_${label}`);
+    }
+  }
+  // The shared counter counts with the same predicates.
+  for (const bucket of ["awaiting-requestor", "requires-attention", "released"] as const) {
+    const total = (await readQueue([["filters[queue]", bucket], ["pagination[pageSize]", "1"]])).pagination.total;
+    assert.equal(await harness.countReviewQueueBucketFixture(bucket, []), total, `ACCEPTANCE_SHARED_COUNTER_${bucket}`);
+  }
+});
+
 type FilterFixtures = {
   ordering: Record<"A" | "B" | "C" | "D" | "E", string>;
   escape: Record<"percent" | "percentWildcard" | "underscore" | "underscoreWildcard" | "bang", string>;
@@ -324,7 +454,8 @@ test("the queue text, date and status filters match exactly as published", async
     [await lifecycleId("02"), await lifecycleId("05"), await lifecycleId("X1")].sort(),
     "STATUS_FILTER_NOT_INTERSECTED_WITH_QUEUE",
   );
-  const closed = await readQueue([["filters[queue]", "released"], ["filters[requestStatus]", "closed"], ["pagination[pageSize]", "100"]]);
+  // Within the lifecycle fixtures: the acceptance cases add a closed request of their own (Phase 17.1).
+  const closed = await readQueue([["filters[queue]", "released"], ["filters[requestStatus]", "closed"], ["filters[requestNumber]", "RQB-STEP-"], ["pagination[pageSize]", "100"]]);
   assert.deepEqual(idsOf(closed), [await lifecycleId("10")], "RELEASED_STATUS_FILTER_NOT_INTERSECTED");
 
   // A status outside the queue answers the empty page.

@@ -252,11 +252,14 @@ test('QUES11_QUES12_JOURNEY @journey: Bob steers follow-up questions from Jane�
     await expectNoSeriousViolations(page, `${label}: the decided proposals open`);
 
     const governance = governanceOf(page);
+    await expect(page, `${label}: the review is still open at #ai-proposals`).toHaveURL(/#ai-proposals$/);
     await governance.getByRole('button', { name: 'Release questionnaire' }).click();
     const release = page.getByRole('alertdialog', { name: 'Release this questionnaire?' });
     await release.getByRole('button', { name: 'Release questionnaire' }).click();
     await expect(release).toBeHidden();
     await expect(page.getByText('Awaiting questionnaire submission', { exact: true }).first()).toBeVisible();
+    // D3 (quick 261026-9wd): the release removes its trigger, and the panel stays mounted, so focus lands on its status line, not the region.
+    await expect(panel.locator('[data-ai-proposals-status]'), `${label}: the release lands on the panel’s status line`).toBeFocused();
   });
 
   await test.step('The timeline records the AI requests and each confirmed change with its source (criterion 3)', async () => {
@@ -431,6 +434,8 @@ test('QUES12_TAKE_BACK_RECOVERY @journey: a refused answer survives soft refresh
       await dialog.getByRole('button', { name: 'Return to analyst review' }).click();
       await expect(dialog).toBeHidden();
       await expect(governanceOf(analyst).getByRole('button', { name: 'Release questionnaire' })).toBeVisible();
+      // D3 across the awaiting-submission view (quick 261026-9wd): the panel stays mounted, so its status line keeps the focus the dialog landed.
+      await expect(panelOf(analyst).locator('[data-ai-proposals-status]'), 'the take-back from awaiting submission lands on the panel’s status line').toBeFocused();
     };
     await release();
     await page.goto(requestorQuestionnairePath(questionnaireId));

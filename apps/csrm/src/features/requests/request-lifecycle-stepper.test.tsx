@@ -51,8 +51,8 @@ describe('RequestLifecycleStepper', () => {
     expect(screen.getByRole('heading', { name: /Current lifecycle state: Questionnaire released/ })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Assessment request lifecycle' })).toBeInTheDocument();
     expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Questionnaire released');
-    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Current', 'Future', 'Future', 'Future', 'Future']);
-    expect(within(screen.getByRole('list', { name: 'Assessment request lifecycle' })).getAllByRole('listitem').map((item) => item.querySelectorAll('svg').length)).toEqual(Array.from({ length: 8 }, () => 1));
+    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Current', 'Future', 'Future', 'Future', 'Future', 'Future', 'Future']);
+    expect(within(screen.getByRole('list', { name: 'Assessment request lifecycle' })).getAllByRole('listitem').map((item) => item.querySelectorAll('svg').length)).toEqual(Array.from({ length: 10 }, () => 1));
     // UI-D23: the stepper holds the phone's one next action, hidden from 768px, where the hub's line shows instead.
     expect(compactNextActionLine()).toHaveTextContent('Next action: Answer and submit the questionnaire.');
     expect(within(compactNextActionLine()).getByRole('link', { name: 'Answer and submit the questionnaire.' })).toHaveAttribute('href', '/app/questionnaires/q-1');
@@ -64,7 +64,7 @@ describe('RequestLifecycleStepper', () => {
     render(<RequestLifecycleStepper lifecycle={{ ...lifecycle('submitted'), nextAction: { actor: 'requestor', holder: 'analyst', summary: 'The Security Analyst is reviewing your request and will send you a questionnaire to answer.' } }} />);
     const block = compactBlock();
     expect(block).toHaveClass('md:hidden');
-    const stepLine = within(block).getByText('Step 2 of 8');
+    const stepLine = within(block).getByText('Step 2 of 10');
     expect(stepLine).toHaveClass('tabular-nums', 'font-medium');
     const toggle = within(block).getByRole('button', { name: 'Show all steps' });
     // In order: the step line, the next action, then the disclosure.
@@ -97,7 +97,7 @@ describe('RequestLifecycleStepper', () => {
     for (const className of list.className.split(/\s+/).filter((name) => name.includes('grid-cols-'))) {
       expect(className).toMatch(/^(md|lg|xl):grid-cols-/);
     }
-    expect(within(list).getAllByRole('listitem')).toHaveLength(8);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
 
     await user.click(toggle);
     expect(toggle).toHaveAccessibleName('Show all steps');
@@ -124,7 +124,39 @@ describe('RequestLifecycleStepper', () => {
     view.rerender(<RequestLifecycleStepper lifecycle={lifecycle('assessment-released', true)} />);
     expect(screen.getByText(/This request is closed/)).toBeInTheDocument();
     expect(screen.queryByText('Next action:')).not.toBeInTheDocument();
-    expect(stateLabels()).toEqual(Array.from({ length: 8 }, () => 'Completed'));
+    expect(stateLabels()).toEqual(Array.from({ length: 10 }, () => 'Completed'));
+  });
+
+  /*
+   * Phase 17 D-07 (X-41, 17-UI-SPEC §14.5): the response step is step 7 of 10. A request that never ran a round and moved
+   * past it reads that step as Not used: a future step's frame with the caption Not used and a 12px SkipForward.
+   */
+  it('shows the response step while it is current, as Step 7 of 10 (D-07)', () => {
+    render(<RequestLifecycleStepper lifecycle={{ ...lifecycle('released-for-response'), currentLabel: 'Released for response' }} />);
+    expect(screen.getByRole('heading', { name: 'Current lifecycle state: Released for response' })).toBeInTheDocument();
+    expect(within(compactBlock()).getByText('Step 7 of 10')).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Released for response');
+  });
+
+  it('reads a skipped step as Not used, in the caption style with a 12px icon (X-41)', () => {
+    const reviewed = lifecycle('assessment-reviewed');
+    const steps = reviewed.steps.map((step) => (step.key === 'released-for-response' ? { ...step, state: 'skipped' as const } : step));
+    render(<RequestLifecycleStepper lifecycle={{ ...reviewed, steps }} />);
+    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Not used', 'Current', 'Future', 'Future']);
+    const list = screen.getByRole('list', { name: 'Assessment request lifecycle' });
+    const skipped = within(list).getAllByRole('listitem')[6];
+    expect(skipped).toHaveTextContent('Released for response');
+    expect(skipped).not.toHaveAttribute('aria-current');
+    const caption = within(skipped).getByTestId('lifecycle-step-state');
+    expect(caption).toHaveClass('text-xs', 'text-muted-foreground');
+    const icon = caption.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveClass('size-3');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    // The frame is a future step's: the same classes as the step after the current one.
+    expect(skipped.className).toBe(within(list).getAllByRole('listitem')[8].className);
+    // The compact form counts it: the current step is 8 of 10.
+    expect(within(compactBlock()).getByText('Step 8 of 10')).toBeInTheDocument();
   });
 
   it('omits the step line when the current step is not among the served steps', () => {
@@ -146,7 +178,7 @@ describe('RequestLifecycleStepper', () => {
     for (const element of view.container.querySelectorAll('[class]')) {
       element.setAttribute('class', (element.getAttribute('class') ?? '').replaceAll(/(?:bg|text|border|ring)-[\w-]+/g, ''));
     }
-    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Current', 'Future', 'Future', 'Future', 'Future']);
+    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Current', 'Future', 'Future', 'Future', 'Future', 'Future', 'Future']);
     expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Questionnaire released');
     view.rerender(<RequestLifecycleStepper lifecycle={undefined} />);
     expect(view.container).toBeEmptyDOMElement();

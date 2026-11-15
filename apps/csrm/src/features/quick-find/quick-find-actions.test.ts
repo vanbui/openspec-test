@@ -13,14 +13,14 @@ const listMyQuestionnaires = vi.hoisted(() => vi.fn());
 const listQuestionnairesForReview = vi.hoisted(() => vi.fn());
 const listAssessmentRequests = vi.hoisted(() => vi.fn());
 const listAnalystAssessments = vi.hoisted(() => vi.fn());
-const listMyReleasedAssessments = vi.hoisted(() => vi.fn());
+const listMyRiskAssessments = vi.hoisted(() => vi.fn());
 const listRiskRegister = vi.hoisted(() => vi.fn());
 const granted = vi.hoisted(() => ({ current: new Set<string>() }));
 const signedIn = vi.hoisted(() => ({ current: true }));
 
 vi.mock('../requests/request-service', () => ({ listMyRequests }));
 vi.mock('../questionnaires/questionnaire-service', () => ({ listMyQuestionnaires, listQuestionnairesForReview }));
-vi.mock('../assessments/assessment-service', () => ({ listAssessmentRequests, listAnalystAssessments, listMyReleasedAssessments }));
+vi.mock('../assessments/assessment-service', () => ({ listAssessmentRequests, listAnalystAssessments, listMyRiskAssessments }));
 vi.mock('../risks/risk-service', () => ({ listRiskRegister }));
 vi.mock('@/lib/auth/development-session-adapter', () => ({
   getSessionAdapter: () => ({
@@ -33,7 +33,7 @@ import { quickFindAction } from './quick-find-actions';
 import { matchCountLabel, quickFindAnnouncement, quickFindOutcomeState, quickFindShowAllHref } from './quick-find-domain';
 
 const requestor = ['assessment-request:read', 'assessment-request:create'];
-const allReads = [listMyRequests, listMyQuestionnaires, listQuestionnairesForReview, listAssessmentRequests, listAnalystAssessments, listMyReleasedAssessments, listRiskRegister];
+const allReads = [listMyRequests, listMyQuestionnaires, listQuestionnairesForReview, listAssessmentRequests, listAnalystAssessments, listMyRiskAssessments, listRiskRegister];
 
 function pagination(total: number) {
   return { page: 1, pageSize: 10, pageCount: Math.ceil(total / 10), total };
@@ -62,7 +62,7 @@ beforeEach(() => {
   granted.current = new Set(requestor);
   listMyRequests.mockResolvedValue({ data: { items: [], pagination: pagination(0) }, error: null });
   listMyQuestionnaires.mockResolvedValue({ data: { questionnaires: [], pagination: pagination(0) }, error: null });
-  listMyReleasedAssessments.mockResolvedValue({ data: { records: [], pagination: pagination(0) }, error: null });
+  listMyRiskAssessments.mockResolvedValue({ data: { records: [], pagination: pagination(0) }, error: null });
 });
 
 afterEach(() => {
@@ -88,7 +88,7 @@ describe('quickFindAction for a Requestor', () => {
     ]);
 
     listMyRequests.mockResolvedValue({ data: null, error: { status: 500, message: 'unavailable' } });
-    listMyReleasedAssessments.mockResolvedValue({ data: null, error: { status: 500, message: 'unavailable' } });
+    listMyRiskAssessments.mockResolvedValue({ data: null, error: { status: 500, message: 'unavailable' } });
     const outage = await quickFindAction({ term: 'portal' });
     if (!outage.ok) throw new Error('expected completed search');
     expect(quickFindOutcomeState(outage.data)).toBe('unavailable');
@@ -100,10 +100,30 @@ describe('quickFindAction for a Requestor', () => {
     expect(listMyRequests).toHaveBeenCalledTimes(1);
     expect(listMyRequests).toHaveBeenCalledWith(expect.objectContaining({ q: 'RAR-2026-ABC', page: 1, pageSize: 10 }));
     expect(listMyQuestionnaires).toHaveBeenCalledWith(expect.objectContaining({ q: 'RAR-2026-ABC', page: 1, pageSize: 10 }));
-    expect(listMyReleasedAssessments).toHaveBeenCalledWith(expect.objectContaining({ q: 'RAR-2026-ABC', page: 1, pageSize: 10 }));
+    expect(listMyRiskAssessments).toHaveBeenCalledWith(expect.objectContaining({ q: 'RAR-2026-ABC', page: 1, pageSize: 10 }));
     for (const analystRead of [listAssessmentRequests, listQuestionnairesForReview, listAnalystAssessments, listRiskRegister]) {
       expect(analystRead).not.toHaveBeenCalled();
     }
+  });
+
+  /* Plan 17-18 (D-28; Phase 11 D-49): the My group reads the full My list, so a risk owner finds an assessment before release. */
+  it('finds a risk owner’s assessment released for response through the full My list, linking its page', async () => {
+    listMyRiskAssessments.mockResolvedValue({
+      data: {
+        records: [{ documentId: 'assessment-9', assessmentNumber: 'ASM-2026-0009', assessmentStatus: 'in-review', requestTitle: 'Payroll access review', stage: 'released-for-response', parts: ['risk-owner'] }],
+        pagination: pagination(1),
+      },
+      error: null,
+    });
+
+    const result = await quickFindAction({ term: 'Payroll' });
+
+    expect(listMyRiskAssessments).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', page: 1, pageSize: 10 }));
+    expect(listMyRiskAssessments.mock.calls[0]?.[0]).not.toHaveProperty('stage', 'released');
+    if (!result.ok) throw new Error('expected completed search');
+    expect(result.data.groups.find((group) => group.kind === 'my-assessments')?.options).toEqual([
+      { id: 'assessment-9', href: '/app/assessments/assessment-9', primary: 'ASM-2026-0009 · Payroll access review', secondary: 'In review' },
+    ]);
   });
 
   it('returns My requests with at most five options, the served total, and display fields and an href only', async () => {
@@ -136,7 +156,7 @@ describe('quickFindAction for a Requestor', () => {
       },
       error: null,
     });
-    listMyReleasedAssessments.mockResolvedValue({
+    listMyRiskAssessments.mockResolvedValue({
       data: {
         records: [{ documentId: 'assessment-1', assessmentNumber: 'ASM-2026-0001', assessmentStatus: 'approved', requestTitle: 'Customer portal' }],
         pagination: pagination(1),
@@ -256,7 +276,7 @@ describe('quickFindAction for a Security Analyst', () => {
     expect(listRiskRegister).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', page: 1, pageSize: 10 }));
     expect(listMyRequests).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', page: 1, pageSize: 10 }));
     expect(listMyQuestionnaires).not.toHaveBeenCalled();
-    expect(listMyReleasedAssessments).not.toHaveBeenCalled();
+    expect(listMyRiskAssessments).not.toHaveBeenCalled();
     expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'Risk register', 'My requests']);
   });
 

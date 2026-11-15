@@ -138,7 +138,7 @@ async function safePath(base, candidate, { missingLeaf = false, privateMode = fa
 }
 
 export async function validatePrivateContract(env) {
-  if (env.IAM_JOURNEY_DISPOSABLE !== 'true' || (env.COMPOSE_PROJECT_NAME && env.COMPOSE_PROJECT_NAME !== 'idp')
+  if (env.IAM_JOURNEY_DISPOSABLE !== 'true' || (env.COMPOSE_PROJECT_NAME && env.COMPOSE_PROJECT_NAME !== 'iam')
     || env.KEYCLOAK_ADMIN !== undefined || env.KEYCLOAK_ADMIN_PASSWORD !== undefined) fail();
   const runDir = env.IAM_JOURNEY_RUN_DIR;
   await safePath(PRIVATE_ROOT, runDir, { privateMode: true, directory: true });
@@ -225,7 +225,7 @@ export async function persistJourneyEvidence(bundle, destination, screenshots) {
 export async function snapshotJourneyContracts() {
   const { readdir } = await import('node:fs/promises');
   const { createHash } = await import('node:crypto');
-  const files = ['apps/backend/.env.example', 'apps/csrm/.env.local.example',
+  const files = ['apps/backend/.env.example', 'apps/csrm/.env.example',
     'apps/backend/src/bootstrap/idambox-csrm-role-function-api-catalogue.json'];
   async function collect(relative, select) {
     for (const row of await readdir(path.join(ROOT, relative), { withFileTypes: true })) {

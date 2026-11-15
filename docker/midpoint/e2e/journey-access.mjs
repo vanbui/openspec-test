@@ -24,7 +24,6 @@ export function assertImmediateRefusal(proof,now=Date.now()) {
 export function createAccessDriver({app,mod,env,catalogue,admin,transport=fetch,now=Date.now}) {
  const expected=requestorOperations(catalogue); const tokens=new Map(); const people=new Map();
  const verify=mod('keycloak/access-token-verifier.js').createAccessTokenVerifier({issuer:env.KEYCLOAK_ISSUER,clientId:env.KEYCLOAK_TOKEN_CLIENT_ID??'idambox-csrm',requestTimeoutMs:5000});
- let apiToken;
  const original = token => { try { return JSON.parse(Buffer.from(token.split('.')[1],'base64url')); } catch { fail(); } };
  async function person(employeeNumber) {
   need(/^\d{6,12}$/.test(employeeNumber)); const rows=await app.documents('api::idambox-user.idambox-user').findMany({filters:{sourceExternalId:employeeNumber},populate:{roles:true,identitySource:true},limit:2});
@@ -37,15 +36,14 @@ export function createAccessDriver({app,mod,env,catalogue,admin,transport=fetch,
  }
  async function request(token,path,method='GET',body) {
   need(path.startsWith('/api/')&&!path.includes('://'));
-  const response=await transport(`http://127.0.0.1:1337${path}`,{method,redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:`Bearer ${apiToken}`,'x-csrm-identity-token':token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const response=await transport(`http://127.0.0.1:1337${path}`,{method,redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
   return {status:response.status,json:()=>response.json()};
  }
  const success = response => { need(response.status===200); return response; };
  return {
-  async initialize() { apiToken=(await app.service('admin::api-token-content-api').create({name:'Journey private web',description:'Disposable journey',type:'full-access',lifespan:null})).accessKey;need(apiToken);return apiToken; },
   async capture(ctx) {
-   if(ctx.path!=='/api/v1/me/access'||ctx.get('authorization')!==`Bearer ${apiToken}`)return;
-   const token=ctx.get('x-csrm-identity-token'); if(!token)return;
+   if(ctx.path!=='/api/v1/me/access')return;
+   const token=/^Bearer (\S+)$/.exec(ctx.get('authorization'))?.[1]; if(!token)return;
    const subject=await verify(token); const prior=tokens.get(subject);
    // Retain the first independently verified token. A later refresh cannot masquerade as the retained session.
    if(!prior)tokens.set(subject,token);
@@ -79,11 +77,11 @@ export function createAccessDriver({app,mod,env,catalogue,admin,transport=fetch,
   },
   async refuse(employeeNumber) {
    const row=await person(employeeNumber);const prior=people.get(employeeNumber);need(prior&&row.documentId===prior.documentId&&row.externalSubject===prior.subject);
-   const auth=await session(row);need(auth.key===prior.proof.sessionKey);const outbox=await app.documents('api::keycloak-sync-outbox.keycloak-sync-outbox').findFirst({filters:{userDocumentId:row.documentId}});
+   const auth=await session(row);need(auth.key===prior.proof.sessionKey);const outbox=await app.documents('api::idambox-job.idambox-job').findFirst({filters:{application:'iam',type:'keycloak-sync',userDocumentId:row.documentId}});
    const statuses=[];for(const [path,method,body] of [['/api/v1/me/access','GET'],[prior.detail,'GET'],[prior.detail,'PUT',{data:{title:'Forbidden'}}]]) statuses.push((await request(auth.token,path,method,body)).status);
    // Verify after the ordinary API probes too, before checking that remote logout has not happened.
    need(await verify(auth.token)===row.externalSubject);const remote=await admin.json(`/users/${row.externalSubject}`);const sessions=await admin.json(`/users/${row.externalSubject}/sessions`);
-   const observedAt=new Date(now()).toISOString();const proof={...prior.proof,cryptographicallyValid:true,observedAt,remainingLifetimeMs:auth.expires-now(),remoteEnabled:remote.enabled,remoteSessions:sessions.length,outboxStatus:outbox?.syncStatus,accountStatus:row.accountStatus,accessStatus:statuses[0],detailStatus:statuses[1],writeStatus:statuses[2],beforeRemoteLogout:true};
+   const observedAt=new Date(now()).toISOString();const proof={...prior.proof,cryptographicallyValid:true,observedAt,remainingLifetimeMs:auth.expires-now(),remoteEnabled:remote.enabled,remoteSessions:sessions.length,outboxStatus:outbox?.status,accountStatus:row.accountStatus,accessStatus:statuses[0],detailStatus:statuses[1],writeStatus:statuses[2],beforeRemoteLogout:true};
    assertImmediateRefusal(proof,now());return proof;
   },
  };

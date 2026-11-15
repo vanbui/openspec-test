@@ -1,45 +1,10 @@
-# 🚀 Build and run instructions
-```
-cp .env.example .env
-yarn install
-yarn dev
-```
+# IdamBox Backend
 
-# 🚀 Getting started with Strapi
+The shared Strapi backend for the IdamBox applications (CSRM, LMS and IAM).
 
-Strapi comes with a full featured [Command Line Interface](https://docs.strapi.io/dev-docs/cli) (CLI) which lets you scaffold and manage your project in seconds.
+Strapi is the production API boundary. It owns IdamBox grants (Role → Function → FunctionApi), record-level authorisation, persistence and workflow transitions; client navigation is optimistic UX only. Application operations are defined by the Strapi routes and the reference specification (`docs/references/specification.json`).
 
-### `develop`
-
-Start your Strapi application with autoReload enabled. [Learn more](https://docs.strapi.io/dev-docs/cli#strapi-develop)
-
-```
-npm run develop
-# or
-yarn develop
-```
-
-### `start`
-
-Start your Strapi application with autoReload disabled. [Learn more](https://docs.strapi.io/dev-docs/cli#strapi-start)
-
-```
-npm run start
-# or
-yarn start
-```
-
-### `build`
-
-Build your admin panel. [Learn more](https://docs.strapi.io/dev-docs/cli#strapi-build)
-
-```
-npm run build
-# or
-yarn build
-```
-
-## ⚙️ Deployment
+Copy `.env.example` to `.env` before the first run. It lists the settings described below, most of them commented, with their development defaults and production examples. Never commit real secrets to either file.
 
 ## AI provider configuration
 
@@ -52,6 +17,16 @@ Structured output is enabled by default. Disable `CSRM_AI_STRUCTURED_OUTPUT` onl
 `CSRM_AI_REQUEST_TIMEOUT_MS` defaults to 60 seconds. The output caps default to 8,000 tokens for assessment drafts and 16,000 for questionnaires; requests use `max_completion_tokens` when the endpoint hostname is `api.openai.com`, and `max_tokens` for other compatible endpoints. If another endpoint requires a different field name, place a translating gateway in front of it.
 
 Context-window sizing is an operator responsibility. The application never trims, samples, or clips questionnaire answers, Risk Types, or Control reference data to fit a smaller window. Configure a model that can hold the complete context; otherwise the job fails loudly rather than silently dropping risk-relevant data. Automated test runs force the deterministic provider regardless of `.env` contents.
+
+## Application flags
+
+This backend serves several IdamBox applications. `IDAMBOX_APP_<APP>_ENABLED` decides which ones (`src/platform/application-config.ts`, `docs/contract-gaps/lms-application-flags.md`):
+
+- `IDAMBOX_APP_CSRM_ENABLED`: exactly `true` or `false`; off when absent. It replaces the retired `csrmAppIsEnabled`: if that old name is still set, the boot stops and names the new variable.
+- `IDAMBOX_APP_LMS_ENABLED`: exactly `true` or `false`; off when absent.
+- `iam` has no flag and is always served.
+
+A present but empty or malformed flag stops the boot naming the variable. Routes use `global::idambox-app-enabled` with `{ application }`; a route naming an unknown application stops the boot. `global::csrm-app-enabled` stays, equivalent to `{ application: "csrm" }`, with its refusal message unchanged. The flags gate routes, seeds, workers and grant loading. They never unregister a content type: Strapi drops the tables of a type that is no longer registered (ADR 0007 notes).
 
 ## Keycloak user provisioning
 
@@ -92,9 +67,11 @@ To exercise it locally against the seeded Keycloak, start `docker/` with `docker
 
 ## Keycloak access-token verification
 
-When the web signs people in through Keycloak (`CSRM_AUTH_OIDC_ENABLED=true` in `apps/csrm`), it forwards the caller's own access token in `x-csrm-identity-token`. With `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true`, `global::csrm-keycloak-identity` verifies it against the realm JWKS (RS256, issuer, expiry, the CSRM client as audience and authorized party, `typ: Bearer`) and resolves the **active** IdamBox User whose `externalSubject` equals its `sub`. The CSRM authorization policy then enforces Role -> Function -> FunctionApi for that person exactly as for any other identity. Any unusable token is the ordinary 403, with the reason logged by error name only. Design: [ADR 0004](../../docs/adr/0004-strapi-verifies-keycloak-access-tokens.md).
+When the web signs people in through Keycloak (`CSRM_AUTH_OIDC_ENABLED=true` in `apps/csrm`), it forwards only the caller's own access token in `Authorization: Bearer <token>`. LMS uses the same transport. Every human route explicitly selects the `idambox-keycloak` content-API strategy, registered before routes; no static API token is required. With `IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true`, the strategy uses `createApplicationAccessTokenVerifier`: RS256 against the realm JWKS, exact issuer, required expiry and nonempty subject, expiry/not-before with 5 s tolerance, and `typ: Bearer`. At least one accepted client must appear in `aud`; `azp` must itself be an accepted client and appear in `aud`, including for multi-audience tokens. Its configured mapping supplies the application. Design: [ADR 0004](../../docs/adr/0004-strapi-verifies-keycloak-access-tokens.md).
 
-It is **off by default**. While it is on, the development `x-csrm-dev-identity` header is ignored, whatever `CSRM_DEV_IDENTITY` says; development seeding still runs. Automated test runs force it off unless a test turns it on deliberately.
+The middleware queries `externalSubject = sub` and `accountStatus = active`, with limit two, and requires exactly one active IdamBox User. An inactive row sharing the subject does not make a single active match ambiguous; two active matches refuse identity. Only a successful match sets `state.idamboxUser = { documentId }` and `state.idamboxClient = { clientId, application }`. No credential returns 401. Any presented credential that does not resolve to one active application-bound IdamBox User returns 403 with the route application's `<APP> FunctionAPI access is denied.` message. Rejected tokens, no active match, ambiguity or lookup failure leave both unset. The reason is logged by error name only. The grant gate refuses an existing client binding that differs from the route's application, even if that user holds both applications' grants. Request headers, unsigned claims and query parameters cannot override the binding; Role -> Function -> FunctionApi and record-level checks still apply.
+
+It is **off by default**. While it is on, the development `x-csrm-dev-identity` and `x-lms-dev-identity` headers are ignored, whatever `CSRM_DEV_IDENTITY` says; development seeding still runs. Automated test runs force it off unless a test turns it on deliberately.
 
 ```env
 IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true
@@ -103,9 +80,27 @@ KEYCLOAK_TOKEN_CLIENT_ID=idambox-csrm                     # the web's OIDC clien
 # KEYCLOAK_REQUEST_TIMEOUT_MS=5000                        # optional, JWKS fetch timeout
 ```
 
-The realm must give the client the `basic` default scope (so the access token carries `sub`) and an audience mapper adding the client id to the access token; `docker/keycloak/import/idambox-realm.json` has both. Every person who signs in needs `externalSubject` set, which Keycloak user provisioning (above) writes. Locally, the development seed links the fixture people Jane and Bob to the fixed ids the local realm gives them, as long as provisioning is off.
+For both human applications, replace the single-client setting with:
 
-`GET /api/v1/me/access` returns the caller's own display name, menu Functions and granted FunctionApi operations. Every Role holds it, and the web derives its navigation from it.
+```env
+KEYCLOAK_TOKEN_CLIENT_IDS=idambox-csrm,idambox-lms
+KEYCLOAK_TOKEN_CLIENT_APPLICATIONS={"idambox-csrm":"csrm","idambox-lms":"lms"}
+```
+
+Configuration is read only while verification is on; while off, only its flag is read. When on, issuer is required (absolute HTTP(S), no credentials/query/fragment, HTTPS in production; trailing slashes removed). The JWKS timeout defaults to 5000 ms; an explicit nonblank timeout must be a positive integer. Client settings follow these rules:
+
+- A present `KEYCLOAK_TOKEN_CLIENT_IDS` takes precedence, including an empty value, which fails validation. Comma-separated entries are trimmed and must be unique, nonempty, 1–255 characters from `[A-Za-z0-9._-]`, without inner whitespace.
+- The list requires `KEYCLOAK_TOKEN_CLIENT_APPLICATIONS`, a JSON plain object with exactly the list's keys and string values `csrm` or `lms`. `iam` and unknown slugs are refused. Several clients may map to one human application; each client maps to one application. This is not a service-account mapping.
+- If `KEYCLOAK_TOKEN_CLIENT_ID` is also present, its trimmed value must belong to the list or boot fails. Membership logs a deprecation warning naming variables only.
+- With the list absent, a present mapping is an error. With both new variables absent, a nonempty trimmed legacy `KEYCLOAK_TOKEN_CLIENT_ID` is required; the application verifier accepts that one client and binds it to **csrm**, regardless of its name. The stricter list syntax is not applied to this legacy value. A legacy LMS-looking client id alone does not enable LMS binding.
+
+Missing or malformed configuration stops boot; errors never echo values. `createAccessTokenVerifier({ issuer, clientId, requestTimeoutMs })` keeps its single-client checks and `Promise<string>` subject result for existing consumers.
+
+The local realm gives both confidential clients `basic` (for `sub`) and their own access-token audience mapper. CSRM uses port 3000 and LMS 3001; see [local realm setup](../../docker/README.md#oidc-values) for redirects, local-only credentials and existing-volume import behavior. Every person who signs in needs `externalSubject` set, which Keycloak user provisioning (above) writes. Locally, the development seed links Jane and Bob to the fixed realm ids while provisioning is off. The development bridge remains bound to `csrm` and is ignored while token verification is on. Committed examples leave verification and LMS enablement off; configuring accepted clients does not enable LMS routes.
+
+For development without Keycloak, keep web OIDC and backend token verification off; enable `CSRM_DEV_IDENTITY=true` with `NODE_ENV=development` and `CSRM_ENVIRONMENT=development` in the backend. The web retains its development runtime guards and requires attestation for its production-build test runtime. The strategy re-resolves the guarded binding without a static token: `x-csrm-dev-identity` (sent by the CSRM web) binds the caller to `csrm` and `x-lms-dev-identity` (sent by the LMS web) binds it to `lms`; both together are refused (`docs/contract-gaps/lms-development-bridge.md`). LMS also needs `IDAMBOX_APP_LMS_ENABLED=true` and `IDAMBOX_SEED_LMS=true`. It fails closed outside those guards. This bridge is absent from the public API contract.
+
+`GET /api/v1/me/access` uses the same strategy for both applications (default `application=csrm`) and returns the caller's own display name, menu Functions and granted FunctionApi operations. Every Role holds it, and the web derives its navigation from it.
 
 ## Request attachments (Phase 14)
 
@@ -117,13 +112,13 @@ One module reads these ten settings once, at boot (`src/csrm/files/attachment-co
 
 | Setting | Development default | Meaning |
 |---|---|---|
-| `CSRM_ATTACHMENT_STORAGE` | `local` | `local` (private files on this host) or `s3` (production). |
-| `CSRM_ATTACHMENT_LOCAL_DIR` | `.tmp/attachments` | The private directory for `local` storage, resolved from the app root. It may not be inside `public/`. |
+| `IDAMBOX_PRIVATE_STORAGE` | `local` | `local` (private files on this host) or `s3` (production). |
+| `IDAMBOX_PRIVATE_LOCAL_DIR` | `.tmp/attachments` | The private directory for `local` storage, resolved from the app root. It may not be inside `public/`. |
 | `CSRM_ATTACHMENT_SCANNER` | `development` | `development` (the deterministic test double) or `clamav` (production). |
-| `CSRM_ATTACHMENT_S3_BUCKET` | none | The bucket, for `s3`. Required with `s3`. |
-| `CSRM_ATTACHMENT_S3_REGION` | `ap-southeast-2` | The bucket's region, for `s3`. |
-| `CSRM_ATTACHMENT_S3_KMS_KEY_ID` | none | The KMS key that encrypts every object (SSE-KMS), for `s3`. Required with `s3`. |
-| `CSRM_ATTACHMENT_S3_ENDPOINT` | none | Only for an S3-compatible store (path-style addressing). Leave it unset for AWS S3. It must be an `https://` URL: outside development an `http:` endpoint stops the boot, because it would carry every file's bytes and every presigned read in cleartext. |
+| `IDAMBOX_PRIVATE_S3_BUCKET` | none | The bucket, for `s3`. Required with `s3`. |
+| `IDAMBOX_PRIVATE_S3_REGION` | `ap-southeast-2` | The bucket's region, for `s3`. |
+| `IDAMBOX_PRIVATE_S3_KMS_KEY_ID` | none | The KMS key that encrypts every object (SSE-KMS), for `s3`. Required with `s3`. |
+| `IDAMBOX_PRIVATE_S3_ENDPOINT` | none | Only for an S3-compatible store (path-style addressing). Leave it unset for AWS S3. It must be an `https://` URL: outside development an `http:` endpoint stops the boot, because it would carry every file's bytes and every presigned read in cleartext. |
 | `CSRM_CLAMAV_HOST` | none | The `clamd` host, for `clamav`. Required with `clamav`. |
 | `CSRM_CLAMAV_PORT` | none | The `clamd` TCP port, for `clamav`. Required with `clamav`. |
 | `CSRM_CLAMAV_TIMEOUT_MS` | `60000` | The whole scan's timeout, from 1,000 to 600,000 ms. |
@@ -138,11 +133,11 @@ The rules:
 
 ### Production storage: a private S3 bucket
 
-`CSRM_ATTACHMENT_STORAGE=s3` uses the official `@strapi/provider-upload-aws-s3`, pinned to the Strapi version. CSRM configures it to send no ACL header, to encrypt with SSE-KMS and the configured key, to store objects under `csrm/attachments/`, and to read only through 60-second presigned `GetObject` URLs that Strapi fetches server-side and never returns. The bucket itself is deployment configuration:
+`IDAMBOX_PRIVATE_STORAGE=s3` uses the official `@strapi/provider-upload-aws-s3`, pinned to the Strapi version. CSRM configures it to send no ACL header, to encrypt with SSE-KMS and the configured key, to store objects under `csrm/attachments/`, and to read only through 60-second presigned `GetObject` URLs that Strapi fetches server-side and never returns. The bucket itself is deployment configuration:
 
 1. **Block Public Access on**, all four settings, on the bucket (and on the account).
 2. **Object Ownership "Bucket owner enforced"**, so ACLs are disabled. CSRM sends none, and an upload that carried a public ACL would be refused.
-3. **Default encryption SSE-KMS** with the same customer-managed key as `CSRM_ATTACHMENT_S3_KMS_KEY_ID`, with an S3 Bucket Key if the request volume warrants it.
+3. **Default encryption SSE-KMS** with the same customer-managed key as `IDAMBOX_PRIVATE_S3_KMS_KEY_ID`, with an S3 Bucket Key if the request volume warrants it.
 4. **Versioning on**, so an accidental or malicious delete or overwrite can be recovered within the noncurrent-version window of step 5.
 5. **Lifecycle rules on the `csrm/attachments/` prefix** (since the Phase 14 code review, 2026-10-11). Files are kept at least 7 years after their request's closure (D-22), but S3 lifecycle rules count from an object's creation, not from a request's closure, and they can only expire or move objects, never enforce a minimum retention. So the rules:
    - **never expire current objects;**
@@ -218,56 +213,34 @@ These cannot run on the build host (14-VALIDATION.md, "Manual-Only Verifications
 4. **Database:** after the first start on this release, the database has the `csrm_request_attachments` table, and the first upload creates the storage directory or the first object.
 5. **The reverse proxy:** a 7 MB Server Action post, and a 7 MB multipart post with no `Next-Action` header, to a page outside the four are each refused with 413; a 7 MB text Server Action post to a request page is refused with 413 too; and a 25 MB file uploads on a request page.
 
-Strapi gives you many possible deployment options for your project including [Strapi Cloud](https://cloud.strapi.io). Browse the [deployment section of the documentation](https://docs.strapi.io/dev-docs/deployment) to find the best solution for your use case.
-
-```
-yarn strapi deploy
-```
-
-## 📚 Learn more
-
-- [Resource center](https://strapi.io/resource-center) - Strapi resource center.
-- [Strapi documentation](https://docs.strapi.io) - Official Strapi documentation.
-- [Strapi tutorials](https://strapi.io/tutorials) - List of tutorials made by the core team and the community.
-- [Strapi blog](https://strapi.io/blog) - Official Strapi blog containing articles made by the Strapi team and the community.
-- [Changelog](https://strapi.io/changelog) - Find out about the Strapi product updates, new features and general improvements.
-
-Feel free to check out the [Strapi GitHub repository](https://github.com/strapi/strapi). Your feedback and contributions are welcome!
-
-## ✨ Community
-
-- [Discord](https://discord.strapi.io) - Come chat with the Strapi community including the core team.
-- [Forum](https://forum.strapi.io/) - Place to discuss, ask questions and find answers, show your Strapi project and get feedback or just talk with other Community members.
-- [Awesome Strapi](https://github.com/strapi/awesome-strapi) - A curated list of awesome things related to Strapi.
-
 ## Package scope
 
-`@csrm/strapi` is the private shared Strapi backend, part of the [IdamBox CSRM workspace](../../README.md). Install dependencies from the repository root with pnpm. Strapi owns IdamBox grants, record-level authorisation, persistence and workflow transitions.
+`@idambox/backend` is the private shared Strapi backend, part of the [IdamBox workspace](../../README.md). Install dependencies from the repository root with pnpm rather than installing this package as a published library; the backend has no library API.
 
 ## Usage
 
-The current workspace package manager is pnpm. From the repository root:
+From the repository root:
 
 ```bash
-pnpm --filter @csrm/strapi dev
-pnpm --filter @csrm/strapi build
-pnpm --filter @csrm/strapi start
+pnpm --filter @idambox/backend dev
+pnpm --filter @idambox/backend build
+pnpm --filter @idambox/backend start
 ```
 
-The backend has no published library API. Its application operations are defined by the Strapi routes and reference specification. See [Backend services](../../docs/services/backend-services.md) and [Configuration](../../docs/configuration/configuration.md).
+`dev` runs `strapi develop` with auto-reload, `build` builds the admin panel and `start` runs without auto-reload; each first builds `packages/online-test-grading`. The other Strapi commands are in the [Strapi CLI reference](https://docs.strapi.io/dev-docs/cli), and deployment options in [Strapi's deployment documentation](https://docs.strapi.io/dev-docs/deployment).
+
+The package also provides operator scripts, run the same way: `scim:token`, `demo:bootstrap`, `iam:password-setup` and `application-slugs:reverse`.
+
+See [Backend services](../../docs/services/backend-services.md) and [Configuration](../../docs/configuration/configuration.md).
 
 ## Testing
 
 From the repository root:
 
 ```bash
-pnpm --filter @csrm/strapi test
-pnpm --filter @csrm/strapi served-operations:write
-pnpm --filter @csrm/strapi authorization-matrix:observe
+pnpm --filter @idambox/backend test
+pnpm --filter @idambox/backend served-operations:write
+pnpm --filter @idambox/backend authorization-matrix:observe
 ```
 
 The test script checks maintenance switches, compiles backend and test TypeScript, then runs Node tests serially. Use the HTTP harness's isolated runtime rather than a developer database. See [Testing](../../docs/guides/testing.md).
-
----
-
-<sub>🤫 Psst! [Strapi is hiring](https://strapi.io/careers).</sub>

@@ -242,7 +242,7 @@ test('UX08_PHONE_STEPPER: a request page reads its step and next action on the f
   const lifecycle = page.getByRole('region', { name: /^Current lifecycle state:/ });
   const compactNextAction = lifecycle.locator('p').filter({ hasText: /^Next action: / });
   await expectWithinFirstScreen(lifecycle.getByRole('heading', { name: 'Current lifecycle state: Submitted' }), 'UX08_PHONE_STEPPER_REQUESTOR_HEADING');
-  await expectWithinFirstScreen(lifecycle.getByText('Step 2 of 8', { exact: true }), 'UX08_PHONE_STEPPER_REQUESTOR_STEP_LINE');
+  await expectWithinFirstScreen(lifecycle.getByText('Step 2 of 10', { exact: true }), 'UX08_PHONE_STEPPER_REQUESTOR_STEP_LINE');
   await expect(compactNextAction, 'UX08_PHONE_STEPPER_REQUESTOR_NEXT_ACTION').toHaveText('Next action: Your request is waiting for a Security Analyst to pick it up. They’ll then send you a questionnaire to answer.');
   await expect(compactNextAction.getByRole('link'), 'UX08_PHONE_STEPPER_REQUESTOR_NEXT_ACTION_IS_TEXT').toHaveCount(0);
   await expectWithinFirstScreen(compactNextAction, 'UX08_PHONE_STEPPER_REQUESTOR_NEXT_ACTION_IN_FIRST_SCREEN');
@@ -258,7 +258,7 @@ test('UX08_PHONE_STEPPER: a request page reads its step and next action on the f
   const hide = lifecycle.getByRole('button', { name: 'Hide all steps' });
   await expect(hide, 'UX08_PHONE_STEPPER_DISCLOSURE_EXPANDED').toHaveAttribute('aria-expanded', 'true');
   await expect(hide, 'UX08_PHONE_STEPPER_DISCLOSURE_KEEPS_FOCUS').toBeFocused();
-  await expect(steps.getByRole('listitem'), 'UX08_PHONE_STEPPER_SHOWS_ALL_STEPS').toHaveCount(8);
+  await expect(steps.getByRole('listitem'), 'UX08_PHONE_STEPPER_SHOWS_ALL_STEPS').toHaveCount(10);
   // Walk D13(b): the expanded phone list breaks no step label inside a word, down to 320px.
   for (const phoneWidth of [320, 375]) {
     await page.setViewportSize({ width: phoneWidth, height: 812 });
@@ -268,9 +268,9 @@ test('UX08_PHONE_STEPPER: a request page reads its step and next action on the f
 
   // From 768px the full stepper shows, the compact lines do not, and the hub carries the next action.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(lifecycle.getByText('Step 2 of 8', { exact: true }), 'UX08_DESKTOP_STEPPER_NO_STEP_LINE').toBeHidden();
+  await expect(lifecycle.getByText('Step 2 of 10', { exact: true }), 'UX08_DESKTOP_STEPPER_NO_STEP_LINE').toBeHidden();
   await expect(compactNextAction, 'UX08_DESKTOP_STEPPER_NO_COMPACT_NEXT_ACTION').toBeHidden();
-  await expect(steps.getByRole('listitem'), 'UX08_DESKTOP_STEPPER_FULL_LIST').toHaveCount(8);
+  await expect(steps.getByRole('listitem'), 'UX08_DESKTOP_STEPPER_FULL_LIST').toHaveCount(10);
   await expect(steps, 'UX08_DESKTOP_STEPPER_FULL_LIST_SHOWN').toBeVisible();
   await expect(page.getByRole('region', { name: 'Request summary' }).locator('p').filter({ hasText: /^Next action: / }), 'UX08_DESKTOP_HUB_NEXT_ACTION').toHaveText('Next action: Your request is waiting for a Security Analyst to pick it up. They’ll then send you a questionnaire to answer.');
 
@@ -287,14 +287,14 @@ test('UX08_PHONE_STEPPER: a request page reads its step and next action on the f
   const analystNextAction = analystLifecycle.locator('p').filter({ hasText: /^Next action: / });
   const analystHubLine = page.getByRole('region', { name: 'Request summary' }).locator('p').filter({ hasText: /^Next action: / });
   await expectWithinFirstScreen(analystLifecycle.getByRole('heading', { name: 'Current lifecycle state: Submitted' }), 'UX08_PHONE_STEPPER_ANALYST_HEADING');
-  await expectWithinFirstScreen(analystLifecycle.getByText('Step 2 of 8', { exact: true }), 'UX08_PHONE_STEPPER_ANALYST_STEP_LINE');
+  await expectWithinFirstScreen(analystLifecycle.getByText('Step 2 of 10', { exact: true }), 'UX08_PHONE_STEPPER_ANALYST_STEP_LINE');
   await expect(analystNextAction, 'UX08_PHONE_STEPPER_ANALYST_NEXT_ACTION').toHaveText('Next action: Generate the questionnaire.');
   await expectWithinFirstScreen(analystNextAction.getByRole('link', { name: 'Generate the questionnaire.' }), 'UX08_PHONE_STEPPER_ANALYST_NEXT_ACTION_LINK_IN_FIRST_SCREEN');
   await expect(analystHubLine, 'UX08_PHONE_STEPPER_ANALYST_HUB_LINE_HIDDEN').toBeHidden();
   await expectNoHorizontalOverflow(page, 'UX08_PHONE_STEPPER_ANALYST_NO_OVERFLOW');
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(analystLifecycle.getByText('Step 2 of 8', { exact: true }), 'UX08_DESKTOP_ANALYST_STEPPER_NO_STEP_LINE').toBeHidden();
+  await expect(analystLifecycle.getByText('Step 2 of 10', { exact: true }), 'UX08_DESKTOP_ANALYST_STEPPER_NO_STEP_LINE').toBeHidden();
   await expect(analystNextAction, 'UX08_DESKTOP_ANALYST_STEPPER_NO_COMPACT_NEXT_ACTION').toBeHidden();
   await expect(analystHubLine, 'UX08_DESKTOP_ANALYST_HUB_NEXT_ACTION').toHaveText('Next action: Generate the questionnaire.');
   await expect(analystHubLine.getByRole('link', { name: 'Generate the questionnaire.' }), 'UX08_DESKTOP_ANALYST_HUB_NEXT_ACTION_LINK').toBeVisible();

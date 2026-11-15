@@ -1,3 +1,5 @@
+import type { Knex } from "knex";
+
 import {
   activeQuestionnaireDefinition,
   getVisibleQuestionKeys,
@@ -10,6 +12,8 @@ import {
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { parseRevertReason } from "../../csrm-assessment-request/services/revert-reason";
 import { lockQuestionnaireAndRequest } from "./questionnaire-row-locks";
+import { readNotificationsOnActing, readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
+import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 
 type RecordValue = Record<string, unknown>;
 export type AnswerEnvelope = {
@@ -218,23 +222,30 @@ async function lockQuestionnaire(strapi: WorkflowStrapi, documentId: string, tra
   await lockQuestionnaireAndRequest(strapi, documentId, transaction);
 }
 
-async function runQuestionnaireMutation<T>(input: WorkflowInput, work: () => Promise<T>): Promise<T> {
-  if (input.actor !== "requestor") throw new QuestionnaireWorkflowError(403, "CSRM questionnaire mutation is denied.");
+/*
+ * Both runners pass the transaction they opened to `work`, after the locks and in CR-101's order, unchanged. Inside the
+ * work the Document Service stays the default; raw knex (Phase 19.1's notification reads) runs only with
+ * `.transacting(trx)` on that handle, never on `strapi.db.connection`.
+ */
+async function runQuestionnaireMutation<T>(input: WorkflowInput, work: (trx: unknown, actorDocumentId: string) => Promise<T>): Promise<T> {
+  // A save or submit needs the resolved actor, as the reversal does: the submit tells the assignee in the actor's name.
+  const actorDocumentId = input.actorDocumentId;
+  if (input.actor !== "requestor" || !actorDocumentId) throw new QuestionnaireWorkflowError(403, "CSRM questionnaire mutation is denied.");
   return serializeQuestionnaireMutation(input.questionnaireDocumentId, () =>
     input.strapi.db.transaction(async ({ trx }) => {
       await lockQuestionnaire(input.strapi, input.questionnaireDocumentId, trx);
-      return work();
+      return work(trx, actorDocumentId);
     }));
 }
 
-async function runQuestionnaireReversal<T>(input: WorkflowInput, work: () => Promise<T>): Promise<T> {
+async function runQuestionnaireReversal<T>(input: WorkflowInput, work: (trx: unknown) => Promise<T>): Promise<T> {
   if ((input.actor !== "requestor" && input.actor !== "analyst") || !input.actorDocumentId) {
     throw new QuestionnaireWorkflowError(403, "CSRM questionnaire reversal is denied.");
   }
   return serializeQuestionnaireMutation(input.questionnaireDocumentId, () =>
     input.strapi.db.transaction(async ({ trx }) => {
       await lockQuestionnaire(input.strapi, input.questionnaireDocumentId, trx);
-      return work();
+      return work(trx);
     }));
 }
 
@@ -357,13 +368,15 @@ export async function saveAnswers(input: WorkflowInput): Promise<RecordValue> {
 
 export async function submitQuestionnaire(input: WorkflowInput): Promise<RecordValue> {
   const updates = input.body === undefined ? [] : parseAnswerMutationPayload(input.body);
-  return runQuestionnaireMutation(input, async () => {
+  return runQuestionnaireMutation(input, async (trx, actorDocumentId) => {
     const { questionnaire, request, definition } = await loadWorkflow(input);
     assertReleasedForAnswers(questionnaire);
     const requestStatus = nextRequestStatusAfterDraft(String(request.requestStatus));
+    // One instant for the submitted answers and the notification they raise.
+    const now = input.now ?? new Date();
     const current = answerMap(definition);
     const draft = updates.length ? normalizeDraftAnswers(definition, current, updates, input.now) : current;
-    const submitted = buildSubmittedAnswerBatch(definition, draft, input.now);
+    const submitted = buildSubmittedAnswerBatch(definition, draft, now);
     await persistAnswers(input.strapi, definition, submitted);
     if (requestStatus !== request.requestStatus) {
       await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
@@ -371,6 +384,26 @@ export async function submitQuestionnaire(input: WorkflowInput): Promise<RecordV
         data: { requestStatus },
       });
     }
+    /*
+     * Phase 19.1 (D-05, D-11, D-20): the request's assigned analyst is told in this transaction, which already holds the
+     * request row and then the questionnaire row (CR-101); `notify` reads the assignee after re-locking the held request
+     * row, so a concurrent reassignment either committed first or waits, and nobody is told while the request is
+     * unassigned. The submitting Requestor's own release notification no longer waits for them, so it is read here, on
+     * this transaction. A failed write fails the submit.
+     */
+    await notify(input.strapi as unknown as NotifyStrapi, {
+      kind: "questionnaire-submitted",
+      actorDocumentId,
+      requestDocumentId: String(request.documentId),
+      questionnaireDocumentId: input.questionnaireDocumentId,
+      at: now,
+    });
+    await readNotificationsOnActing(trx as Knex.Transaction, {
+      act: "submit-questionnaire",
+      recipientDocumentId: actorDocumentId,
+      subjectDocumentId: input.questionnaireDocumentId,
+      now,
+    });
     return { ...questionnaire, assessmentRequest: { ...request, requestStatus }, questions: definition.map((question) => ({ ...question, helpText: helpTextOf(questionnaire, question.documentId), answer: submitted[question.questionKey] ?? null })) };
   });
 }
@@ -399,23 +432,35 @@ export async function revertQuestionnaireToDraft(input: WorkflowInput): Promise<
   } catch (error) {
     throw new QuestionnaireWorkflowError(400, error instanceof Error ? error.message : "CSRM questionnaire reversal data is invalid.");
   }
-  return runQuestionnaireReversal(input, async () => {
+  return runQuestionnaireReversal(input, async (trx) => {
     const { questionnaire, request, definition } = await loadReversalWorkflow(input);
-    const drafts = buildDraftAnswerBatch(definition, answerMap(definition), input.now);
+    // One instant for the draft answers, the reversal facts and the notification read they cause.
+    const now = input.now ?? new Date();
+    const revertedAt = now.toISOString();
+    const drafts = buildDraftAnswerBatch(definition, answerMap(definition), now);
     await persistAnswers(input.strapi, definition, drafts);
     await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").update({
       documentId: input.questionnaireDocumentId,
       data: {
         revertReason: reason,
-        revertedAt: (input.now ?? new Date()).toISOString(),
+        revertedAt,
         revertedBy: input.actorDocumentId as string,
       },
+    });
+    /*
+     * Phase 19.1 (D-21): the answers are back in draft, whichever party returned them, so the analyst's submission
+     * notification no longer waits. It is read on this transaction, so the reversal and the read commit together.
+     */
+    await readNotificationsOnReversal(trx as Knex.Transaction, {
+      reversal: "revert-answers-to-draft",
+      subjectDocumentId: input.questionnaireDocumentId,
+      now,
     });
     return {
       ...questionnaire,
       assessmentRequest: request,
       revertReason: reason,
-      revertedAt: (input.now ?? new Date()).toISOString(),
+      revertedAt,
       revertedBy: input.actorDocumentId,
       questions: definition.map((question) => ({ ...question, helpText: helpTextOf(questionnaire, question.documentId), answer: drafts[question.questionKey] ?? null })),
     };

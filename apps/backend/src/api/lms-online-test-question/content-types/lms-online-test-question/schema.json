@@ -1,0 +1,20 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_online_test_questions",
+  "info": { "singularName": "lms-online-test-question", "pluralName": "lms-online-test-questions", "displayName": "LMS Online Test Question", "description": "Single or multiple choice question with options" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "body": { "type": "customField", "customField": "global::math-markdown" },
+    "images": { "type": "media", "multiple": true, "required": false, "allowedTypes": ["images"], "private": true },
+    "explanation": { "type": "customField", "customField": "global::math-markdown", "private": true },
+    "points": { "type": "integer", "default": 1 },
+    "answerMode": { "type": "enumeration", "enum": ["SINGLE", "MULTIPLE"], "default": "SINGLE", "required": true },
+    "difficulty": { "type": "integer", "min": 1, "max": 5 },
+    "order": { "type": "integer" },
+    "options": { "type": "component", "component": "lms.test-option", "repeatable": true },
+    "onlineTest": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test.lms-online-test", "inversedBy": "questions", "required": true },
+    "passage": { "type": "relation", "relation": "manyToOne", "target": "api::lms-online-test-passage.lms-online-test-passage" },
+    "knowledgePoints": { "type": "relation", "relation": "manyToMany", "target": "api::lms-knowledge-point.lms-knowledge-point", "inversedBy": "questions" }
+  }
+}

@@ -332,6 +332,8 @@ Below 768px the risk card shows `Your response` as a summary (`{c} proposed {con
 
 ### 7.4 Autosave and no lost input
 
+*Amended by Review amendment R1 (2026-11-08), item 1: a draft over the response's bounds is not sent, and the save status says so.*
+
 Saves are debounced as Phase 10's questionnaire autosave (10 §6.2), one draft per person and round, with the X-1 status in the round panel (and the phone sheet's footer). A failed save keeps every value on screen with X-1's failed state and `Try again`. The navigation guard (10 §6.3) covers unsaved changes; its dialog reads `Leave without saving your response?` · `Your last changes haven’t saved yet.` · `Keep editing` / `Leave page`. After the round closes, the fields render read-only with family U3's line.
 
 ---
@@ -411,6 +413,8 @@ Offered on each undecided item once its round is closed, on an editable assessme
 ## 10. Reassess residual risk (D-46 to D-51)
 
 ### 10.1 Controls
+
+*Amended by Review amendment R1 (2026-11-08), items 2 and 6: `{e} risks` reads `{e} risk` when one risk is eligible, here and in §10.2, and §10.2's job line drops its count while the count is unknown.*
 
 | Where | Contract |
 |---|---|
@@ -606,6 +610,8 @@ The `Awaiting Requestor` queue becomes `Awaiting the business` (option, `Queue:`
 ---
 
 ## 15. Five-state contract
+
+*Participant page and round panel amended by Review amendment R1 (2026-11-08), items 3 to 5: the participant page's empty risk list and loading status's name, and an analyst-participant's response that could not be read.*
 
 | Surface | Loading | Empty | Error | Permission | Populated states added |
 |---|---|---|---|---|---|
@@ -876,3 +882,18 @@ The UI checker approved this contract with four flags. These amendments bind the
 2. **Phone layouts:** below 768px, the close-round and submit dialogs (480px from 768px) and the reassessment form open as full-screen sheets with a visible title row and Close control (Phase 11 X-8's sheet pattern). Their primary action stays at the foot of the sheet, at the touch-target height.
 3. **Settled items:** every item in "Notes carried" that the orchestrator resolved before the check is settled: the holder wording ("With others", "Awaiting the business") and Phase 13's picker line; "isn't available yet" for a participant's report before release; Phase 16's "Open AI changes"; and refusal family V for Phase 17.1. The Phase 17 plans make those changes in the earlier phases' surfaces, with their tests.
 4. **One-word buttons** (`Reassess`, `Done`) stay. Their accessible names carry the record they act on.
+
+## Review amendment R1 (2026-11-08)
+
+The phase code review (`17-REVIEW.md`) found six places where the approved copy had no sentence for a state the phase reaches. The pilot approved items 1 to 4 on 2026-11-07 and items 5 and 6 on 2026-11-08, as worded, and confirmed three reuses of approved copy. Each change is recorded in `17-REVIEW-DISPOSITION.md`.
+
+1. **A draft over the response's bounds (WD-04; §7.4).** A draft with more than 500 items, or more than 262,144 bytes once serialised, is not sent. The X-1 save status reads `Your response is too long to save. Shorten some text or remove a control. Your changes are kept here.` It does not latch: the next change within the bounds saves.
+2. **The singular count (UR-19; §10.1 and §10.2).** `Reassess residual risk for {e} risks` and the job line `The AI is reassessing residual risk for {e} risks` read `{e} risk` when `{e}` is 1.
+3. **The participant page's empty risk list (UL-04; §15).** At every stage it reads `No risks are available.`, in place of `No released risks are available.`.
+4. **The participant page's loading status (UL-06; §15).** The route skeleton is named `Loading risk assessment`, the singular of 17-18's approved `Loading risk assessments`.
+5. **An analyst-participant's own response that could not be read (UL-07; §15, round panel).** The round panel reads `We couldn’t load your response` with `Try again`, parallel to §15's `We couldn’t load this risk assessment` · `Try again`. (This corrects the reuse first listed for UL-07: U3 has no failed-read line.)
+6. **A whole-assessment reassessment's job line when its count is unknown (UR-19; §10.2).** After a reload, while the count is not known, the job line reads `The AI is reassessing residual risk`, §10.2's line without its count. A known count keeps `{e} risk` / `{e} risks`.
+
+Reuses confirmed by the pilot (no new string):
+- A proposed different risk owner with a reason and no person reads §2.2's `Choose a risk owner.` on its picker (UR-07).
+- A whole-assessment `RESIDUAL_REASSESSMENT_NOT_ELIGIBLE` (WD-09) and a reinstatement refused because its Risk's owner holds the request (BA-01) read their families' existing fallbacks.

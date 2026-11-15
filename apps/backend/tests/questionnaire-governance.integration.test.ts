@@ -1011,3 +1011,33 @@ test("mounted analyst questions read marks confirmed AI questions proposal-confi
   assert.equal(edited.status, 200);
   assert.equal(await origin("In which country or countries is the offshore support team based?"), "generated-edited", "MANUAL_EDIT_AFTER_CONFIRMATION_NOT_GENERATED_EDITED");
 });
+
+/*
+ * Phase 19.1 (D-05, D-11): the release now tells the Requestor in its own transaction. The published answer is
+ * unchanged: the same closed QuestionnaireReleaseResult, the same release projection, and nothing about the
+ * notification it wrote.
+ */
+test("mounted release answers exactly as before the Requestor's notification was added (Phase 19.1 regression)", async () => {
+  const harness = await harnessPromise;
+  const requestId = await harness.createAssessmentRequestFixture({
+    requestNumber: `QUESTIONNAIRE-GOVERNANCE-NOTIFY-${Date.now().toString(36)}`,
+    title: "Governance release regression fixture",
+    requestStatus: "submitted",
+    requestor: "owner",
+  });
+  const { questionnaire } = await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: requestId, released: false, answerState: "draft" });
+
+  const released = await request(releasePath(questionnaire), harness.identities.analyst, post());
+  assert.equal(released.status, 200, "NOTIFY_REGRESSION_RELEASE_FAILED");
+  const data = record((await payload(released)).data, "NOTIFY_REGRESSION_RELEASE_RESULT");
+  assertMatchesClosedSchema("QuestionnaireReleaseResult", data, "NOTIFY_REGRESSION_RELEASE");
+  assert.deepEqual(Object.keys(record(data.release, "NOTIFY_REGRESSION_RELEASE_FACT")).sort(), ["releasedAt", "releasedBy"], "RELEASE_FACT_SHAPE_CHANGED");
+  assert.deepEqual(record(record(data.release, "NOTIFY_REGRESSION_RELEASE_FACT").releasedBy, "NOTIFY_REGRESSION_RELEASED_BY"),
+    { documentId: harness.users.analyst, displayName: "Bob Doe" }, "RELEASE_ACTOR_CHANGED");
+  assert.deepEqual(Object.keys(data).sort(), [
+    "aiAssisted", "assessmentRequest", "description", "documentId", "progress", "questionnaireNumber", "release", "revertReason", "revertedAt",
+    "revertedBy", "revision", "state", "title", "updatedAt",
+  ], "RELEASE_ANSWER_KEYS_CHANGED");
+  const stored = record(await harness.getQuestionnaire(questionnaire), "NOTIFY_REGRESSION_STORED");
+  assert.deepEqual((stored.governanceLog as Array<Record<string, unknown>>).map((event) => event.kind), ["released"], "RELEASE_LOG_CHANGED");
+});

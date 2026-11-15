@@ -1,8 +1,8 @@
-import { isReleased, validateReleaseReadiness } from "../../csrm-assessment/services/assessment-workflow";
+import { isReleased } from "../../csrm-assessment/services/assessment-workflow";
 import { questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { daysBetween, isUtcDate, normalizeDateTime, utcToday } from "../../../csrm/insights/utc-date";
-import { pickUpState } from "./request-assignment-policy";
-import { deriveRequestLifecycle } from "./request-lifecycle";
+import { pickUpState, type AssignmentAssessmentFacts } from "./request-assignment-policy";
+import { deriveRequestLifecycle, holderFor, NO_RESPONSE_ROUNDS, reviewIsCurrent, type LifecycleRoundFacts } from "./request-lifecycle";
 import { projectPerson } from "./request-people";
 
 type CollectionScope = "own" | "all";
@@ -404,12 +404,14 @@ export function parseAnalystReviewExportQuery(query: unknown, state: unknown): A
  * The semantic bucket rule, over a fully populated request document. It is the
  * oracle the D-30 equivalence test checks the database bucket predicates
  * against, one fixture per lifecycle step, so the rule and the SQL cannot
- * drift apart unnoticed.
+ * drift apart unnoticed. `responseRounds` is the request's loadLifecycleRoundFacts
+ * answer (Phase 17 D-08); absent, no round ever opened, as the lifecycle facts read it.
  */
 export function selectReviewQueueBucket(
   bucket: ReviewQueueBucket,
   request: StrapiQuery,
   hasActiveJob: (requestId: string) => boolean,
+  responseRounds: LifecycleRoundFacts = NO_RESPONSE_ROUNDS,
 ): boolean {
   // All requests reads every lifecycle step within its status bound.
   if (bucket === "all") return true;
@@ -425,13 +427,21 @@ export function selectReviewQueueBucket(
     questionnaireReleased: isRecord(request.questionnaire) && typeof request.questionnaire.releasedAt === "string",
     questionnaireSubmitted: isRecord(request.questionnaire) && questionnaireState(request.questionnaire) === "submitted",
     assessmentExists: isRecord(request.assessment),
-    assessmentReviewedAndReady: isRecord(request.assessment)
-      && request.assessment.assessmentStatus === "in-review"
-      && validateReleaseReadiness(request.assessment).ready,
+    reviewCurrent: isRecord(request.assessment) && reviewIsCurrent(responseRounds.review),
     assessmentReleased: isRecord(request.assessment) && isReleased(request.assessment),
+    responseRounds,
   });
-  if (bucket === "awaiting-requestor") return lifecycle.currentKey === "draft" || lifecycle.currentKey === "questionnaire-released";
-  return !active && ["submitted", "questionnaire-generated", "questionnaire-submitted", "assessment-drafted", "assessment-reviewed"].includes(lifecycle.currentKey);
+  /*
+   * Phase 17 D-08: an open round waits on the business while any response is not submitted, then on the analyst. Phase
+   * 17.1 D-49: an open acceptance round waits on the business while any risk awaits its owner or executive approver;
+   * once every risk is decided it requires the analyst's attention (release and close).
+   */
+  const roundWithBusiness = (lifecycle.currentKey === "released-for-response" || lifecycle.currentKey === "awaiting-acceptance")
+    && holderFor(lifecycle) !== "analyst";
+  if (bucket === "awaiting-requestor") return lifecycle.currentKey === "draft" || lifecycle.currentKey === "questionnaire-released" || roundWithBusiness;
+  return !active && !roundWithBusiness && [
+    "submitted", "questionnaire-generated", "questionnaire-submitted", "assessment-drafted", "released-for-response", "assessment-reviewed", "awaiting-acceptance",
+  ].includes(lifecycle.currentKey);
 }
 
 const ASSESSMENT_TYPES: ReadonlySet<unknown> = new Set(["BAU", "Project", "Other"]);
@@ -500,6 +510,8 @@ export function projectAnalystReviewRequest(
   today: string,
   viewer: ReviewQueueViewer,
   unreadByRequestId: ReadonlyMap<string, number>,
+  /** Each row's assessment facts the assignment operation checks (17-REVIEW open item 1); a row without them offers nothing. */
+  ownershipByRequestId: ReadonlyMap<string, AssignmentAssessmentFacts>,
 ): StrapiQuery {
   const assignee = projectPerson(document.assignedAnalyst);
   const documentId = typeof document.documentId === "string" ? document.documentId : "";
@@ -519,6 +531,7 @@ export function projectAnalystReviewRequest(
       requestStatus: document.requestStatus,
       requestorDocumentId: relationDocumentId(document.requestor),
       assigneeDocumentId: assignee?.documentId ?? null,
+      assessment: ownershipByRequestId.get(documentId) ?? null,
     }, { documentId: viewer.documentId, humanAnalyst: viewer.eligibleHumanAnalyst }),
     unreadNotes: unreadByRequestId.get(documentId) ?? 0,
   };

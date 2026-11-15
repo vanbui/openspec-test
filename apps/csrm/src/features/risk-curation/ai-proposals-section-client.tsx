@@ -2,6 +2,7 @@
 
 import { AlertCircle, Archive, Check, ChevronDown, ChevronUp, CircleCheck, ListRestart, LoaderCircle, Lock, Plus, Sparkles, Undo2, X } from 'lucide-react';
 import { Dialog as SheetPrimitive } from 'radix-ui';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 
@@ -9,6 +10,7 @@ import { RecordLink } from '@/components/csrm/record-link';
 import { SegmentedControl } from '@/components/csrm/segmented-control';
 import { landOn, useHashLanding } from '@/components/csrm/use-hash-landing';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { AiPolicyStatus } from '@/features/ai-assistance/ai-assistance-domain';
 import { AiPolicyGate } from '@/features/ai-assistance/ai-policy-gate';
 import { InstructionField, ShortcutHint } from '@/features/questionnaire-ai/instruction-field';
@@ -41,6 +43,7 @@ import {
   type RiskPerson,
   type RiskProposalJob as RiskProposalJobView,
   type SimilarityNote,
+  residualRiskCount,
 } from './risk-curation-domain';
 import { riskAiStartRefusal } from './risk-curation-refusal-copy';
 import { subscribeToRiskSuggestionHandoff, takeRiskSuggestionJob } from './risk-proposal-job-handoff';
@@ -49,12 +52,20 @@ import { proposalKey, useIsWide, useRiskProposalDecisions, useRiskProposalDensit
 
 /*
  * The `AI proposals` section's interactive body (16-UI-SPEC §2, §3, §5; D-30 to D-33, D-39 to D-41, D-45 to D-47), loaded
- * on demand by `AiProposalsSectionLoader` (D-48). In order: the status line and density, the start form or the job, the
- * open proposed-risk groups newest first, `Open AI rewrites` (so the section indexes every open proposal, X-10), and the
- * collapsed `Decided proposals`. Below 768px it is a summary card that opens a full-screen sheet holding the same body.
+ * on demand by `AiProposalsSectionLoader` (D-48). In order: the status line and density, the start form or the job, Phase
+ * 17's `Reassess residual risk` (17-UI-SPEC §10.1), the open proposed-risk groups newest first, `Open AI changes` (so the
+ * section indexes every open proposal, rewrites and reassessments, X-10, UI-D18), and the collapsed `Decided proposals`. Below 768px it is a summary card that opens a full-screen sheet holding the same body.
  * The page serves the proposals read; the section reads it again after each act and job (D-41). Every control is a
  * courtesy: Strapi decides each act again.
  */
+
+/*
+ * 17-UI-SPEC §10.1 (D-72): the section's `Reassess residual risk` loads on demand, only while the section offers it, so
+ * the section's own first load is unchanged. Its `loading` gives the control a Suspense boundary of its own (16-15).
+ */
+const ResidualReassessmentForm = dynamic(() => import('./residual-reassessment-form').then((module) => module.ResidualReassessmentForm), {
+  loading: () => <div aria-label="Loading Reassess residual risk" className="grid gap-1" role="status"><Skeleton className="h-9 w-56" /><Skeleton className="h-3 w-72" /></div>,
+});
 
 /** A Risk on the page, by its id and number, with its values once loaded (for `Compare with …` and the index). */
 export type ProposalRiskRef = { readonly id: string; readonly riskNumber: string; readonly values?: Readonly<Record<string, string | null>> };
@@ -72,6 +83,11 @@ export type AiProposalsSectionClientProps = {
   policy?: AiPolicyStatus | null;
   risks?: readonly ProposalRiskRef[];
   timing?: RiskProposalJobTiming;
+  /**
+   * 17-UI-SPEC §10.1 (D-46): the editor's facts for `Reassess residual risk` for every eligible Risk: how many are
+   * eligible. Absent or null where the page does not offer it (a round open, a named owner, the requesting analyst).
+   */
+  reassess?: { readonly eligibleCount: number } | null;
 };
 
 /* ---- Copy (§2.2, §2.3, §2.5, §2.6, §2.7, §3.6) ---- */
@@ -146,23 +162,29 @@ export function ProposalsStartForm({ assessmentId, fieldRef, onStarted, ownerKey
   );
 }
 
-/* ---- Open AI rewrites (§2.5) ---- */
+/* ---- Open AI changes (§2.5; 17-UI-SPEC §10.2, UI-D18) ---- */
 
-export function OpenRewritesIndex({ items, onFollow, risks }: { items: readonly RiskAiProposalItem[]; risks: readonly ProposalRiskRef[]; onFollow?: () => void }) {
-  const counts = new Map<string, number>();
+export function OpenRewritesIndex({ items, onFollow, risks, runs = [] }: { items: readonly RiskAiProposalItem[]; risks: readonly ProposalRiskRef[]; runs?: readonly Pick<RiskAiRunFacts, 'runId' | 'operation'>[]; onFollow?: () => void }) {
+  /* Each Risk's open changes, by the section that lists them: its AI rewrite, or its residual reassessment. */
+  const residualRuns = new Set(runs.filter((run) => run.operation === 'residual-reassessment').map((run) => run.runId));
+  const counts = new Map<string, { riskId: string; suffix: '-rewrite' | '-residual'; count: number }>();
   for (const item of items) {
-    if (item.kind === 'change' && item.state === 'open' && item.riskId) counts.set(item.riskId, (counts.get(item.riskId) ?? 0) + 1);
+    if (item.kind !== 'change' || item.state !== 'open' || !item.riskId) continue;
+    const suffix = residualRuns.has(item.runId) ? '-residual' : '-rewrite';
+    const key = `${item.riskId}${suffix}`;
+    const entry = counts.get(key) ?? { riskId: item.riskId, suffix, count: 0 };
+    counts.set(key, { ...entry, count: entry.count + 1 });
   }
   if (counts.size === 0) return null;
   return (
     <section aria-labelledby="ai-proposals-open-rewrites" className="grid gap-2">
-      <h3 className="text-sm font-medium text-foreground" id="ai-proposals-open-rewrites">Open AI rewrites</h3>
+      <h3 className="text-sm font-medium text-foreground" id="ai-proposals-open-rewrites">Open AI changes</h3>
       <ul className="grid gap-1">
-        {[...counts].map(([riskId, count]) => {
+        {[...counts].map(([key, { count, riskId, suffix }]) => {
           const number = risks.find((risk) => risk.id === riskId)?.riskNumber ?? 'Risk';
           return (
-            <li key={riskId}>
-              <RecordLink className="text-sm tabular-nums" href={riskCardHref(riskId, '-rewrite')} onClick={onFollow}>{`${number} · ${changesToReview(count)}`}</RecordLink>
+            <li key={key}>
+              <RecordLink className="text-sm tabular-nums" href={riskCardHref(riskId, suffix)} onClick={onFollow}>{`${number} · ${changesToReview(count)}`}</RecordLink>
             </li>
           );
         })}
@@ -358,7 +380,12 @@ function sectionJobOf(view: RiskAiProposals | null): RiskProposalJobView | null 
 
 const jobKey = (job: RiskProposalJobView | null) => (job ? `${job.jobId}:${job.status}:${job.attempt}` : null);
 
-export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null, proposals, requestId, risks = [], state, timing = DEFAULT_JOB_TIMING, viewer = null }: AiProposalsSectionClientProps) {
+/** 17-UI-SPEC §10.2: a whole-assessment residual reassessment that is waiting, running or failed (a Risk's shows on its card). */
+function residualJobOf(view: RiskAiProposals | null): RiskProposalJobView | null {
+  return view?.jobs.find((job) => job.operation === 'residual-reassessment' && job.riskId === null && job.status !== 'completed') ?? null;
+}
+
+export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null, proposals, reassess = null, requestId, risks = [], state, timing = DEFAULT_JOB_TIMING, viewer = null }: AiProposalsSectionClientProps) {
   const router = useRouter();
   const instant = useInstant();
   const [view, setView] = useState<RiskAiProposals | null>(proposals ?? null);
@@ -367,6 +394,9 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
   const wide = useIsWide();
   const [density, setDensity] = useRiskProposalDensity(ownerKey);
   const [job, setJob] = useState<RiskProposalJobView | null>(() => sectionJobOf(proposals ?? null));
+  /* 17-UI-SPEC §10.2: the whole-assessment residual reassessment this section follows, with the risks it was asked for. */
+  const [residualJob, setResidualJob] = useState<RiskProposalJobView | null>(() => residualJobOf(proposals ?? null));
+  const [residualTarget, setResidualTarget] = useState<number | null>(null);
   const [finishedRun, setFinishedRun] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [rejectingRun, setRejectingRun] = useState<string | null>(null);
@@ -416,6 +446,13 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
     if (seed && seed.status !== 'completed') setJob(seed);
     // Keyed on the job's content: a read hands the section a new object with the same job.
   }, [seedKey]);
+
+  const residualSeed = residualJobOf(view);
+  const residualSeedKey = jobKey(residualSeed);
+  useEffect(() => {
+    if (residualSeed) setResidualJob(residualSeed);
+    // Keyed on the job's content, as the section's own job is.
+  }, [residualSeedKey]);
 
   /* A start from the AI inputs signal (§10.2) hands its job here and lands focus on the job status line. */
   useEffect(() => {
@@ -485,6 +522,30 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
     void reload();
   }
 
+  /*
+   * UR-06 (17-UI-SPEC §10.2: focus follows 16 §4.4 and §5): the whole-assessment reassessment's form leaves the page as its
+   * job starts, so focus lands on the job's status line (FE4-03); a status line that held focus hands it to the section's
+   * status line (the sheet's title inside the phone sheet) when the job completes, or to the failure's title when it
+   * fails (FE4-08). Focus held elsewhere stays put.
+   */
+  function residualStarted(next: RiskProposalJobView, eligibleCount: number) {
+    setResidualTarget(eligibleCount);
+    setResidualJob(next);
+    setFocusSelector('[data-residual-job-status]');
+  }
+
+  function residualCompleted(_done: RiskProposalJobView, hadFocus = false) {
+    if (hadFocus) setFocusSelector(document.activeElement?.closest('[data-ai-proposals-sheet]') ? '[data-ai-proposals-sheet-title]' : '[data-ai-proposals-status]');
+    setResidualJob(null);
+    void reload();
+    router.refresh();
+  }
+
+  function residualFailed(next: RiskProposalJobView, hadFocus: boolean) {
+    setResidualJob(next);
+    if (hadFocus) setFocusSelector('[data-proposal-job-failed="residual-reassessment"]');
+  }
+
   if (!view) return loadFailed ? <ProposalsReadError onRetry={() => void reload()} /> : null;
 
   const editable = state === 'editable' && view.editable;
@@ -518,6 +579,33 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
     return { before: similar.kind === 'rejected' ? 'Rejected proposal' : 'Open proposal', values: other.proposed };
   }
 
+  /*
+   * 17-UI-SPEC §10.1 (D-46): `Reassess residual risk` for every eligible Risk, under the start form, while the AI may be
+   * asked about this assessment (the read's `rewrite` action stands for asking the AI about its Risks) and no
+   * whole-assessment reassessment is running. Never during a round, after release or to a named owner or the analyst who
+   * raised the request: the editor passes no facts then, and Strapi refuses regardless (17-14).
+   */
+  const residualRunning = isActiveJob(residualJob);
+  const reassessOffered = editable && view.actions.rewrite.allowed && reassess !== null && reassess.eligibleCount > 0 && !residualRunning;
+  const residualFollower = residualJob && residualJob.status !== 'completed' ? (
+    <RiskProposalJob
+      assessmentId={assessmentId}
+      job={residualJob}
+      key={`residual:${jobKey(residualJob)}`}
+      onCompleted={residualCompleted}
+      onFailed={residualFailed}
+      onGone={() => { setResidualJob(null); void reload(); }}
+      onRetried={(next) => setResidualJob(next)}
+      /* R1 item 6 (UR-19): the count is known only for a run started here; a run seen after a reload names none. */
+      riskNumber={residualTarget === null ? null : residualRiskCount(residualTarget)}
+      statusAttribute="data-residual-job-status"
+      timing={timing}
+    />
+  ) : null;
+  const reassessControl = reassessOffered
+    ? <ResidualReassessmentForm assessmentId={assessmentId} eligibleCount={reassess.eligibleCount} onStarted={(next) => residualStarted(next, reassess.eligibleCount)} ownerKey={ownerKey} scope="assessment" />
+    : null;
+
   const startForm = startAllowed && !running
     ? <AiPolicyGate action={<ProposalsStartForm assessmentId={assessmentId} onStarted={started} ownerKey={ownerKey} />} caption={false} policy={policy} />
     : null;
@@ -533,6 +621,8 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
       {announcer}
       {finished && finished.outcome === 'no-change' ? <LeftOutList adjustments={finished.adjustments} /> : null}
       {startForm}
+      {residualFollower}
+      {reassessControl}
       {neverAsked && startAllowed && !running ? (
         <div className="grid gap-1 rounded-lg border border-dashed border-border p-4">
           <p className="text-sm font-medium text-foreground">{FIRST_USE.title}</p>
@@ -580,7 +670,7 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
           })}
         </ProposedRiskGroup>
       ))}
-      <OpenRewritesIndex items={shown} onFollow={() => { if (sheet.open) { skipReturn.current = true; setSheet({ ...sheet, open: false }); } }} risks={risks} />
+      <OpenRewritesIndex items={shown} runs={view.runs} onFollow={() => { if (sheet.open) { skipReturn.current = true; setSheet({ ...sheet, open: false }); } }} risks={risks} />
       <RiskDecidedProposals
         canUndo={(item) => canDecide && item.canUndo && (item.state === 'accepted' || item.state === 'rejected') && !(item.kind === 'risk' && item.state === 'accepted')}
         items={shown}

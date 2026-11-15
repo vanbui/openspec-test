@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { KeycloakAdminClient } from "../src/keycloak/admin-client";
+import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -16,8 +17,8 @@ const environment = {
   DATABASE_CLIENT: "sqlite", DATABASE_FILENAME: path.relative(appDir, path.join(fixtureDir, "registration.sqlite")),
   IDAMBOX_SEED_CSRM: "false", IDAMBOX_SEED_CORE: "false", IDAMBOX_SEED_IAM: "false",
   IDAMBOX_KEYCLOAK_PROVISIONING: "false", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "false",
-  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", CSRM_ATTACHMENT_STORAGE: "local",
-  CSRM_ATTACHMENT_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
+  STRAPI_DISABLE_UPDATE_NOTIFICATION: "true", IDAMBOX_PRIVATE_STORAGE: "local",
+  IDAMBOX_PRIVATE_LOCAL_DIR: path.join(fixtureDir, "attachments"), CSRM_ATTACHMENT_SCANNER: "development",
   NODE_ENV: "development", CSRM_ENVIRONMENT: "development",
 };
 const saved = new Map(Object.keys(environment).map((key) => [key, process.env[key]]));
@@ -67,9 +68,9 @@ before(async () => {
   await mkdir(fixtureDir, { recursive: true });
   compiled = await runtime.compileStrapi({ appDir });
   await boot(false);
-  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: "idambox-iam", applicationStatus: "active" } });
+  const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });
-  await strapi.documents("api::role.role").create({ data: { name: "Identity Provisioning", functions: [fn.documentId] } });
+  await strapi.documents("api::role.role").create({ data: { ...roleOwnership(strapi, application.documentId), name: "Identity Provisioning", functions: [fn.documentId] } });
 });
 after(async () => {
   await strapi?.destroy();
@@ -121,7 +122,7 @@ for (const enabled of [false, true]) {
     // Create collisions with the middleware disabled through an isolated restart.
     await strapi.destroy(); await boot(false);
     const collision = manifest(`${label}-collision`);
-    const person = await strapi.documents(USER).create({ data: { username: collision.username, email: `person-${label}@idambox.test`, displayName: "Person", protected: false, accountStatus: "active" } });
+    const person = await strapi.documents(USER).create({ data: { username: collision.username, email: `person-${label}@idambox.test`, displayName: "Person", protected: false, accountStatus: "active" } as never });
     if (enabled) { await strapi.destroy(); await boot(true); }
     await assert.rejects(registerIdentitySource(strapi, collision), /IAM_SOURCE_REGISTRATION_COLLISION/);
     await assert.rejects(registerIdentitySource(strapi, { ...collision, username: `other-${label}`, email: `person-${label}@idambox.test` }), /IAM_SOURCE_REGISTRATION_COLLISION/);
@@ -168,7 +169,7 @@ test("caller flags and protected people cannot assert registration privilege", a
   await strapi.destroy(); await boot(true);
   const beforeCalls = remoteCalls;
   const forged = { ...manifest("forged"), accountStatus: "active" as const, protected: true, skipProvisioning: true, registration: true };
-  await assert.rejects(strapi.documents(USER).create({ data: forged }), /IAM_IDENTITY_FORBIDDEN/);
+  await assert.rejects(strapi.documents(USER).create({ data: forged as never }), /IAM_IDENTITY_FORBIDDEN/);
   assert.equal(remoteCalls, beforeCalls);
   assert.equal(await strapi.documents(USER).count({ filters: { username: "service-forged" } }), 0);
 });

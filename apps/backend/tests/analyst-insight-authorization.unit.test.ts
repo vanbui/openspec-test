@@ -4,6 +4,10 @@ import test from "node:test";
 import csrmAuthorization from "../src/policies/csrm-authorization";
 import { CSRM_ANALYST_INSIGHT_OPERATIONS } from "../src/api/csrm-analyst-insight/operations";
 import { AnalystInsightError, assertAnalystInsightScope } from "../src/api/csrm-analyst-insight/services/insight-scope";
+import { withScopedGrantReads } from "./helpers/scoped-grant-reads";
+
+// The policy loads grants only for an enabled application (LMS record 9).
+process.env.IDAMBOX_APP_CSRM_ENABLED = "true";
 
 /*
  * The policy is exercised directly with a fake Strapi. Shapes follow
@@ -71,7 +75,7 @@ const identities = {
   },
 } as const satisfies Record<string, Identity>;
 
-const fakeStrapi = {
+const fakeStrapi = withScopedGrantReads({
   documents(uid: string) {
     if (uid === "api::identity-source.identity-source") {
       return { findMany: async () => [] };
@@ -87,7 +91,7 @@ const fakeStrapi = {
     }
     throw new Error(`Unexpected Strapi document service: ${uid}`);
   },
-};
+});
 
 type PolicyStrapi = Parameters<typeof csrmAuthorization>[2]["strapi"];
 

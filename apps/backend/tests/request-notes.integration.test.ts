@@ -342,15 +342,42 @@ test("two notes sent at once are serialised to sequences 1 and 2 with no duplica
 
 test("a participant-shaped caller who is not the requestor gets 404 on every notes route with nothing written (D-23, G-12)", async () => {
   const harness = await harnessPromise;
-  const requestId = await seedRequest();
+  const requestId = await seedRequest("under-review");
   const noteId = ((await json(await addNote(requestId, harness.identities.owner, { body: JANE_NOTE }))).data as Json).documentId as string;
-  // Stands for the first-line risk owner Phase 17 will nominate: an active Requestor-only identity who is not Jane.
-  const riskOwner = await harness.createUserFixture({ email: "risk.owner@example.test", username: "risk-owner", displayName: "Risk Owner", accountStatus: "active" });
-  harness.registerTestIdentity("participant", riskOwner);
+  // The harness's first-line risk owner (Phase 17, D-68), made a real participant of this request: the named owner of an
+  // active Risk of the request's assessment, which is shared with its participants (D-26, T-17-27). The title is Phase
+  // 13's, which its validation map cites; the request read's 403 joins the notes routes' 404 here.
+  const participant = harness.identities.riskOwner;
+  const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+    assessmentNumber: `ASM-2026-NOTES${String(sequence).padStart(3, "0")}`,
+    assessmentStatus: "in-review",
+    summary: "Notes participant assessment",
+    assessmentRequest: requestId,
+    sharedWithParticipantsAt: "2026-11-06T01:00:00.000Z",
+    sharedWithParticipantsBy: harness.users.analyst,
+  });
+  await harness.createRiskRegisterFixture(assessmentId, {
+    riskNumber: `RSK-2026-NOTES${String(sequence).padStart(3, "0")}`,
+    riskStatement: "Notes participant risk",
+    riskOwner: harness.users.riskOwner,
+  });
+  // The participation is real: the risk owner reads the shared assessment.
+  const assessmentRead = await harness.request({ path: `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`, identity: participant });
+  assert.equal(assessmentRead.status, 200, `THE_RISK_OWNER_IS_NOT_A_PARTICIPANT: ${await assessmentRead.clone().text()}`);
+
+  const requestTitle = `Notes request ${sequence}`;
   const before = await persisted(requestId);
-  assert.equal((await listNotes(requestId, "participant")).status, 404, "UNEXPECTED_PARTICIPANT_LIST_STATUS");
-  assert.equal((await addNote(requestId, "participant", { body: "A risk owner's note." })).status, 404, "UNEXPECTED_PARTICIPANT_ADD_STATUS");
-  assert.equal((await markRead(requestId, "participant", noteId)).status, 404, "UNEXPECTED_PARTICIPANT_READ_STATUS");
+  const refusals: Array<[label: string, response: Response, status: number]> = [
+    ["LIST", await listNotes(requestId, participant), 404],
+    ["ADD", await addNote(requestId, participant, { body: "A risk owner's note." }), 404],
+    ["READ", await markRead(requestId, participant, noteId), 404],
+    ["REQUEST", await harness.request({ path: `/api/csrm-assessment-requests/${encodeURIComponent(requestId)}`, identity: participant }), 403],
+  ];
+  for (const [label, response, status] of refusals) {
+    const text = await response.text();
+    assert.equal(response.status, status, `UNEXPECTED_PARTICIPANT_${label}_STATUS: ${text}`);
+    for (const secret of [requestTitle, JANE_NOTE]) assert.equal(text.includes(secret), false, `PARTICIPANT_${label}_DISCLOSED`);
+  }
   assert.deepEqual(await persisted(requestId), before, "UNEXPECTED_PARTICIPANT_WRITE");
 });
 
@@ -788,4 +815,50 @@ test("a note whose author link is gone is new on its row and counted as new ever
   };
   assert.deepEqual(await myRows(""), [[requestId, 1]], "UNEXPECTED_MY_REQUESTS_UNREAD");
   assert.deepEqual(await myRows("&notes=unread"), [[requestId, 1]], "UNEXPECTED_MY_REQUESTS_NOTES_FILTER");
+});
+
+/*
+ * Phase 19.1 (D-03, D-11, D-22): posting a note now tells the other part, and marking the thread read reads the note
+ * notifications it covers, each in the operation's own transaction. The notes operations' published answers are
+ * exactly Phase 13's: the notification is a row in its own table, never a field of a note or a read state.
+ */
+test("on an assigned request, the note and mark-read answers are exactly Phase 13's while notifications are written and read (19.1-05)", async () => {
+  const harness = await harnessPromise;
+  const requestId = await seedRequest();
+  const assign = await harness.request({
+    path: `/api/v1/assessment_requests/${encodeURIComponent(requestId)}/assignee`,
+    identity: harness.identities.analyst,
+    init: { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: { analyst: harness.users.secondAnalyst, expectedAnalyst: null } }) },
+  });
+  assert.equal(assign.status, 200, "UNEXPECTED_ASSIGN_STATUS");
+  // Each person's note-added notifications on this request, as their read times (null while unread), oldest first.
+  const noteNotifications = async (userDocumentId: string) => (await harness.getNotifications(userDocumentId))
+    .filter((notification) => (notification.assessmentRequest as { documentId?: unknown } | null)?.documentId === requestId && notification.kind === "note-added")
+    .map((notification) => notification.readAt ?? null);
+
+  const added = await addNote(requestId, harness.identities.owner, { body: JANE_NOTE });
+  assert.equal(added.status, 200, "UNEXPECTED_JANE_ADD_STATUS");
+  const janeBody = await json(added);
+  assert.deepEqual(Object.keys(janeBody), ["data"], "UNEXPECTED_JANE_ENVELOPE");
+  const janeNote = janeBody.data as Json;
+  assert.deepEqual(Object.keys(janeNote).sort(), ["author", "authorPart", "body", "documentId", "postedAt", "sequence", "unread"], "UNEXPECTED_JANE_NOTE_KEYS");
+  assert.deepEqual([janeNote.sequence, janeNote.authorPart, janeNote.unread], [1, "requestor", false], "UNEXPECTED_JANE_NOTE");
+  assert.deepEqual(await noteNotifications(harness.users.secondAnalyst), [null], "ASSIGNEE_NOT_TOLD_OF_JANE_S_NOTE");
+  assert.deepEqual(await noteNotifications(harness.users.owner), [], "AUTHOR_TOLD_OF_HER_OWN_NOTE");
+
+  const reply = await addNote(requestId, harness.identities.secondAnalyst, { body: BOB_REPLY });
+  assert.equal(reply.status, 200, "UNEXPECTED_REPLY_STATUS");
+  const replyNote = (await json(reply)).data as Json;
+  assert.deepEqual(Object.keys(replyNote).sort(), ["author", "authorPart", "body", "changesAiInputs", "documentId", "postedAt", "sequence", "unread"], "UNEXPECTED_REPLY_NOTE_KEYS");
+  assert.deepEqual([replyNote.sequence, replyNote.authorPart], [2, "security-analyst"], "UNEXPECTED_REPLY_NOTE");
+  assert.deepEqual(await noteNotifications(harness.users.owner), [null], "JANE_NOT_TOLD_OF_THE_REPLY");
+
+  const read = await markRead(requestId, harness.identities.secondAnalyst, String(janeNote.documentId));
+  assert.equal(read.status, 200, "UNEXPECTED_READ_STATUS");
+  assert.deepEqual(await json(read), { data: { lastReadSequence: 1, unread: 0 } }, "UNEXPECTED_READ_ANSWER");
+  assert.equal((await noteNotifications(harness.users.secondAnalyst)).every((readAt) => readAt !== null), true, "MARK_READ_LEFT_THE_ASSIGNEE_S_NOTIFICATION_UNREAD");
+  const janeRead = await markRead(requestId, harness.identities.owner, String(replyNote.documentId));
+  assert.deepEqual(await json(janeRead), { data: { lastReadSequence: 2, unread: 0 } }, "UNEXPECTED_JANE_READ_ANSWER");
+  assert.equal((await noteNotifications(harness.users.owner)).every((readAt) => readAt !== null), true, "MARK_READ_LEFT_JANE_S_NOTIFICATION_UNREAD");
+  assert.equal((await harness.listRequestNotes(requestId)).length, 2, "UNEXPECTED_NOTE_COUNT");
 });

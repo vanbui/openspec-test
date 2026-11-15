@@ -13,6 +13,7 @@ import {
   riskChanges,
   type RiskHistoryFieldChange,
 } from "../src/csrm/risk-history-changes";
+import { recordRiskHistory, type RiskHistoryEntry } from "../src/api/csrm-risk-history-event/services/risk-history";
 
 /*
  * Phase 16 D-18 and D-19 (the approved record, "Risk History"): one row per change, listing only the fields whose
@@ -29,7 +30,9 @@ test("the history kinds and sources are the record's closed lists", () => {
     "control-implementation-updated",
     "control-implementation-removed",
   ]);
-  assert.deepEqual([...RISK_HISTORY_SOURCES], ["analyst", "ai-run"]);
+  // Phase 17 (D-19; the Phase 16 record's Phase 17 amendment): the nomination batch and an accepted response item;
+  // Phase 17.1 (the Phase 16 record's Phase 17.1 amendment): the decision release and close writes.
+  assert.deepEqual([...RISK_HISTORY_SOURCES], ["analyst", "ai-run", "nomination", "response", "decision"]);
   assert.ok(Object.isFrozen(RISK_HISTORY_KINDS));
   assert.ok(Object.isFrozen(RISK_HISTORY_SOURCES));
   assert.equal(RISK_HISTORY_CHANGES_SCHEMA_VERSION, 1);
@@ -190,4 +193,61 @@ test("the builder refuses more than forty fields and malformed changes", () => {
   assert.equal(buildRiskHistoryChanges({ fields: fortyOne.slice(0, 40) }).fields.length, 40);
   assert.throws(() => buildRiskHistoryChanges({ fields: [{ field: "riskStatement", from: "a", to: "b" }, { field: "riskStatement", from: "b", to: "c" }] }));
   assert.throws(() => buildRiskHistoryChanges({ fields: [], control: { documentId: "", controlNumber: "CTL-1", name: "x" } }));
+});
+
+/*
+ * Phase 17 (D-19; the Phase 16 record's Phase 17 amendment, the writer's rule): a `nomination` row carries the batch's
+ * `batchId` (a UUID), a `response` row the accepted response item in `proposalItem` (1 to 64 characters), and an
+ * `ai-run` row keeps its optional `proposalItem`. A `batchId` on any other source, and a `proposalItem` on any source
+ * but `ai-run` and `response`, is refused, and a refused entry writes nothing.
+ */
+function capturingHistoryStrapi(): { rows: Array<Record<string, unknown>>; strapi: unknown } {
+  const rows: Array<Record<string, unknown>> = [];
+  return {
+    rows,
+    strapi: { documents: () => ({ create: async ({ data }: { data: Record<string, unknown> }) => { rows.push(data); return { documentId: `row-${rows.length}` }; } }) },
+  };
+}
+
+const BATCH_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b";
+const ownerChange = { fields: [{ field: "riskOwner", from: null, to: { documentId: "user-jane", label: "Jane Doe" } }] };
+const historyEntry = (entry: Record<string, unknown>): RiskHistoryEntry => ({
+  kind: "updated", riskDocumentId: "risk-1", assessmentDocumentId: "assessment-1", actorDocumentId: "user-bob", changes: ownerChange, ...entry,
+}) as unknown as RiskHistoryEntry;
+
+test("the writer requires a batchId on a nomination row and a proposalItem on a response row, and keeps ai-run's optional item", async () => {
+  const accepted: Array<[string, Record<string, unknown>, { batchId: unknown; proposalItem: unknown }]> = [
+    ["NOMINATION_WITH_BATCH", { sourceKind: "nomination", batchId: BATCH_ID }, { batchId: BATCH_ID, proposalItem: null }],
+    ["RESPONSE_WITH_ITEM", { sourceKind: "response", proposalItem: "response-item-1" }, { batchId: null, proposalItem: "response-item-1" }],
+    ["RESPONSE_WITH_LONGEST_ITEM", { sourceKind: "response", proposalItem: "i".repeat(64) }, { batchId: null, proposalItem: "i".repeat(64) }],
+    ["AI_RUN_WITH_ITEM", { sourceKind: "ai-run", aiRunDocumentId: "run-1", proposalItem: "change-1" }, { batchId: null, proposalItem: "change-1" }],
+    ["AI_RUN_WITHOUT_ITEM", { sourceKind: "ai-run", aiRunDocumentId: "run-1" }, { batchId: null, proposalItem: null }],
+    ["ANALYST", { sourceKind: "analyst" }, { batchId: null, proposalItem: null }],
+  ];
+  for (const [label, entry, expected] of accepted) {
+    const { rows, strapi } = capturingHistoryStrapi();
+    await recordRiskHistory(strapi, historyEntry(entry));
+    assert.equal(rows.length, 1, label);
+    assert.deepEqual({ batchId: rows[0].batchId, proposalItem: rows[0].proposalItem, sourceKind: rows[0].sourceKind }, { ...expected, sourceKind: entry.sourceKind }, label);
+  }
+  const refused: Array<[string, Record<string, unknown>]> = [
+    ["NOMINATION_WITHOUT_BATCH", { sourceKind: "nomination" }],
+    ["NOMINATION_WITH_NULL_BATCH", { sourceKind: "nomination", batchId: null }],
+    ["NOMINATION_WITH_MALFORMED_BATCH", { sourceKind: "nomination", batchId: "batch-1" }],
+    ["NOMINATION_WITH_ITEM", { sourceKind: "nomination", batchId: BATCH_ID, proposalItem: "item-1" }],
+    ["RESPONSE_WITHOUT_ITEM", { sourceKind: "response" }],
+    ["RESPONSE_WITH_EMPTY_ITEM", { sourceKind: "response", proposalItem: "" }],
+    ["RESPONSE_WITH_LONG_ITEM", { sourceKind: "response", proposalItem: "i".repeat(65) }],
+    ["RESPONSE_WITH_BATCH", { sourceKind: "response", proposalItem: "item-1", batchId: BATCH_ID }],
+    ["ANALYST_WITH_BATCH", { sourceKind: "analyst", batchId: BATCH_ID }],
+    ["ANALYST_WITH_ITEM", { sourceKind: "analyst", proposalItem: "item-1" }],
+    ["AI_RUN_WITH_BATCH", { sourceKind: "ai-run", aiRunDocumentId: "run-1", batchId: BATCH_ID }],
+    ["NOMINATION_WITH_RUN", { sourceKind: "nomination", batchId: BATCH_ID, aiRunDocumentId: "run-1" }],
+    ["RESPONSE_WITH_RUN", { sourceKind: "response", proposalItem: "item-1", aiRunDocumentId: "run-1" }],
+  ];
+  for (const [label, entry] of refused) {
+    const { rows, strapi } = capturingHistoryStrapi();
+    await assert.rejects(recordRiskHistory(strapi, historyEntry(entry)), { name: "RiskHistoryError" }, label);
+    assert.deepEqual(rows, [], label);
+  }
 });
