@@ -9,8 +9,9 @@ type PreparedMedia = { materialId: string; fileId: string; classId: string; reco
 type PreparedTestDetail = { testId: string; questionId: string; tutorTestId: string; entranceTestId: string };
 type PreparedClosure = { homeworkId: string; announcementId: string; classId: string; knowledgePointId: string };
 type PreparedTutorMarking = { tutorSubmissionId: string; homeworkTitle: string };
+type PreparedMilestoneHomework = { homeworkId: string; homeworkTitle: string };
 type FeedbackJobs = { count: number };
-type PreparedFixture = PreparedMedia | PreparedTestDetail | PreparedClosure | PreparedTutorMarking | FeedbackJobs;
+type PreparedFixture = PreparedMedia | PreparedTestDetail | PreparedClosure | PreparedTutorMarking | PreparedMilestoneHomework | FeedbackJobs;
 type Ready = { ready: true; subject: string; submissionId: string; homeworkId: string; tutorSubmissionId: string; credentials: { student: string; foreign: string; tutor: string; foreignTutor: string; csrm: string } };
 export const realBackendEnabled = process.env.LMS_E2E_REAL_BACKEND === '1';
 export const realApi = 'http://127.0.0.1:3903';
@@ -72,11 +73,20 @@ export async function startRealBackend() {
         });
       },
       /** A complete Class A writing scenario for the Tutor journey (seed data only; every transition is through the UI). */
+      /** A configured writing homework in Class A with no submission yet (09-01 milestone journey). */
+      async prepareMilestoneHomework(): Promise<PreparedMilestoneHomework> {
+        const id = ++sequence;
+        return new Promise<PreparedMilestoneHomework>((done, reject) => {
+          const timer = setTimeout(() => { pending.delete(id); reject(new Error('Real milestone homework preparation timed out.')); }, 60_000);
+          pending.set(id, { resolve: data => { clearTimeout(timer); if (data && 'homeworkId' in data && 'homeworkTitle' in data) done(data); else reject(new Error('Missing milestone homework identifiers.')); }, reject: error => { clearTimeout(timer); reject(error); } });
+          child.send({ id, action: 'prepareMilestoneHomework' });
+        });
+      },
       async prepareTutorMarking(): Promise<PreparedTutorMarking> {
         const id = ++sequence;
         return new Promise<PreparedTutorMarking>((done, reject) => {
           const timer = setTimeout(() => { pending.delete(id); reject(new Error('Real Tutor marking preparation timed out.')); }, 60_000);
-          pending.set(id, { resolve: data => { clearTimeout(timer); if (data && 'homeworkTitle' in data) done(data); else reject(new Error('Missing Tutor marking identifiers.')); }, reject: error => { clearTimeout(timer); reject(error); } });
+          pending.set(id, { resolve: data => { clearTimeout(timer); if (data && 'tutorSubmissionId' in data && 'homeworkTitle' in data) done(data); else reject(new Error('Missing Tutor marking identifiers.')); }, reject: error => { clearTimeout(timer); reject(error); } });
           child.send({ id, action: 'prepareTutorMarking' });
         });
       },

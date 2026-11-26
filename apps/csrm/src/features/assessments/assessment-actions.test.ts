@@ -374,6 +374,24 @@ describe('assessment Server Action boundary', () => {
   });
 
   /*
+   * Code review BW-01, ruling 40 (record 3's amendment of 2026-11-15): the token is the served lastDecisionId, null
+   * included. A null reaches the service as sent, which Strapi takes only while the open round holds no decision row; a
+   * string is sent unchanged; the key stays required, and anything else never reaches Strapi.
+   */
+  it('sends the served null last decision as null and a string unchanged, and refuses a missing or malformed token', async () => {
+    releaseAssessment.mockResolvedValue(success({ documentId: 'assessment-1', assessmentStatus: 'approved' }));
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', roundNumber: 2, lastDecisionId: null })).resolves.toMatchObject({ ok: true });
+    expect(releaseAssessment).toHaveBeenLastCalledWith('assessment-1', { roundNumber: 2, lastDecisionId: null });
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', roundNumber: 2, lastDecisionId: 'decision-7' })).resolves.toMatchObject({ ok: true });
+    expect(releaseAssessment).toHaveBeenLastCalledWith('assessment-1', { roundNumber: 2, lastDecisionId: 'decision-7' });
+    releaseAssessment.mockClear();
+    for (const lastDecisionId of [undefined, '', 7, false, 'x'.repeat(256)]) {
+      await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', roundNumber: 2, ...(lastDecisionId === undefined ? {} : { lastDecisionId }) }), String(lastDecisionId)).resolves.toMatchObject({ ok: false });
+    }
+    expect(releaseAssessment).not.toHaveBeenCalled();
+  });
+
+  /*
    * Phase 17.1 (17.1-10; carried W-1's release share; record 3's table; the pilot's ruling (g)): a release and close
    * refusal reads its served reason's sentence; the readiness and token refusals, whose sentences 17.1-14 adds, and a
    * conflict naming no reason read the release's own sentence.
@@ -385,9 +403,10 @@ describe('assessment Server Action boundary', () => {
       ['ASSESSMENT_CHANGED', 'This assessment changed. Reload and try again.'],
       ['ASSESSMENT_RECORD_UNAVAILABLE', 'This assessment’s record can’t take changes, so your change wasn’t saved. An administrator needs to repair it.'],
       ['ASSESSMENT_NOT_MUTABLE', 'This assessment can no longer be changed in its current state.'],
+      /* 17.1-14 (17.1-UI-SPEC §12 V5): the readiness and token refusals read their own sentences. */
       ['RELEASE_NOT_READY', 'This assessment changed or is not ready for release. Reload and try again.'],
-      ['ACCEPTANCE_ROUND_CHANGED', 'This assessment changed or is not ready for release. Reload and try again.'],
-      ['DECISION_CHANGED', 'This assessment changed or is not ready for release. Reload and try again.'],
+      ['ACCEPTANCE_ROUND_CHANGED', 'A decision changed since this page loaded. Refresh the page and check it before releasing.'],
+      ['DECISION_CHANGED', 'A decision changed since this page loaded. Refresh the page and check it before releasing.'],
       [undefined, 'This assessment changed or is not ready for release. Reload and try again.'],
     ];
     for (const [reason, formError] of cases) {
@@ -397,6 +416,48 @@ describe('assessment Server Action boundary', () => {
     // A body without the round or the decision never reaches Strapi.
     await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1' })).resolves.toMatchObject({ ok: false });
     expect(releaseAssessment).toHaveBeenCalledTimes(cases.length);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  /*
+   * 17.1-14 (17.1-UI-SPEC §12 V5): RELEASE_NOT_READY names each risk and who it waits on from the refusal's details.risks,
+   * which the typed layer passes through as waitingRisks; the assigned analyst comes from the page; a retryable failure
+   * says nothing changed.
+   */
+  it('reads V5 with the risks the refusal names and the analyst the page names', async () => {
+    const tokens = { roundNumber: 1, lastDecisionId: 'decision-1' };
+    releaseAssessment.mockResolvedValueOnce({ data: null, error: { message: 'raw', status: 409, reason: 'RELEASE_NOT_READY', waitingRisks: [{ riskId: 'r-2', riskNumber: 'R-2', waitingOn: ['Riley Chen'] }] } });
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', ...tokens })).resolves.toEqual({
+      ok: false,
+      formError: 'Not every risk has a valid decision yet: R-2 waits on Riley Chen. Refresh the page to see the latest.',
+    });
+    releaseAssessment.mockResolvedValueOnce({ data: null, error: { message: 'raw', status: 403, reason: 'NOT_ASSIGNED_ANALYST' } });
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', ...tokens, assignedAnalystName: 'Bob Doe' })).resolves.toEqual({
+      ok: false,
+      formError: 'Only Bob Doe, the Security Analyst assigned to this request, can release and close.',
+    });
+    releaseAssessment.mockResolvedValueOnce({ data: null, error: { message: 'raw' } });
+    await expect(actions.releaseAssessmentAction({ assessmentId: 'assessment-1', ...tokens })).resolves.toEqual({ ok: false, formError: 'We couldn’t release and close. Nothing changed. Try again.' });
+    expect(releaseAssessment).toHaveBeenNthCalledWith(2, 'assessment-1', tokens);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Phase 17.2 (17.2-UI-SPEC §12 W4; WD-01): a RELEASE_NOT_READY that names open contest points, which the typed layer
+   * passes through as contestPoints, adds W4's clause to V5, each point once and ascending.
+   */
+  it('adds W4’s open contest points to V5 when the refusal names them', async () => {
+    const tokens = { roundNumber: 1, lastDecisionId: 'decision-1' };
+    releaseAssessment.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'raw', status: 409, reason: 'RELEASE_NOT_READY', waitingRisks: [{ riskId: 'r1', riskNumber: 'R-001', waitingOn: ['Riley'] }], contestPoints: [4, 3] },
+    });
+    const result = await actions.releaseAssessmentAction({ assessmentId: 'assessment-1', ...tokens });
+    expect(result).toEqual({
+      ok: false,
+      formError: 'Not every risk has a valid decision yet: R-001 waits on Riley; 2 contest points are open: Point 3, Point 4. Refresh the page to see the latest.',
+    });
+    expect(result.ok === false && result.formError.endsWith('; 2 contest points are open: Point 3, Point 4. Refresh the page to see the latest.')).toBe(true);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
@@ -595,5 +656,42 @@ describe('control search for the Control picker (D-29, UI-SPEC §13.1)', () => {
     await expect(actions.searchControlsAction({ search: 'APP' })).resolves.toEqual({ ok: false, formError: 'You do not have permission to search these records.' });
     listAdministrationControls.mockResolvedValueOnce(failure(503));
     await expect(actions.searchControlsAction({ search: 'APP' })).resolves.toEqual({ ok: false, formError: 'The selection service is unavailable. Please try again later.' });
+  });
+});
+
+/* 18-REVIEW WD-01: the detail sheet's save sends each changed field's stored value, bounded as the field is. */
+describe('updateRiskAction bases (WD-01)', () => {
+  it('sends a 12,000-character base for a long stored statement', async () => {
+    const stored = 'S'.repeat(12_000);
+    updateRisk.mockResolvedValueOnce(success());
+    const result = await actions.updateRiskAction({ assessmentId: 'assessment-1', riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: stored } });
+    expect(result).toMatchObject({ ok: true });
+    expect(updateRisk).toHaveBeenCalledWith('risk-1', { riskStatement: 'Mine' }, { riskStatement: stored });
+  });
+
+  it('refuses a base over the fields’ 65,535 characters', async () => {
+    const result = await actions.updateRiskAction({ assessmentId: 'assessment-1', riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: 'S'.repeat(65_536) } });
+    expect(result).toMatchObject({ ok: false });
+    expect(updateRisk).not.toHaveBeenCalled();
+  });
+
+  it('refuses a base for a field the save does not send, as the Risk Register’s save does', async () => {
+    const result = await actions.updateRiskAction({ assessmentId: 'assessment-1', riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskCause: 'Old cause' } });
+    expect(result).toMatchObject({ ok: false });
+    expect(updateRisk).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * 18-REVIEW TS-01 (R4, the web half): the single create past the assessment's 1,000 stored risks is refused 409
+ * ASSESSMENT_RISK_LIMIT, and reads X1's approved sentence, not "This assessment changed. Reload and try again.".
+ */
+describe('createRiskAction past the 1,000-risk limit (TS-01, R4)', () => {
+  it('reads X1’s An assessment holds at most 1,000 risks. and keeps the typed values', async () => {
+    createRisk.mockResolvedValueOnce({ data: undefined, error: { status: 409, reason: 'ASSESSMENT_RISK_LIMIT' } });
+    const values = { riskStatement: 'The 1,001st risk' };
+    const result = await actions.createRiskAction({ assessmentId: 'assessment-1', values });
+    expect(result).toMatchObject({ ok: false, formError: 'An assessment holds at most 1,000 risks.', values });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

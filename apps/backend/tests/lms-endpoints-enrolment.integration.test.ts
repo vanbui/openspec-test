@@ -101,6 +101,14 @@ test("anonymous enrolment creates only one pending lead and acknowledges normali
     assert.equal(lead.campus.documentId, campus.documentId);
 
     const buckets = () => strapi.db.query("api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket").findMany({ orderBy: { id: "asc" } });
+    // The limiter stores UTC wall time; PostgreSQL's timestamp column is read back by node-pg as host-local time,
+    // so on PostgreSQL the read is converted back to UTC wall time before comparing (any host time zone).
+    const utcIso = (value: unknown) => {
+      const date = new Date(value as string | Date);
+      if (strapi.db.dialect.client !== "postgres") return date.toISOString();
+      return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(),
+        date.getSeconds(), date.getMilliseconds())).toISOString();
+    };
     const budgetBefore = await buckets();
     const refusedData = { ...data, contactEmail: "refused@example.test" };
     const invalid: [string, Record<string, unknown>][] = [
@@ -160,7 +168,7 @@ test("anonymous enrolment creates only one pending lead and acknowledges normali
       const full = await buckets();
       await submit({ ...contact, contactEmail: "contactbudget@EXAMPLE.TEST" }, 429, 2, "192.0.2.34");
       assert.deepEqual(await buckets(), full, "denial rolls back both form dimensions");
-      assert.ok(full.some(row => row.count === 3 && new Date(row.expiresAt).toISOString() === "2026-01-01T01:00:00.000Z"));
+      assert.ok(full.some(row => row.count === 3 && utcIso(row.expiresAt) === "2026-01-01T01:00:00.000Z"));
     });
     await t.test("the sixth submission from an IP in fifteen minutes is refused with distinct contacts", async subtest => {
       subtest.mock.method(Date, "now", () => Date.parse("2026-01-02T00:00:10Z"));
@@ -170,7 +178,7 @@ test("anonymous enrolment creates only one pending lead and acknowledges normali
       const full = await buckets();
       await submit({ ...data, contactEmail: "ipbudget-denied@example.test" }, 429, 7, "192.0.2.40");
       assert.deepEqual(await buckets(), full);
-      assert.ok(full.some(row => row.count === 5 && new Date(row.expiresAt).toISOString() === "2026-01-02T00:15:00.000Z"));
+      assert.ok(full.some(row => row.count === 5 && utcIso(row.expiresAt) === "2026-01-02T00:15:00.000Z"));
     });
     await t.test("three concurrent normalized duplicates create exactly one pending unlinked lead", async subtest => {
       subtest.mock.method(Date, "now", () => Date.parse("2026-01-03T00:00:10Z"));

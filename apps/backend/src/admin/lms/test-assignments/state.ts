@@ -33,7 +33,7 @@ export function confirmationText(action: Exclude<PendingAction, null>): { title:
   if (action.kind === "revoke") return { title: "Revoke this assignment?", body: `${recipient(action.row.student)} loses access to "${action.row.test.title}". Every link already sent stops working.` };
   const again = action.row.sendCount > 0;
   return { title: again ? "Resend the exam link?" : "Send the exam link?",
-    body: `Email a link for "${action.row.test.title}" to ${recipient(action.row.student)}.${again ? " The link sent before stops working." : ""}` };
+    body: `Email a link for "${action.row.test.title}" to ${recipient(action.row.student)}.${again ? " The earlier link stops working; the student keeps their saved answers." : ""}` };
 }
 
 export function formatDate(value: string | null): string {

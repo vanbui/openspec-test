@@ -1,58 +1,12 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.0 — LMS Migration",
-  "phases": [
-    {
-      "number": "1",
-      "name": "Platform authorization and the go/no-go gate",
-      "status": "complete"
-    },
-    {
-      "number": "2",
-      "name": "Shared platform packages and the job runner",
-      "status": "complete"
-    },
-    {
-      "number": "3",
-      "name": "LMS domain model",
-      "status": "pending"
-    },
-    {
-      "number": "4",
-      "name": "LMS endpoints and the OpenAPI contract",
-      "status": "pending"
-    },
-    {
-      "number": "5",
-      "name": "`apps/lms` shell",
-      "status": "pending"
-    },
-    {
-      "number": "6",
-      "name": "Student journeys",
-      "status": "pending"
-    },
-    {
-      "number": "7",
-      "name": "Tutor journeys and AI marking",
-      "status": "pending"
-    },
-    {
-      "number": "8",
-      "name": "Enrolment, exam links and admin authoring",
-      "status": "pending"
-    },
-    {
-      "number": "9",
-      "name": "Hardening and UAT",
-      "status": "pending"
-    }
-  ],
+  "milestone": "v2.0",
+  "phases": [],
   "next": {
-    "command": "/gsd:progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-discuss-phase",
+    "label": "Discuss the first phase",
+    "reason": "Project initialized — plan your first phase"
   },
-  "updated_at": "2026-11-04T11:58:20.211Z"
+  "updated_at": "2026-11-26T07:08:24.051Z"
 }

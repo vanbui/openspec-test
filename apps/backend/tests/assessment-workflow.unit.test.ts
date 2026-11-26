@@ -28,6 +28,7 @@ import {
   parseWritableRiskFields,
   projectReleaseReadiness,
   validateReleaseReadiness,
+  validateWritableRiskFields,
 } from "../src/api/csrm-assessment/services/assessment-workflow";
 import * as assessmentWorkflowModule from "../src/api/csrm-assessment/services/assessment-workflow";
 import type { DecisionRowFacts } from "../src/csrm/acceptance/decision-sequence";
@@ -47,6 +48,7 @@ import {
   safeAssessmentDraftFailure,
 } from "../src/api/csrm-assessment/services/assessment-draft-registry";
 import { buildAssessmentCollectionQuery } from "../src/api/csrm-assessment/services/assessment-scope";
+import { withRequestLock } from "../src/api/csrm-assessment-request/services/request-lock";
 import { parseMyRiskAssessmentFilters } from "../src/api/csrm-assessment/services/assessment-participation-repository";
 
 const CROCKFORD_PATTERN = "[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{6}";
@@ -617,6 +619,81 @@ function mutationStub(assessment: Record<string, unknown>) {
   return { strapi, assessmentWrites, requestWrites };
 }
 
+/*
+ * 18-REVIEW BB-03 (the lock order): the request's row lock is a database lock, and the accepted-edit transition writes
+ * the request row from inside the assessment queue (a drafted assessment's first accepted edit). So every mutation that
+ * can write the request row takes the request lock first, then the assessment queue and its row lock; a caller that
+ * already holds the request lock says so and is never nested on its own tail. This stub records each lock and the
+ * request write, in order.
+ */
+function lockOrderStub(assessment: Record<string, unknown>) {
+  const events: string[] = [];
+  const strapi = {
+    db: {
+      queryBuilder: (uid: string) => {
+        let locking = false;
+        const query = {
+          select: () => query, where: () => query, transacting: () => query,
+          forUpdate: () => { locking = true; return query; },
+          execute: async () => { if (locking) events.push(`lock ${uid}`); return []; },
+        };
+        return query;
+      },
+      transaction: async (work: (input: { trx: unknown }) => Promise<unknown>) => work({ trx: {} }),
+    },
+    documents: (uid: string) => uid === "api::csrm-assessment-round.csrm-assessment-round"
+      ? { findMany: async () => [] }
+      : uid === "api::csrm-assessment.csrm-assessment"
+      ? { findOne: async () => assessment, update: async ({ data }: { data: Record<string, unknown> }) => Object.assign(assessment, data) }
+      : {
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          events.push(`update ${uid}`);
+          return Object.assign(assessment.assessmentRequest as Record<string, unknown>, data);
+        },
+      },
+  } as unknown as AssessmentMutationStrapi;
+  return { strapi, events };
+}
+
+function draftedForLockOrder(): Record<string, unknown> {
+  return {
+    ...readyAssessment,
+    assessmentStatus: "draft",
+    reviewedBy: null,
+    reviewedAt: null,
+    assessmentRequest: { documentId: "request-1", requestStatus: "risk-assessment-drafted" },
+  };
+}
+
+const REQUEST_LOCK = "lock api::csrm-assessment-request.csrm-assessment-request";
+const ASSESSMENT_LOCK = "lock api::csrm-assessment.csrm-assessment";
+const REQUEST_WRITE = "update api::csrm-assessment-request.csrm-assessment-request";
+
+test("18-REVIEW BB-03: a mutation takes the request lock before the assessment queue, so the first edit of a drafted assessment never writes the request row without it", async () => {
+  const { strapi, events } = lockOrderStub(draftedForLockOrder());
+  await runMutation({
+    strapi, assessmentDocumentId: "assessment-1", analystDocumentId: "analyst-2", editDescriptor: FIELDS_EDIT,
+    mutate: async () => ({ changed: true }),
+  });
+  assert.deepEqual(events, [REQUEST_LOCK, ASSESSMENT_LOCK, REQUEST_WRITE], "THE_REQUEST_ROW_WAS_WRITTEN_WITHOUT_THE_REQUEST_LOCK_TAKEN_FIRST");
+});
+
+test("18-REVIEW BB-03: a caller that already holds the request lock is not nested on its own tail, and the order holds", async () => {
+  const { strapi, events } = lockOrderStub(draftedForLockOrder());
+  const held = withRequestLock(strapi as never, "request-1", () => runMutation({
+    strapi, assessmentDocumentId: "assessment-1", analystDocumentId: "analyst-2", editDescriptor: FIELDS_EDIT, requestLock: "held",
+    mutate: async () => ({ changed: true }),
+  }));
+  let timer: NodeJS.Timeout | undefined;
+  const deadlock = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error("NESTED_ON_ITS_OWN_TAIL")), 2_000); });
+  try {
+    await Promise.race([held, deadlock]);
+  } finally {
+    clearTimeout(timer);
+  }
+  assert.deepEqual(events, [REQUEST_LOCK, ASSESSMENT_LOCK, REQUEST_WRITE], "THE_HELD_ORDER");
+});
+
 test("a mutation selects its edit transition from its result, never stamps a reviewer and never returns an assessment to draft (D-04, D-06, D-23)", async () => {
   for (const startingStatus of ["draft", "in-review"] as const) {
     for (const choice of ["default", "none", "changed", "unchanged"] as const) {
@@ -864,7 +941,7 @@ function releaseRisk(documentId: string, riskNumber: string, decided: boolean, e
   };
 }
 function releaseFacts(risks: ReleaseFactsInput["risks"], overrides: Partial<ReleaseFactsInput> = {}): ReleaseFactsInput {
-  return { mutable: true, openAcceptanceRoundNumber: 1, responseRounds: QUIET_ROUNDS, risks, ...overrides };
+  return { mutable: true, openAcceptanceRoundNumber: 1, responseRounds: QUIET_ROUNDS, risks, openContestPoints: [], ...overrides };
 }
 
 test("release readiness projects release and close's named set in the risks' order with stable destinations and who each waits on (D-41)", () => {
@@ -874,6 +951,8 @@ test("release readiness projects release and close's named set in the risks' ord
     { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: "met", destination: "acceptance-round" },
     { scope: "assessment", key: "noResponseRoundOpen", label: "No response round open", destination: "response-round", state: "met" },
     { scope: "assessment", key: "responsesDecided", label: "Responses decided", state: "met" },
+    // Phase 17.2 (17.2-06; D-12): after the round rows, before the risks.
+    { scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "met", destination: "contest-points" },
     { scope: "risk", key: "decision", label: "Valid decision", state: "met", riskNumber: "RSK-002", destination: "risk-risk-document-2" },
     { scope: "risk", key: "decision", label: "Valid decision", state: "outstanding", riskNumber: "RSK-001", destination: "risk-risk-document-1", waitingOn: ["Risk Owner"] },
   ]);
@@ -1035,11 +1114,17 @@ test("Risk parser rejects whitespace-only statements and canonicalizes meaningfu
 
 test("Risk parser rejects invalid ratings, enums, dates, booleans, and references", () => {
   for (const input of [
-    { inherentRating: "Very High" }, { residualRating: "low" }, { dataClassification: "Secret" },
+    { dataClassification: "Secret" },
     { controlEffectiveness: "Unknown" }, { riskVelocity: "Immediate" }, { treatmentAction: "Transfer" },
     { treatmentStatus: "Done" }, { targetDate: "2026-02-30" }, { exemptionReviewDate: "2026-02-30T00:00:00.000Z" },
     { isExempted: "yes" }, { riskType: { documentId: "risk-type-1" } }, { riskOwner: "" },
   ]) assert.throws(() => parseWritableRiskFields(input), /invalid/i, JSON.stringify(input));
+  // Phase 18 (18-06; D-20): a rating is a scale field, which the parser passes as sent to the one rule, and the rule
+  // refuses a label off the scale (risk-scale-rules.integration.test.ts proves the 400 and that nothing is written).
+  for (const input of [{ inherentRating: "Very High" }, { residualRating: "low" }]) {
+    assert.deepEqual(parseWritableRiskFields(input), input, `PARSED_${JSON.stringify(input)}`);
+    assert.deepEqual(validateWritableRiskFields(input, {}), [{ field: Object.keys(input)[0], reason: "SCALE_VALUE_INVALID" }], `REFUSED_${JSON.stringify(input)}`);
+  }
 });
 
 const writableControlImplementation = {
@@ -1152,5 +1237,8 @@ test("every caller of withMutableAssessmentMutation that can take the accepted-e
     "api/csrm-control-implementation/services/control-implementation-workflow.ts": 3,
     "api/csrm-risk/services/risk-curation.ts": 2,
     "api/csrm-risk/services/risk-workflow.ts": 2,
+    // Phase 18 (18-07): the risk table's bulk save and the import commit through it, accepted-edit only when the act
+    // changed something, with its descriptor.
+    "csrm/risk-table/risk-changes.ts": 1,
   }, "THE_CALLERS_OF_THE_WRAPPER_CHANGED");
 });

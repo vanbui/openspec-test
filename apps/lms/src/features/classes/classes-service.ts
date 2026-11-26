@@ -4,8 +4,9 @@ import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getShellAccess } from '@/features/access/access-service';
 import { hasStudentNavigation } from '@/features/access/membership-schema';
-import { hasCapability, previewCapability, routeRegistry } from '@/features/access/route-registry';
+import { hasCapability, isTutorWithoutEnrolment, previewCapability, routeRegistry, markingCapability } from '@/features/access/route-registry';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
+import type { WorkKind } from '@/components/page/work-list';
 import { responseFailure, suppliedText, type Result } from '@/features/shell/result';
 import { classesQuerySchema, classesResponseSchema, classResponseSchema, documentIdSchema, modulesQuerySchema, modulesResponseSchema, routeQuerySchema, type ClassSummary } from './classes-schema';
 
@@ -62,9 +63,9 @@ export const getClasses = cache(async (page = 1, pageSize = 25) =>
   createClassesService({ baseUrl: process.env.LMS_API_BASE_URL })({ page, pageSize }));
 
 export type PaginationModel = { label: string; previous?: string; next?: string };
-export type ModuleModel = { id?: string; classId?: string; title: string; description: string; type: string; start: string; end: string; resources: { title: string; href: string }[] };
+export type ModuleModel = { id?: string; classId?: string; title: string; description: string; type: string; start: string; end: string; resources: ModuleResource[] };
 export type ModulesModel = { modules: ModuleModel[]; pagination?: ClassesModel['pagination']; stale: boolean };
-export type ClassDetailModel = { classId?: string; summary: ClassCardModel; description: string; meeting?: string; modules: Result<ModulesModel> };
+export type ClassDetailModel = { classId?: string; summary: ClassCardModel; description: string; meeting?: string; modules: Result<ModulesModel>; studentContent?: boolean };
 
 export function safeMeetingUrl(value: string | undefined): string | undefined {
   if (!value || !/^https:\/\/[^/@?#]+(?:[/?#]|$)/i.test(value) || /[\s\\]/.test(value)) return undefined;
@@ -84,24 +85,41 @@ export function paginationModel(pagination: ClassesModel['pagination'], href: st
 function validPage(pagination: ClassesModel['pagination'], page: number, pageSize: number) {
   return !pagination || (pagination.page === page && pagination.pageSize === pageSize);
 }
-export type ModuleResourceAccess = { studentTests: boolean; preview: boolean; insights?: boolean };
-const defaultResourceAccess: ModuleResourceAccess = { studentTests: true, preview: false };
-function moduleResources(row: { documentId?: string; materials?: { documentId?: string; title?: string }[]; classRecordings?: { documentId?: string; title?: string }[]; homeworkVideos?: { documentId?: string; title?: string }[]; writingHomeworks?: { documentId?: string; title?: string }[]; onlineTests?: { documentId?: string; title?: string }[] }, classId?: string, access: ModuleResourceAccess = defaultResourceAccess) {
+/** studentContent false: a Tutor without Student enrolment, who cannot open the Student material, announcement and homework pages. */
+export type ModuleResourceAccess = { studentTests: boolean; preview: boolean; insights?: boolean; studentContent?: boolean };
+const defaultResourceAccess: ModuleResourceAccess = { studentTests: true, preview: false, studentContent: true };
+
+/** P10-01/02: an item the viewer cannot open is labelled text with a next step, never a dead-end link. */
+export type ModuleResource = { key: string; title: string; type: WorkKind } & ({ kind: 'link'; href: string } | { kind: 'note'; note: string });
+export const studentOnlyMaterialNote = 'Students open this from the class page.';
+export const studentOnlyHomeworkNote = 'Student homework. Review submissions from Marking.';
+
+type ResourceRow = { documentId?: string; title?: string };
+function moduleResources(row: { documentId?: string; materials?: ResourceRow[]; classRecordings?: ResourceRow[]; homeworkVideos?: ResourceRow[]; writingHomeworks?: ResourceRow[]; onlineTests?: ResourceRow[] }, classId?: string, access: ModuleResourceAccess = defaultResourceAccess): ModuleResource[] {
   if (!classId || !row.documentId) return [];
+  const studentContent = access.studentContent !== false;
+  const context = `classId=${classId}&moduleId=${row.documentId}`;
+  const each = (items: ResourceRow[] | undefined, build: (id: string, title: string | undefined) => ModuleResource[]) =>
+    (items ?? []).flatMap(item => item.documentId ? build(item.documentId, item.title?.trim() || undefined) : []);
   return [
-    ...((row.onlineTests ?? []).flatMap(item => item.documentId ? [
-      ...(access.studentTests ? [{ title: item.title?.trim() || 'Open online test', href: `/tests/${item.documentId}` }] : []),
-      ...(access.insights ? [{ title: `Insights: ${item.title?.trim() || 'Module test'}`, href: `/tests/${item.documentId}/insights` }] : []),
-      ...(access.preview ? [{ title: `Preview: ${item.title?.trim() || 'Module test'}`, href: `/tests/${item.documentId}/preview` }] : []),
-    ] : [])),
-    ...((row.materials ?? []).flatMap(item => item.documentId ? [{ title: item.title?.trim() || 'Open material', href: `/materials/${item.documentId}?classId=${classId}&moduleId=${row.documentId}` }] : [])),
-    ...((row.classRecordings ?? []).flatMap(item => item.documentId ? [{ title: item.title?.trim() || 'Open class recording', href: `/recordings/${item.documentId}?classId=${classId}&moduleId=${row.documentId}` }] : [])),
-    ...((row.homeworkVideos ?? []).flatMap(item => item.documentId ? [{ title: item.title?.trim() || 'Open homework video', href: `/homework-videos/${item.documentId}?classId=${classId}&moduleId=${row.documentId}` }] : [])),
-    ...((row.writingHomeworks ?? []).flatMap(item => item.documentId ? [{ title: item.title?.trim() || 'Open writing homework', href: `/homework/${item.documentId}` }] : [])),
+    ...each(row.onlineTests, (id, title) => [
+      ...(access.studentTests ? [{ kind: 'link' as const, type: 'test' as const, key: `test:${id}`, title: title ?? 'Open online test', href: `/tests/${id}` }] : []),
+      ...(access.insights ? [{ kind: 'link' as const, type: 'insights' as const, key: `insights:${id}`, title: `Insights: ${title ?? 'Module test'}`, href: `/tests/${id}/insights` }] : []),
+      ...(access.preview ? [{ kind: 'link' as const, type: 'preview' as const, key: `preview:${id}`, title: `Preview: ${title ?? 'Module test'}`, href: `/tests/${id}/preview` }] : []),
+    ]),
+    ...each(row.materials, (id, title) => [studentContent
+      ? { kind: 'link' as const, type: 'material' as const, key: `material:${id}`, title: title ?? 'Open material', href: `/materials/${id}?${context}` }
+      : { kind: 'note' as const, type: 'material' as const, key: `material:${id}`, title: title ?? 'Class material', note: studentOnlyMaterialNote }]),
+    ...each(row.classRecordings, (id, title) => [{ kind: 'link' as const, type: 'recording' as const, key: `recording:${id}`, title: title ?? 'Open class recording', href: `/recordings/${id}?${context}` }]),
+    ...each(row.homeworkVideos, (id, title) => [{ kind: 'link' as const, type: 'homework-video' as const, key: `homework-video:${id}`, title: title ?? 'Open homework video', href: `/homework-videos/${id}?${context}` }]),
+    ...each(row.writingHomeworks, (id, title) => [studentContent
+      ? { kind: 'link' as const, type: 'homework' as const, key: `homework:${id}`, title: title ?? 'Open writing homework', href: `/homework/${id}` }
+      : { kind: 'note' as const, type: 'homework' as const, key: `homework:${id}`, title: title ?? 'Writing homework', note: studentOnlyHomeworkNote }]),
   ];
 }
+/** The supplied instant, unformatted: the view shows it in the viewer's local time (P14-04). */
 function moduleDate(value: string | undefined) {
-  return value ? new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value)) + ' UTC' : 'Not provided';
+  return value && !Number.isNaN(Date.parse(value)) ? value : '';
 }
 
 /** Same typed transport, scoped filter, bounded page; nested content never enters presentation. */
@@ -120,7 +138,7 @@ export function createModulesService(options: LmsServerClientOptions, resourceAc
         const body = modulesResponseSchema.safeParse(data);
         if (!body.success || body.data.data.length > params.pageSize || !validPage(body.data.meta?.pagination, params.page, params.pageSize)) return { status: 'unavailable', reason: 'malformed' };
         return { status: 'available', data: {
-          modules: body.data.data.map(row => ({ ...(row.documentId ? { id: row.documentId } : {}), ...(params.classId ? { classId: params.classId } : {}), title: suppliedText(row.title), description: row.description?.trim() || 'No module description has been provided.', type: row.moduleType === 'LESSON' ? 'Lesson' : row.moduleType === 'TEST' ? 'Test' : 'Not provided', start: moduleDate(row.startDate), end: moduleDate(row.endDate), resources: moduleResources(row, params.classId, resourceAccess) })),
+          modules: body.data.data.map(row => ({ ...(row.documentId ? { id: row.documentId } : {}), ...(params.classId ? { classId: params.classId } : {}), title: suppliedText(row.title), description: row.description?.trim() || 'No module description has been provided.', type: row.moduleType === 'LESSON' ? 'Lesson' : row.moduleType === 'TEST' ? 'Test' : '', start: moduleDate(row.startDate), end: moduleDate(row.endDate), resources: moduleResources(row, params.classId, resourceAccess) })),
           pagination: body.data.meta?.pagination, stale: params.page > 1 && body.data.data.length === 0,
         } };
       } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }
@@ -149,7 +167,7 @@ export function createClassDetailService(options: LmsServerClientOptions, resour
         const row = body.data.data;
         const moduleResult = modulesAllowed ? await modules({ classId, ...parsed.data }) : { status: 'refused' as const };
         if (moduleResult.status === 'expired') return moduleResult;
-        return { status: 'available', data: { classId, summary: classCard(row), description: row.description?.trim() || 'No class description has been provided.', meeting: safeMeetingUrl(row.zoomLink), modules: moduleResult } };
+        return { status: 'available', data: { classId, summary: classCard(row), description: row.description?.trim() || 'No class description has been provided.', meeting: safeMeetingUrl(row.zoomLink), modules: moduleResult, studentContent: resourceAccess.studentContent !== false } };
       } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }
     };
     let result = pending.get(key);
@@ -168,6 +186,8 @@ async function classAccess(detail: boolean) {
     status: 'available' as const,
     resourceAccess: {
       studentTests: !!testsRoute && hasStudentNavigation(shell.membership) && hasCapability(shell.access, testsRoute),
+      // Only a Tutor without Student enrolment gets labels instead of Student links; a membership outage never relabels a Student's items.
+      studentContent: !isTutorWithoutEnrolment(shell.access, shell.membership),
       preview: hasCapability(shell.access, previewCapability),
       insights: insightsOperations.every(operation => hasCapability(shell.access, { menuPath: 'Tests:Test Insights', operation })),
     },
@@ -197,6 +217,11 @@ export const getClassPage = cache(async (classId: string, query: RouteQuery = {}
 export const classesDashboardAllowed = cache(async () => {
   const shell = await getShellAccess();
   return shell.status === 'available' && hasCapability(shell.access, routeRegistry[0]);
+});
+/** 09-07 (05-UI-REVIEW Copywriting): a confirmed Tutor with no classes gets Tutor copy, not enrolment copy. */
+export const classesAudience = cache(async (): Promise<'tutor' | 'student'> => {
+  const shell = await getShellAccess();
+  return shell.status === 'available' && hasCapability(shell.access, markingCapability) ? 'tutor' : 'student';
 });
 export function classesPagination(result: Result<ClassesModel>) {
   return result.status === 'available' ? paginationModel(result.data.pagination, '/classes') : undefined;

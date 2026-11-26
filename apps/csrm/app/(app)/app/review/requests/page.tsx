@@ -5,6 +5,7 @@ import { reviewQueueFilterChips } from '@/features/assessments/assessment-list-c
 import { listAssessmentRequests, parseAssessmentRequestReviewQuery } from '@/features/assessments/assessment-service';
 import { exportReviewRequestsAction } from '@/features/exports/export-actions';
 import { ListExportButton } from '@/features/exports/list-export-button';
+import { COLUMN_CHOICE_LISTS } from '@/components/csrm/column-choice-storage';
 import { E2eUiStateBoundary, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
 import { pageHeadings, routeTitle } from '@/config/navigation/page-headings';
 import { canViewerReviewAssessments } from '@/lib/capabilities/analyst-review-gate';
@@ -29,7 +30,7 @@ export async function AssessmentRequestListContent({ searchParams }: { searchPar
   if (fixtureState === 'loading') return <><AssessmentRequestListHeader /><E2eUiStateBoundary state={fixtureState}><AssessmentRequestListSkeleton /></E2eUiStateBoundary></>;
   const substituted = Boolean(fixtureState && fixtureState !== 'populated');
   const exportButton = !substituted && can('assessment-requests:export', await viewerCapabilities())
-    ? <ListExportButton action={exportReviewRequestsAction} chips={reviewQueueFilterChips(query)} heading={pageHeadings.reviewRequests} pagination={result.data.pagination} query={query} view="requests" />
+    ? <ListExportButton columnChoiceKey={COLUMN_CHOICE_LISTS.requests} action={exportReviewRequestsAction} chips={reviewQueueFilterChips(query)} heading={pageHeadings.reviewRequests} pagination={result.data.pagination} query={query} view="requests" />
     : undefined;
   const list = <AssessmentRequestList pagination={substituted ? { page: query.page, pageSize: query.pageSize, pageCount: 0, total: 0 } : result.data?.pagination} query={query} requests={substituted ? [] : result.data?.records ?? []} state={fixtureState === 'empty' || fixtureState === 'populated' ? undefined : fixtureState} viewer={result.data?.viewer ?? null} />;
   return <><AssessmentRequestListHeader action={exportButton} />{fixtureState ? <E2eUiStateBoundary state={fixtureState}>{list}</E2eUiStateBoundary> : list}</>;

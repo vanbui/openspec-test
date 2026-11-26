@@ -316,14 +316,23 @@ function countedItems(profile: NavigationProfile) {
 }
 
 describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
-  it('counts the Requestor’s My requests (needs your action), My questionnaires (to answer) and My risk assessments (needs your response) only', () => {
+  it('counts the Requestor’s My requests (needs your action), My questionnaires (to answer) and My risk assessments (needs you) only', () => {
     expect(countedItems(requestorNavigationProfile)).toEqual([
       ['my-work', '/app/requests', 'myRequestsNeedingAction'],
       ['my-work', '/app/questionnaires', 'questionnairesToAnswer'],
-      // Plan 17-18 (D-28; 17-UI-SPEC §14.2): the responses awaited from the viewer.
-      ['my-work', '/app/assessments', 'myRiskAssessmentsAwaitingResponse'],
+      // Plan 17.1-16 (UI-D13; 17.1-UI-SPEC §11.2): the assessments waiting for the viewer, a response or a decision.
+      ['my-work', '/app/assessments', 'myRiskAssessmentsAwaitingYou'],
     ]);
     expect(requestorNavigationProfile.primaryAction?.count).toBeUndefined();
+  });
+
+  /* Code review WD-03 (17.1-UI-SPEC §11.2; X-10): while its count shows, My risk assessments opens the list it counts. */
+  it('opens My risk assessments at awaiting=me while its count shows, the only count with its own destination', () => {
+    const counted = profileItems(requestorNavigationProfile).filter((item) => item.countHref !== undefined);
+    expect(counted.map((item) => [item.href, item.count, item.countHref])).toEqual([
+      ['/app/assessments', 'myRiskAssessmentsAwaitingYou', '/app/assessments?awaiting=me'],
+    ]);
+    expect(profileItems(analystNavigationProfile).filter((item) => item.countHref !== undefined)).toEqual([]);
   });
 
   it('counts the analyst’s Assigned to me (need your action), Requests (waiting for pick-up), Alerts (overdue) and own My requests (needs your action) only', () => {
@@ -364,8 +373,8 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
     ['requestsWaitingForPickUp', 4, 'waiting for pick-up'],
     ['overdueAlerts', 1, 'overdue'],
     ['overdueAlerts', 6, 'overdue'],
-    ['myRiskAssessmentsAwaitingResponse', 1, 'needs your response'],
-    ['myRiskAssessmentsAwaitingResponse', 2, 'need your response'],
+    ['myRiskAssessmentsAwaitingYou', 1, 'needs you'],
+    ['myRiskAssessmentsAwaitingYou', 2, 'need you'],
   ] as const)('says what %s counts at %i: "%s"', (key, count, meaning) => {
     expect(navigationCountMeaning(key, count)).toBe(meaning);
   });

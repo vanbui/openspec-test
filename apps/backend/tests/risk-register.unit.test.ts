@@ -169,9 +169,11 @@ test("the Risk Register parser accepts exactly the Accept and Treat treatment ac
  * D-02 item 3, D-35, G-16: the due state is the one rule's closed vocabulary (treatment-due-state.ts), so a
  * figure can open the Risks behind each due state; absent lists every Risk.
  */
-test("the Risk Register parser accepts exactly the five treatment due states (D-35, G-16)", () => {
+test("the Risk Register parser accepts exactly the six treatment due states, not-tracked among them (D-35, G-16; Phase 20 D-09)", () => {
   const dueStateOf = (value: unknown) => (parseRiskRegisterQuery({ dueState: value }).filters as Record<string, unknown>).dueState;
   for (const dueState of TREATMENT_DUE_STATES) assert.equal(dueStateOf(dueState), dueState, dueState);
+  assert.equal(TREATMENT_DUE_STATES.length, 6);
+  assert.equal(dueStateOf("not-tracked"), "not-tracked");
   assert.equal("dueState" in parseRiskRegisterQuery({}).filters, false);
   assert.deepEqual(
     parseRiskRegisterQuery({ dueState: "later", stage: "released", state: "open" }).filters,
@@ -179,7 +181,7 @@ test("the Risk Register parser accepts exactly the five treatment due states (D-
   );
 
   for (const invalid of [
-    "Overdue", "OVERDUE", "due soon", "due_soon", "dueSoon", "", " overdue", "none", "all", "open",
+    "Overdue", "OVERDUE", "due soon", "due_soon", "dueSoon", "", " overdue", "none", "all", "open", "not tracked", "Not tracked", "untracked",
     ["overdue"], ["overdue", "later"], { $eq: "overdue" }, null, true, 1,
   ]) {
     assert.throws(() => parseRiskRegisterQuery({ dueState: invalid }), RiskRegisterQueryError, JSON.stringify(invalid));
@@ -336,8 +338,8 @@ test("the register list evaluates every row's due state on the today it is given
   const repository: RiskRegisterRepository = {
     async count() { return 1; },
     async selectPage() { return ["risk-a"]; },
-    // Target date 2027-01-31, In Progress, no closure date.
-    async hydrate() { return [riskDocument("risk-a", "RSK-001")]; },
+    // Released, Treat, target date 2027-01-31, In Progress, no closure date (Phase 20 D-07: a tracked treatment).
+    async hydrate() { return [{ ...riskDocument("risk-a", "RSK-001"), assessment: RELEASED_ASSESSMENT }]; },
   };
   for (const [evaluatedOn, expected] of [
     ["2026-09-24", "later"],
@@ -350,8 +352,8 @@ test("the register list evaluates every row's due state on the today it is given
   }
 });
 
-test("the register projection derives the D-04 treatment due state from explicit facts", () => {
-  const cases: ReadonlyArray<{ facts: Record<string, unknown>; expected: string; name: string }> = [
+test("the register projection derives the treatment due state and status from explicit facts (Phase 20 D-08, D-09)", () => {
+  const cases: ReadonlyArray<{ facts: Record<string, unknown>; expected: string; name: string; status?: string | null }> = [
     { name: "past target, in progress", facts: { targetDate: "2026-09-23", treatmentStatus: "In Progress", closureDate: null }, expected: "overdue" },
     { name: "due today", facts: { targetDate: "2026-09-24", treatmentStatus: "In Progress" }, expected: "due-soon" },
     { name: "last day of the 14-day window", facts: { targetDate: "2026-10-08", treatmentStatus: "In Progress" }, expected: "due-soon" },
@@ -366,10 +368,22 @@ test("the register projection derives the D-04 treatment due state from explicit
     { name: "non-string target date", facts: { targetDate: 20260923, treatmentStatus: "In Progress" }, expected: "no-target-date" },
     { name: "non-string closure date", facts: { targetDate: "2026-09-23", treatmentStatus: "In Progress", closureDate: { date: "2026-09-20" } }, expected: "overdue" },
     { name: "non-string treatment status", facts: { targetDate: "2026-09-23", treatmentStatus: { value: "Complete" } }, expected: "overdue" },
+    // G-16: the resolve date governs, with the target date as its fallback; a stored Overdue reads as its progress.
+    { name: "resolve date past over a later target", facts: { treatmentResolveDate: "2026-09-23", targetDate: "2027-01-31" }, expected: "overdue", status: "Overdue" },
+    { name: "resolve date later over a past target", facts: { treatmentResolveDate: "2026-10-09", targetDate: "2026-09-01" }, expected: "later", status: "In Progress" },
+    { name: "progress Complete over a stored In Progress", facts: { treatmentProgress: "Complete", targetDate: "2026-09-01" }, expected: "complete-or-closed", status: "Complete" },
+    { name: "stored Overdue, no progress, not yet due", facts: { treatmentStatus: "Overdue", targetDate: "2026-12-01" }, expected: "later", status: "Not Started" },
+    { name: "past target, in progress: derived Overdue", facts: { targetDate: "2026-09-23" }, expected: "overdue", status: "Overdue" },
+    // D-07, D-09: only a tracked treatment has a due state; every other Risk is not tracked and keeps its stored status.
+    { name: "under assessment", facts: { targetDate: "2026-09-23", assessment: riskDocument("x", "x").assessment }, expected: "not-tracked", status: "In Progress" },
+    { name: "accepted", facts: { treatmentAction: "Accept", targetDate: "2026-09-23" }, expected: "not-tracked", status: "In Progress" },
+    { name: "no treatment action", facts: { treatmentAction: null, targetDate: "2026-09-23" }, expected: "not-tracked", status: "In Progress" },
+    { name: "withdrawn", facts: { withdrawnAt: "2026-09-02T08:00:00.000Z", targetDate: "2026-09-23" }, expected: "not-tracked", status: "In Progress" },
   ];
   for (const scenario of cases) {
-    const projected = projectRiskRegisterItem({ ...riskDocument("risk-1", "RSK-001"), ...scenario.facts }, today);
+    const projected = projectRiskRegisterItem({ ...riskDocument("risk-1", "RSK-001"), assessment: RELEASED_ASSESSMENT, ...scenario.facts }, today);
     assert.equal(projected.treatmentDueState, scenario.expected, scenario.name);
+    if (scenario.status !== undefined) assert.equal(projected.treatmentStatus, scenario.status, `${scenario.name}_STATUS`);
   }
 });
 
@@ -393,7 +407,8 @@ test("none-filtered legacy values project as null without changing stored facts 
       [null, null, null],
       field,
     );
-    assert.equal(result.data[0]?.treatmentDueState, "overdue");
+    // Phase 20 D-04: the legacy Risk sits under assessment, so it is not tracked and keeps its stored status.
+    assert.equal(result.data[0]?.treatmentDueState, "not-tracked");
     assert.equal(result.meta.pagination.total, 1);
   }
   assert.equal(legacy.inherentRating, "Extreme");
@@ -500,7 +515,8 @@ test("register projection is a closed positive allowlist", () => {
     "treatmentOwner",
     "treatmentStatus",
   ]);
-  assert.equal(projected.treatmentDueState, "later");
+  // Phase 20 D-04: the parent is under assessment, so the treatment is not tracked.
+  assert.equal(projected.treatmentDueState, "not-tracked");
   assert.deepEqual(projected.treatmentOwner, { documentId: "treatment-owner", displayName: "Treatment Owner" });
   assert.deepEqual(projected.assessment, { documentId: "assessment-1", assessmentNumber: "ASM-001", title: "Assessment title" });
   assert.doesNotMatch(JSON.stringify(projected), /secret|email|createdAt|updatedAt|\"id\":|controlImplementations|closureDate/i);
@@ -562,6 +578,7 @@ test("detail scope is asserted before the caller-selected Risk identifier is loo
   const repository: RiskRegisterDetailRepository = {
     async findRisk() { calls += 1; return null; },
     async findControlImplementations() { calls += 1; return []; },
+    async findDecisionRows() { calls += 1; return []; },
   };
 
   for (const deniedState of [{}, { csrmAuthorization: {} }, null]) {
@@ -579,7 +596,8 @@ test("detail projects every Risk group and bounded relation summary as one close
 
   assert.deepEqual(Object.keys(detail).sort(), [
     "assessment", "closureDate", "comments", "controlEffectiveness", "controlImplementations", "dataClassification",
-    "documentId", "escalationDetails", "exemptionReviewDate", "highestInherentConsequence", "highestResidualConsequence",
+    // Phase 17.1 (D-52): the released decision group, null here (under assessment).
+    "decision", "documentId", "escalationDetails", "exemptionReviewDate", "highestInherentConsequence", "highestResidualConsequence",
     "identifiedDate", "informationAssetImpacted", "informationSystemImpacted", "inherentLikelihood", "inherentRating",
     "inherentRatingRationale", "isExempted", "issueStatement", "parentLock", "potentialImpact", "residualLikelihood",
     "residualRating", "residualRatingRationale", "riskCategory", "riskCause", "riskCommunicationDate", "riskNumber",
@@ -589,6 +607,7 @@ test("detail projects every Risk group and bounded relation summary as one close
   assert.equal(detail.parentLock, "mutable");
   // Phase 16 D-45: an active Risk carries no withdrawal block.
   assert.equal(detail.withdrawal, null);
+  assert.equal(detail.decision, null);
   assert.deepEqual(detail.riskType, { documentId: "risk-type-1", name: "Internet exposure", description: "External attack surface" });
   assert.deepEqual(detail.riskOwner, { documentId: "owner-1", displayName: "Risk Owner" });
   assert.deepEqual(detail.treatmentOwner, { documentId: "treatment-owner-1", displayName: "Treatment Owner" });
@@ -760,6 +779,16 @@ test("detail descendant bounds and malformed relations fail the complete aggrega
   assert.equal(requestedLimit, 1_001, "RISK_DETAIL_DESCENDANT_PLUS_ONE_PROBE_MISSING");
 });
 
+/* A completely released parent (approved, an approval date and an approver), as hydrate populates it. */
+const RELEASED_ASSESSMENT = Object.freeze({
+  documentId: "released",
+  assessmentNumber: "ASM-RELEASED",
+  assessmentStatus: "approved",
+  approvedBy: { documentId: "bob" },
+  approvalDate: "2026-09-20T10:00:00.000Z",
+  assessmentRequest: { title: "Released" },
+});
+
 function riskDocument(documentId: string, riskNumber: string): Record<string, unknown> {
   return {
     documentId,
@@ -797,6 +826,11 @@ function detailRepository(
       assert.equal(documentId, "risk-detail-1");
       observeLimit?.(limit);
       return implementations.slice(0, limit);
+    },
+    // Phase 17.1 (D-52): no decision rows, so a released Risk here is one released before the acceptance flow.
+    async findDecisionRows(documentId: string) {
+      assert.equal(documentId, "risk-detail-1");
+      return [];
     },
   };
 }

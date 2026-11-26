@@ -81,7 +81,7 @@ test('criteria 1-8: an Analyst governs an unreleased questionnaire through relea
 
   // Capture the analyst-only URL from the authorised list; fixture document ids are random per harness database.
   await signInAs(page, 'Security Analyst');
-  await page.goto('/app/review/questionnaires');
+  await page.goto(`/app/review/questionnaires?q=${encodeURIComponent(unreleasedTitle)}`);
   const analystQuestionnaireLink = page.getByRole('link', { name: unreleasedTitle }).first();
   await expect(analystQuestionnaireLink, 'CRITERION_3_ANALYST_CAN_READ_UNRELEASED_FIXTURE').toBeVisible();
   const analystQuestionnaireHref = await analystQuestionnaireLink.getAttribute('href');

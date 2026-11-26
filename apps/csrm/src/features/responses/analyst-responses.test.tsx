@@ -312,7 +312,8 @@ describe('Reject (§9.2)', () => {
 /* The editor's placement (D-72): the items, then the decision form, load on demand. */
 describe('the lazily loaded bodies (D-72)', () => {
   it('loads the response items from the editor and the decision form from the items, each through next/dynamic with a loading option', () => {
-    const editor = readFileSync(resolve(__dirname, '../assessments/assessment-editor.tsx'), 'utf8');
+    // 18-15 (F-B19): the editor's risk card, extracted from the editor, loads them.
+    const editor = readFileSync(resolve(__dirname, '../assessments/risk-card.tsx'), 'utf8');
     expect(editor).toContain("import('@/features/responses/response-items')");
     const items = readFileSync(resolve(__dirname, 'response-items.tsx'), 'utf8');
     expect(items).toContain("import('./decision-form')");

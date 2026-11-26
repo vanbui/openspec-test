@@ -511,3 +511,47 @@ describe('Reinstating (§6.2)', () => {
     expect(screen.queryByRole('form')).toBeNull();
   });
 });
+
+/*
+ * 18-UI-SPEC pilot amendment 18 (E-9): the risk table's bar opens this form for two or more selected risks, in Phase 16
+ * §6.1's and §6.2's voice; one selected risk keeps the single-risk copy above.
+ */
+describe('WithdrawRiskForm for several risks (18-UI-SPEC pilot amendment 18)', () => {
+  it('withdraws several risks in the plural words, naming their open AI changes, or saying any will', () => {
+    const { rerender } = render(<WithdrawRiskForm count={3} draftOwnerKey={null} mode="withdraw" onKeep={vi.fn()} onSubmit={vi.fn()} openChanges={2} riskId="assessment-1" riskNumber="R-2" />);
+    const form = screen.getByRole('form', { name: 'Withdraw 3 risks' });
+    expect(form).toHaveTextContent('Withdrawn risks leave this assessment, its counts and release readiness. They keep their details and history, and you can reinstate them while the assessment is being edited. Their 2 open AI changes will close without a decision.');
+    expect(within(form).getByLabelText('Reason for withdrawing')).toHaveAccessibleDescription(expect.stringContaining('Kept in each risk’s history. The AI reads it, so it doesn’t propose these risks again.'));
+    expect(within(form).getByRole('button', { name: 'Withdraw 3 risks' })).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Keep risks' })).toBeInTheDocument();
+    rerender(<WithdrawRiskForm count={3} draftOwnerKey={null} mode="withdraw" onKeep={vi.fn()} onSubmit={vi.fn()} openChanges={1} riskId="assessment-1" riskNumber="R-2" />);
+    expect(screen.getByRole('form', { name: 'Withdraw 3 risks' })).toHaveTextContent('being edited. Their 1 open AI change will close without a decision.');
+    rerender(<WithdrawRiskForm count={3} draftOwnerKey={null} mode="withdraw" onKeep={vi.fn()} onSubmit={vi.fn()} openChanges={null} riskId="assessment-1" riskNumber="R-2" />);
+    expect(screen.getByRole('form', { name: 'Withdraw 3 risks' })).toHaveTextContent('being edited. Any open AI changes on them will close without a decision.');
+    rerender(<WithdrawRiskForm count={3} draftOwnerKey={null} mode="withdraw" onKeep={vi.fn()} onSubmit={vi.fn()} openChanges={0} riskId="assessment-1" riskNumber="R-2" />);
+    expect(screen.getByRole('form', { name: 'Withdraw 3 risks' })).toHaveAccessibleDescription(/being edited\.$/);
+  });
+
+  it('reinstates several risks in the plural words', () => {
+    render(<WithdrawRiskForm count={2} draftOwnerKey={null} mode="reinstate" onKeep={vi.fn()} onSubmit={vi.fn()} openChanges={null} riskId="assessment-1" riskNumber="R-2" />);
+    const form = screen.getByRole('form', { name: 'Reinstate 2 risks' });
+    expect(form).toHaveTextContent('The risks return to this assessment, its counts and release readiness, and can be edited again.');
+    expect(within(form).getByLabelText('Reason for reinstating')).toHaveAccessibleDescription(expect.stringContaining('Kept in each risk’s history.'));
+    expect(within(form).getByRole('button', { name: 'Reinstate 2 risks' })).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Keep withdrawn' })).toBeInTheDocument();
+  });
+
+  it('offers the act only once a reason is typed, so no single-risk sentence is shown for several, and sends it trimmed', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<WithdrawRiskForm count={3} draftOwnerKey={null} mode="withdraw" onKeep={vi.fn()} onSubmit={onSubmit} openChanges={0} riskId="assessment-1" riskNumber="R-2" />);
+    const submit = screen.getByRole('button', { name: 'Withdraw 3 risks' });
+    expect(submit).toBeDisabled();
+    const field = screen.getByLabelText('Reason for withdrawing');
+    await user.type(field, '   {Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.queryByText('Give a reason for withdrawing this risk.')).toBeNull();
+    await user.type(field, 'Duplicates of RSK-0004{Enter}');
+    expect(onSubmit).toHaveBeenCalledWith('Duplicates of RSK-0004');
+  });
+});

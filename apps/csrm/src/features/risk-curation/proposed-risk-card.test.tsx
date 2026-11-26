@@ -14,7 +14,8 @@ const refresh = vi.hoisted(() => vi.fn());
 const notifications = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('./risk-curation-actions', () => actions);
 vi.mock('sonner', () => ({ toast: notifications }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh }) }));
 
 import { AiProposalsSectionClient } from './ai-proposals-section-client';
 import type { RiskAiProposalItem, RiskAiProposals, RiskAiRunFacts } from './risk-curation-domain';
@@ -53,7 +54,7 @@ function successCall(message: string) {
 const actionOf = (call: unknown[] | undefined): Action | undefined => (call?.[1] as { action?: Action } | undefined)?.action;
 
 beforeEach(() => {
-  for (const mock of [...Object.values(actions), refresh, notifications.success, notifications.error, notifications.dismiss]) mock.mockReset();
+  for (const mock of [...Object.values(actions), push, refresh, notifications.success, notifications.error, notifications.dismiss]) mock.mockReset();
 });
 
 afterEach(() => {
@@ -120,31 +121,21 @@ describe('Add to assessment (§5.1, §5.5; D-33)', () => {
     expect(screen.getByText('2 open proposals')).toBeInTheDocument();
   });
 
-  it('Open R-5 lands on the new Risk card once the editor renders it, even when the toast is used first (§5.5)', async () => {
+  /*
+   * 18-17 (ruling 18; W-4 re-pointed): the Overview holds no risk cards, so `Open R-5` opens the new risk's detail sheet on
+   * the Risks route, which holds its card, in place of landing on a card the Overview would render.
+   */
+  it('Open R-5 opens the new risk’s detail sheet on the Risks route (§5.5)', async () => {
     actions.decideRiskProposalsAction.mockResolvedValue(applied);
     const added = { ...payment, state: 'accepted', addedRisk: { riskId: 'r5', riskNumber: 'R-5' }, decision: { action: 'accepted', by: { documentId: 'analyst-1', displayName: 'Morgan Analyst' }, at: '2026-10-14T07:00:00.000Z', reason: null, cause: null } } as RiskAiProposalItem;
     actions.readRiskAiProposalsAction.mockResolvedValue({ ok: true, data: proposals([added, similar, unrated]) });
-    const scrolled = vi.fn();
-    const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
-    Element.prototype.scrollIntoView = scrolled;
-    try {
-      renderClient();
-      fireEvent.click(screen.getByRole('button', { name: 'Add to assessment: Payment files altered before signing' }));
-      await waitFor(() => expect(successCall('R-5 added to the assessment. Review its AI-proposed fields.')).toBeDefined());
-      // The editor adopts the page's next read a moment later (D-41), so the card is not there yet when Open is used.
-      expect(document.getElementById('risk-r5')).toBeNull();
-      act(() => { actionOf(successCall('R-5 added to the assessment. Review its AI-proposed fields.'))?.onClick?.({} as never); });
-      const card = document.createElement('div');
-      card.id = 'risk-r5';
-      card.tabIndex = -1;
-      await act(async () => { document.body.append(card); });
-      await waitFor(() => expect(document.activeElement).toBe(card));
-      expect(scrolled.mock.contexts).toContain(card);
-      card.remove();
-    } finally {
-      if (scrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView);
-      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    }
+    renderClient();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to assessment: Payment files altered before signing' }));
+    await waitFor(() => expect(successCall('R-5 added to the assessment. Review its AI-proposed fields.')).toBeDefined());
+    expect(push).not.toHaveBeenCalled();
+    act(() => { actionOf(successCall('R-5 added to the assessment. Review its AI-proposed fields.'))?.onClick?.({} as never); });
+    expect(push).toHaveBeenCalledExactlyOnceWith('/app/review/assessments/a1/risks?risk=R-5');
+    expect(document.getElementById('risk-r5')).toBeNull();
   });
 });
 

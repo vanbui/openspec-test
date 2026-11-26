@@ -95,7 +95,7 @@ function cleanPassage(passage: DraftPassage, dropped: ReadonlySet<string>): Draf
         questions: passage.questions.map((question) => cleanQuestion(question, dropped)),
     };
 }
-function cleanQuestion(question: DraftQuestion, dropped: ReadonlySet<string>): DraftQuestion {
+export function cleanQuestion(question: DraftQuestion, dropped: ReadonlySet<string>): DraftQuestion {
     if (dropped.size === 0) {
         return question;
     }
@@ -104,9 +104,11 @@ function cleanQuestion(question: DraftQuestion, dropped: ReadonlySet<string>): D
         body: stripDroppedAnchors(question.body, dropped),
         explanation: stripDroppedAnchors(question.explanation, dropped),
         imageRefs: question.imageRefs.filter((imageId) => !dropped.has(imageId)),
+        // 08-REVIEW B-WR-02: keep an option's own image unless that image was the one dropped.
         options: question.options.map((option) => ({
             text: stripDroppedAnchors(option.text, dropped),
             isCorrect: option.isCorrect,
+            ...(option.imageRef && !dropped.has(option.imageRef) ? { imageRef: option.imageRef } : {}),
         })),
     };
 }

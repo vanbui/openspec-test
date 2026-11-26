@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http';
+import { isIP } from 'node:net';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -11,7 +12,7 @@ const north = 'a'.repeat(24), south = 'b'.repeat(24);
 type Scenario = 'normal' | 'no-campuses' | 'reads-failed' | 'submit-429' | 'submit-503';
 let scenario: Scenario = 'normal';
 let server: Server | undefined;
-let requests: { url: string; method: string; authorization?: string; devIdentity?: string; body?: unknown }[] = [];
+let requests: { url: string; method: string; authorization?: string; devIdentity?: string; forwarded?: string | string[]; body?: unknown }[] = [];
 
 test.beforeAll(async () => {
   if (!enabled) return;
@@ -30,7 +31,7 @@ test.beforeAll(async () => {
       };
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       requests.push({ url: url.pathname + url.search, method: request.method ?? '', authorization: request.headers.authorization,
-        devIdentity: request.headers['x-lms-dev-identity'] as string | undefined, body: raw ? JSON.parse(raw) : undefined });
+        devIdentity: request.headers['x-lms-dev-identity'] as string | undefined, forwarded: request.headers['x-forwarded-for'], body: raw ? JSON.parse(raw) : undefined });
       if (url.pathname === '/api/v1/lms/public/campuses') {
         if (scenario === 'reads-failed') return json({}, 503);
         const data = scenario === 'no-campuses' ? [] : [{ documentId: north, name: 'North campus' }, { documentId: south, name: 'South campus' }];
@@ -71,6 +72,16 @@ function watchConsole(page: Page) {
   return errors;
 }
 
+/** Every fixture request carries exactly one valid client address, never a chain. */
+function expectOneAddressEach() {
+  expect(requests.length).toBeGreaterThan(0);
+  for (const entry of requests) {
+    expect(typeof entry.forwarded).toBe('string');
+    expect(entry.forwarded as string).not.toContain(',');
+    expect(isIP(entry.forwarded as string)).not.toBe(0);
+  }
+}
+
 async function fillRequired(page: Page) {
   await page.getByLabel('First name').fill('Ada');
   await page.getByLabel('Last name').fill('Lovelace');
@@ -99,6 +110,7 @@ test('a visitor without a session enrols at a chosen campus', async ({ page, con
   expect(submitted).toHaveLength(1);
   expect(submitted[0]!.body).toEqual({ data: { firstName: 'Ada', lastName: 'Lovelace', contactEmail: 'ada@example.test', campus: north } });
   for (const entry of requests) { expect(entry.authorization).toBeUndefined(); expect(entry.devIdentity).toBeUndefined(); }
+  expectOneAddressEach();
   expect((await context.cookies()).filter(cookie => !cookie.name.startsWith('__next'))).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -122,13 +134,25 @@ test('a rate-limited or failed submit keeps the details and explains calmly', as
   await fillRequired(page);
   scenario = 'submit-429';
   await page.getByRole('button', { name: 'Send enrolment' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Too many attempts. Please try again later.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Too many attempts. Please try again later.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Too many attempts' })).toHaveCount(0);
   await expect(page.getByLabel('First name')).toHaveValue('Ada');
   await expect(page.getByLabel('Campus')).toHaveValue(north);
   scenario = 'submit-503';
   await page.getByRole('button', { name: 'Send enrolment' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Your details are still here' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Your details are still here' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Your details are still here' })).toHaveCount(0);
   await expect(page.getByLabel('Last name')).toHaveValue('Lovelace');
+  await audit(page, 'enrol submit unavailable');
+  expectOneAddressEach();
+});
+
+test('a forwarded chain from the browser forwards no client address', async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'X-Forwarded-For': '198.51.100.1, 203.0.113.3' });
+  await page.goto('/enrol');
+  await expect(page.getByLabel('Campus')).toBeVisible();
+  expect(requests.length).toBeGreaterThan(0);
+  for (const entry of requests) expect(entry.forwarded).toBeUndefined();
 });
 
 test('closed and unavailable enrolment states are deliberate', async ({ page }) => {
@@ -137,7 +161,9 @@ test('closed and unavailable enrolment states are deliberate', async ({ page }) 
   await expect(page.getByText('Enrolment is not open at any campus right now.')).toBeVisible();
   scenario = 'reads-failed';
   await page.goto('/enrol');
-  await expect(page.getByRole('alert').filter({ hasText: 'Enrolment is unavailable right now.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Enrolment is unavailable right now.' })).toBeVisible();
+  await expect(page.getByRole('status').getByRole('link', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Enrolment is unavailable' })).toHaveCount(0);
   await audit(page, 'enrol unavailable');
 });
 

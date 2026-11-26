@@ -47,12 +47,15 @@ const LAST_STEP = 9;
 /**
  * Phase 17.1 (D-22 to D-30, D-49): the request's acceptance rounds as the lifecycle reads them (loadLifecycleRoundFacts).
  * - openNumber: the open acceptance round's number, or null when none is open;
- * - closedCount: how many acceptance rounds have closed, recalled or completed;
+ * - closedCount: how many acceptance rounds have closed, recalled, returned or completed (any round with closedAt);
  * - requestorDecideCount and requestorApproveCount: the Requestor's pending acts in the open round: the risks they
  *   decide (an awaiting-owner risk they own, or a Critical awaiting-executive risk they approve) and the decisions they
  *   approve (a High awaiting-executive risk they approve);
  * - pendingNames: the display names of everyone with a pending act in the open round, the Requestor first;
- * - allRisksDecided: no active risk waits on its owner or its executive approver.
+ * - allRisksDecided: no active risk waits on its owner or its executive approver;
+ * - Phase 17.2 (D-12, D-13): openContestPointCount, how many contest points of the assessment are open, whichever round
+ *   raised them, and latestAcceptanceRound, the highest-numbered acceptance round with its outcome as stored (`returned`
+ *   included) and, once closed, who closed it: their display name (null when they have none to show) and part.
  */
 export type LifecycleAcceptanceFacts = {
   openNumber: number | null;
@@ -61,11 +64,17 @@ export type LifecycleAcceptanceFacts = {
   requestorApproveCount: number;
   pendingNames: readonly string[];
   allRisksDecided: boolean;
+  openContestPointCount: number;
+  latestAcceptanceRound: LatestAcceptanceRound | null;
 };
+
+/** Phase 17.2 (D-13): the latest acceptance round as the next actions read it. */
+export type LatestAcceptanceRound = Readonly<{ number: number; outcome: string | null; closedByName: string | null; closedByPart: string | null }>;
 
 /** No acceptance round ever opened. */
 export const NO_ACCEPTANCE_ROUND: LifecycleAcceptanceFacts = Object.freeze({
   openNumber: null, closedCount: 0, requestorDecideCount: 0, requestorApproveCount: 0, pendingNames: Object.freeze([]), allRisksDecided: false,
+  openContestPointCount: 0, latestAcceptanceRound: null,
 });
 
 /**
@@ -83,7 +92,9 @@ export const NO_REVIEW: LifecycleReviewFacts = Object.freeze({ recorded: false, 
  * - closedCount: how many rounds have closed (rounds are numbered from 1, so the last closed round is this number);
  * - requestorSubmitted: the Requestor's response in the open round is not awaited (submitted, or not asked);
  * - outstandingNames: the display names of the participants whose response in the open round is not submitted, the
- *   Requestor first;
+ *   Requestor first; a responder with no display name adds none, so the names are for the sentences only;
+ * - outstandingCount (ruling 10): how many responders of the open round, the Requestor included, named or not, have not
+ *   submitted their response: the holder reads it, as the SQL holder does, which joins no name;
  * - undecidedCount and firstUndecidedRiskId: the undecided proposals of submitted responses on active Risks.
  * Phase 17.1 (D-49) adds the assessment's acceptance rounds and its review (absent: none ever opened, not reviewed).
  */
@@ -92,6 +103,7 @@ export type LifecycleRoundFacts = {
   closedCount: number;
   requestorSubmitted: boolean;
   outstandingNames: readonly string[];
+  outstandingCount: number;
   undecidedCount: number;
   firstUndecidedRiskId: string | null;
   acceptance?: LifecycleAcceptanceFacts;
@@ -100,7 +112,7 @@ export type LifecycleRoundFacts = {
 
 /** No response round ever opened: every request before Phase 17's flow, and every request whose assessment never left the analyst. */
 export const NO_RESPONSE_ROUNDS: LifecycleRoundFacts = Object.freeze({
-  openNumber: null, closedCount: 0, requestorSubmitted: false, outstandingNames: Object.freeze([]), undecidedCount: 0, firstUndecidedRiskId: null,
+  openNumber: null, closedCount: 0, requestorSubmitted: false, outstandingNames: Object.freeze([]), outstandingCount: 0, undecidedCount: 0, firstUndecidedRiskId: null,
   acceptance: NO_ACCEPTANCE_ROUND, review: NO_REVIEW,
 });
 
@@ -155,7 +167,8 @@ function decideHolder(currentKey: LifecycleKey, terminal: boolean, rounds: Lifec
   }
   if (currentKey === "released-for-response") {
     if (!rounds.requestorSubmitted) return "requestor";
-    return rounds.outstandingNames.length > 0 ? "participants" : "analyst";
+    // Ruling 10: a count, never the names, so a responder with no display name still holds the turn.
+    return rounds.outstandingCount > 0 ? "participants" : "analyst";
   }
   return REQUEST_HOLDERS[currentKey];
 }
@@ -278,8 +291,13 @@ function requestorWaitingSentence(step: AnalystHeldStep, assigneeName: string | 
   return nonEmptyString(assigneeName) ? sentences.named(assigneeName.trim()) : sentences.unassigned;
 }
 
-/** 17-UI-SPEC §14.4: up to two names (`Ana Li and Sam Roe`), then `{k} participants`. */
+/**
+ * 17-UI-SPEC §14.4: up to two names (`Ana Li and Sam Roe`), then `{k} participants`. Code review BA-06 (17.1-PLAN-CHECK
+ * ruling 41; 17.1-UI-SPEC amendment 9): a pending person with no display name adds none (nameOf, the responder read),
+ * so the line lists only the names that exist, and with none it reads `the participants`: an empty name never renders.
+ */
 function namesText(names: readonly string[]): string {
+  if (names.length === 0) return "the participants";
   if (names.length >= 3) return `${names.length} participants`;
   return names.join(" and ");
 }
@@ -325,6 +343,16 @@ function roundAction(input: {
       return { requestor: decisionsSentence(acceptance.requestorDecideCount, acceptance.requestorApproveCount), analyst: waiting, ...(href ? { href } : {}) };
     }
     if (holder === "participants") return { requestor: waiting, analyst: waiting };
+    // Phase 17.2 (D-12, D-13; 17.2-UI-SPEC §11): every risk is decided, but an open contest point holds release back.
+    const points = acceptance.openContestPointCount;
+    if (points > 0) {
+      const contestHref = analystHref("contest-points");
+      return {
+        requestor: "The Security Analyst is answering contest points before releasing the assessment.",
+        analyst: `Answer ${plural(points, "contest point", "contest points")}, then release and close.`,
+        ...(contestHref ? { href: contestHref } : {}),
+      };
+    }
     const href = analystHref("acceptance-round");
     return { requestor: requestorWaitingSentence("release-and-close", assigneeName), analyst: "Release and close.", ...(href ? { href } : {}) };
   }
@@ -369,6 +397,24 @@ function preparingAction(review: LifecycleReviewFacts, assigneeName: string | nu
   return linked("Submit the final assessment.");
 }
 
+/*
+ * Phase 17.2 (D-12, D-13; 17.2-UI-SPEC §11; pilot amendment 3): while the analyst prepares the assessment with no
+ * acceptance round open and contest points still open, answering them comes before 17.1's Mark reviewed and Submit rows,
+ * because Mark reviewed waits for every answer. After a return the Requestor reads who sent the assessment back, or its
+ * nameless form when the sender has no name to show; otherwise (a recalled round's points) the Requestor reads 17.1's
+ * preparing sentence. Null when no point is open, so 17.1's rows follow.
+ */
+function reworkAction(acceptance: LifecycleAcceptanceFacts, analystHref: (fragment: string) => string | undefined): { analyst: string; requestor: string | null; href?: string } | null {
+  const points = acceptance.openContestPointCount;
+  if (acceptance.openNumber !== null || points <= 0) return null;
+  const round = acceptance.latestAcceptanceRound;
+  const requestor = round?.outcome === "returned"
+    ? `${nonEmptyString(round.closedByName) ? `${round.closedByName.trim()} sent the assessment back.` : "The assessment was sent back."} The Security Analyst is reworking it.`
+    : null;
+  const href = analystHref("contest-points");
+  return { analyst: `Answer ${plural(points, "contest point", "contest points")}.`, requestor, ...(href ? { href } : {}) };
+}
+
 function actionFor(lifecycle: RequestLifecycle, actor: RequestActor, request: RecordValue, relationships: RecordValue, options: RequestLifecycleOptions): NextAction {
   const { currentKey, holder } = lifecycle;
   const requestId = nonEmptyString(request.documentId) ? request.documentId : undefined;
@@ -398,7 +444,11 @@ function actionFor(lifecycle: RequestLifecycle, actor: RequestActor, request: Re
   const waiting = (step: AnalystHeldStep) => requestorWaitingSentence(step, assigneeName);
   const analystHref = (fragment: string) => (actor === "analyst" && assessmentId
     ? `/app/review/assessments/${encodeURIComponent(assessmentId)}#${fragment}` : undefined);
-  const preparing = () => preparingAction(options.responseRounds.review ?? NO_REVIEW, assigneeName, analystHref);
+  const preparing = (): ActionSentences => {
+    const prepared = preparingAction(options.responseRounds.review ?? NO_REVIEW, assigneeName, analystHref);
+    const rework = reworkAction(options.responseRounds.acceptance ?? NO_ACCEPTANCE_ROUND, analystHref);
+    return rework === null ? prepared : { analyst: rework.analyst, requestor: rework.requestor ?? prepared.requestor, ...(rework.href ? { href: rework.href } : {}) };
+  };
   const actions: Record<Exclude<LifecycleKey, "released-for-response" | "awaiting-acceptance" | "assessment-drafted" | "assessment-reviewed">, ActionSentences> = {
     draft: { requestor: "Complete and submit this request.", analyst: "The Requestor hasn’t submitted this request yet.", href: actor === "requestor" ? requestHref : undefined },
     submitted: { requestor: waiting("submitted"), analyst: "Generate the questionnaire.", href: actor === "analyst" ? requestHref : undefined },
@@ -448,6 +498,9 @@ const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";
 const ROUND_UID = "api::csrm-assessment-round.csrm-assessment-round";
 const RESPONSE_UID = "api::csrm-round-response.csrm-round-response";
 const ITEM_UID = "api::csrm-response-item.csrm-response-item";
+const POINT_UID = "api::csrm-contest-point.csrm-contest-point";
+/* The participant parts a sender's closedByParts may name, in their closed order (17.2-05). */
+const CLOSING_PARTS: readonly string[] = Object.freeze(["requestor", "risk-owner", "executive-approver"]);
 const ACCEPTANCE_KIND = "acceptance";
 const RESPONSE_KIND = "response";
 /* A person as the sentences name them: the documentId and the display name alone (PERSON_FIELDS). */
@@ -471,9 +524,14 @@ const nameOf = (value: unknown): string | null => (isRecord(value) && nonEmptySt
  * (High). Every active risk is decided when none waits. The same predicate as the queue's and My requests' SQL
  * (review-queue-repository.ts's acceptanceActPending).
  */
-function acceptanceFactsOf(input: { openNumber: number | null; closedCount: number; risks: readonly RecordValue[]; requestorId: string | null }): LifecycleAcceptanceFacts {
+export function acceptanceFactsOf(input: {
+  openNumber: number | null; closedCount: number; risks: readonly RecordValue[]; requestorId: string | null;
+  /** Phase 17.2 (D-12, D-13): the assessment's open contest points and its latest acceptance round (none when absent). */
+  openContestPointCount?: number; latestAcceptanceRound?: LatestAcceptanceRound | null;
+}): LifecycleAcceptanceFacts {
   const { openNumber, closedCount, requestorId } = input;
-  if (openNumber === null) return Object.freeze({ ...NO_ACCEPTANCE_ROUND, closedCount });
+  const contest = { openContestPointCount: input.openContestPointCount ?? 0, latestAcceptanceRound: input.latestAcceptanceRound ?? null };
+  if (openNumber === null) return Object.freeze({ ...NO_ACCEPTANCE_ROUND, closedCount, ...contest });
   let requestorDecideCount = 0;
   let requestorApproveCount = 0;
   let waiting = 0;
@@ -500,6 +558,7 @@ function acceptanceFactsOf(input: { openNumber: number | null; closedCount: numb
     openNumber, closedCount, requestorDecideCount, requestorApproveCount,
     pendingNames: Object.freeze([...(requestorName && requestorDecideCount + requestorApproveCount > 0 ? [requestorName] : []), ...names]),
     allRisksDecided: waiting === 0,
+    ...contest,
   });
 }
 
@@ -539,19 +598,30 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
 
   const rounds = await documents(reader, ROUND_UID).findMany({
     filters: { assessment: { documentId: { $in: assessmentIds } }, kind: { $in: [RESPONSE_KIND, ACCEPTANCE_KIND] } },
-    fields: ["documentId", "kind", "number", "closedAt"],
-    populate: { assessment: { fields: ["documentId"] } },
+    fields: ["documentId", "kind", "number", "closedAt", "outcome", "closedByParts"],
+    populate: { assessment: { fields: ["documentId"] }, closedBy: PERSON },
   });
   const openRounds = new Map<string, { assessmentId: string; number: number }>();
   const closedCounts = new Map<string, number>();
   const openAcceptance = new Map<string, number>();
   const closedAcceptance = new Map<string, number>();
+  // Phase 17.2 (D-13): the highest-numbered acceptance round of each assessment, with its stored outcome and closer.
+  const latestAcceptance = new Map<string, LatestAcceptanceRound>();
   for (const round of rounds) {
     const assessmentId = idOf(round.assessment);
     const roundId = idOf(round);
     if (!assessmentId || !roundId || !Number.isSafeInteger(round.number)) continue;
     const open = round.closedAt === null || round.closedAt === undefined;
     if (round.kind === ACCEPTANCE_KIND) {
+      if ((latestAcceptance.get(assessmentId)?.number ?? 0) < (round.number as number)) {
+        const parts = isRecord(round.closedByParts) && Array.isArray(round.closedByParts.parts) ? round.closedByParts.parts : [];
+        latestAcceptance.set(assessmentId, Object.freeze({
+          number: round.number as number,
+          outcome: typeof round.outcome === "string" && round.outcome.length > 0 ? round.outcome : null,
+          closedByName: open ? null : nameOf(round.closedBy),
+          closedByPart: open ? null : CLOSING_PARTS.find((part) => parts.includes(part)) ?? null,
+        }));
+      }
       if (open) openAcceptance.set(assessmentId, Math.max(openAcceptance.get(assessmentId) ?? 0, round.number as number));
       else closedAcceptance.set(assessmentId, (closedAcceptance.get(assessmentId) ?? 0) + 1);
     } else if (open) openRounds.set(roundId, { assessmentId, number: round.number as number });
@@ -563,13 +633,15 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
     fields: ["documentId", "status"],
     populate: { round: { fields: ["documentId"] }, responder: { fields: ["documentId", "displayName"] } },
   });
-  const outstanding = new Map<string, { requestorAwaited: boolean; requestorName: string | null; others: string[] }>();
+  const outstanding = new Map<string, { requestorAwaited: boolean; requestorName: string | null; others: string[]; count: number }>();
   for (const response of responses) {
     const round = openRounds.get(idOf(response.round) ?? "");
     const responderId = idOf(response.responder);
     if (!round || !responderId || response.status === "submitted") continue;
     const owner = byAssessment.get(round.assessmentId);
-    const entry = outstanding.get(round.assessmentId) ?? { requestorAwaited: false, requestorName: null, others: [] };
+    const entry = outstanding.get(round.assessmentId) ?? { requestorAwaited: false, requestorName: null, others: [], count: 0 };
+    // Ruling 10: every responder not yet submitted counts, the Requestor included, named or not.
+    entry.count += 1;
     const name = isRecord(response.responder) && nonEmptyString(response.responder.displayName) ? response.responder.displayName.trim() : null;
     if (responderId === owner?.requestorId) {
       entry.requestorAwaited = true;
@@ -595,6 +667,21 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
   }
 
   /*
+   * Phase 17.2 (D-12, D-13): the open contest points of each assessment, whichever round raised them, read by their
+   * cached status, the fact every gate reads.
+   */
+  const openPoints = await documents(reader, POINT_UID).findMany({
+    filters: { assessment: { documentId: { $in: assessmentIds } }, status: { $eq: "open" } },
+    fields: ["documentId"],
+    populate: { assessment: { fields: ["documentId"] } },
+  });
+  const openPointCounts = new Map<string, number>();
+  for (const point of openPoints) {
+    const assessmentId = idOf(point.assessment);
+    if (assessmentId) openPointCounts.set(assessmentId, (openPointCounts.get(assessmentId) ?? 0) + 1);
+  }
+
+  /*
    * Read at call time: assessment-review.ts imports the assessment workflow, which this module imports, so a static
    * import here could load the review module before the workflow's classes.
    */
@@ -612,9 +699,13 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
       closedCount: closedCounts.get(assessmentId) ?? 0,
       requestorSubmitted: !waiting?.requestorAwaited,
       outstandingNames: Object.freeze([...(waiting?.requestorAwaited && waiting.requestorName ? [waiting.requestorName] : []), ...others]),
+      outstandingCount: waiting?.count ?? 0,
       undecidedCount: risks.length,
       firstUndecidedRiskId: first ? idOf(first) : null,
-      acceptance: acceptanceFactsOf({ openNumber: openAcceptance.get(assessmentId) ?? null, closedCount: closedAcceptance.get(assessmentId) ?? 0, risks: decisionRisks, requestorId }),
+      acceptance: acceptanceFactsOf({
+        openNumber: openAcceptance.get(assessmentId) ?? null, closedCount: closedAcceptance.get(assessmentId) ?? 0, risks: decisionRisks, requestorId,
+        openContestPointCount: openPointCounts.get(assessmentId) ?? 0, latestAcceptanceRound: latestAcceptance.get(assessmentId) ?? null,
+      }),
       review: reviews.get(assessmentId) ?? NO_REVIEW,
     }));
   }

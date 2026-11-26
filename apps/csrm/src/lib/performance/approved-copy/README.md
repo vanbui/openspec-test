@@ -10,6 +10,36 @@ archiving or moving the csrm phase directories (`/gsd-cleanup`) cannot break it.
 | `10-UI-SPEC.md` | `phases/10-existing-flow-gap-closure/10-UI-SPEC.md` | `5a3c94bf` (2026-10-04) |
 | `06-UI-SPEC.md` | `phases/06-administration-and-csv-imports/06-UI-SPEC.md` | `5a3c94bf` (2026-10-04) |
 | `17-UI-SPEC.md` | `phases/17-mitigation-response-and-residual-reassessment/17-UI-SPEC.md` | `c0cefe5c` (2026-11-08, review amendment R1, items 1 to 6) |
+| `18-UI-SPEC.md` | `phases/18-risk-table-and-spreadsheet-interoperability/18-UI-SPEC.md` | `444b5dba` (2026-11-22, pilot amendments 19 and 20, execution rulings E-10 and E-11) |
+
+Phase 18 (18-05; 18-UI-SPEC pilot amendment 7) checks in `18-UI-SPEC.md` with the first Phase 18 route title, the Risks
+route's `{assessment number} risks | IdamBox CSRM`, in the commit of the code that ships it.
+
+Phase 18 (18-09; pilot amendments 16 and 17, execution rulings E-3 and E-8) refreshes `18-UI-SPEC.md` from the phase record in
+the commit that serves the risk import's files and the risk table export's About sheet, as amendment 7's rule asks. That
+copy is written by Strapi into the files it serves, not by a web module, so no module the guard lists shows it yet; the
+copy here keeps the guard's reference whole for the plans that show it.
+
+Phase 18 (18-12; pilot amendment 18, execution ruling E-9) refreshes `18-UI-SPEC.md` from the phase record in the commit
+that ships the risk table's bulk withdraw and reinstate, the kept change set's restore line and `Confirm AI values ({a})`'s
+result, as amendment 7's rule asks. Their modules are under `features/risk-table/` and `features/risk-curation/`, which the
+guard already reads.
+
+Phase 18 (18-17; pilot amendment 7) ships the Overview's title, `{assessment number} overview | IdamBox CSRM`, with the record's
+layout, in the commit `feat(18-17): split the analyst's assessment into Overview and Risks under one gated layout`. The phase
+record has not changed since 18-12's refresh (`cc1c1c2e`), so `18-UI-SPEC.md` stays as checked in and its row is unchanged;
+the guard reads the layout, the Overview page and the record header from this commit on.
+
+Phase 18 (18-19; pilot amendments 7, 10 and 17) ships the risk import route, its title `{assessment number} import | IdamBox CSRM`,
+and the risk table's Export in the commit `feat(18-19): export the risk table's view and import spreadsheets back through a
+preview`. From that commit the guard reads `18-UI-SPEC.md` as `phase18Contract`, whose strings join the approved set, and
+checks the import route, the import flow and the export copy among the export, report and import modules. The phase record
+has not changed since 18-12's refresh (`cc1c1c2e`), so the copy was re-read against it, is identical, and its row is unchanged.
+
+Phase 18's code review (WD-07 with TE-03; pilot amendment 19, execution ruling E-10) refreshes `18-UI-SPEC.md` from the phase
+record in the commit that ships §9.2's singular export note, `Your unsaved change isn’t in the file. Save it first to include
+it.`. The record then holds pilot amendments 19 (`6d7000a9`) and 20 (`444b5dba`, execution ruling E-11), so the copy carries
+both; amendment 20's strings are shipped by the review's later fixes.
 
 Phase 17 (decision 8, approved by the pilot on 2026-11-06) admits through `17-UI-SPEC.md` the report route's state before
 release (§6.6, family U7) and U7's sentence in the export dialog (§13).

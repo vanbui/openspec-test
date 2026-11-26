@@ -2,10 +2,11 @@ import 'server-only';
 
 import type { TransportResult } from '../../lib/api/transport/server-client';
 import { countMyRiskAssessments, getMyAssessmentRatingSummary, listMyReleasedAssessments, listMyRiskAssessments } from '../assessments/assessment-service';
+import type { MyRiskAssessmentSummary } from '../assessments/assessment-server-schema';
 import type { MyRequestListQuery } from '../requests/request-domain';
 import { getMyRequestStatusSummary, listMyRequests } from '../requests/request-service';
 import type { ContractResponseParser } from '../assessments/assessment-service';
-import type { AwaitedResponseList, RequestorHomeReleased, RequestorHomeSection, RequestorHomeState, WithOthersLists } from './requestor-home-presentation';
+import type { AwaitedAcceptanceRound, AwaitedResponseList, RequestorHomeReleased, RequestorHomeSection, RequestorHomeState, WithOthersLists } from './requestor-home-presentation';
 
 export type { RequestorHomeSection, RequestorHomeState } from './requestor-home-presentation';
 
@@ -26,12 +27,23 @@ const firstPage = { q: '', status: undefined, notes: undefined, sort: 'updatedAt
 
 /*
  * Plan 17-18 (D-28; 17-UI-SPEC §14.2): the responses awaited from the viewer, the first ten of the full My list with
- * awaiting=me, whose total the footer's list states (X-10).
+ * awaiting=me, whose total the footer's list states (X-10). Plan 17.1-16 (D-50; 17.1-UI-SPEC §11.2): awaiting=me is
+ * filters[awaiting]=any, so the same page holds the decisions waiting for the viewer, the oldest assessments first.
  */
 const awaitedPage = {
   q: '', status: undefined, overallRating: undefined, approvedFrom: undefined, approvedTo: undefined,
-  part: undefined, stage: undefined, awaiting: 'me', sort: 'generatedDate:desc', page: 1, pageSize: 10,
+  part: undefined, stage: undefined, awaiting: 'me', sort: 'generatedDate:asc', page: 1, pageSize: 10,
 } as const;
+
+/*
+ * 17.1-UI-SPEC §11.2 line 2: the open acceptance round of an assessment whose round waits on the viewer. Since 17.2-07
+ * (17.2-PLAN-CHECK ruling 7) the My list serves it on the item, its submittedAt the round's opening, so Home makes no
+ * per-item round read (17.2-14); absent or null, line 2 is left out and nothing else changes.
+ */
+function awaitedAcceptanceRound(record: MyRiskAssessmentSummary): AwaitedAcceptanceRound | null {
+  if (record.awaitingYourResponse || record.pendingDecideCount + record.pendingApproveCount === 0) return null;
+  return record.acceptanceRound ? { number: record.acceptanceRound.number, openedAt: record.acceptanceRound.submittedAt } : null;
+}
 
 function sectionOf<T>(result: TransportResult<T>): RequestorHomeSection<T> {
   return result.error || !result.data ? { status: 'unavailable' } : { status: 'ready', data: result.data };
@@ -49,7 +61,9 @@ function refused(results: readonly TransportResult<unknown>[]): boolean {
  * page error, and otherwise each section is ready or unavailable by itself.
  *
  * Plan 17-18 (D-28) adds the responses awaited from the viewer, read from the full My list with awaiting=me, which
- * lead Needs your action, and how many assessments the viewer takes part in, an enhancement like the summary.
+ * lead Needs your action, and how many assessments the viewer takes part in, an enhancement like the summary. Plan
+ * 17.1-16 (D-50) widens that read to the decisions waiting for the viewer, and reads each one's open acceptance round
+ * after it (line 2), so a failed round read never fails the section.
  *
  * A fifth read in the same batch, the status summary, gives the count of requests with new notes (D-24). It is
  * an enhancement, not a section: it joins neither the refusal check nor the page error, and its failure, refusal
@@ -86,13 +100,17 @@ export async function getRequestorHome(): Promise<RequestorHomeState> {
     const withOthers: RequestorHomeSection<WithOthersLists> = withParticipants.error || !withParticipants.data || withAnalyst.error || !withAnalyst.data
       ? { status: 'unavailable' }
       : { status: 'ready', data: { participants: withParticipants.data, analyst: withAnalyst.data } };
+    const rounds = awaited.error || !awaited.data ? [] : awaited.data.records.map(awaitedAcceptanceRound);
     const awaitedResponses: RequestorHomeSection<AwaitedResponseList> = awaited.error || !awaited.data
       ? { status: 'unavailable' }
       : {
         status: 'ready',
         data: {
-          // D-23: Home keeps only what its lines render, the round's number, its opening instant and the draft flag.
-          records: awaited.data.records.map(({ documentId, assessmentNumber, requestTitle, roundNumber, roundOpenedAt, yourResponseDraft }) => ({ documentId, assessmentNumber, requestTitle, roundNumber, roundOpenedAt, yourResponseDraft })),
+          // D-23: Home keeps only what its lines render, the round's number, its opening instant and the draft flag, and
+          // (17.1-16) whether the response is awaited, the counts of the viewer's acts and their acceptance round.
+          records: awaited.data.records.map(({ documentId, assessmentNumber, requestTitle, roundNumber, roundOpenedAt, yourResponseDraft, awaitingYourResponse, pendingDecideCount, pendingApproveCount, pendingRedecideCount }, index) => ({
+            documentId, assessmentNumber, requestTitle, roundNumber, roundOpenedAt, yourResponseDraft, awaitingYourResponse, pendingDecideCount, pendingApproveCount, pendingRedecideCount: pendingRedecideCount ?? 0, acceptanceRound: rounds[index] ?? null,
+          })),
           total: awaited.data.pagination.total,
         },
       };

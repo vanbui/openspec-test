@@ -28,9 +28,10 @@ import {
 } from "../src/csrm/insights/insight-constants";
 import {
   TREATMENT_DUE_STATES,
+  deriveDateWindowState,
   deriveTreatmentDueState,
-  isTreatmentOpen,
 } from "../src/csrm/insights/treatment-due-state";
+import type { TreatmentTrackingFacts } from "../src/csrm/treatment/treatment-facts";
 import * as treatmentDueStateModule from "../src/csrm/insights/treatment-due-state";
 import {
   ALERT_KINDS,
@@ -182,19 +183,30 @@ test("the insight thresholds and caps are named constants with pinned values", (
 
 /* ----------------------------------------------------- treatment-due-state */
 
-function treatment(overrides: {
-  targetDate?: string | null;
-  treatmentStatus?: string | null;
-  closureDate?: string | null;
-} = {}) {
-  return { targetDate: null, treatmentStatus: "In Progress", closureDate: null, ...overrides };
+/*
+ * Phase 20 D-09 (G-16): the one rule gives a due state only to an applicable treatment (released, Treat, not
+ * withdrawn), governs by the resolve date with the target date as its fallback, and reads effective progress.
+ * The facts default to a released, open Treat Risk in progress with no dates.
+ */
+function treatment(overrides: Partial<TreatmentTrackingFacts> = {}): TreatmentTrackingFacts {
+  return {
+    released: true,
+    treatmentAction: "Treat",
+    withdrawnAt: null,
+    closureDate: null,
+    treatmentProgress: null,
+    treatmentStatus: "In Progress",
+    treatmentResolveDate: null,
+    targetDate: null,
+    ...overrides,
+  };
 }
 
-test("the treatment due-state vocabulary is closed", () => {
-  assert.deepEqual(TREATMENT_DUE_STATES, ["overdue", "due-soon", "later", "no-target-date", "complete-or-closed"]);
+test("the treatment due-state vocabulary is closed, with not-tracked last", () => {
+  assert.deepEqual(TREATMENT_DUE_STATES, ["overdue", "due-soon", "later", "no-target-date", "complete-or-closed", "not-tracked"]);
 });
 
-test("the treatment due state follows the D-04 window with both ends inclusive", () => {
+test("the treatment due state follows the 14-day window on the governing date, with both ends inclusive", () => {
   assert.equal(deriveTreatmentDueState(treatment({ targetDate: "2026-09-23" }), TODAY), "overdue");
   assert.equal(deriveTreatmentDueState(treatment({ targetDate: "2026-09-24" }), TODAY), "due-soon");
   assert.equal(deriveTreatmentDueState(treatment({ targetDate: "2026-10-08" }), TODAY), "due-soon");
@@ -205,7 +217,24 @@ test("the treatment due state follows the D-04 window with both ends inclusive",
   assert.equal(deriveTreatmentDueState(treatment({ targetDate: "2026-10-25" }), TODAY, 30), "later");
 });
 
-test("a complete or closed treatment is never due, and a NULL status is not Complete", () => {
+test("only a tracked treatment is due, and the resolve date governs with the target date as its fallback (D-09; G-16)", () => {
+  const today = "2026-10-01";
+  // D-04: a treatment under assessment is the analyst's recommendation, so it is not tracked.
+  assert.equal(deriveTreatmentDueState(treatment({ released: false, targetDate: "2026-09-01" }), today), "not-tracked");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentAction: "Accept", targetDate: "2026-09-01" }), today), "not-tracked");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentAction: null, targetDate: "2026-09-01" }), today), "not-tracked");
+  assert.equal(deriveTreatmentDueState(treatment({ withdrawnAt: "2026-09-02T08:00:00.000Z", targetDate: "2026-09-01" }), today), "not-tracked");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentResolveDate: "2026-09-30", targetDate: "2026-12-01" }), today), "overdue");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentResolveDate: null, targetDate: "2026-10-10" }), today), "due-soon");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentResolveDate: "2026-10-15", targetDate: "2026-09-01" }), today), "due-soon");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentResolveDate: "2026-10-16" }), today), "later");
+  assert.equal(deriveTreatmentDueState(treatment({ closureDate: "2026-09-20", treatmentResolveDate: "2026-09-01" }), today), "complete-or-closed");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentProgress: null, treatmentStatus: "Complete", targetDate: "2026-09-01" }), today), "complete-or-closed");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentProgress: "Complete", treatmentStatus: "In Progress", targetDate: "2026-09-01" }), today), "complete-or-closed");
+  assert.equal(deriveTreatmentDueState(treatment({ treatmentResolveDate: null, targetDate: null }), today), "no-target-date");
+});
+
+test("a complete or closed treatment is never due, a NULL status is not Complete, and the stored Overdue is never read", () => {
   assert.equal(deriveTreatmentDueState(treatment({ treatmentStatus: "Complete", targetDate: "2026-09-01" }), TODAY), "complete-or-closed");
   assert.equal(
     deriveTreatmentDueState(treatment({ closureDate: "2026-09-20", treatmentStatus: "In Progress", targetDate: "2026-09-01" }), TODAY),
@@ -213,22 +242,27 @@ test("a complete or closed treatment is never due, and a NULL status is not Comp
   );
   // D-31: a Risk with no recorded treatment status is still open.
   assert.equal(deriveTreatmentDueState(treatment({ treatmentStatus: null, targetDate: "2026-09-23" }), TODAY), "overdue");
-  // D-04: the stored "Overdue" status is never read as a due state.
+  // D-08: the stored "Overdue" status is never read as a due state.
   assert.equal(deriveTreatmentDueState(treatment({ treatmentStatus: "Overdue", targetDate: "2026-12-01" }), TODAY), "later");
   // An empty closure date is not a closure.
   assert.equal(deriveTreatmentDueState(treatment({ closureDate: "", targetDate: "2026-09-23" }), TODAY), "overdue");
-  assert.equal(isTreatmentOpen(treatment({ closureDate: "" })), true);
 });
 
-test("every stored treatment status except Complete leaves the treatment open", () => {
+test("every stored treatment status except Complete leaves a tracked treatment due by its date", () => {
   assert.deepEqual(treatmentStatuses, ["Not Started", "In Progress", "Overdue", "Complete"]);
   assert.deepEqual(
-    treatmentStatuses.filter((treatmentStatus) => isTreatmentOpen(treatment({ treatmentStatus }))),
+    treatmentStatuses.filter((treatmentStatus) => deriveTreatmentDueState(treatment({ treatmentStatus, targetDate: "2026-09-23" }), TODAY) === "overdue"),
     ["Not Started", "In Progress", "Overdue"],
   );
-  assert.equal(isTreatmentOpen(treatment({ treatmentStatus: null })), true);
-  assert.equal(isTreatmentOpen(treatment({ treatmentStatus: undefined })), true);
-  assert.equal(isTreatmentOpen(treatment({ closureDate: "2026-09-20" })), false);
+});
+
+test("the date window alone, for requests, reviews and control implementations, reads the same window", () => {
+  assert.equal(deriveDateWindowState("2026-09-23", TODAY), "overdue");
+  assert.equal(deriveDateWindowState("2026-09-24", TODAY), "due-soon");
+  assert.equal(deriveDateWindowState("2026-10-08", TODAY), "due-soon");
+  assert.equal(deriveDateWindowState("2026-10-09", TODAY), "later");
+  assert.equal(deriveDateWindowState(null, TODAY), "no-target-date");
+  assert.equal(deriveDateWindowState(undefined, TODAY), "no-target-date");
 });
 
 test("the due-state rule refuses a today that is not a UTC calendar date and a window that is not a whole day count", () => {
@@ -239,43 +273,51 @@ test("the due-state rule refuses a today that is not a UTC calendar date and a w
 });
 
 /*
- * G-16 seam (Phase 7 D-04): the due state has one switch point. The rule for one Risk and its SQL mirror for a
- * list or a count live in one module and read one governing date, so Phase 20 switches every due or overdue
- * figure from targetDate to treatmentResolveDate in one place.
+ * G-16 (Phase 20 D-09): the due state has one switch point. The rule for one Risk and its SQL mirror for a list or a
+ * count live in one module and read one governing expression, `COALESCE(r.treatment_resolve_date, r.target_date)`.
  */
 test("the due-state rule and its SQL mirror share one module and one governing date (G-16)", () => {
   const seam = treatmentDueStateModule as Record<string, unknown>;
   assert.equal(typeof seam.deriveTreatmentDueState, "function", "THE_RULE_FOR_ONE_RISK");
   assert.equal(typeof seam.applyTreatmentDueStatePredicate, "function", "THE_SQL_MIRROR_IS_NOT_BESIDE_THE_RULE");
-  assert.equal(seam.TREATMENT_DUE_DATE_COLUMN, "r.target_date", "THE_GOVERNING_DATE_COLUMN");
-  const source = readFileSync(path.join(appDir, "src", "csrm", "insights", "treatment-due-state.ts"), "utf8");
-  assert.ok(
-    source.includes("Phase 20 (G-16) switches this rule's governing date from targetDate to treatmentResolveDate"),
-    "THE_PHASE_20_SWITCH_COMMENT",
+  assert.equal(typeof seam.applyTreatmentStatusPredicate, "function", "THE_STATUS_MIRROR_IS_NOT_BESIDE_THE_RULE");
+  assert.equal(typeof seam.applyTreatmentApplicablePredicate, "function", "THE_APPLICABILITY_MIRROR_IS_NOT_BESIDE_THE_RULE");
+  assert.equal(seam.TREATMENT_GOVERNING_DATE_SQL, "COALESCE(r.treatment_resolve_date, r.target_date)", "THE_GOVERNING_DATE_COLUMN");
+  assert.equal(
+    seam.TREATMENT_EFFECTIVE_PROGRESS_SQL,
+    "COALESCE(r.treatment_progress, CASE WHEN r.treatment_status IN ('Not Started','In Progress','Complete') THEN r.treatment_status ELSE 'Not Started' END)",
+    "THE_EFFECTIVE_PROGRESS_EXPRESSION",
   );
+  assert.equal("TREATMENT_DUE_DATE_COLUMN" in seam, false, "THE_TARGET_DATE_COLUMN_SURVIVES");
+  const source = readFileSync(path.join(appDir, "src", "csrm", "insights", "treatment-due-state.ts"), "utf8");
+  assert.ok(source.includes("Phase 20 (G-16, D-09) switched this rule"), "THE_PHASE_20_SWITCH_COMMENT");
+  assert.match(source, /governingTreatmentDate\(/, "THE_RULE_DOES_NOT_READ_THE_GOVERNING_DATE_FUNCTION");
   const register = readFileSync(path.join(appDir, "src", "api", "csrm-risk", "services", "risk-register.ts"), "utf8");
   assert.match(register, /applyTreatmentDueStatePredicate\(/, "THE_REGISTER_DOES_NOT_READ_THE_SHARED_PREDICATE");
+  assert.match(register, /applyTreatmentStatusPredicate\(/, "THE_REGISTER_STATUS_FILTER_READS_THE_COLUMN");
 });
 
 /*
- * G-16 seam, plan 11-17: the treatment-performance report's due-state counts and the two risk-treatment alert
- * kinds read the same shared predicate as the register, so Phase 20's one switch covers the register, the alerts
- * and the report. Each call says so, and neither module writes its own due comparison on the target date.
+ * G-16 seam, plan 11-17 and Phase 20 D-09: the treatment-performance report's due-state counts, the dashboard's
+ * Treatments due and the two risk-treatment alert kinds read the same shared predicate as the register. Each call says
+ * so, and no module writes its own due comparison or its own governing expression.
  */
-test("the treatment report and the risk-treatment alerts read the shared due-state rule, with the Phase 20 comment at each call (G-16)", () => {
+test("the treatment report, the dashboard and the risk-treatment alerts read the shared due-state rule, with the Phase 20 comment at each call (G-16)", () => {
   const services = path.join(appDir, "src", "api", "csrm-analyst-insight", "services");
   const switchComment = "Phase 20 (G-16) switches the governing date in treatment-due-state.ts; this figure follows it.";
-  for (const file of ["report-repository.ts", "alert-repository.ts"]) {
+  for (const file of ["report-repository.ts", "alert-repository.ts", "dashboard-summary.ts"]) {
     const source = readFileSync(path.join(services, file), "utf8");
     const calls = source.match(/applyTreatmentDueStatePredicate\(/g) ?? [];
     assert.ok(calls.length > 0, `${file}_DOES_NOT_READ_THE_SHARED_PREDICATE`);
     const comments = source.split(switchComment).length - 1;
     assert.ok(comments >= calls.length, `${file}_A_CALL_WITHOUT_THE_PHASE_20_COMMENT (${calls.length} calls, ${comments} comments)`);
-    // No due comparison of its own on the governing date: no `target_date <`, `>` or BETWEEN outside the rule.
+    // No due comparison of its own on either date, and the governing expression only through the rule's constant.
     assert.doesNotMatch(source, /target_date\s*[<>]|"r\.target_date",\s*"[<>]=?"|whereBetween\("r\.target_date"/, `${file}_WRITES_ITS_OWN_DUE_COMPARISON`);
+    assert.doesNotMatch(source, /COALESCE\(\s*r\.treatment_resolve_date|treatment_resolve_date\s*[<>]/, `${file}_WRITES_ITS_OWN_GOVERNING_DATE`);
+    assert.doesNotMatch(source, /treatment_status[^\n]*'Overdue'|treatment_status[^\n]*"Overdue"/, `${file}_READS_THE_STORED_OVERDUE`);
   }
   const alerts = readFileSync(path.join(services, "alert-repository.ts"), "utf8");
-  assert.match(alerts, /governingDate: TREATMENT_DUE_DATE_COLUMN/, "THE_ALERT_GOVERNING_DATE_IS_NOT_THE_RULE'S");
+  assert.match(alerts, /governingDate: TREATMENT_GOVERNING_DATE_SQL/, "THE_ALERT_GOVERNING_DATE_IS_NOT_THE_RULE'S");
 });
 
 /* ------------------------------------------------------------- alert-rules */
@@ -328,10 +370,16 @@ test("an alert's day offset counts whole UTC days from today to its governing da
   assert.equal(alertDayOffset(undefined, TODAY), null);
 });
 
+/* A released, open Treat Risk in its register scope, in progress with no dates (Phase 20 D-07: a tracked treatment). */
 function riskFacts(overrides: Partial<Parameters<typeof classifyRiskAlerts>[0]> = {}): Parameters<typeof classifyRiskAlerts>[0] {
   return {
     residualRating: "High",
+    released: true,
+    treatmentAction: "Treat",
+    withdrawnAt: null,
+    treatmentProgress: null,
     treatmentStatus: "In Progress",
+    treatmentResolveDate: null,
     targetDate: null,
     closureDate: null,
     parentDisclosable: true,
@@ -364,6 +412,32 @@ test("Risk alerts: treatment timing and untreated Critical exposure, only on ope
   // The Critical match is exact.
   assert.deepEqual(classifyRiskAlerts(riskFacts({ residualRating: "Critical ", treatmentStatus: "Not Started" }), TODAY), []);
   assert.deepEqual(classifyRiskAlerts(riskFacts({ residualRating: "critical", treatmentStatus: "Not Started" }), TODAY), []);
+});
+
+/*
+ * Phase 20 D-04, D-08, D-09: the treatment kinds come from the one rule, so only a tracked treatment is due; Phase 7's
+ * untreated rule reads the effective progress, never the stored Overdue, for every open Risk in scope (its population
+ * is unchanged).
+ */
+test("Risk alerts: only a tracked treatment is due, and the untreated rule reads progress, never the stored Overdue", () => {
+  // The resolve date governs, the target date its fallback.
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ treatmentResolveDate: "2026-09-22", targetDate: "2026-12-01" }), TODAY), ["risk-treatment-overdue"]);
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ treatmentResolveDate: "2026-12-01", targetDate: "2026-09-22" }), TODAY), []);
+  // Not tracked: under assessment, accepted, no action, withdrawn.
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ released: false, targetDate: "2026-09-22" }), TODAY), []);
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ treatmentAction: "Accept", targetDate: "2026-09-22" }), TODAY), []);
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ treatmentAction: null, targetDate: "2026-09-22" }), TODAY), []);
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ withdrawnAt: "2026-09-02T08:00:00.000Z", residualRating: "Critical", treatmentStatus: null, targetDate: "2026-09-22" }), TODAY), []);
+  // An untracked Critical Risk with no progress is still untreated (Phase 7 D-31's population).
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ released: false, residualRating: "Critical", treatmentStatus: "Not Started", targetDate: "2026-09-22" }), TODAY), ["critical-residual-risk-untreated"]);
+  // D-08: a stored Overdue with no progress set reads Not Started, so it is untreated; set progress clears it.
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ residualRating: "Critical", treatmentStatus: "Overdue", targetDate: "2026-12-01" }), TODAY), ["critical-residual-risk-untreated"]);
+  assert.deepEqual(
+    classifyRiskAlerts(riskFacts({ residualRating: "Critical", treatmentStatus: "Overdue", targetDate: "2026-09-22" }), TODAY),
+    ["risk-treatment-overdue", "critical-residual-risk-untreated"],
+  );
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ residualRating: "Critical", treatmentStatus: "Not Started", treatmentProgress: "In Progress" }), TODAY), []);
+  assert.deepEqual(classifyRiskAlerts(riskFacts({ residualRating: "Critical", treatmentStatus: "In Progress", treatmentProgress: "Complete", targetDate: "2026-09-22" }), TODAY), []);
 });
 
 function controlFacts(

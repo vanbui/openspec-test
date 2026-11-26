@@ -1,3 +1,4 @@
+import type { ReleasedDecision } from "../acceptance/released-decision";
 import type { ExportCellValue } from "./export-views";
 import { exportTableColumns } from "./export-vocabulary";
 import type { ExportAboutExtras, ExportTable } from "./run-export";
@@ -29,7 +30,42 @@ export type ReleasedAssessmentReads = {
   readonly risks: readonly RecordValue[];
   /** projectControlImplementationSummary of each implementation the control-implementation read returns, by Risk documentId. */
   readonly controlImplementations: ReadonlyMap<string, readonly RecordValue[]>;
+  /**
+   * Phase 17.1 (D-51): each released Risk's decision (releasedDecisionsByRisk over the assessment's decision rows), by Risk
+   * documentId. A Risk released before this flow has none, and its decision columns stay empty.
+   */
+  readonly decisions?: ReadonlyMap<string, ReleasedDecision>;
 };
+
+/* 17.1-UI-SPEC "Voice": the decider parts and the authority labels, as the released record words them. */
+const DECIDER_PARTS: Readonly<Record<string, string>> = Object.freeze({ "risk-owner": "Risk owner", "executive-approver": "Executive approver" });
+const AUTHORITY_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  "risk-owner": "Risk owner",
+  "risk-owner-with-executive-approval": "Risk owner, approved by the executive approver",
+  "executive-exception": "Executive approver, as a time-limited exception",
+});
+
+/* The nine decision columns of one Risk (17.1-UI-SPEC §9), all empty without a released decision. */
+function decisionCells(decision: ReleasedDecision | undefined): Row {
+  if (!decision) {
+    return {
+      decision: null, decidedBy: null, deciderPart: null, decisionAuthority: null, decisionApprovedBy: null,
+      decisionRationale: null, decisionDate: null, reviewBy: null, timeLimitedException: null,
+    };
+  }
+  const act = decision.decision;
+  return {
+    decision: act.choice,
+    decidedBy: personName(act.row.actor),
+    deciderPart: act.part === null ? null : DECIDER_PARTS[act.part] ?? null,
+    decisionAuthority: AUTHORITY_LABELS[decision.authority] ?? null,
+    decisionApprovedBy: decision.approval ? personName(decision.approval.row.actor) : null,
+    decisionRationale: text(act.row.rationale),
+    decisionDate: instant(act.row.recordedAt),
+    reviewBy: decision.reviewDate,
+    timeLimitedException: decision.exception,
+  };
+}
 
 export type ReleasedAssessmentExport = {
   readonly heading: string;
@@ -112,6 +148,7 @@ export function releasedAssessmentExportTables(reads: ReleasedAssessmentReads): 
     treatmentOwner: personName(risk.treatmentOwner),
     targetDate: text(risk.targetDate),
     treatmentStatus: text(risk.treatmentStatus),
+    ...decisionCells(reads.decisions?.get(String(risk.documentId))),
   }));
 
   // Keyed by risk number, in the risks read's order, each Risk's implementations in its own read's order.

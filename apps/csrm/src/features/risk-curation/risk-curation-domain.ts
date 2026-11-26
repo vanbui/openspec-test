@@ -7,6 +7,7 @@
  */
 import type { ConflictReason } from '../../lib/api/conflict-reasons';
 import { controlLabel } from '../assessments/control-label';
+import { RISK_FIELD_LABELS } from './risk-field-labels';
 
 /** A person a Phase 16 read names (ActiveUserSummary): a documentId and a display name, nothing else. */
 export type RiskPerson = { readonly documentId: string; readonly displayName: string };
@@ -24,6 +25,23 @@ export const RISK_HISTORY_KINDS = [
   'control-implementation-added',
   'control-implementation-updated',
   'control-implementation-removed',
+  // Phase 20 (D-19; ruling 5): the changes made to a released risk, as the specification's closed enum holds them.
+  'release-baseline',
+  'progress-set',
+  'progress-noted',
+  'treatment-completed',
+  'treatment-reopened',
+  'treatment-changed',
+  'status-derived',
+  'evidence-added',
+  'evidence-removed',
+  'evidence-restored',
+  'residual-reviewed',
+  'risk-closed',
+  'risk-reopened',
+  'decision-reviewed',
+  // Phase 18 (ruling 8): what Strapi serves, and the web reads, for a stored kind the contract does not hold.
+  'unrecognised',
 ] as const;
 export type RiskHistoryKind = (typeof RISK_HISTORY_KINDS)[number];
 
@@ -35,10 +53,12 @@ export type RiskHistoryChanges = { readonly schemaVersion: 1; readonly fields: r
 
 /*
  * Where a change comes from (D-19): the analyst, an AI run, (Phase 17) the owner nomination batch and an accepted
- * response item, and (Phase 17.1) the decision release and close writes. The presentation names every source but an AI
- * run as the analyst's change.
+ * response item, (Phase 17.1) the decision release and close writes, and (Phase 18) a risk table save and an import
+ * commit, the Security Analyst Agent's own edits (ruling 9), and `unrecognised` for a stored source the contract does not
+ * hold (ruling 8). The presentation names every source but an AI run as the analyst's change (18-15 adds the Source lines).
+ * Phase 20 (D-19; ruling 5) adds a person's act on a released risk and the scheduled run, which names no person.
  */
-export const RISK_HISTORY_SOURCES = ['analyst', 'ai-run', 'nomination', 'response', 'decision'] as const;
+export const RISK_HISTORY_SOURCES = ['analyst', 'ai-run', 'nomination', 'response', 'decision', 'table', 'import', 'analyst-agent', 'post-release', 'scheduled-run', 'unrecognised'] as const;
 export type RiskHistorySource = (typeof RISK_HISTORY_SOURCES)[number];
 
 /** One history event; `changes` is null when the stored envelope could not be read (the read never fails for it). */
@@ -314,6 +334,29 @@ export function latestResidualRun<T extends { readonly runId: string; readonly o
 }
 
 export const riskCardHref = (riskId: string, part = ''): string => `#${riskCardId(encodeURIComponent(riskId), part)}`;
+
+/**
+ * 18-17 (ruling 18; F-B23): the one link into a risk, which opens its detail sheet on the Risks route by its number. A
+ * withdrawn risk opens under Withdrawn, and a named part of the card (`-rewrite`, `-responses`) is the sheet's to land.
+ */
+export function riskSheetHref({ assessmentId, riskNumber, riskId, part = '', withdrawn = false }: {
+  assessmentId: string;
+  riskNumber: string;
+  riskId: string;
+  part?: string;
+  withdrawn?: boolean;
+}): string {
+  const params = new URLSearchParams();
+  if (withdrawn) params.set('show', 'withdrawn');
+  params.set('risk', riskNumber);
+  return `/app/review/assessments/${encodeURIComponent(assessmentId)}/risks?${params.toString()}${part ? riskCardHref(riskId, part) : ''}`;
+}
+/**
+ * 18-17 (D-06; ruling 18): a participant's link to a risk's card on their own assessment page, which keeps its cards. The
+ * analyst's links open the sheet (riskSheetHref); 18-18's participant grid links through this one too.
+ */
+export const participantRiskCardHref = (assessmentId: string, riskId: string, part = ''): string =>
+  `/app/assessments/${encodeURIComponent(assessmentId)}${riskCardHref(riskId, part)}`;
 /** The withdraw or reinstate form's id, which its card action names with `aria-controls` (Accessibility contract 4.1.2; UI-01). */
 export const curationFormId = (act: CurationAct, riskId: string): string => riskCardId(riskId, `-${act}-form`);
 /** The element holding a run's `Reject remaining` reason row, named by its button's `aria-controls` (UI-01). */
@@ -372,43 +415,7 @@ export { WORD_DIFF_MAX_LENGTH, wordDiff, type WordDiffSegment } from '../ai-assi
 
 /* ---- Field and change labels (UI-SPEC §4.3; the editor's labels in risk-editor.tsx) ---- */
 
-/** Every Risk field the editor shows, by its label there; the AI-writable fields are a subset. */
-export const RISK_FIELD_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  riskType: 'Risk type',
-  issueStatement: 'Issue statement',
-  riskStatement: 'Risk statement',
-  riskCategory: 'Risk category',
-  riskSubCategory: 'Risk sub-category',
-  riskCause: 'Risk cause',
-  potentialImpact: 'Potential impact',
-  riskOwner: 'Risk owner',
-  informationSystemImpacted: 'Information system impacted',
-  informationAssetImpacted: 'Information asset impacted',
-  dataClassification: 'Data classification',
-  inherentLikelihood: 'Inherent likelihood',
-  highestInherentConsequence: 'Highest inherent consequence',
-  inherentRating: 'Inherent rating',
-  inherentRatingRationale: 'Inherent rating rationale',
-  residualLikelihood: 'Residual likelihood',
-  highestResidualConsequence: 'Highest residual consequence',
-  residualRating: 'Residual rating',
-  residualRatingRationale: 'Residual rating rationale',
-  controlEffectiveness: 'Control effectiveness',
-  riskVelocity: 'Risk velocity',
-  identifiedDate: 'Identified date',
-  targetDate: 'Target date',
-  closureDate: 'Closure date',
-  isExempted: 'Exempted',
-  exemptionReviewDate: 'Exemption review date',
-  escalationDetails: 'Escalation details',
-  comments: 'Comments',
-  riskCommunicationDate: 'Risk communication date',
-  treatmentAction: 'Treatment action',
-  treatmentPlan: 'Treatment plan',
-  treatmentOwner: 'Treatment owner',
-  treatmentResolveDate: 'Treatment resolve date',
-  treatmentStatus: 'Treatment status',
-});
+export { RISK_FIELD_LABELS } from './risk-field-labels';
 
 /** A mitigation control's fields, by the control editor's labels, for the history's comparison. */
 export const CONTROL_IMPLEMENTATION_FIELD_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -684,7 +691,11 @@ export function aiInputsChangedHeadingFor(input: { readonly askedAt: string | nu
 
 /* ---- Risk history entries (X-29; UI-SPEC §8.2 to §8.4) ---- */
 
-export type HistoryEntryIcon = 'Plus' | 'Sparkles' | 'FilePenLine' | 'Undo2' | 'Archive' | 'ArchiveRestore' | 'CircleMinus' | 'History';
+export type HistoryEntryIcon =
+  | 'Plus' | 'Sparkles' | 'FilePenLine' | 'Undo2' | 'Archive' | 'ArchiveRestore' | 'CircleMinus' | 'History'
+  /* Phase 20 (20-UI-SPEC §12 and pilot amendment 4; the progress values' icons are §1's treatment family's). */
+  | 'ShieldCheck' | 'CircleDashed' | 'Clock3' | 'CircleCheck' | 'NotebookPen' | 'CircleCheckBig' | 'RotateCcw' | 'CalendarDays'
+  | 'UserRoundPen' | 'ClockAlert' | 'Paperclip' | 'ArchiveX' | 'Scale' | 'LockKeyhole' | 'LockKeyholeOpen' | 'BadgeCheck' | 'BadgeX';
 
 export type HistoryEntryPresentation = {
   readonly label: string;
@@ -705,15 +716,119 @@ const UNREADABLE = 'The details of this change couldn’t be read.';
 
 type EntryBase = { label: string; icon: HistoryEntryIcon; lines: string[]; showInProposals?: boolean; compare: 'compare' | 'values' | null };
 
-function entryBase(event: RiskHistoryEvent): EntryBase {
+/** How a history entry names a treatment status or progress value: the one status mapping's label, passed by the sheet. */
+export type HistoryPresentationOptions = { readonly statusLabelOf?: (value: string) => string };
+
+/* X-3: a calendar date as the record shows it, `1 December 2026`; a value that is not a date is shown as stored. */
+const historyDateFormat = new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeZone: 'UTC' });
+function historyDate(value: string): string {
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00.000Z`) : Number.NaN;
+  return Number.isFinite(time) ? historyDateFormat.format(new Date(time)) : value;
+}
+
+/* §1: the treatment family's icon for a progress value; §12's `Progress set to {label}` takes the label's icon. */
+const PROGRESS_ICONS: Readonly<Record<string, HistoryEntryIcon>> = { 'Not Started': 'CircleDashed', 'In Progress': 'Clock3', Complete: 'CircleCheck' };
+
+/* §12: a treatment change is named by the field it changed, in this order. */
+const TREATMENT_CHANGES: ReadonlyArray<readonly [field: string, label: string, icon: HistoryEntryIcon]> = [
+  ['treatmentResolveDate', 'Resolve date changed', 'CalendarDays'],
+  ['treatmentPlan', 'Treatment plan changed', 'FilePenLine'],
+  ['treatmentOwner', 'Treatment owner changed', 'UserRoundPen'],
+];
+
+const fieldChange = (event: RiskHistoryEvent, field: string): RiskHistoryFieldChange | undefined => event.changes?.fields.find((change) => change.field === field);
+
+/** A recorded value as text: a string as stored, a relation by the label it had then; anything else is no text. */
+function valueText(value: RiskHistoryValue | undefined): string | null {
+  if (typeof value === 'string' && value.length > 0) return value;
+  if (typeof value === 'object' && value !== null) return value.label;
+  return null;
+}
+
+/*
+ * Phase 20 (20-UI-SPEC §12, pilot amendment 4; D-19): the post-release kinds. The words name the value a person sees,
+ * through the status mapping the sheet passes; a value the row does not carry leaves its line out, never guessed.
+ */
+function postReleaseEntryBase(event: RiskHistoryEvent, options: HistoryPresentationOptions): EntryBase | null {
+  const labelOf = (value: string): string => options.statusLabelOf?.(value) ?? value;
+  const quoted = (prefix: string, text: string | null): string[] => (text ? [`${prefix}: “${text}”`] : []);
+  switch (event.kind) {
+    case 'release-baseline':
+      /* The served read carries no values for the baseline, so its definition list shows only once a read serves them. */
+      return { label: 'Values at release recorded', icon: 'ShieldCheck', lines: event.changes && event.changes.fields.length > 0 ? ['How this risk stood at release:'] : [], compare: 'values' };
+    case 'progress-set': {
+      const to = valueText(fieldChange(event, 'treatmentProgress')?.to);
+      return { label: to ? `Progress set to ${labelOf(to)}` : 'Progress set', icon: (to && PROGRESS_ICONS[to]) || 'Clock3', lines: [], compare: null };
+    }
+    case 'progress-noted':
+      return { label: 'Progress note added', icon: 'NotebookPen', lines: event.reason ? [event.reason] : [], compare: null };
+    case 'treatment-completed':
+      return { label: 'Treatment marked complete', icon: 'CircleCheckBig', lines: quoted('Evidence statement', valueText(fieldChange(event, 'treatmentEvidence')?.to)), compare: null };
+    case 'treatment-reopened':
+      return { label: 'Treatment reopened', icon: 'RotateCcw', lines: quoted('Reason', event.reason), compare: null };
+    case 'treatment-changed': {
+      const [, label, icon] = TREATMENT_CHANGES.find(([field]) => fieldChange(event, field)) ?? TREATMENT_CHANGES[1];
+      return { label, icon, lines: quoted('Reason', event.reason), compare: 'compare' };
+    }
+    case 'status-derived': {
+      const change = fieldChange(event, 'treatmentStatus');
+      const from = valueText(change?.from);
+      const to = valueText(change?.to);
+      if (to === 'Overdue' && from !== 'Overdue') {
+        const date = valueText(fieldChange(event, 'treatmentResolveDate')?.to) ?? valueText(fieldChange(event, 'treatmentResolveDate')?.from);
+        return { label: 'Became overdue', icon: 'ClockAlert', lines: date ? [`The resolve date, ${historyDate(date)}, passed.`] : [], compare: null };
+      }
+      if (from === 'Overdue' && to !== 'Overdue') return { label: 'No longer overdue', icon: 'Clock3', lines: [], compare: null };
+      return { label: to ? `Treatment status set to ${labelOf(to)}` : 'Treatment status set', icon: 'Clock3', lines: [], compare: null };
+    }
+    case 'evidence-added':
+    case 'evidence-removed':
+    case 'evidence-restored': {
+      const change = fieldChange(event, 'evidence');
+      const name = valueText(change?.to) ?? valueText(change?.from);
+      const [label, icon]: [string, HistoryEntryIcon] = event.kind === 'evidence-added' ? ['Evidence added', 'Paperclip'] : event.kind === 'evidence-removed' ? ['Evidence removed', 'ArchiveX'] : ['Evidence restored', 'ArchiveRestore'];
+      return { label, icon, lines: name ? [`File: ${name}`] : [], compare: null };
+    }
+    case 'residual-reviewed': {
+      const exemption = fieldChange(event, 'isExempted');
+      const ended = exemption?.from === true && exemption.to !== true ? ['Time-limited exception ended.'] : [];
+      return { label: 'Residual review recorded', icon: 'Scale', lines: [...quoted('Rationale', event.reason), ...ended], compare: 'compare' };
+    }
+    case 'risk-closed':
+      return { label: 'Risk closed', icon: 'LockKeyhole', lines: quoted('Reason', event.reason), compare: null };
+    case 'risk-reopened':
+      return { label: 'Risk reopened', icon: 'LockKeyholeOpen', lines: quoted('Reason', event.reason), compare: null };
+    case 'decision-reviewed': {
+      if (valueText(fieldChange(event, 'decisionReviewOutcome')?.to) === 'not-confirmed') {
+        return { label: 'Acceptance not confirmed', icon: 'BadgeX', lines: quoted('Reason', event.reason), compare: null };
+      }
+      const next = valueText(fieldChange(event, 'decisionReviewDate')?.to);
+      return {
+        label: fieldChange(event, 'exemptionReviewDate') ? 'Exception renewed' : 'Acceptance confirmed',
+        icon: 'BadgeCheck',
+        lines: [...quoted('Rationale', event.reason), ...(next ? [`Next review by ${historyDate(next)}`] : [])],
+        compare: null,
+      };
+    }
+    case 'control-implementation-updated':
+      return event.sourceKind === 'post-release' ? { label: 'Mitigation control delivery recorded', icon: 'FilePenLine', lines: [], compare: 'compare' } : null;
+    default:
+      return null;
+  }
+}
+
+function entryBase(event: RiskHistoryEvent, options: HistoryPresentationOptions = {}): EntryBase {
+  const postRelease = postReleaseEntryBase(event, options);
+  if (postRelease) return postRelease;
   const name = nameOf(event.actor);
   const reason = event.reason ? [reasonLine(event.reason)] : [];
   switch (event.kind) {
+    /* Ruling 10 (BE1-01): a created row's recorded fields read as the risk's starting values. */
     case 'created':
-      if (event.sourceKind !== 'ai-run') return { label: 'Risk added', icon: 'Plus', lines: [], compare: null };
+      if (event.sourceKind !== 'ai-run') return { label: 'Risk added', icon: 'Plus', lines: [], compare: 'values' };
       return event.proposalItem
-        ? { label: 'Risk added from an AI proposal', icon: 'Sparkles', lines: [`Source: proposed risk, added by ${name}`], showInProposals: true, compare: null }
-        : { label: 'Risk added by the AI draft', icon: 'Sparkles', lines: [`Source: AI draft requested by ${name}`], compare: null };
+        ? { label: 'Risk added from an AI proposal', icon: 'Sparkles', lines: [`Source: proposed risk, added by ${name}`], showInProposals: true, compare: 'values' }
+        : { label: 'Risk added by the AI draft', icon: 'Sparkles', lines: [`Source: AI draft requested by ${name}`], compare: 'values' };
     case 'updated':
       if (event.undo) return { label: 'AI change undone', icon: 'Undo2', lines: [], compare: 'compare' };
       return event.sourceKind === 'ai-run'
@@ -735,16 +850,47 @@ function entryBase(event: RiskHistoryEvent): EntryBase {
   }
 }
 
+/*
+ * Rulings 8 and 9 (18-UI-SPEC pilot amendments 1 to 3): the line each served source the risk table, the spreadsheet
+ * import and the Security Analyst Agent add, and an off-contract source, under the row's unchanged label. The analyst's
+ * own edits and Phase 16 and 17's sources read as before. Audit facts are shown as written, never inferred.
+ */
+export function historySourceLine(sourceKind: RiskHistorySource): string | null {
+  switch (sourceKind) {
+    case 'table': return 'Source: risk table';
+    case 'import': return 'Source: spreadsheet import';
+    case 'analyst-agent': return 'Source: Security Analyst Agent (automated)';
+    case 'unrecognised': return 'Source: not recognised';
+    default: return null;
+  }
+}
+
+/*
+ * 18-UI-SPEC pilot amendment 8 (ruling 7): the override reasons' labels wherever a change list names them without their
+ * stage. RISK_FIELD_LABELS (risk-field-labels.ts, which the grid's first load reads without this module) holds the same
+ * two, and the domain's test proves them equal.
+ */
+export const OVERRIDE_REASON_LABELS = Object.freeze({
+  inherentRatingOverrideReason: 'Reason for overriding the inherent rating',
+  residualRatingOverrideReason: 'Reason for overriding the residual rating',
+} as const);
+
 /**
  * §8.3: one history entry's label, icon, lines and comparison. A control change names the control by its §16.1 label as
  * recorded at the time. A malformed entry (its envelope unreadable, so `changes` is null) keeps its label, icon, source
- * and reason, and reads the unreadable line in place of its control and comparison.
+ * and reason, and reads the unreadable line in place of its control and comparison. Phase 20 (20-UI-SPEC §12): a status
+ * or progress value is named by `options.statusLabelOf`, the one status mapping's label the sheet passes (the stored
+ * value when none is passed), and a release baseline is served without a field list, so it is never malformed.
  */
-export function historyEntryPresentation(event: RiskHistoryEvent): HistoryEntryPresentation {
-  const base = entryBase(event);
+export function historyEntryPresentation(event: RiskHistoryEvent, options: HistoryPresentationOptions = {}): HistoryEntryPresentation {
+  const entry = entryBase(event, options);
+  /* Rulings 8 and 9: the source's line follows the label's own lines, for every kind; no row is left out. */
+  const source = historySourceLine(event.sourceKind);
+  const base = source ? { ...entry, lines: [...entry.lines, source] } : entry;
   const actorName = nameOf(event.actor);
   const showInProposals = base.showInProposals ?? false;
   if (event.changes === null) {
+    if (event.kind === 'release-baseline') return { label: base.label, icon: base.icon, actorName, lines: base.lines, comparison: null, comparisonKind: null, showInProposals, malformed: false };
     return { label: base.label, icon: base.icon, actorName, lines: [...base.lines, UNREADABLE], comparison: null, comparisonKind: null, showInProposals, malformed: true };
   }
   const control = event.changes.control ? [`Control: ${controlLabel(event.changes.control)}`] : [];

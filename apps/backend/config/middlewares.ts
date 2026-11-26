@@ -19,6 +19,11 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   },
   'strapi::query',
   'global::lms-public-body',
+  // B-WR-05: authoring saves up to 4 MiB; every other request keeps strapi::body unchanged.
+  'global::lms-authoring-body',
+  // Quick task 261119-cxl (D-02): with LMS on, an admin Media Library video upload (POST /upload) may carry up to
+  // 500 MiB; every other request keeps strapi::body and its limits unchanged.
+  'global::lms-video-upload-body',
   {
     name: 'strapi::body',
     config: {
@@ -29,6 +34,7 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
       },
     },
   },
+  'global::lms-authoring-body-restore',
   // D-11, D-25: removes every multipart part's temporary file after every request, refused callers included.
   'global::csrm-multipart-cleanup',
   'strapi::session',

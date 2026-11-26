@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { searchActiveUsersAction, searchControlsAction } from '@/features/assessments/assessment-actions';
 import { documentIdSchema } from '@/features/assessments/assessment-schema';
 import { getAnalystAssessment, listRiskTypes } from '@/features/assessments/assessment-service';
+import { riskSheetHref } from '@/features/risk-curation/risk-curation-domain';
 import { RiskDetails, RiskDetailsSkeleton } from '@/features/risks/risk-details';
 import { searchInformationAssetsAction, searchInformationSystemsAction } from '@/features/requests/request-actions';
 import type { RequestRelationSummary } from '@/features/requests/request-domain';
@@ -52,7 +53,12 @@ export async function RiskDetailsContent({ params }: RiskDetailsPageProps) {
   if (result.error) return <RiskDetails state="error" />;
   const ownerKey = session ? draftOwnerKey(session) : null;
   // A released or withdrawn Risk is read-only (D-45), so it needs no editor options and reads nothing more.
-  if (result.data.parentLock === 'released' || result.data.withdrawal) return <RiskDetails detail={result.data} ownerKey={ownerKey} />;
+  if (result.data.parentLock === 'released' || result.data.withdrawal) {
+    // 18-17 (ruling 18): a withdrawn Risk's way back opens its sheet under its assessment's Withdrawn view.
+    const { assessment, documentId: riskId, riskNumber } = result.data;
+    const withdrawnHref = result.data.withdrawal ? riskSheetHref({ assessmentId: assessment.documentId, riskNumber, riskId, withdrawn: true }) : undefined;
+    return <RiskDetails detail={result.data} ownerKey={ownerKey} withdrawnHref={withdrawnHref} />;
+  }
 
   // No option list is loaded whole (D-28): the pickers search the control library and the inventories, the Risk
   // Types carry their applicable controls (D-31), and the Risk's own relations name its system and asset (D-30).

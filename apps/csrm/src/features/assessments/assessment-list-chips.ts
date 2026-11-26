@@ -18,7 +18,7 @@ import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery, MyRiskAss
 const assigneeFilterLabels: Readonly<Record<NonNullable<AssessmentRequestReviewQuery['assignee']>, string>> = { me: 'Me', unassigned: 'Not picked up' };
 
 type ReviewQueueChipQuery = Pick<AssessmentRequestReviewQuery, 'q' | 'status' | 'assignee' | 'notes'>;
-type CollectionChipQuery = Pick<AssessmentCollectionQuery, 'q' | 'status' | 'overallRating' | 'approvedFrom' | 'approvedTo'>;
+type CollectionChipQuery = Pick<AssessmentCollectionQuery, 'q' | 'status' | 'overallRating' | 'approvedFrom' | 'approvedTo'> & Partial<Pick<AssessmentCollectionQuery, 'peer' | 'assigned' | 'contestPoints'>>;
 
 /**
  * The review queue's chips: the search, the status by the shared mapping, who holds a request and new notes
@@ -45,18 +45,33 @@ export function assessmentCollectionFilterChips(query: CollectionChipQuery): Dat
     ...(query.overallRating ? [{ id: 'overallRating', label: 'Overall rating', value: query.overallRating }] : []),
     ...(query.approvedFrom ? [{ id: 'approvedFrom', label: 'Released from (UTC)', value: formatRequestDate(query.approvedFrom) ?? query.approvedFrom }] : []),
     ...(query.approvedTo ? [{ id: 'approvedTo', label: 'Released to (UTC)', value: formatRequestDate(query.approvedTo) ?? query.approvedTo }] : []),
+    // 17.2-14 (ruling 21; 17.2-UI-SPEC §11 and pilot amendment 4): the analyst list's assigned=me and contestPoints=open.
+    ...(query.assigned ? [{ id: 'assigned', label: 'Assigned to', value: 'Me' }] : []),
+    ...(query.contestPoints ? [{ id: 'contestPoints', label: 'Contest points', value: 'Open' }] : []),
+    // 17.1-UI-SPEC §11.3 (17.1-16): the analyst list's peer=me, which has no control and shows only as its chip.
+    ...(query.peer ? [{ id: 'peer', label: 'Peer approval', value: 'Asked of you' }] : []),
   ];
+}
+
+/*
+ * 17.1-UI-SPEC §11.1 (17.1-16): Waiting for you's chips. awaiting=me, the sidebar's and Home's link, waits on both a
+ * response and a decision, so it shows both chips; each of the other values shows its own. The list renders the same.
+ */
+const awaitingChipValues = { response: 'Awaiting your response', decision: 'Awaiting your decision' } as const;
+function awaitingChips(awaiting: MyRiskAssessmentQuery['awaiting']): DataTableFilter[] {
+  const kinds = awaiting === 'me' ? (['response', 'decision'] as const) : awaiting ? [awaiting] : [];
+  return kinds.map((kind) => ({ id: `awaiting-${kind}`, label: 'Waiting for you', value: awaitingChipValues[kind] }));
 }
 
 /**
  * My risk assessments' chips (17-UI-SPEC §14.1; 17-18): the collection's, then the viewer's part, the stage by the one
- * status mapping, and whether their response is awaited, in the order the list's selects stand.
+ * status mapping, and (17.1-16) what waits for the viewer, in the order the list's selects stand.
  */
 export function myRiskAssessmentFilterChips(query: CollectionChipQuery & Pick<MyRiskAssessmentQuery, 'part' | 'stage' | 'awaiting'>): DataTableFilter[] {
   return [
     ...assessmentCollectionFilterChips(query),
     ...(query.part ? [{ id: 'part', label: 'Part', value: partLabel([query.part]) }] : []),
     ...(query.stage ? [{ id: 'stage', label: 'Stage', value: statusLabel('stage', query.stage) }] : []),
-    ...(query.awaiting ? [{ id: 'awaiting', label: 'Response', value: 'Awaiting your response' }] : []),
+    ...awaitingChips(query.awaiting),
   ];
 }

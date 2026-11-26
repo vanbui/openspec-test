@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import path from "node:path";
 import type { Core } from "@strapi/strapi";
 import { registerAssignmentRoutes, type AssignmentContext } from "../src/lms/admin/assignments/routes";
 import type { AssignmentRow } from "../src/lms/admin/assignments/service";
@@ -103,6 +104,24 @@ test("admin assignments: list, create all or nothing, send and revoke, never any
       assert.equal(listed.context.student.documentId, studentOne.documentId);
       assert.ok(listed.data.find(item => item.documentId === assignmentId)?.revokedAt);
       assert.equal((await call(`/test-assignments/${assignmentId}/exam-link`, "POST", {})).status, 409);
+    });
+
+    await t.test("B-WR-04: a test with assignments cannot be deleted, so no assignment or link is orphaned", async () => {
+      const authoring = require(path.join(host.dirs.dist.root, "src/lms/authoring/service.js")) as typeof import("../src/lms/authoring/service");
+      await assert.rejects(authoring.changeDraft(host, online.documentId, "delete"), { status: 409, message: authoring.TEST_HAS_ASSIGNMENTS_MESSAGE });
+      assert.ok(await host.db.query("api::lms-online-test.lms-online-test").findOne({ where: { documentId: online.documentId } }));
+      assert.equal(await assignments(), 1);
+    });
+
+    await t.test("B-WR-08: a database failure in the candidate lookup is an error, not an empty roster", async () => {
+      const original = host.db.query.bind(host.db);
+      (host.db as { query: unknown }).query = ((uid: string) => uid === "api::lms-class.lms-class"
+        ? { ...original(uid as never), findOne: async () => { throw new Error("database unavailable"); } } : original(uid as never)) as never;
+      try {
+        const response = await call(`/test-assignments?testDocumentId=${online.documentId}`);
+        assert.equal(response.status, 500);
+        assert.doesNotMatch(await response.text(), /database unavailable/);
+      } finally { (host.db as { query: unknown }).query = original; }
     });
   } finally { await runtime.close(); }
 });

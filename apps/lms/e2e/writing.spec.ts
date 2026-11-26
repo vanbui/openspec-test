@@ -15,7 +15,7 @@ test('discovery opens a scoped list and full text detail without creating a subm
   await openNavigation(page);
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Homework', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page');
   // The drawer may cover the main link; close it before continuing.
-  if (page.viewportSize()!.width < 768) await page.keyboard.press('Escape');
+  if (page.viewportSize()!.width < 1024) await page.keyboard.press('Escape');
   await page.getByRole('main').getByRole('link', { name: 'Open homework: First own homework', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/homework/${homeworkA}$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('First own homework');
@@ -23,7 +23,7 @@ test('discovery opens a scoped list and full text detail without creating a subm
   await expect(page.getByRole('region', { name: 'Writing prompt content' })).toContainText('Include every supplied step.');
   await page.getByText('Writing criteria', { exact: true }).click();
   await expect(page.getByText('Complete explanation', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'View draft 1' })).toHaveAttribute('href', `/submissions/${ownSubmissionId}`);
+  await expect(page.getByRole('link', { name: 'View your draft' })).toHaveAttribute('href', `/submissions/${ownSubmissionId}`);
   expect(writes).toEqual([]);
   const reads = state.requests.filter(request => request.path.includes('writing_'));
   expect(reads.length).toBeGreaterThan(0);
@@ -46,7 +46,7 @@ for (const actor of ['tutor', 'tutor-analyst', 'no-enrolment', 'tutor-student'] 
     if (enrolled) {
       await expect(page.getByRole('main')).toContainText('Second own homework');
       await page.goto(`/homework/${homeworkB}`); await noPrivateContent(page);
-      await expect(page.getByRole('link', { name: 'View draft 1' })).toHaveCount(1);
+      await expect(page.getByRole('link', { name: 'View your draft' })).toHaveCount(1);
       await expect(page.getByRole('main').getByRole('link', { name: /View.*2/ })).toHaveCount(0);
     } else await expect(page.getByText('You are not enrolled in a class yet.')).toBeVisible();
     await openNavigation(page);
@@ -55,7 +55,7 @@ for (const actor of ['tutor', 'tutor-analyst', 'no-enrolment', 'tutor-student'] 
 }
 test('discovery empty, pagination, server order and out-of-range are distinct', async ({ page }) => {
   writingState.scenario = 'empty'; await signIn(page, 'student-one', '/homework');
-  await expect(page.getByRole('heading', { name: 'You have no writing homework yet.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You have no writing homework yet' })).toBeVisible();
   writingState.scenario = 'many'; await page.goto('/homework');
   await expect(page.getByRole('main').getByRole('link', { name: /^Open homework:/ })).toHaveCount(25);
   await page.getByRole('link', { name: 'Next page', exact: true }).click();
@@ -64,13 +64,13 @@ test('discovery empty, pagination, server order and out-of-range are distinct', 
   await expect(page.getByRole('main').getByRole('link', { name: /^Open homework:/ }).first()).toHaveAccessibleName('Open homework: First own homework 26');
   await page.goto('/homework?page=9');
   await expect(page.getByText('This page of homework is unavailable. Return to the first page to continue.')).toBeVisible();
-  await expect(page.getByText('You have no writing homework yet.')).toHaveCount(0);
+  await expect(page.getByText('You have no writing homework yet')).toHaveCount(0);
 });
 for (const scenario of ['malformed', 'refused', 'missing', 'rate-limited', 'failure'] as const) {
   test(`discovery ${scenario} never becomes an empty collection`, async ({ page }) => {
     writingState.scenario = scenario; await signIn(page, 'student-one', '/homework');
     await expect(page.getByRole('main')).toContainText(scenario === 'refused' || scenario === 'missing' ? 'This homework is not available to you.' : scenario === 'rate-limited' ? 'Please wait before trying again.' : scenario === 'failure' ? 'Learning services are unavailable right now. Try again shortly.' : 'We could not load your homework. Try loading it again.');
-    await expect(page.getByText('You have no writing homework yet.')).toHaveCount(0);
+    await expect(page.getByText('You have no writing homework yet')).toHaveCount(0);
     await noPrivateContent(page);
     if (scenario === 'rate-limited') await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
   });
@@ -140,7 +140,7 @@ test('draft first explicit save creates once, update reopens acknowledged text',
   await expect(page.getByRole('status').filter({ hasText: /^Draft saved$/ })).toBeVisible();
   expect(writingState.writes.map(write => write.method)).toEqual(['POST', 'PUT']);
   await page.reload();
-  await page.getByRole('link', { name: 'View draft 1' }).click();
+  await page.getByRole('link', { name: 'View your draft' }).click();
   await expect(page.getByLabel('Your writing', { exact: true })).toHaveValue('Updated current text.');
 });
 test('editor remains unsaved when edited during save and serializes writes', async ({ page }) => {

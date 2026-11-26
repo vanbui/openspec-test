@@ -511,9 +511,20 @@ export async function loadAssessmentRoundFacts(strapi: unknown, assessmentRowIds
  * batched read, for the stage awaiting-acceptance.
  */
 export async function loadOpenAcceptanceAssessmentIds(strapi: unknown, assessmentRowIds: readonly unknown[]): Promise<Set<number>> {
+  return new Set((await loadOpenAcceptanceRounds(strapi, assessmentRowIds)).keys());
+}
+
+/** Phase 17.2 (17.2-PLAN-CHECK ruling 7): an open acceptance round's number and when it was submitted (its opening). */
+export type OpenAcceptanceRoundFact = { readonly number: number; readonly submittedAt: string | null };
+
+/**
+ * Phase 17.1 (D-47), widened by Phase 17.2 (ruling 7): the open acceptance round of each assessment among
+ * `assessmentRowIds` that has one, keyed by row id, with its number and opening, in one batched read.
+ */
+export async function loadOpenAcceptanceRounds(strapi: unknown, assessmentRowIds: readonly unknown[]): Promise<Map<number, OpenAcceptanceRoundFact>> {
   const s = repositoryStrapi(strapi);
   const ids = [...new Set(assessmentRowIds.filter((id): id is number => Number.isSafeInteger(id) && (id as number) > 0))];
-  const open = new Set<number>();
+  const open = new Map<number, OpenAcceptanceRoundFact>();
   if (ids.length === 0) return open;
   const { rounds, roundAssessment: link, roundColumns: column } = resolveSqlNames(s.db.metadata);
   const rows = await s.db.connection.queryBuilder().from(`${rounds} as ro`)
@@ -521,18 +532,22 @@ export async function loadOpenAcceptanceAssessmentIds(strapi: unknown, assessmen
     .whereIn(`rol.${link.to}`, ids)
     .where(`ro.${column.kind}`, "acceptance")
     .whereNull(`ro.${column.closedAt}`)
-    .select(`rol.${link.to} as assessment_id`) as RecordValue[];
+    .select(`rol.${link.to} as assessment_id`, `ro.${column.number} as round_number`, `ro.${column.openedAt} as opened_at`) as RecordValue[];
   for (const row of rows) {
     const assessmentId = wholeNumber(row.assessment_id);
-    if (assessmentId !== null) open.add(assessmentId);
+    const number = wholeNumber(row.round_number);
+    if (assessmentId !== null) open.set(assessmentId, Object.freeze({ number: number ?? 0, submittedAt: normalizeDateTime(row.opened_at)?.toISOString() ?? null }));
   }
   return open;
 }
 
-/** The viewer's pending acts on one assessment in its open acceptance round (D-50): risks to decide, decisions to approve. */
-export type PendingAcceptanceActs = { readonly decide: number; readonly approve: number };
+/**
+ * The viewer's pending acts on one assessment in its open acceptance round (D-50): risks to decide, decisions to approve,
+ * and (Phase 17.2, ruling 7) of the risks to decide, those the viewer decides again because their decision was voided.
+ */
+export type PendingAcceptanceActs = { readonly decide: number; readonly approve: number; readonly redecide: number };
 
-const NO_PENDING_ACTS: PendingAcceptanceActs = Object.freeze({ decide: 0, approve: 0 });
+const NO_PENDING_ACTS: PendingAcceptanceActs = Object.freeze({ decide: 0, approve: 0, redecide: 0 });
 
 /**
  * Phase 17.1 (D-50; UI-D13): the viewer's pending acts on each of the assessments with row ids `assessmentRowIds`, keyed by
@@ -560,7 +575,103 @@ export async function loadPendingAcceptanceActs(strapi: unknown, assessmentRowId
       acts.set(assessmentId, Object.freeze({ ...before, [act]: total }));
     }
   }
+  for (const [assessmentId, count] of await loadPendingRedecideCounts(s, ids, viewerRowId)) {
+    const before = acts.get(assessmentId) ?? NO_PENDING_ACTS;
+    acts.set(assessmentId, Object.freeze({ ...before, redecide: count }));
+  }
   return acts;
+}
+
+/**
+ * Phase 17.2 (17.2-PLAN-CHECK ruling 7; 17.2-01's participant-read amendment): of the risks the viewer decides in each
+ * open acceptance round (the same predicate as their pending decide acts), how many hold a void row that voided an act
+ * of the viewer's, so they decide again: one read for the risks, then the acceptance module's two decision row reads.
+ */
+async function loadPendingRedecideCounts(s: ReturnType<typeof repositoryStrapi>, ids: readonly number[], viewerRowId: number): Promise<Map<number, number>> {
+  const counts = new Map<number, number>();
+  const query = pendingAcceptanceActOf(s.db.connection.queryBuilder(), { assessmentIdColumn: "pa_ra.csrm_assessment_id", actor: { rowId: viewerRowId }, act: "decide" });
+  const pending = await query.whereIn("pa_ra.csrm_assessment_id", [...ids])
+    .clearSelect()
+    .distinct("pa_ra.csrm_assessment_id as assessment_id", "pa_r.document_id as risk_id") as RecordValue[];
+  const riskAssessment = new Map<string, number>();
+  for (const row of pending) {
+    const assessmentId = wholeNumber(row.assessment_id);
+    if (assessmentId !== null && typeof row.risk_id === "string") riskAssessment.set(row.risk_id, assessmentId);
+  }
+  if (riskAssessment.size === 0) return counts;
+  // Read at call time: the acceptance module, which reads the decision rows, imports modules that import this one.
+  const { loadVoidedActorRowIdsByRisk } = await import("./acceptance-rounds");
+  const voidedActors = await loadVoidedActorRowIdsByRisk(s, [...riskAssessment.keys()]);
+  const redecided = [...voidedActors].filter(([, actors]) => actors.has(viewerRowId)).map(([riskId]) => riskId);
+  for (const riskId of redecided) {
+    const assessmentId = riskAssessment.get(riskId);
+    if (assessmentId !== undefined) counts.set(assessmentId, (counts.get(assessmentId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+const CONTEST_POINT_UID = "api::csrm-contest-point.csrm-contest-point";
+const CONTEST_READ_PAGE = 1_000;
+
+/** Phase 17.2 (D-16): one assessment's open contest points and the viewer's own answered ones. */
+export type ContestPointListCounts = { readonly open: number; readonly viewerAnswered: number };
+
+/**
+ * Phase 17.2 (D-16; 17.2-07): the open contest points of each assessment among `assessmentDocumentIds`, and the
+ * viewer's own answered ones (answered and not yet resolved or withdrawn), keyed by documentId, read from the points'
+ * cached status in pages. An assessment with neither is absent.
+ */
+export async function loadContestPointListCounts(strapi: unknown, assessmentDocumentIds: readonly string[], viewerDocumentId: string | null): Promise<Map<string, ContestPointListCounts>> {
+  const s = repositoryStrapi(strapi);
+  const ids = [...new Set(assessmentDocumentIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const counts = new Map<string, { open: number; viewerAnswered: number }>();
+  if (ids.length === 0) return counts;
+  for (let start = 0; ; start += CONTEST_READ_PAGE) {
+    const page = await s.documents(CONTEST_POINT_UID).findMany({
+      filters: { assessment: { documentId: { $in: ids } }, status: { $in: ["open", "answered"] } },
+      fields: ["status"],
+      populate: { assessment: { fields: ["documentId"] }, raisedBy: { fields: ["documentId"] } },
+      sort: ["id:asc"],
+      start,
+      limit: CONTEST_READ_PAGE,
+    });
+    for (const point of page) {
+      const assessment = typeof point.assessment === "object" && point.assessment !== null ? (point.assessment as RecordValue).documentId : null;
+      if (typeof assessment !== "string") continue;
+      const entry = counts.get(assessment) ?? { open: 0, viewerAnswered: 0 };
+      const raiser = typeof point.raisedBy === "object" && point.raisedBy !== null ? (point.raisedBy as RecordValue).documentId : null;
+      if (point.status === "open") entry.open += 1;
+      else if (viewerDocumentId !== null && raiser === viewerDocumentId) entry.viewerAnswered += 1;
+      counts.set(assessment, entry);
+    }
+    if (page.length < CONTEST_READ_PAGE) break;
+  }
+  return counts;
+}
+
+/**
+ * Phase 17.2 (D-16; X-10; 17.2-07): the documentIds of every assessment with at least one open contest point, which the
+ * analyst list's filters[contestPoints]=open matches, read before the list or its export reads its rows.
+ */
+export async function loadOpenContestPointAssessmentIds(strapi: unknown): Promise<string[]> {
+  const s = repositoryStrapi(strapi);
+  const ids = new Set<string>();
+  for (let start = 0; ; start += CONTEST_READ_PAGE) {
+    const page = await s.documents(CONTEST_POINT_UID).findMany({
+      filters: { status: { $eq: "open" } },
+      fields: ["number"],
+      populate: { assessment: { fields: ["documentId"] } },
+      sort: ["id:asc"],
+      start,
+      limit: CONTEST_READ_PAGE,
+    });
+    for (const point of page) {
+      const assessment = typeof point.assessment === "object" && point.assessment !== null ? (point.assessment as RecordValue).documentId : null;
+      if (typeof assessment === "string") ids.add(assessment);
+    }
+    if (page.length < CONTEST_READ_PAGE) break;
+  }
+  return [...ids];
 }
 
 /**
@@ -619,6 +730,8 @@ export async function listMyRiskAssessments(strapi: unknown, input: Criteria & {
   const s = repositoryStrapi(strapi);
   const ids = await selectMyRiskAssessmentIds(s, input);
   if (ids.length === 0) return [];
+  // Phase 17.2 (D-16; 17.2-07): the open points and the viewer's own answered ones, one paged read for the window's ids.
+  const points = await loadContestPointListCounts(s, ids, input.viewer.documentId);
   const found = await s.documents(ASSESSMENT_UID).findMany({
     filters: { documentId: { $in: ids } },
     populate: withParticipationFacts(structuredClone(MY_RISK_ASSESSMENT_POPULATE)),
@@ -626,7 +739,7 @@ export async function listMyRiskAssessments(strapi: unknown, input: Criteria & {
   });
   const summaries = await riskSummariesFor(s.db.connection, found.map((document) => document.id));
   const rounds = await loadAssessmentRoundFacts(s, found.map((document) => document.id), input.viewer.rowId);
-  const accepting = await loadOpenAcceptanceAssessmentIds(s, found.map((document) => document.id));
+  const accepting = await loadOpenAcceptanceRounds(s, found.map((document) => document.id));
   const pending = await loadPendingAcceptanceActs(s, found.map((document) => document.id), input.viewer.rowId);
   const items = new Map<string, RecordValue>();
   for (const document of found) {
@@ -648,6 +761,11 @@ export async function listMyRiskAssessments(strapi: unknown, input: Criteria & {
       roundOpenedAt: round.openedAt,
       yourResponseDraft: round.viewerResponseStatus === "draft",
       pendingActs: pending.get(Number(document.id)) ?? NO_PENDING_ACTS,
+      pendingRedecideCount: (pending.get(Number(document.id)) ?? NO_PENDING_ACTS).redecide,
+      openContestPointCount: points.get(String(document.documentId))?.open ?? 0,
+      viewerAnsweredPointCount: points.get(String(document.documentId))?.viewerAnswered ?? 0,
+      acceptanceRound: accepting.get(Number(document.id)) ?? null,
+      executiveApproverRiskCount: participation.approverRiskIds.length,
     }));
   }
   // Restore the list's order. An assessment that left the scope between the two reads is not shown.

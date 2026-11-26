@@ -7,6 +7,15 @@ import { Button } from '@/components/ui/button';
 import type { ClassesModel } from '@/features/classes/classes-service';
 import type { Result } from '@/features/shell/result';
 import { markingQueueHref, markingQueueQuerySchema, markingQueueRowModel, type MarkingQueueData, type MarkingQueueQuery } from './marking-schema';
+import { Field } from '@/components/form/field';
+import { DescriptionList } from '@/components/page/description-list';
+import { NativeSelect } from '@/components/ui/native-select';
+import { EmptyState, ExpiredState, FailureNotice, LoadingState, UnavailableSection } from '@/features/shell/states';
+import { ScrollableTable } from '@/components/page/scrollable-table';
+import { WorkList } from '@/components/page/work-list';
+import { LocalTime } from '@/components/page/local-time';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 function classChoices(model: Result<ClassesModel>) {
   if (model.status !== 'available') return [];
@@ -14,27 +23,31 @@ function classChoices(model: Result<ClassesModel>) {
 }
 export function MarkingQueueResults({ result, query }: { result: Result<MarkingQueueData>; query: MarkingQueueQuery }) {
   const href = markingQueueHref(query);
-  if (result.status === 'expired') return <p role="status">Your session has ended. <Link href={`/sign-in?returnTo=${encodeURIComponent(href)}`}>Sign in again</Link></p>;
-  if (result.status === 'refused' || result.status === 'not-found') return <p role="status">Marking unavailable. <Link href="/dashboard">Return to your dashboard</Link>.</p>;
-  if (result.status !== 'available') return <div role="status"><p>The marking queue could not be loaded. Try refreshing it.</p><Link href={href}>Refresh marking queue</Link></div>;
+  if (result.status === 'expired') return <ExpiredState announce="status" message="Your session has ended." action={<Link className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(href)}`}>Sign in again</Link>} />;
+  if (result.status === 'refused' || result.status === 'not-found') return <FailureNotice announce="status" message="Marking unavailable."><Link className="lms-inline-link" href="/dashboard">Return to your dashboard</Link></FailureNotice>;
+  if (result.status !== 'available') return <UnavailableSection announce="status" message="The marking queue could not be loaded. Try refreshing it." action={<Link className="lms-inline-link" href={href}>Refresh marking queue</Link>} />;
   const { rows, pagination } = result.data;
-  if (!rows.length) return <div role="status" className="space-y-3"><p>No submissions awaiting publish.</p><p>Submitted writing for your tutored classes will appear here until it is published.</p><Link href={href}>Refresh marking queue</Link><p><Link href={query.classId ? '/marking' : '/classes'}>{query.classId ? 'View all tutored classes' : 'View my classes'}</Link></p></div>;
+  if (!rows.length) return <EmptyState message="No submissions awaiting publish." detail="Submitted writing for your tutored classes will appear here until it is published."
+    action={<Link className="lms-inline-link" href={query.classId ? '/marking' : '/classes'}>{query.classId ? 'View all tutored classes' : 'View my classes'}</Link>} />;
   const models = rows.map(row => ({ id: row.documentId, ...markingQueueRowModel(row) }));
   return <div className="space-y-4">
     <p>{pagination.total} {pagination.total === 1 ? 'submission' : 'submissions'} awaiting publish</p>
-    <table className="hidden w-full table-fixed text-left md:table">
-      <caption className="sr-only">Submissions awaiting publish</caption>
-      <thead><tr>{['Student', 'Homework', 'Submitted', 'Saved state', 'Marking'].map(label => <th key={label} scope="col" className="border-b border-border p-3">{label}</th>)}</tr></thead>
-      <tbody>{models.map(row => <tr key={row.id}>
-        <td className="break-words border-b border-border p-3">{row.student}</td><td className="break-words border-b border-border p-3">{row.homework}</td>
-        <td className="border-b border-border p-3">{row.date ?? 'Not provided'}</td><td className="border-b border-border p-3">{row.saved ?? 'Not provided'}</td>
-        <td className="break-words border-b border-border p-3"><Link className="text-primary underline" href={row.href}>{row.link}</Link></td>
-      </tr>)}</tbody>
-    </table>
-    <ul className="space-y-4 md:hidden" aria-label="Submissions awaiting publish">{models.map(row => <li key={row.id} className="space-y-3 rounded-lg border border-border bg-card p-4 text-card-foreground">
-      <dl className="space-y-2">{[['Student', row.student], ['Homework', row.homework], ['Submitted', row.date], ['Saved state', row.saved]].map(([label, value]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="break-words">{value ?? 'Not provided'}</dd></div>)}</dl>
-      <Link className="inline-flex min-h-11 items-center break-words text-primary underline" href={row.href}>{row.link}</Link>
-    </li>)}</ul>
+    <ScrollableTable label="Submissions awaiting publish" className="hidden md:block">
+      <Table>
+        <TableCaption className="sr-only">Submissions awaiting publish</TableCaption>
+        <TableHeader><TableRow>{['Student', 'Homework', 'Submitted', 'Status', 'Action'].map(label => <TableHead key={label} scope="col">{label}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{models.map(row => <TableRow key={row.id}>
+          <TableCell>{row.student}</TableCell><TableCell>{row.homework}</TableCell>
+          <TableCell>{row.submittedAt ? <LocalTime value={row.submittedAt} /> : null}</TableCell>
+          <TableCell><Badge tone={row.status.tone}>{row.status.label}</Badge></TableCell>
+          <TableCell><Link className="lms-inline-link inline-flex min-h-11 items-center" href={row.href} aria-label={row.link}>Mark</Link></TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
+    </ScrollableTable>
+    <WorkList className="md:hidden" label="Submissions awaiting publish" items={models.map(row => ({
+      key: row.id, kind: 'submission', title: row.homework, context: row.student, href: row.href, linkName: row.link,
+      due: row.submittedAt ? <LocalTime value={row.submittedAt} prefix="Submitted" /> : undefined, statuses: [row.status],
+    }))} />
     <nav aria-label="Marking queue pages" className="flex flex-wrap items-center gap-4">
       {pagination.page > 1 && <Link className="inline-flex min-h-11 items-center text-primary underline" href={markingQueueHref({ ...query, page: pagination.page - 1 })}>Previous page</Link>}
       <p>Page {pagination.page} of {pagination.pageCount}</p>
@@ -100,14 +113,14 @@ export function MarkingQueue({ query, result, choices, children, content }: {
     event.preventDefault(); setTarget(next);
     startTransition(async () => { if (next === href) router.refresh(); else await router.push(next); });
   }}>
-    {options.length > 0 && !single ? <div className="space-y-2"><label htmlFor="marking-class" className="block">Class</label><select id="marking-class" className="min-h-11 w-full max-w-full rounded-md border border-input bg-background p-2 text-foreground" value={selectedId} onChange={event => choose(event.target.value)}>
+    {options.length > 0 && !single ? <Field id="marking-class" label="Class context" className="max-w-full" hint={complete ? 'Filters the counts and the queue.' : <>Showing linked class choices from the first page. <Link href="/classes">View my classes</Link></>}>{control => <NativeSelect {...control} value={selectedId} onChange={event => choose(event.target.value)}>
       <option value="">All tutored classes</option>{options.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
-    </select>{!complete && <p className="text-sm text-muted-foreground">Showing linked class choices from the first page. <Link href="/classes">View my classes</Link></p>}</div>
-      : <p className="text-muted-foreground">{single ? options[0]!.title : selected?.title ?? (query.classId ? 'Selected class scope' : 'All tutored classes')}</p>}
-    {busy ? <p role="status">Loading marking queue…</p> : <>
+    </NativeSelect>}</Field>
+      : <DescriptionList items={[{ term: 'Class context', value: single ? options[0]!.title : selected?.title ?? (query.classId ? 'Selected class scope' : 'All tutored classes') }]} />}
+    {busy ? <LoadingState label="marking queue" /> : <>
       {children}
-      <section aria-labelledby="marking-queue-heading" className="space-y-3"><h2 id="marking-queue-heading" className="text-xl font-semibold">Awaiting publish</h2>
-        {none ? <div role="status"><p>No tutored classes available.</p><p>Marking becomes available when you are linked to a class.</p><Link href="/dashboard">View dashboard</Link></div> : result ? <MarkingQueueResults result={result} query={query} /> : content}
+      <section aria-labelledby="marking-queue-heading" className="space-y-3"><h2 id="marking-queue-heading" className="lms-section-title">Awaiting publish</h2>
+        {none ? <EmptyState message="No tutored classes available." detail="Marking becomes available when you are linked to a class." action={<Link className="lms-inline-link" href="/dashboard">View dashboard</Link>} /> : result ? <MarkingQueueResults result={result} query={query} /> : content}
       </section>
     </>}
     {busy && <Link href={target ?? href}>Refresh marking queue</Link>}

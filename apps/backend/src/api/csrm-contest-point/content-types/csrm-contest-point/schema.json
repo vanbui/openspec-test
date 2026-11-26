@@ -1,0 +1,28 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_contest_points",
+  "info": {
+    "singularName": "csrm-contest-point",
+    "pluralName": "csrm-contest-points",
+    "displayName": "CSRM Contest Point",
+    "description": "One point a participant contests in an assessment's acceptance round (Phase 17.2, docs/contract-gaps/phase-17.2-contest-points.md): its target, the target's snapshot as the raiser's projection showed it, and why. Created only by raising; its cached status is the only attribute written after creation, never by a core route."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "assessment": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment.csrm-assessment" },
+    "round": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment-round.csrm-assessment-round" },
+    "number": { "type": "integer", "required": true, "min": 1 },
+    "raisedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "raiserParts": { "type": "json" },
+    "raisedAt": { "type": "datetime", "required": true },
+    "targetKind": { "type": "string", "required": true, "maxLength": 32 },
+    "targetField": { "type": "string", "maxLength": 64 },
+    "risk": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-risk.csrm-risk" },
+    "controlImplementation": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-control-implementation.csrm-control-implementation" },
+    "targetSnapshot": { "type": "json", "required": true },
+    "reason": { "type": "text", "required": true },
+    "followsUp": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-contest-point.csrm-contest-point" },
+    "status": { "type": "string", "required": true, "maxLength": 32 }
+  }
+}

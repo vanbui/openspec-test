@@ -1,3 +1,4 @@
+import { contestFactPointsOf, loadContestPointsForAssessment } from "../../csrm-contest-point/services/contest-points";
 import type { Database } from "@strapi/database";
 import { factories } from "@strapi/strapi";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
@@ -6,9 +7,11 @@ import { ACTIVE_RISK_FILTER, isActiveRisk } from "../../../csrm/active-risk";
 import { AssessmentDraftRegistryError } from "../services/assessment-draft-registry";
 import {
   AssessmentDraftWorkflowError,
+  assessmentEditability,
   getAssessmentDraftJob,
   retryAssessmentDraftJob,
 } from "../services/assessment-workflow";
+import { loadOpenAcceptanceRound } from "../services/acceptance-round-fact";
 import {
   loadAnalystAssessmentOwnerLabels,
   loadAnalystAssessmentRiskDetails,
@@ -25,6 +28,7 @@ import {
   analystViewerDocumentId,
   buildAssessmentCollectionQuery,
   parseAnalystPeerFilter,
+  parseAnalystListFilters,
   projectAnalystAssessmentDetail,
   projectAssessmentDetail,
   projectReleasedAssessmentDetail,
@@ -51,12 +55,15 @@ import {
   myRiskAssessmentViewer,
   parseMyRiskAssessmentFilters,
   readyToReleaseAndCloseIds,
+  loadContestPointListCounts,
+  loadOpenContestPointAssessmentIds,
   riskSummariesFor,
 } from "../services/assessment-participation-repository";
 import type { SecurityEventLogger } from "../../../csrm/audit/security-event-log";
 import { EXPORT_ROW_CAP, ExportQueryError, ExportRefusalError, logRefusedFixedTableRequest, runFixedTableExport, runListExport } from "../../../csrm/exports/run-export";
 import { myRiskAssessmentsExportView, riskAssessmentsExportView, type AssessmentListExportRow, type ListExportView } from "../../../csrm/exports/export-views";
 import { RELEASED_ASSESSMENT_EXPORT_VIEW, releasedAssessmentExportTables } from "../../../csrm/exports/released-assessment-export";
+import { releasedDecisionsByRisk } from "../../../csrm/acceptance/released-decision";
 import { resolveExportActor, sendExportError, sendExportFile } from "../../../csrm/exports/send-export";
 import { loadAnalystRequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
 import type { NotesStrapi } from "../../csrm-request-note/services/request-notes";
@@ -72,6 +79,7 @@ import { openRiskProposalSummary } from "../../../csrm/ai/risk-proposals/risk-pr
 import {
   closeResponseRound as closeResponseRoundWorkflow,
   loadAnalystResponseStage,
+  loadOpenResponseRound,
   loadParticipantRoundSummary,
   openResponseRound as openResponseRoundWorkflow,
 } from "../services/response-rounds";
@@ -85,12 +93,16 @@ import {
 } from "../services/round-responses";
 import { recordRiskDecisions as recordRiskDecisionsWorkflow, riskDecisionRefusalDetails } from "../services/risk-decisions";
 import {
+  decisionRowFactsOf,
   listAcceptanceRounds as listAcceptanceRoundsWorkflow,
   loadAcceptanceReadFacts,
+  loadDecisionRows,
   loadAnalystAcceptanceDetail,
   recallAcceptanceRound as recallAcceptanceRoundWorkflow,
+  returnAcceptanceRound as returnAcceptanceRoundWorkflow,
   submitFinalAssessment as submitFinalAssessmentWorkflow,
 } from "../services/acceptance-rounds";
+import { getAssessmentHistory as getAssessmentHistoryWorkflow, HistoryReadError, parseHistoryQuery } from "../services/assessment-history";
 import {
   AcceptanceReadinessError,
   approveAsPeer as approveAsPeerWorkflow,
@@ -338,10 +350,13 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
       controlImplementations.set(String(risk.documentId), implementations);
       rows += implementations.length;
     }
+    // Phase 17.1 (D-51): each released Risk's decision, read from the assessment's own decision rows.
+    const decisions = releasedDecisionsByRisk((await loadDecisionRows(strapi as never, documentId)).map(decisionRowFactsOf));
     return releasedAssessmentExportTables({
       detail: projectReleasedAssessmentDetail(record),
       risks: risks.map(projectAssessmentRiskListItem),
       controlImplementations,
+      decisions,
     });
   }
 
@@ -363,19 +378,38 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
   }
 
   /*
+   * Phase 17.2 (D-16; X-10; 17.2-07): the assessments the analyst list's filters[contestPoints]=open matches, read before
+   * the list or its export reads its rows, as peerAskedIdsFor reads peer's; undefined when the query does not ask for
+   * them. A malformed filter is left to the list's own parser, which refuses it.
+   */
+  async function openPointAssessmentIdsFor(query: unknown): Promise<string[] | undefined> {
+    let contestPoints: "open" | undefined;
+    try {
+      contestPoints = isRecord(query) ? parseAnalystListFilters(query).contestPoints : undefined;
+    } catch (error) {
+      if (error instanceof AssessmentScopeError) return undefined;
+      throw error;
+    }
+    return contestPoints === "open" ? loadOpenContestPointAssessmentIds(strapi) : undefined;
+  }
+
+  /*
    * The analyst Risk assessments list (D-02 item 2), each item with its derived stage (Phase 17 D-06) and whether it is
    * ready to release and close (Phase 17.1 UI-D14).
    */
   async function listDocuments(ctx: RecordValue): Promise<{ data: RecordValue[]; meta: RecordValue } | unknown> {
     try {
       const peerAskedIds = await peerAskedIdsFor(ctx.query, ctx.state);
-      const { dataQuery, countQuery, pagination } = buildAssessmentCollectionQuery(ctx.query, ctx.state, peerAskedIds);
+      const openPointAssessmentIds = await openPointAssessmentIdsFor(ctx.query);
+      const { dataQuery, countQuery, pagination } = buildAssessmentCollectionQuery(ctx.query, ctx.state, peerAskedIds, openPointAssessmentIds);
       const [found, total] = await Promise.all([documents().findMany(dataQuery), documents().count(countQuery)]);
       const riskSummaries = await riskSummariesFor(connection(), found.map((document) => document.id));
       const stages = await assessmentStagesFor(strapi, found);
       const ready = await readyToReleaseAndCloseIds(strapi, found);
+      // Phase 17.2 (D-16): each item's open contest points, one paged read for the page.
+      const points = await loadContestPointListCounts(strapi, found.map((document) => String(document.documentId)), null);
       return {
-        data: found.map((document) => projectAssessmentSummary(document, riskSummaries.get(Number(document.id)), stages.get(Number(document.id)) ?? "not-shared", ready.has(Number(document.id)))),
+        data: found.map((document) => projectAssessmentSummary(document, riskSummaries.get(Number(document.id)), stages.get(Number(document.id)) ?? "not-shared", ready.has(Number(document.id)), points.get(String(document.documentId))?.open ?? 0)),
         meta: { pagination: { ...pagination, pageCount: Math.ceil(total / pagination.pageSize), total } },
       };
     } catch (error) {
@@ -431,13 +465,16 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
     /* GET /api/v1/risk_assessments/export: the analyst Risk assessments list, human Security Analyst only (D-13). */
     async exportAssessments(ctx: RecordValue) {
       let peerAskedIds: string[] | undefined;
+      let openPointAssessmentIds: string[] | undefined;
       try {
         peerAskedIds = await peerAskedIdsFor(ctx.query, ctx.state);
+        // Phase 17.2 (ruling 21): resolved as the list resolves it, so the export holds exactly the list's rows.
+        openPointAssessmentIds = await openPointAssessmentIdsFor(ctx.query);
       } catch (error) {
         // The export's own scope check refuses a caller outside the analyst scope, and logs it (D-13).
         if (!(error instanceof AssessmentScopeError)) throw error;
       }
-      return exportList(ctx, riskAssessmentsExportView(strapi, { peerAskedIds }));
+      return exportList(ctx, riskAssessmentsExportView(strapi, { peerAskedIds, openPointAssessmentIds }));
     },
     /* GET /api/v1/my_risk_assessments/export: the assessments the caller takes part in, for every person (D-04; Phase 17 D-28). */
     async exportMyAssessments(ctx: RecordValue) {
@@ -475,7 +512,8 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
             ? { data: projectParticipantAssessmentDetail(readable, await loadParticipantRoundSummary(strapi as never, documentId, viewer.documentId), {
               facts: await loadAcceptanceReadFacts(strapi as never, documentId),
               viewerId: viewer.documentId,
-            }) }
+            // 17.2-07 (D-16): every contest point of the assessment, counted and decided over in the projection.
+            }, { points: contestFactPointsOf(await loadContestPointsForAssessment(strapi as never, documentId)) }) }
             : safeError(ctx, 404, "CSRM assessment was not found.");
         }
         assertAnalystAssessmentScope(ctx.state);
@@ -493,7 +531,20 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         // actions, each from the operation's own rule; 17.1-10 (D-41; W6): release-and-close readiness, the checklist
         // release and close refuses from, with Phase 17's two round keys.
         const acceptance = await loadAnalystAcceptanceDetail(strapi as never, { assessmentDocumentId: documentId, viewerId: identityDocumentId(ctx), humanAnalyst });
+        // Phase 18 (D-05; F-W3): the risk table's mode is the one guard's answer for this analyst. Both round facts and
+        // the risks with the actor rules' facts (riskOwner, executiveApprover, withdrawnAt) are attached first, as every
+        // loader of the guard attaches them (risk-proposals-read.ts), so the read never fails closed for want of a fact.
+        const riskTableMode = assessmentEditability({
+          assessment: {
+            ...document,
+            risks,
+            openResponseRound: await loadOpenResponseRound(strapi as never, documentId),
+            openAcceptanceRound: await loadOpenAcceptanceRound(strapi as never, documentId),
+          },
+          actor: { documentId: identityDocumentId(ctx) ?? "" },
+        });
         return { data: projectAnalystAssessmentDetail({
+          riskTableMode,
           assessment: document,
           risks,
           ownerLabels,
@@ -508,6 +559,8 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
             eligibleHumanAnalyst: humanAnalyst && eligibleHumanAnalystFact(ctx),
           }),
           acceptance,
+          // 17.2-07 (D-08, D-16, D-19; ruling 16): every contest point, counted and decided over in the projection.
+          contest: { points: contestFactPointsOf(await loadContestPointsForAssessment(strapi as never, documentId)), humanAnalyst },
         }) };
       } catch (error) {
         if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError || error instanceof RiskWorkflowError) return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
@@ -564,7 +617,9 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         return { data: projectAssessmentDetail(released) };
       } catch (error) {
         if (error instanceof ReleaseNotReadyError) {
-          const details = { reason: error.reason, outstanding: [...error.outstandingKeys], risks: error.risks.map((risk) => ({ ...risk, waitingOn: [...risk.waitingOn] })) };
+          // Phase 17.2 (D-12; record 3's amendment): the open contest points, by number, only when one blocks.
+          const details = { reason: error.reason, outstanding: [...error.outstandingKeys], risks: error.risks.map((risk) => ({ ...risk, waitingOn: [...risk.waitingOn] })),
+            ...(error.contestPoints.length > 0 ? { contestPoints: error.contestPoints.map((point) => ({ number: point.number })) } : {}) };
           if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
           ctx.status = 409;
           return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
@@ -784,6 +839,47 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         }) };
       } catch (error) {
         return reviewError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17.2 (D-11, D-19, D-20; 17.2-05): "Send back", a current risk owner's or executive approver's with an open
+     * contest point of their own; 200 with the round. The policy has admitted the caller through the Requestor
+     * birthright and refused the service identity; the service decides who the caller is in the assessment, from the
+     * resolved IdamBox User, never from the route's actor.
+     */
+    async returnAcceptanceRound(ctx: RecordValue) {
+      try {
+        assertClosedAssessmentQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        const params = isRecord(ctx.params) ? ctx.params : {};
+        if (!documentId || !caller) return safeError(ctx, 400, "CSRM acceptance round data is invalid.");
+        return { data: await returnAcceptanceRoundWorkflow({
+          strapi: strapi as never,
+          assessmentDocumentId: documentId,
+          roundNumber: params.roundNumber,
+          caller,
+          body: isRecord(ctx.request) ? ctx.request.body : undefined,
+        }) };
+      } catch (error) {
+        return roundError(ctx, error);
+      }
+    },
+    /*
+     * Phase 17.2 (D-15, D-19, D-20; 17.2-08): the assessment history, round by round. The policy has admitted the caller
+     * (the analyst role or the Requestor birthright) and refused the service identity; the closed query is parsed before
+     * any record is read, and the service decides who the caller is in the assessment from the resolved IdamBox User.
+     */
+    async getHistory(ctx: RecordValue) {
+      try {
+        const query = parseHistoryQuery(ctx.query);
+        const documentId = routeId(ctx, "assessmentId");
+        const caller = responseCaller(ctx);
+        if (!documentId || !caller) return safeError(ctx, 404, "CSRM assessment was not found.");
+        return { data: await getAssessmentHistoryWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, caller, query }) };
+      } catch (error) {
+        if (error instanceof HistoryReadError) return safeError(ctx, error.status, error.message);
+        throw error;
       }
     },
     /*

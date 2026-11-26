@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType, ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -56,7 +56,23 @@ type TestDataTableProps = {
     permission: ReactNode;
   };
   totalCount: number;
+  columnChoice?: { listKey: string; offered: Array<{ id: string; header: string; defaultVisible: boolean }> };
 };
+
+/*
+ * 18-03 (X-61; F-B20): the column chooser loads on demand, through the App Router's next/dynamic, which the app bundles;
+ * vitest otherwise resolves the Pages Router's. The spy records whether the chooser's module was ever loaded.
+ */
+const chooserLoads = vi.hoisted(() => ({ count: 0 }));
+vi.mock('next/dynamic', async () => {
+  const appDynamic = await import('next/dist/shared/lib/app-dynamic') as unknown as { default: { default?: unknown } | unknown };
+  const loadable = appDynamic.default as { default?: unknown };
+  return { default: loadable.default ?? loadable };
+});
+vi.mock('./column-chooser', async (importOriginal) => {
+  chooserLoads.count += 1;
+  return importOriginal();
+});
 
 const rows: RequestRow[] = [
   { id: 'REQ-101', title: 'Customer portal', riskScore: 72, submittedDate: '2026-08-29' },
@@ -607,7 +623,7 @@ describe('phone card rows', () => {
     expect(rows.map(({ at }) => at.replace(/:\d+$/, '')).sort()).toEqual([
       'src/features/assessments/assessment-list.tsx',
       'src/features/assessments/assessment-list.tsx',
-      'src/features/assessments/released-assessment.tsx',
+      'src/features/assessments/released-assessment-list.tsx',
       'src/features/questionnaires/questionnaire-list.tsx',
       'src/features/questionnaires/questionnaire-review-list.tsx',
       'src/features/requests/request-table.tsx',
@@ -621,5 +637,167 @@ describe('phone card rows', () => {
 
   it('grows a number-and-title column from a basis, so the badge stays beside it while the number fits', () => {
     expect(rows.flatMap(({ column }) => (column && !column.growsFromBasis ? [column.at] : []))).toEqual([]);
+  });
+});
+
+/*
+ * 18-03 (D-10, X-61; 18-UI-SPEC §5.3, §5.4; F-B20): a list's column chooser. `Columns` sits beside the density toggle only
+ * when the list passes `columnChoice`; the choice is remembered per browser per list, like density, and falls back to the
+ * defaults when local storage throws. A DataTable without `columnChoice` never loads the chooser's code.
+ */
+describe('the DataTable column chooser (18-03)', () => {
+  const offered = [
+    { id: 'id', header: 'Request ID', defaultVisible: true },
+    { id: 'title', header: 'Title', defaultVisible: true },
+    { id: 'riskScore', header: 'Risk score', defaultVisible: true },
+    { id: 'submittedDate', header: 'Submitted', defaultVisible: true },
+  ];
+  const chooserColumns: TestColumn[] = [
+    { accessorKey: 'id', header: 'Request ID', numeric: 'identity' },
+    { accessorKey: 'title', header: 'Title' },
+    { accessorKey: 'riskScore', header: 'Risk score', numeric: 'magnitude' },
+    { accessorKey: 'submittedDate', header: 'Submitted', numeric: 'identity' },
+  ];
+  function chooserProps(overrides: Partial<TestDataTableProps> = {}): TestDataTableProps {
+    return {
+      ariaLabel: 'Requests',
+      columns: chooserColumns,
+      data: rows,
+      densityUserId: 'review-requests-list',
+      getRowId: (row) => row.id,
+      onPageChange: vi.fn(),
+      page: 1,
+      pageSize: 10,
+      renderMobileCard: (row) => <article>{row.title}</article>,
+      state: 'populated',
+      loadingLabel: 'Loading requests',
+      stateSlots: { empty: null, error: null, permission: null },
+      totalCount: 2,
+      ...overrides,
+    };
+  }
+  const desktopHeaders = () => within(document.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!)
+    .getAllByRole('columnheader').map((header) => header.textContent);
+
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('renders no Columns button and never loads the chooser without columnChoice (F-B20)', async () => {
+    const DataTable = await loadDataTable();
+    render(<DataTable {...chooserProps()} />);
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument();
+    expect(chooserLoads.count).toBe(0);
+  });
+
+  it('renders Columns beside the density toggle, hides an unchecked column and remembers the choice after a remount', async () => {
+    const DataTable = await loadDataTable();
+    const user = userEvent.setup();
+    const view = render(<DataTable {...chooserProps({ columnChoice: { listKey: 'review-requests', offered } })} />);
+
+    const columnsButton = await screen.findByRole('button', { name: 'Columns' });
+    const density = screen.getByRole('button', { name: 'Use compact density' });
+    expect(columnsButton.parentElement).toBe(density.parentElement);
+    expect(chooserLoads.count).toBeGreaterThan(0);
+    expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Risk score', 'Submitted']);
+
+    await user.click(columnsButton);
+    await user.click(await screen.findByRole('checkbox', { name: 'Risk score' }));
+    expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Submitted']);
+    expect(JSON.parse(window.localStorage.getItem('csrm:data-table-columns:review-requests')!)).toMatchObject({ visible: ['id', 'title', 'submittedDate'] });
+
+    view.unmount();
+    render(<DataTable {...chooserProps({ columnChoice: { listKey: 'review-requests', offered } })} />);
+    await screen.findByRole('button', { name: 'Columns' });
+    await waitFor(() => expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Submitted']));
+  });
+
+  it('keeps the choice per list: another list’s key shows its own defaults', async () => {
+    window.localStorage.setItem('csrm:data-table-columns:review-requests', JSON.stringify({ visible: ['id', 'title'], order: ['id', 'title', 'riskScore', 'submittedDate'] }));
+    const DataTable = await loadDataTable();
+    render(<DataTable {...chooserProps({ columnChoice: { listKey: 'review-assigned', offered } })} />);
+    await screen.findByRole('button', { name: 'Columns' });
+    expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Risk score', 'Submitted']);
+  });
+
+  it('falls back to the defaults when local storage throws', async () => {
+    const DataTable = await loadDataTable();
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('SecurityError'); });
+    const user = userEvent.setup();
+    render(<DataTable {...chooserProps({ columnChoice: { listKey: 'review-requests', offered } })} />);
+
+    const columnsButton = await screen.findByRole('button', { name: 'Columns' });
+    expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Risk score', 'Submitted']);
+    // A choice that cannot be stored still applies in memory.
+    await user.click(columnsButton);
+    await user.click(await screen.findByRole('checkbox', { name: 'Title' }));
+    expect(desktopHeaders()).toEqual(['Request ID', 'Risk score', 'Submitted']);
+  });
+
+  it('lists the columns in display order with the identifier checked and fixed, counts them, moves them and resets to the default', async () => {
+    const DataTable = await loadDataTable();
+    const user = userEvent.setup();
+    render(<DataTable {...chooserProps({ columnChoice: { listKey: 'review-requests', offered } })} />);
+    await user.click(await screen.findByRole('button', { name: 'Columns' }));
+
+    const boxes = await screen.findAllByRole('checkbox');
+    expect(boxes.map((box) => box.getAttribute('aria-label') ?? document.querySelector(`label[for="${box.id}"]`)?.textContent))
+      .toEqual(['Request ID', 'Title', 'Risk score', 'Submitted']);
+    const identifier = screen.getByRole('checkbox', { name: 'Request ID' });
+    expect(identifier).toBeChecked();
+    expect(identifier).toHaveAttribute('aria-disabled', 'true');
+    await user.click(identifier);
+    expect(identifier).toBeChecked();
+    expect(screen.getByText('4 of 4 columns')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move Request ID up' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Move Submitted up' }));
+    expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Submitted', 'Risk score']);
+    await user.click(screen.getByRole('button', { name: 'Move Title down' }));
+    expect(desktopHeaders()).toEqual(['Request ID', 'Submitted', 'Title', 'Risk score']);
+    await user.click(screen.getByRole('checkbox', { name: 'Risk score' }));
+    expect(screen.getByText('3 of 4 columns')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+    expect(desktopHeaders()).toEqual(['Request ID', 'Title', 'Risk score', 'Submitted']);
+    expect(window.localStorage.getItem('csrm:data-table-columns:review-requests')).toBeNull();
+  });
+});
+
+/*
+ * 18-PLAN-CHECK ruling 12 (Phase 12 deferred-items :6): Tab's focus scroll into a region taller than the window stops
+ * with the region's top below the sticky application header, through the header-height spacing tokens.
+ */
+describe('the regions’ top scroll margin (18-03; ruling 12)', () => {
+  it('gives the DataTable’s desktop scroller the header’s height at each breakpoint', async () => {
+    const DataTable = await loadDataTable();
+    render(<DataTable ariaLabel="Requests" columns={columns} data={rows} densityUserId="margin" getRowId={(row) => row.id} loadingLabel="Loading requests" onPageChange={vi.fn()} page={1} pageSize={10} renderMobileCard={(row) => <p>{row.title}</p>} state="populated" stateSlots={{ empty: null, error: null, permission: null }} totalCount={2} />);
+    const scroller = document.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!;
+    expect(scroller).toHaveClass('scroll-mt-header-h-sm', 'md:scroll-mt-header-h-md');
+  });
+
+  it('gives the DataGrid’s scroll container the header’s height at each breakpoint', async () => {
+    const { DataGrid } = await import('./data-grid');
+    render(
+      <DataGrid
+        ariaLabel="Rows"
+        caption="Rows"
+        cellSelection={[]}
+        columns={[{ id: 'id', header: 'Request ID', pinned: true }, { id: 'title', header: 'Title' }]}
+        densityUserId="margin"
+        editable={false}
+        getRowId={(row: RequestRow) => row.id}
+        onCellSelectionChange={vi.fn()}
+        onGridKeyDown={vi.fn()}
+        renderCell={(row: RequestRow, columnId: string) => String(row[columnId as keyof RequestRow])}
+        renderMobileCard={(row: RequestRow) => <p>{row.title}</p>}
+        rows={rows}
+        state="populated"
+        stateSlots={{ empty: null, error: null, permission: null }}
+      />,
+    );
+    const scroller = document.querySelector<HTMLElement>('[data-slot="data-grid-scroller"]')!;
+    expect(scroller).toHaveClass('scroll-mt-header-h-sm', 'md:scroll-mt-header-h-md');
   });
 });

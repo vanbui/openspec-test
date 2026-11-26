@@ -10,6 +10,32 @@ The `lms` workstream also plans the platform work that a second application need
 
 A Student sees only their own classes and work, and never sees a mark until a Tutor publishes it, while adding LMS costs CSRM nothing in speed or behaviour.
 
+## Current State
+
+**Shipped v1.0 LMS Migration on 2026-11-19** (override closeout; `milestones/v1.0-ROADMAP.md`, audit `milestones/v1.0-MILESTONE-AUDIT.md`). `apps/lms` runs on the shared Strapi with application-scoped grants, the platform job runner and shared web packages. Students do homework, writing and online tests and see marks only after a Tutor publishes. Tutors mark with advisory AI feedback. Admins approve enrolments (Keycloak account and password setup), send exam links and author content, including video upload to Vimeo. CSRM's performance stayed within budget.
+
+The close was an override: phase verification reports are missing, stale or human_needed, and the operator UAT (`phases/09-hardening-and-uat/09-UAT.md`) was accepted for a deferred run. The Active list below is therefore left as it was; promote items to Validated once the deferred UAT and verifications report.
+
+**Shipped v1.1 LMS UI Consistency and Usability on 2026-11-26** (verified closeout; `milestones/v1.1-ROADMAP.md`, audit `milestones/v1.1-MILESTONE-AUDIT.md`, status tech_debt). Every page uses the shared page, form, list and state components under lint guards; roles land on pages meant for them; marking works on a phone. A product-gap UAT on 2026-11-26 (`uat/product-gaps/`) then judged the LMS against the operator's intended product, a K–12 tutoring-business portal, and produced the v2.0 input.
+
+## Current Milestone: v2.0 LMS Tutoring Portal
+
+**Goal:** Turn the LMS from a two-role classroom tool into a portal a K–12 tutoring business can run on. Students always know what to do and what came back. Tutors work class-first and Student-first. Families see their children's timetable, attendance, work and progress. The centre runs enrolment, timetable and reports in the web app. The v1.0 guarantees hold throughout: own records only, advisory AI, and publish as the only release.
+
+**Brief:** `uat/product-gaps/V2.0-MILESTONE-INPUT.md` (from `REPORT.md`, `FINDINGS.md` with 57 findings LUAT-001 to LUAT-057, and `CAPABILITY-MATRIX.md` rows K1 to K16, in the same folder).
+
+**Target features (phases 15 to 25):**
+- P0: fix what is there (autosaved writing, sibling-safe enrolment, named topics, local times, clear scores); Student clarity (own test state, one To do, one writing page, one result page, readable progress, practice that counts); Tutor workspace (roster, gradebook, Student page, sortable and filterable queue, amend a published mark, richer Insights)
+- P1: role navigation and Home pages; timetable and attendance; parents, families and consent; notifications and messaging
+- P2: Tutor authoring and homework types (worksheets, short answer, reading logs); admin web portal and enrolment lifecycle; term reports and an owner dashboard
+- P3: young learners and curriculum (Prep to Year 12, curriculum and exam tags, child accounts without email, young-learner presentation, streaks)
+
+**Constraints:** Strapi stays the only API. New Parent and LMS Administrator roles are enforced by Role → Function → FunctionAPI plus record scope; a Parent reads only linked children's released records. Every content-type or shared-contract change starts with an approved `docs/contract-gaps/` record naming `csrm` and `lms`, and the standing gate (D-21) and CSRM performance budget apply. Publishing stays Tutor-only, including amendments and term reports. New entities go into the JDL. Each phase ships its tests, axe at 320, 375, 768 and 1440 in both themes for the routes it touches, and a repeat of its UAT journey. PDF and XLSX are the only expected new runtime dependencies, each with a recorded reason.
+
+**Operator decisions to settle first** (input §9, options in `uat/product-gaps/REPORT.md` §7): Parent role and linking (blocks 20, 21, 24, 25); admin web portal versus Strapi admin (blocks 19, 23, 24); the shared-contract batch for phases 15 to 17; amending published marks (blocks 17); AI on minors' work and consent (20); children without email (25); messaging scope for minors (21); new sign-in personas; the enrolment duplicate rule (15); year naming and range (25); billing in or out; and whether v2.0 waits for the deferred v1.0 UAT. The v1.1 milestone audit named in the input's carry-ins has already run (2026-11-26, tech_debt, G-1 closed).
+
+**Not in this milestone:** billing (a later integration milestone), admin impersonation (D-17), data migration and identity re-link (D-07), deployment, dark mode (ADR 0012), native mobile apps, tutor payroll, online self-booking, message translation, and the live video-provider run and captions (audit F2, a v1.0 carry-in).
+
 ## Requirements
 
 ### Validated
@@ -46,8 +72,10 @@ Existing platform capabilities this workstream builds on (shipped by `csrm` and 
 - Marketing pages (`/`, `/contact`, `/programs`) — `/` sends visitors to sign-in or the dashboard (D-23)
 - Admin impersonation — dropped for v1, recorded as a contract gap; backlog with an audit trail (D-17)
 - Telegram alerts, GCP OpenTelemetry, Cloudflare R2 workers, the Cloud Run job trigger, `@repo/ui` — no IdamBox use (D-19)
-- Tutor web authoring of online tests — stays in Strapi admin for v1; backlog (D-18)
-- An LMS administrator role — administration stays in Strapi admin; backlog (D-26)
+- ~~Tutor web authoring of online tests — stays in Strapi admin for v1; backlog (D-18)~~ — brought into v2.0 (ADM-02, phase 22); the D-18 reversal is pending operator decision
+- ~~An LMS administrator role — administration stays in Strapi admin; backlog (D-26)~~ — brought into v2.0 (ADM-03, phase 23), alongside a Parent role (phase 20); the D-26 reversal is pending operator decision
+- Billing: fees, invoices, payments (LUAT-048, K7) — usually a separate system; a later milestone as an integration
+- Native mobile apps, tutor payroll, online self-booking, message translation — beyond essential; the responsive web works on phones
 - Removing LMS content types from the Strapi registry when LMS is disabled — risks schema sync dropping tables; flags gate routes, seeding, workers and grants only (D-02)
 - pg-boss — the platform job runner covers current volume; revisit only if volume needs it (ADR 0008)
 - Porting the 43 source migrations and line-by-line test porting — dropped or curated (D-20, D-24)
@@ -101,7 +129,10 @@ The full set is D-01 to D-30 in `docs/migration/lms/MIGRATION-BRIEF.md`. The one
 | Reuse CSRM AI provider layer; Strapi enforces the mark release gate (D-14) | Fixes the source's client-side hiding leak | — Pending |
 | Identity on IdamBox User; learner data in `lms-learner-profile` (D-16, ADR 0010) | One identity across applications | — Pending |
 | Strapi admin authoring extensions stay for v1 (D-18) | Avoids rebuilding authoring before the core journeys ship | — Pending |
-| Exactly two roles: Student and Tutor (D-26) | Administration stays in Strapi admin | — Pending |
+| Exactly two roles: Student and Tutor (D-26) | Administration stays in Strapi admin | ⚠️ Revisit — v2.0 proposes Parent and LMS Administrator roles (operator decisions 1 and 2) |
+| v2.0 scope: the UAT input's 11 phases (15 to 25), numbering continued; research skipped in favour of the UAT capability sweep | The product-gap UAT already judged the LMS against K–12 competitors | — Pending |
+| Phase directories 01 to 14 stay in `phases/` at the v2.0 start | Same as v1.0 and v1.1; the input and STATE link into them | — Pending |
+| Tutor and admin authoring move from Strapi admin to the web app (reverses D-18) | Tutors and the front desk shouldn't depend on Strapi admin | ⚠️ Revisit — pending operator decision 2 |
 
 ## Evolution
 
@@ -121,4 +152,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-20 after initialization*
+*Last updated: 2026-11-26 after starting milestone v2.0*

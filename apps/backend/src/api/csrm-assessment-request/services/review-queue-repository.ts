@@ -359,7 +359,9 @@ function applyBucket(query: QueryBuilder, bucket: ReviewQueueBucket, activeIds: 
     case "requires-attention":
       // With the analyst: not generating, not released, no response awaited in an open round, no decision awaited in an
       // open acceptance round (one with every risk decided is the analyst's to release and close, Phase 17.1 D-49), and
-      // either nothing is released to the Requestor yet or the Requestor's part is done.
+      // either nothing is released to the Requestor yet or the Requestor's part is done. Phase 17.2 (D-13): a round closed
+      // `returned` is closed like a recalled one (only closed_at is read), so a returned assessment lands here, as the
+      // oracle (collection-scope.ts's selectReviewQueueBucket) decides.
       if (activeIds.length > 0) query.whereNotIn("r.document_id", [...activeIds]);
       query.whereNotExists(assessmentReleased)
         .whereNotExists(openRoundResponseAwaited("any"))

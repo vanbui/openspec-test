@@ -9,6 +9,7 @@ import {
   allowedActFor,
   deriveAcceptanceState,
   nextRevisionOf,
+  releasedDecisionOf,
   standingActs,
   validDecisionOf,
   type DecisionRowFacts,
@@ -161,4 +162,31 @@ test("the sequence reads authority from the appetite passed last (D-58)", () => 
     decision: decide, approval: null, authority: "risk-owner", reviewDate: "2027-11-08",
   });
   assert.deepEqual(allowedActFor({ rating: "High", standing: [decide], actor: executive, act: "approve", roundNumber: 1, appetite: widened }), { allowed: false, reason: "DECISION_NOT_AVAILABLE", because: "not-this-rating" });
+});
+
+/*
+ * Phase 17.1 (17.1-12; D-44, D-46, D-51): a released risk's decision is read from its standing acts in the authority they
+ * recorded, without the fingerprint (release froze the risk), so a fingerprint the code no longer computes still reads.
+ */
+test("releasedDecisionOf reads the standing acts in the recorded authority's sequence, without the fingerprint (17.1-12)", () => {
+  const unreadable = { fingerprint: "sha256:unreadable", fingerprintVersion: 99 };
+  const owner = row({ id: "d1", act: "decide", reviewDate: "2027-11-08", ...unreadable });
+  assert.deepEqual(releasedDecisionOf([owner], "risk-owner"), { decision: owner, approval: null, authority: "risk-owner", reviewDate: "2027-11-08" });
+
+  const treat = row({ id: "d2", act: "decide", choice: "Treat", ...unreadable });
+  const approve = row({ id: "d3", act: "approve", part: "executive-approver", actorId: "morgan", approvesId: "d2", reviewDate: "2027-05-08", ...unreadable });
+  assert.deepEqual(releasedDecisionOf([treat, approve], "risk-owner-with-executive-approval"), {
+    decision: treat, approval: approve, authority: "risk-owner-with-executive-approval", reviewDate: "2027-05-08",
+  });
+  assert.equal(releasedDecisionOf([treat], "risk-owner-with-executive-approval"), null, "AN_UNAPPROVED_HIGH_DECISION");
+
+  const propose = row({ id: "d4", act: "propose", ...unreadable });
+  const exception = row({ id: "d5", act: "decide", part: "executive-approver", actorId: "morgan", reviewDate: "2027-02-08", ...unreadable });
+  assert.deepEqual(releasedDecisionOf([propose, exception], "executive-exception"), { decision: exception, approval: null, authority: "executive-exception", reviewDate: "2027-02-08" });
+
+  // A superseded or voided act never stands; no rows is a release before this flow.
+  const revised = row({ id: "d6", act: "decide", revision: 2, supersedesId: "d1", reviewDate: "2027-11-09", ...unreadable });
+  assert.equal(releasedDecisionOf([owner, revised], "risk-owner")?.decision, revised, "THE_REVISION_STANDS");
+  assert.equal(releasedDecisionOf([owner, row({ id: "v1", act: "void", voidsIds: ["d1"] })], "risk-owner"), null, "A_VOIDED_ACT_STANDS");
+  assert.equal(releasedDecisionOf([], "risk-owner"), null, "NO_ROWS");
 });

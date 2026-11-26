@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { inventoryGate } from './inventory-gate';
 import { journeyEnabled, openNavigation, protocolBase, seed, signIn, startApiFixture, state } from './fixtures';
 import { privateImageFixture } from './private-image-fixture';
 
@@ -118,7 +119,7 @@ for (const mode of ['empty', 'partial', 'failure', 'conflict', 'refused', 'expir
 });
 for (const [actor, id] of [['student-one', testId], ['tutor-analyst', testId], ['tutor', foreignId], ['tutor', entranceId]] as const) test(`preview refuses ${actor} for ${id}`, async ({ page }) => {
   await signIn(page, actor, `/tests/${id}/preview`);
-  await expect(page.getByRole('heading', { name: 'Test preview unavailable.', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test preview unavailable', exact: true })).toBeVisible();
   await expect(page.getByText('Scoped answer explanation', { exact: true })).toHaveCount(0);
   expect(await page.content()).not.toMatch(/Foreign answer key|Entrance answer key/);
 });
@@ -130,7 +131,7 @@ test('preview removes cached answers on session change and rechecks a revoked ca
     await expect(page.getByText('Scoped answer explanation', { exact: true })).toHaveCount(0, { timeout: 500 });
   }).toPass({ timeout: 10_000 });
   capability = false; await page.reload();
-  await expect(page.getByRole('heading', { name: 'Test preview unavailable.', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test preview unavailable', exact: true })).toBeVisible();
 });
 
 const insightsPath = `/tests/${testId}/insights`;
@@ -157,7 +158,7 @@ for (const actor of ['tutor', 'tutor-student'] as const) test(`insights contextu
 for (const mode of ['empty', 'zero', 'null', 'long', 'score-failure', 'kp-failure', 'failure', 'malformed', 'refused', 'expired'] as const) test(`insights ${mode} admits only scoped aggregate evidence`, async ({ page }) => {
   scenario = mode; await signIn(page, 'tutor', insightsPath);
   if (mode === 'refused' || mode === 'expired') {
-    await expect(page.getByRole('heading', { name: 'Test insights unavailable.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
     await expect(page.getByRole('table')).toHaveCount(0); await expect(page.locator('dd')).toHaveCount(0);
   } else if (mode === 'empty') {
     await expect(page.getByText('No scored attempts yet.')).toBeVisible(); await expect(page.getByText('No knowledge point evidence yet.')).toBeVisible();
@@ -184,14 +185,14 @@ for (const mode of ['empty', 'zero', 'null', 'long', 'score-failure', 'kp-failur
 });
 for (const [actor, id] of [['student-one', testId], ['tutor-analyst', testId], ['tutor', foreignId], ['tutor', entranceId]] as const) test(`insights refuses ${actor} for ${id}`, async ({ page }) => {
   await signIn(page, actor, `/tests/${id}/insights`);
-  await expect(page.getByRole('heading', { name: 'Test insights unavailable.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0); await expect(page.locator('dd')).toHaveCount(0);
 });
 test('insights refresh clears both sections on refusal and never restores old evidence', async ({ page }) => {
   await signIn(page, 'tutor', insightsPath);
   await expect(page.getByRole('table').getByRole('cell', { name: '25%', exact: true })).toBeVisible();
   scenario = 'refused'; await page.getByRole('button', { name: 'Refresh test insights', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Test insights unavailable.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0); await expect(page.locator('dd')).toHaveCount(0);
 });
 test('insights clears evidence on session signals and rechecks a revoked capability', async ({ page }) => {
@@ -200,6 +201,19 @@ test('insights clears evidence on session signals and rechecks a revoked capabil
   await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'authjs.session' })));
   await expect(page.getByRole('table')).toHaveCount(0);
   capability = false; await page.reload();
-  await expect(page.getByRole('heading', { name: 'Test insights unavailable.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
   await expect(page.locator('dd')).toHaveCount(0);
+});
+
+// P14-06: the full-inventory gate on the Tutor preview and insights routes.
+for (const [name, route, ready] of [
+  ['preview', path, 'Scoped answer explanation'],
+  ['insights', insightsPath, 'Knowledge point evidence from the linked class'],
+] as const) test(`${name}: inventory gate at 320, 375, 768 and 1440`, async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) !== 1440, 'The gate drives every width itself.');
+  test.setTimeout(120_000);
+  scenario = 'normal';
+  await signIn(page, 'tutor', route);
+  await expect(name === 'preview' ? page.getByText(ready, { exact: true }) : page.getByRole('table', { name: ready })).toBeVisible();
+  await inventoryGate(page, name);
 });

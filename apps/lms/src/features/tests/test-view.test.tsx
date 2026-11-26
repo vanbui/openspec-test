@@ -13,7 +13,7 @@ it('renders supplied introduction metadata but keeps complete question definitio
     questions: [{ documentId: 'q'.repeat(24), body: 'Unrendered prompt', answerMode: 'SINGLE', options: [{ text: 'Unrendered choice one' }, { text: 'Unrendered choice two' }] }],
   } });
   const html = renderToString(await TestIntroductionView({ testId, query: {} })).replaceAll('<!-- -->', '');
-  for (const value of ['Entrance', '600 seconds', '1 question', 'Once you start, time continues']) expect(html).toContain(value);
+  for (const value of ['Entrance', '10 min', '1 question', 'Once you start, time continues']) expect(html).toContain(value);
   for (const value of ['Unrendered passage', 'Unrendered prompt', 'Unrendered choice', '<script>', '/result', '/analysis']) expect(html).not.toContain(value);
   expect(html).toContain('&lt;script&gt;');
 });
@@ -31,4 +31,15 @@ it('failures never render a test control or a successful empty state', () => {
     const html = renderToString(<TestListView result={result} />);
     expect(html).toContain('Test unavailable'); expect(html).not.toContain('<button'); expect(html).not.toContain('You have no assigned tests yet.');
   }
+});
+it('shows one window Badge, a formatted duration and no empty fields in the list (P13-12)', async () => {
+  const { testListItem } = await import('./test-view');
+  const now = new Date('2026-12-01T00:00:00Z');
+  const open = testListItem({ documentId: testId, testType: 'MODULE', deliveryMode: 'ONLINE', title: 'Unit test', durationSeconds: 600, endDate: '2026-12-05T00:00:00Z' } as never, now);
+  expect(open.statuses).toEqual([{ label: 'Open', tone: 'success' }]);
+  expect(open.meta).toEqual(['10 min time limit']);
+  expect(testListItem({ documentId: testId, testType: 'MODULE', deliveryMode: 'ONLINE', startDate: '2026-12-02T00:00:00Z' } as never, now).statuses?.[0].label).toBe('Upcoming');
+  expect(testListItem({ documentId: testId, testType: 'MODULE', deliveryMode: 'ONLINE', endDate: '2026-11-30T00:00:00Z' } as never, now).statuses?.[0].label).toBe('Closed');
+  const html = renderToString(<TestListView result={{ status: 'available', data: { page: 1, tests: [{ documentId: testId, testType: 'MODULE', deliveryMode: 'ONLINE', title: 'Bare' }] } }} />);
+  expect(html).not.toContain('Not provided');
 });

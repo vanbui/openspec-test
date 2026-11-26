@@ -192,6 +192,8 @@ type RiskFixture = {
   targetDate: string | null;
   closureDate?: string;
   treatmentAction?: "Accept" | "Treat";
+  /** Phase 20 (G-16): the governing date of a tracked treatment, with the target date as its fallback. */
+  treatmentResolveDate?: string;
 };
 /**
  * Every exposure Risk is In Progress. Under assessment (AX and AD): C1, H1, H2, M1, MA, N1 and DL1;
@@ -201,17 +203,19 @@ type RiskFixture = {
  */
 const RISKS = {
   C1: { parent: "AX", residualRating: "Critical", targetDate: D(5) },
-  H1: { parent: "AX", residualRating: "High", targetDate: D(-3) },
+  // Phase 20 D-04: a Treat Risk under assessment with a past target is not tracked, so never due.
+  H1: { parent: "AX", residualRating: "High", targetDate: D(-3), treatmentAction: "Treat" },
   H2: { parent: "AX", residualRating: "High", targetDate: null },
   M1: { parent: "AX", residualRating: "Moderate", targetDate: D(30) },
   MA: { parent: "AX", residualRating: "Moderate", targetDate: null, treatmentAction: "Accept" },
   N1: { parent: "AX", residualRating: null, targetDate: null },
   X1: { parent: "AX", residualRating: "Critical", targetDate: D(-10), closureDate: D(-1) },
   DL1: { parent: "AD", residualRating: "Low", targetDate: null },
-  RC1: { parent: "AR", residualRating: "Critical", targetDate: D(-4) },
-  RH1: { parent: "AR", residualRating: "High", targetDate: D(10) },
+  RC1: { parent: "AR", residualRating: "Critical", targetDate: D(-4), treatmentAction: "Treat" },
+  RH1: { parent: "AR", residualRating: "High", targetDate: D(10), treatmentAction: "Treat" },
   RM1: { parent: "AR", residualRating: "Moderate", targetDate: D(60), treatmentAction: "Accept" },
-  RL1: { parent: "AR", residualRating: "Low", targetDate: null, treatmentAction: "Treat" },
+  // G-16: overdue by its resolve date, with no target date.
+  RL1: { parent: "AR", residualRating: "Low", targetDate: null, treatmentAction: "Treat", treatmentResolveDate: D(-2) },
   RO1: { parent: "AR", residualRating: "Severe", targetDate: null },
   RX1: { parent: "AR", residualRating: "Moderate", targetDate: D(-20), closureDate: D(-2), treatmentAction: "Accept" },
 } as const satisfies Record<string, RiskFixture>;
@@ -305,6 +309,7 @@ function seedDashboardFixtures(): Promise<Fixtures> {
         ...(fixture.targetDate === null ? {} : { targetDate: fixture.targetDate }),
         ...(fixture.closureDate === undefined ? {} : { closureDate: fixture.closureDate }),
         ...(fixture.treatmentAction === undefined ? {} : { treatmentAction: fixture.treatmentAction }),
+        ...(fixture.treatmentResolveDate === undefined ? {} : { treatmentResolveDate: fixture.treatmentResolveDate }),
       });
     }
 
@@ -602,11 +607,14 @@ test("treatments due count the two treatment alert kinds over the alert list's o
   const { treatmentsDue } = await readSummary();
 
   /*
-   * D-43: both stages count. H1 (under assessment) and RC1 (released) are overdue; C1 (under
-   * assessment) and RH1 (released) are due soon. M1 and RM1 are later, the others have no target date,
-   * and X1, RX1 and P1 are out of scope.
+   * Phase 20 D-04, D-09: tracked treatments only. RC1 is overdue by its target date and RL1 by its resolve date; RH1 is
+   * due soon. H1 and C1 sit under assessment, so they are not tracked; RM1 is accepted; X1, RX1 and P1 are out of scope.
    */
-  assert.deepEqual(treatmentsDue, { overdue: 2, dueSoon: 2, total: 4 }, "DASHBOARD_TREATMENTS_DUE");
+  assert.deepEqual(treatmentsDue, { overdue: 2, dueSoon: 1, total: 3 }, "DASHBOARD_TREATMENTS_DUE");
+  // Each figure equals the register's dueState list, and the total their sum.
+  assert.equal(await listTotal("/api/v1/risks?dueState=overdue"), treatmentsDue.overdue, "OVERDUE_DIFFERS_FROM_THE_REGISTER");
+  assert.equal(await listTotal("/api/v1/risks?dueState=due-soon"), treatmentsDue.dueSoon, "DUE_SOON_DIFFERS_FROM_THE_REGISTER");
+  assert.equal(treatmentsDue.total, treatmentsDue.overdue + treatmentsDue.dueSoon, "TREATMENTS_DUE_TOTAL_NOT_THE_SUM");
   assert.equal(treatmentsDue.overdue, await alertCount("risk-treatment-overdue"), "OVERDUE_DIFFERS_FROM_THE_ALERT_SUMMARY");
   assert.equal(treatmentsDue.dueSoon, await alertCount("risk-treatment-due-soon"), "DUE_SOON_DIFFERS_FROM_THE_ALERT_SUMMARY");
   assert.equal(
@@ -891,6 +899,8 @@ test("the High and Critical residual Risks are capped at five, flagged as trunca
       assessment: created.ar,
       residualRating: "High",
       treatmentStatus: "In Progress",
+      // Phase 20 D-09: Treat, so each has a tracked treatment and a due state.
+      treatmentAction: "Treat",
       ...(fixture.targetDate === null ? {} : { targetDate: fixture.targetDate }),
     });
   }
@@ -1119,6 +1129,11 @@ test("a withdrawn Critical Risk with an overdue treatment changes no dashboard f
     riskNumber: riskNumber("WR"), riskStatement: riskStatement("WR"), assessment: created.ar,
     residualRating: "Critical", treatmentStatus: "In Progress", targetDate: D(-8), treatmentAction: "Accept",
   });
+  // Phase 20 D-09: WU and WR have no tracked treatment, so WT, a released Treat Risk, carries the due figure.
+  const tracked = await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: riskNumber("WT"), riskStatement: riskStatement("WT"), assessment: created.ar,
+    residualRating: "Low", treatmentStatus: "In Progress", targetDate: D(-6), treatmentAction: "Treat",
+  });
   const withRisks = riskFigures(await readSummary());
   const exposure = (figures: Record<string, unknown>) => figures.riskExposure as Summary["riskExposure"];
   assert.equal(exposure(withRisks).underAssessment.Critical, exposure(without).underAssessment.Critical + 1, "WU_NOT_IN_UNDER_ASSESSMENT");
@@ -1131,6 +1146,7 @@ test("a withdrawn Critical Risk with an overdue treatment changes no dashboard f
   const withdraw = async () => {
     await curateRisks("risk_withdrawals", draft, [underAssessment], reason);
     await harness.setRiskWithdrawalFactsFixture(released, { withdrawnAt: new Date().toISOString(), withdrawnBy: harness.users.analyst, withdrawalReason: reason });
+    await harness.setRiskWithdrawalFactsFixture(tracked, { withdrawnAt: new Date().toISOString(), withdrawnBy: harness.users.analyst, withdrawalReason: reason });
   };
   await withdraw();
   assert.deepEqual(riskFigures(await readSummary()), without, "A_WITHDRAWN_RISK_CHANGED_A_DASHBOARD_FIGURE");
@@ -1138,6 +1154,7 @@ test("a withdrawn Critical Risk with an overdue treatment changes no dashboard f
 
   await curateRisks("risk_reinstatements", draft, [underAssessment], "Withdrawn by mistake");
   await harness.setRiskWithdrawalFactsFixture(released, { withdrawnAt: null, withdrawnBy: null, withdrawalReason: null });
+  await harness.setRiskWithdrawalFactsFixture(tracked, { withdrawnAt: null, withdrawnBy: null, withdrawalReason: null });
   assert.deepEqual(riskFigures(await readSummary()), withRisks, "REINSTATING_DID_NOT_RESTORE_THE_DASHBOARD_FIGURES");
   await assertExposureEqualsTheRegister("REINSTATED");
 

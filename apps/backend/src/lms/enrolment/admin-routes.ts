@@ -1,5 +1,8 @@
 import type { Core } from "@strapi/strapi";
 import { approveEnrolment } from "./approve";
+import { readPasswordSetupLifespanHours } from "./password-setup";
+import { registerLmsPasswordSetupRoute } from "./password-setup-route";
+import { isApplicationEnabled } from "../../platform/application-config";
 
 type ApprovalContext = {
   state: { user: { id: number }; session?: { id: string } }; params: Record<string, string>; query: unknown; querystring: string;
@@ -13,6 +16,8 @@ const pendingActions = new WeakMap<Core.Strapi, Promise<unknown>>();
  * and it runs before the application bootstrap. pluginName "admin" makes the framework derive admin::lms.enrolment.approve.
  */
 export function startLmsEnrolmentApprovalAction(strapi: Core.Strapi): void {
+  // Amendment 1: an invalid password-setup lifespan stops the boot (by name) when LMS is on; unread when it is off.
+  if (isApplicationEnabled("lms")) readPasswordSetupLifespanHours();
   const registered = strapi.service("admin::permission").actionProvider.registerMany([{
     uid: "lms.enrolment.approve", pluginName: "admin", section: "settings", displayName: "Approve LMS enrolment", category: "LMS",
   }]);
@@ -46,4 +51,6 @@ export async function registerLmsEnrolmentApprovalRoute(strapi: Core.Strapi): Pr
   }] };
   // Runtime supplies route info; the installed declaration requires it on the input too.
   strapi.server.routes(routes as unknown as Parameters<Core.Strapi["server"]["routes"]>[0]);
+  // Amendment 1: the password-setup resend, an admin route outside the public contract and its ledger.
+  registerLmsPasswordSetupRoute(strapi);
 }

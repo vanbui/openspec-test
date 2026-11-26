@@ -3,14 +3,14 @@ import { useState } from "react";
 import { Alert, Badge, Box, Button, Checkbox, Dialog, Field, Flex, SingleSelect, SingleSelectOption, TextInput, Typography } from "@strapi/design-system";
 import { Layouts, Page } from "@strapi/strapi/admin";
 import { useLmsAdminApi, useLmsFeatures } from "../api";
-import { canOffer } from "../decisions";
+import { canOffer, failureStatus } from "../decisions";
 import { requestFailure } from "../offline-exams/state";
 import {
   canRevoke, canSend, confirmationText, deliveryStatus, formatDate, isDocumentId, listPath, recipient, type AssignmentList, type Filter, type PendingAction,
 } from "./state";
 
 const MANAGE = "admin::lms.test-assignment.manage", SEND = "admin::lms.exam-link.send";
-const failureText = (error: unknown) => (error as { response?: { status?: number } })?.response?.status === 503
+const failureText = (error: unknown) => failureStatus(error) === 503
   ? "The exam link email could not be sent. Check the mail settings, then resend; resending replaces the earlier link."
   : requestFailure(error);
 

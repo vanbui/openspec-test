@@ -13,7 +13,11 @@ import {
 } from "../../../csrm/insights/alert-rules";
 import { ALERT_DUE_SOON_WINDOW_DAYS, ALERT_PAGE_SIZES } from "../../../csrm/insights/insight-constants";
 import { normaliseRating, type RiskRating } from "../../../csrm/insights/report-math";
-import { applyTreatmentDueStatePredicate, TREATMENT_DUE_DATE_COLUMN } from "../../../csrm/insights/treatment-due-state";
+import {
+  applyTreatmentDueStatePredicate,
+  TREATMENT_EFFECTIVE_PROGRESS_SQL,
+  TREATMENT_GOVERNING_DATE_SQL,
+} from "../../../csrm/insights/treatment-due-state";
 import { addUtcDays, isUtcDate } from "../../../csrm/insights/utc-date";
 
 /*
@@ -190,9 +194,10 @@ function text(connection: Knex, value: string, alias: string): Raw {
 }
 
 function column(connection: Knex, name: string | null, alias: string): Raw {
-  return name === null
-    ? connection.raw("CAST(NULL AS TEXT) AS ??", [alias])
-    : connection.raw("?? AS ??", [name, alias]);
+  if (name === null) return connection.raw("CAST(NULL AS TEXT) AS ??", [alias]);
+  // Phase 20 (G-16): the treatment's governing date is the rule's own expression, a constant, never an identifier.
+  if (name === TREATMENT_GOVERNING_DATE_SQL) return connection.raw(`${TREATMENT_GOVERNING_DATE_SQL} AS ??`, [alias]);
+  return connection.raw("?? AS ??", [name, alias]);
 }
 
 /*
@@ -309,14 +314,14 @@ const ALERT_BRANCHES: Readonly<Record<AlertKind, BranchBuilder>> = Object.freeze
     connection,
     // Phase 20 (G-16) switches the governing date in treatment-due-state.ts; this figure follows it.
     applyTreatmentDueStatePredicate(openDisclosableRisks(connection), "overdue", { today: window.today, windowDays: ALERT_DUE_SOON_WINDOW_DAYS }),
-    { ...RISK_SOURCE, kind: "risk-treatment-overdue", urgency: "overdue", governingDate: TREATMENT_DUE_DATE_COLUMN },
+    { ...RISK_SOURCE, kind: "risk-treatment-overdue", urgency: "overdue", governingDate: TREATMENT_GOVERNING_DATE_SQL },
     window,
   ),
   "risk-treatment-due-soon": (connection, window) => selectAlertColumns(
     connection,
     // Phase 20 (G-16) switches the governing date in treatment-due-state.ts; this figure follows it.
     applyTreatmentDueStatePredicate(openDisclosableRisks(connection), "due-soon", { today: window.today, windowDays: ALERT_DUE_SOON_WINDOW_DAYS }),
-    { ...RISK_SOURCE, kind: "risk-treatment-due-soon", urgency: "due-soon", governingDate: TREATMENT_DUE_DATE_COLUMN },
+    { ...RISK_SOURCE, kind: "risk-treatment-due-soon", urgency: "due-soon", governingDate: TREATMENT_GOVERNING_DATE_SQL },
     window,
   ),
   "request-overdue": (connection, window) => selectAlertColumns(
@@ -331,6 +336,7 @@ const ALERT_BRANCHES: Readonly<Record<AlertKind, BranchBuilder>> = Object.freeze
     { ...REQUEST_SOURCE, kind: "request-due-soon", urgency: "due-soon", governingDate: "rq.due_date" },
     window,
   ),
+  // Phase 20 D-16: only a Planned control on an open Risk, so it clears once recorded Implemented or the Risk closes.
   "control-implementation-overdue": (connection, window) => selectAlertColumns(
     connection,
     implementationsOnOpenDisclosableRisks(connection)
@@ -374,12 +380,13 @@ const ALERT_BRANCHES: Readonly<Record<AlertKind, BranchBuilder>> = Object.freeze
     },
     window,
   ),
-  // D-31: a NULL treatment status records no treatment, so it is untreated.
+  // Phase 20 D-08: the effective progress, never the stored Overdue. With no progress set, a NULL status records no
+  // treatment (D-31) and a stored Overdue says nothing began, so both read Not Started and are untreated.
   "critical-residual-risk-untreated": (connection, window) => selectAlertColumns(
     connection,
     openDisclosableRisks(connection)
       .where("r.residual_rating", "Critical")
-      .whereRaw("(r.treatment_status IS NULL OR r.treatment_status = ?)", ["Not Started"]),
+      .whereRaw(`${TREATMENT_EFFECTIVE_PROGRESS_SQL} = ?`, ["Not Started"]),
     { ...RISK_SOURCE, kind: "critical-residual-risk-untreated", urgency: "attention", governingDate: "r.identified_date" },
     window,
   ),

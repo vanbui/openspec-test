@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { inventoryGate } from './inventory-gate';
 import type { Server } from 'node:http';
 import { journeyEnabled, startApiFixture, signIn, seed, state, protocolBase } from './fixtures';
 
@@ -63,6 +64,13 @@ test.beforeEach(async ({ request }) => {
   await request.post(`${protocolBase}/control/refresh?fail=no`);
 });
 
+
+async function selectWorkspaceTab(page: import('@playwright/test').Page, name: 'Essay' | 'Marking' | 'AI') {
+  if ((page.viewportSize()?.width ?? 1440) < 1280) {
+    await page.getByRole('tab', { name, exact: true }).click();
+  }
+}
+
 async function accessible(page: Page, label: string) {
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations, label).toEqual([]);
@@ -90,14 +98,38 @@ test('a11y: workspace with suggestions, dialogs and keyboard tier navigation at 
   for (const [width, height] of WIDTHS) {
     await page.setViewportSize({ width, height });
     await page.goto(`/marking/${submissionId}`);
+    await selectWorkspaceTab(page, 'AI');
     const section = page.getByRole('region', { name: 'AI suggestions' });
     await expect(section.getByRole('status')).toHaveText('AI suggestions ready — review before adopting.');
-    await accessible(page, `workspace ${width}`);
+    const bar = page.getByRole('region', { name: 'Marking actions' });
+    await expect(bar).toHaveCount(1);
+    await expect(bar.getByRole('button', { name: 'Save marking', exact: true })).toHaveText('Save');
+    await expect(bar.getByRole('button', { name: 'Reset marking', exact: true })).toHaveText('Reset');
+    const publish = bar.getByRole('button', { name: 'Review and publish' });
+    await expect(publish).toHaveAttribute('aria-disabled', 'true');
+    await expect(publish).toHaveAttribute('aria-describedby', 'marking-publish-reason');
+    await expect(page.locator('#marking-publish-reason')).toBeVisible();
+    const writes = state.requests.filter(r => r.method === 'POST' && r.path.endsWith('/publish')).length;
+    await publish.focus();
+    for (const key of ['Enter', 'Space']) {
+      await publish.press(key);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    }
+    expect(state.requests.filter(r => r.method === 'POST' && r.path.endsWith('/publish'))).toHaveLength(writes);
+    await accessible(page, `workspace AI ${width}`);
+    await selectWorkspaceTab(page, 'Essay');
+    await accessible(page, `workspace Essay ${width}`);
+    await selectWorkspaceTab(page, 'Marking');
+    await accessible(page, `workspace Marking ${width}`);
   }
   // Radio arrows move within one criterion group; status and marks are never colour-only.
   const first = page.getByRole('radio', { name: /Beginning ideas · 0 points/ });
   await first.check();
-  await first.press('ArrowDown');
+  // Radix moves focus after keydown and checks the item only while the arrow is held, as a real keypress does.
+  await first.focus();
+  await page.keyboard.down('ArrowDown');
+  await expect(page.getByRole('radio', { name: /Clear ideas · 2 points/ })).toBeFocused();
+  await page.keyboard.up('ArrowDown');
   await expect(page.getByRole('radio', { name: /Clear ideas · 2 points/ })).toBeChecked();
   await expect(page.getByText(/Selected/)).toBeVisible();
   // Replacement dialog: focus starts on keeping current content and returns after closing.
@@ -120,6 +152,7 @@ test('a11y: 320px reflow, 200% zoom, forced colours and reduced motion keep the 
     await page.setViewportSize({ width, height });
     await page.goto(`/marking/${submissionId}`);
     if (width === 640) await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
+    await selectWorkspaceTab(page, 'AI');
     await expect(page.getByRole('region', { name: 'AI suggestions' }).getByRole('status')).toHaveText('AI suggestions could not be prepared. Your marking has not changed.');
     await expect(page.getByRole('button', { name: 'Retry AI suggestions' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `reflow ${width}`).toBe(true);
@@ -139,4 +172,14 @@ test('a11y: 320px reflow, 200% zoom, forced colours and reduced motion keep the 
   // asserted in normal mode at every width above, and every other rule still runs here.
   const { violations } = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
   expect(violations, 'forced colours').toEqual([]);
+});
+
+// P14-06: the full-inventory gate on the marking queue and workspace (populated).
+for (const [name, route] of [['marking queue', '/marking'], ['marking workspace', `/marking/${submissionId}`]] as const) test(`${name}: inventory gate at 320, 375, 768 and 1440`, async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) !== 1440, 'The gate drives every width itself.');
+  test.setTimeout(180_000);
+  mode = 'populated'; suggestion = 'none';
+  await signIn(page, 'tutor', route);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await inventoryGate(page, name);
 });

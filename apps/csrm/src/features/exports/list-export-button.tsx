@@ -23,6 +23,8 @@ type ListExportButtonProps = {
   visibleColumns?: readonly string[];
   /** A line under the Columns legend: a reference list's import rule (§2.4, D-33). */
   columnsHint?: string;
+  /** 18-03 (D-10): the list's stored column choice, which the dialog opens with (COLUMN_CHOICE_LISTS). */
+  columnChoiceKey?: string;
 };
 
 /** The parsed query without its page, its page size and any unset value. */
@@ -30,7 +32,7 @@ function exportQuery(query: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(query).filter(([key, value]) => key !== 'page' && key !== 'pageSize' && value !== undefined));
 }
 
-export function ListExportButton({ action, chips, columnsHint, heading, pagination, query, view, visibleColumns }: ListExportButtonProps) {
+export function ListExportButton({ action, chips, columnChoiceKey, columnsHint, heading, pagination, query, view, visibleColumns }: ListExportButtonProps) {
   const search = chips.find((chip) => chip.id === 'q')?.value;
   return (
     <ExportButton
@@ -45,6 +47,7 @@ export function ListExportButton({ action, chips, columnsHint, heading, paginati
       view={view}
       {...(visibleColumns ? { visibleColumns } : {})}
       {...(columnsHint ? { columnsHint } : {})}
+      {...(columnChoiceKey ? { columnChoiceKey } : {})}
     />
   );
 }

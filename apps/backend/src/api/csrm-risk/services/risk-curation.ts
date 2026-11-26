@@ -255,6 +255,8 @@ export async function reinstateRisks(input: RiskCurationInput): Promise<Curation
   const reason = body.mode === "reason" ? body.reason : UNDO_WITHDRAWAL_REASON;
   const requestDocumentId = await assessmentRequestId(input.strapi as never, input.assessmentDocumentId);
   return withRequestLock(input.strapi, requestDocumentId, () => withMutableAssessmentMutation<CurationPartition>({
+    // 18-REVIEW BB-03: the request lock is taken above, before the assessment queue.
+    requestLock: "held",
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.actorDocumentId,

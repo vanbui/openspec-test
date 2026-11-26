@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/csrm/page-header';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { decisionCountsLine } from '@/features/acceptance/decision-record-model';
 import { formatInstant } from '@/lib/time/format-instant';
 
 import type { AssessmentReportModel, AssessmentReportRisk } from './assessment-report-model';
@@ -103,13 +104,14 @@ function RisksOverview({ risks }: { risks: readonly AssessmentReportRisk[] }) {
 }
 
 /** §4.3 `Risks in detail`: per Risk, its number and statement, then Phase 10 §15.2's shared read-only Risk at h4. */
-function RiskInDetail({ controls, risk }: AssessmentReportRisk) {
+function RiskInDetail({ controls, decision, risk }: AssessmentReportRisk) {
   const headingId = `report-risk-${risk.documentId}`;
   return (
     <section aria-labelledby={headingId} className="grid min-w-0 gap-4 border-t border-border pt-6 first:border-t-0 first:pt-0" data-report-risk="">
       <h3 className="font-mono text-heading-sm text-foreground" id={headingId}>{risk.riskNumber}</h3>
       <p className="whitespace-pre-wrap break-words text-sm text-foreground">{text(risk.riskStatement)}</p>
-      <ReleasedRiskDetails groupHeadingLevel={4} implementations={controls} risk={risk} />
+      {/* Phase 17.1 (D-51; 17.1-UI-SPEC §9): the Decision group prints with the Risk. */}
+      <ReleasedRiskDetails decision={decision} groupHeadingLevel={4} implementations={controls} risk={risk} />
     </section>
   );
 }
@@ -163,7 +165,11 @@ export function AssessmentReport({ generatedAt, model, timeZone }: AssessmentRep
           <Fact label="Next review date">{formatCalendarDate(model.nextReviewDate)}</Fact>
         </dl>
       </ReportSection>
-      <ReportSection id="report-risks-overview" title="Risks overview"><RisksOverview risks={model.risks} /></ReportSection>
+      <ReportSection id="report-risks-overview" title="Risks overview">
+        {/* 17.1-UI-SPEC §9: the overview counts the risks' decisions; a release before this flow has none to count. */}
+        {model.decisionCounts ? <p className="text-sm text-foreground">{decisionCountsLine(model.decisionCounts)}</p> : null}
+        <RisksOverview risks={model.risks} />
+      </ReportSection>
       {/* The detail starts on a new page in print (globals.css); with no Risk there is nothing to detail. */}
       {model.risks.length > 0 ? (
         <ReportSection id="report-risks-in-detail" section="risks-in-detail" title="Risks in detail">

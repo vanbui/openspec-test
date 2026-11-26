@@ -79,3 +79,8 @@ export function requestFailure(error: unknown): string {
   const message = response?.data?.error?.message;
   return typeof message === "string" && message ? message : "The request could not be completed. Try again.";
 }
+
+/** 08-REVIEW B-WR-06: the operator's own calendar date, not the UTC date. */
+export function localCalendarDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   findBudgetBreaches,
   median,
+  percentile,
   summariseRouteSamples,
   type Budget,
   type RouteSample,
@@ -69,6 +70,38 @@ describe('median', () => {
     median(values);
 
     expect(values).toEqual([5, 3, 9, 1]);
+  });
+});
+
+describe('percentile', () => {
+  it('interpolates between the two nearest ranks', () => {
+    expect(percentile([10, 20, 30, 40], 75)).toBe(32.5);
+    expect(percentile([10, 20, 30, 40, 50], 75)).toBe(40);
+  });
+
+  it('agrees with median at the 50th and gives the extremes at the 0th and 100th', () => {
+    const values = [7, 3, 11, 5, 9, 1];
+    expect(percentile(values, 50)).toBe(median(values));
+    expect(percentile(values, 0)).toBe(1);
+    expect(percentile(values, 100)).toBe(11);
+  });
+
+  it('sorts numerically rather than as text and leaves the caller’s array in its order', () => {
+    const values = [100, 8, 24];
+    expect(percentile(values, 100)).toBe(100);
+    expect(percentile(values, 0)).toBe(8);
+    expect(values).toEqual([100, 8, 24]);
+  });
+
+  it('returns the one value of a single sample', () => {
+    expect(percentile([42], 75)).toBe(42);
+  });
+
+  it('refuses an empty sample and a percentile outside 0 to 100', () => {
+    expect(() => percentile([], 75)).toThrow('PERFORMANCE_EMPTY_SAMPLE');
+    expect(() => percentile([1], -1)).toThrow('PERFORMANCE_PERCENTILE_INVALID');
+    expect(() => percentile([1], 101)).toThrow('PERFORMANCE_PERCENTILE_INVALID');
+    expect(() => percentile([1], Number.NaN)).toThrow('PERFORMANCE_PERCENTILE_INVALID');
   });
 });
 

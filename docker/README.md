@@ -444,6 +444,9 @@ pnpm --dir apps/backend exec node .tmp/tests-dist/tests/helpers/iam-postgres-gat
 | Riley Chen username            | `riley.chen`                        |
 | Riley Chen email               | `riley.chen@idambox.com`            |
 | Riley Chen password            | `riley`                             |
+| Morgan Lee username            | `morgan.lee`                        |
+| Morgan Lee email               | `morgan.lee@idambox.com`            |
+| Morgan Lee password            | `morgan`                            |
 | CSRM OIDC client ID            | `idambox-csrm`                      |
 | CSRM OIDC client secret        | `idambox-csrm-local-secret`         |
 | Strapi admin API client ID     | `idambox-strapi-admin`              |
@@ -456,8 +459,8 @@ The import file is `keycloak/import/idambox-realm.json`. Docker Compose mounts i
 | Setting                 | Value                                              |
 | ----------------------- | -------------------------------------------------- |
 | Realm                   | `idambox`                                          |
-| Users                   | `jane.doe`, `bob.doe`, `riley.chen`                |
-| Emails                  | `jane.doe@idambox.com`, `bob.doe@idambox.com`, `riley.chen@idambox.com` |
+| Users                   | `jane.doe`, `bob.doe`, `riley.chen`, `morgan.lee`  |
+| Emails                  | `jane.doe@idambox.com`, `bob.doe@idambox.com`, `riley.chen@idambox.com`, `morgan.lee@idambox.com` |
 | Required user actions   | None                                               |
 | Client                  | `idambox-csrm`                                     |
 | Client type             | Confidential OpenID Connect client                 |
@@ -473,7 +476,7 @@ The import file is `keycloak/import/idambox-realm.json`. Docker Compose mounts i
 | LMS web origin          | `http://localhost:3001` |
 | `idambox-lms` scopes     | default scopes include `basic`, so the access token carries `sub` |
 | `idambox-lms` audience   | its own audience mapper adds `idambox-lms` to the access token's `aud` |
-| Fixed user ids          | `jane.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e01`, `bob.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02`, `riley.chen` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e03` |
+| Fixed user ids          | `jane.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e01`, `bob.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02`, `riley.chen` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e03`, `morgan.lee` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e04` |
 
 The scope, audience and fixed ids let Strapi verify the web's forwarded access token and map its `sub` to the seeded IdamBox User's `externalSubject` (`docs/adr/0004-strapi-verifies-keycloak-access-tokens.md`). The ids must stay in step with `apps/backend/src/keycloak/development-fixture-subjects.ts`.
 

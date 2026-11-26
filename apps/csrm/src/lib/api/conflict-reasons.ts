@@ -3,8 +3,9 @@
  * identity-relative refusal (403), since Phase 14 the request attachment refusals (400, 403, 409, 413, 415, 422), and
  * since the stage B amendment (2026-10-11) the one retryable 503, ATTACHMENT_BUSY, since Phase 15 the AI proposal,
  * gate (409) and instruction (400) refusals, since Phase 16 the risk curation refusals (409), since Phase 19 the
- * export and import refusals, since Phase 17 the response round and participant refusals (409 and 403), and since
- * Phase 17.1 the review, peer approval, acceptance and release-and-close refusals (409 and 403).
+ * export and import refusals, since Phase 17 the response round and participant refusals (409 and 403), since
+ * Phase 17.1 the review, peer approval, acceptance and release-and-close refusals (409 and 403), and since Phase 17.2
+ * the contest point, send back and undo refusals (409 and 403).
  *
  * It mirrors the list Strapi raises (`apps/backend/src/csrm/conflict-reasons.ts`) and both conflict
  * response schemas of `docs/references/specification.json`; `conflict-reasons.test.ts` proves they
@@ -189,6 +190,32 @@ export const CONFLICT_REASONS = Object.freeze([
   'AI_PROPOSAL_NOT_APPLICABLE',
   'RISK_LIMIT_REACHED',
   'RELEASE_NOT_CONFIRMED',
+  // Phase 17.2 (D-02 item 10): the contest point, send back and undo refusals, in 17.2-01's recorded order; 409 except
+  // the 403s CONTEST_POINT_NOT_RAISER and SEND_BACK_NOT_PERMITTED. CONTEST_POINT_LIMIT is served with its closed limit
+  // in its own error schema.
+  'CONTEST_POINT_NOT_RAISER',
+  'CONTEST_POINT_CLOSED',
+  'CONTEST_POINT_NOT_ANSWERED',
+  'CONTEST_POINT_CHANGED',
+  'CONTEST_POINT_LIMIT',
+  'SEND_BACK_NOT_PERMITTED',
+  'SEND_BACK_NEEDS_OPEN_POINT',
+  'UNDO_NOT_AVAILABLE',
+  // Phase 18 (D-03 item 8): the risk table, rating, import and saved view refusals, in 18-01's recorded order; 400 for
+  // RISK_CHANGES_INVALID, RISK_CHANGES_TOO_LARGE, the three rating rules and SAVED_VIEW_INVALID, 403 NOT_VIEW_OWNER and
+  // 409 otherwise. RISK_CHANGES_CONFLICT and RISK_CHANGES_INVALID are served with their cells in their own error schemas.
+  'RISK_CHANGES_CONFLICT',
+  'RISK_CHANGES_INVALID',
+  'RISK_CHANGES_TOO_LARGE',
+  'ASSESSMENT_RISK_LIMIT',
+  'SCALE_VALUE_INVALID',
+  'RATING_SCALE_VALUES_REQUIRED',
+  'RATING_OVERRIDE_REASON_REQUIRED',
+  'RISK_IMPORT_DRIFTED',
+  'NOT_VIEW_OWNER',
+  'SAVED_VIEW_NAME_TAKEN',
+  'SAVED_VIEW_LIMIT',
+  'SAVED_VIEW_INVALID',
 ] as const);
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];

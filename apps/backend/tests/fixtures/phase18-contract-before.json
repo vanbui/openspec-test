@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "specification": [
+    {
+      "pointer": "/components/schemas/AssessmentRiskListItem",
+      "before": {
+        "type": "object",
+        "description": "D-34: one Risk in an assessment's risk list, the read both actors' released views render: the statement, the affected system and asset by name, the inherent and residual likelihood, consequence and rating, the treatment action, plan and status, and the risk owner, treatment owner and target date (brief section 8). The Risk create and update responses keep RiskSummary.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "riskNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "riskStatement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 65535
+          },
+          "informationSystemImpacted": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "informationAssetImpacted": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherentLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 65535
+          },
+          "highestInherentConsequence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 65535
+          },
+          "inherentRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "residualLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 65535
+          },
+          "highestResidualConsequence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 65535
+          },
+          "residualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "treatmentAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Accept",
+              "Treat",
+              null
+            ]
+          },
+          "treatmentPlan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 65535
+          },
+          "treatmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              null
+            ]
+          },
+          "riskOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "treatmentOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "documentId",
+          "riskNumber",
+          "riskStatement",
+          "informationSystemImpacted",
+          "informationAssetImpacted",
+          "inherentLikelihood",
+          "highestInherentConsequence",
+          "inherentRating",
+          "residualLikelihood",
+          "highestResidualConsequence",
+          "residualRating",
+          "treatmentAction",
+          "treatmentPlan",
+          "treatmentStatus",
+          "riskOwner",
+          "treatmentOwner",
+          "targetDate"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskResponse"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1{assessmentId}~1ai_proposal_decisions/post/responses/409",
+      "before": {
+        "$ref": "#/components/responses/AssessmentConflict"
+      },
+      "after": "404"
+    }
+  ],
+  "catalogue": []
+}

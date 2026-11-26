@@ -1,16 +1,32 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { strapiHealthUrl } from './harness-urls';
-import { completeRiskForRelease, confirmRemainingToastText, expectDecisionRecorded } from './helpers/assessment-release';
+import {
+  acceptanceRecordsOf,
+  completeRiskForRelease,
+  confirmRemainingToastText,
+  decideEveryRisk,
+  expectDecisionRecorded,
+  markReviewedAndSubmit,
+  openRiskSheet,
+  openWith,
+  pickUpForSubmission,
+  releaseAndCloseAssessment,
+  riskNumbersOf,
+  riskRowsOf,
+  risksPathOf,
+} from './helpers/assessment-release';
 import { signInAs, type SignInRole } from './helpers/navigation';
 import { submitRequestFromItsPage } from './helpers/requests';
+import { strapiRequest } from './helpers/strapi-api';
 
 /*
  * Phase 16 end to end (D-50; 16-UI-SPEC §16 E1): risk curation and targeted AI re-runs on records this spec creates. A
  * UAT-A-like Project request for a payroll SaaS, whose answers describe unsigned payment files reconciled by hand,
  * partial segregation of duties and an untested pay-run fallback, goes through questionnaire generation, the
  * Requestor's answers and the deterministic draft. The journey then withdraws, reinstates and withdraws a Risk, asks the
- * AI for more risks and to rewrite one, decides every proposal, releases, and proves what stays and what is refused.
+ * AI for more risks and to rewrite one, decides every proposal, has the risk owner decide each risk and releases and
+ * closes it (Phase 17.1, D-69), and proves what stays and what is refused.
  * Each project (1440 and 375) creates its own records. The deterministic providers and the empty classification
  * ceiling run throughout (playwright.config.ts). API refusals are read from Strapi with the development identity, the
  * way the web's own transport sends it.
@@ -25,12 +41,6 @@ const requestingAnalystLine = 'You raised this request, so another Security Anal
 const registerNotice = 'Withdrawn risks don’t count in any assessment, figure or export. Only Security Analysts see them.';
 
 const softly = expect.configure({ soft: true });
-
-/* The development identities Strapi seeds, as the web's transport names them (development-session-adapter.ts). */
-const identities = {
-  'Security Analyst': 'bob.doe@idambox.com',
-  'Secondary Requestor': 'maya.requestor@idambox.com',
-} as const;
 
 function isPhone(page: Page): boolean {
   return (page.viewportSize()?.width ?? 1440) < 768;
@@ -57,26 +67,6 @@ async function switchTo(page: Page, role: SignInRole): Promise<void> {
   await signInAs(page, role);
 }
 
-/* Strapi, called as the web's transport calls it: the guarded development identity header. */
-async function strapiAs(request: APIRequestContext, role: keyof typeof identities, method: 'GET' | 'POST', path: string, data?: unknown) {
-  const origin = process.env.CSRM_E2E_STRAPI_ORIGIN;
-  if (!origin) throw new Error('E2E_STRAPI_API_UNAVAILABLE');
-  const response = await request.fetch(`${origin}/api${path}`, {
-    method,
-    headers: { 'x-csrm-dev-identity': identities[role] },
-    ...(data === undefined ? {} : { data }),
-  });
-  return { status: response.status(), body: await response.text() };
-}
-
-function reasonOf(body: string): string | undefined {
-  try {
-    return (JSON.parse(body) as { error?: { details?: { reason?: string } } }).error?.details?.reason;
-  } catch {
-    return undefined;
-  }
-}
-
 /* Picks a named record in a request relation search, pressing Enter until the chosen name is listed. */
 async function chooseNamed(page: Page, label: string, name: string): Promise<void> {
   const group = page.getByRole('group', { name: label });
@@ -92,25 +82,56 @@ async function chooseNamed(page: Page, label: string, name: string): Promise<voi
 type CardFacts = { id: string; number: string; statement: string };
 
 /*
- * The editor's Risk cards in the list shown now: the active ones, or the withdrawn ones once `Withdrawn` is chosen. Both
- * lists stay mounted and the one not chosen is `hidden` (FE3-01), so only the shown list is read. A card's id is
- * `risk-{documentId}`, unencoded (FE3-12).
+ * 18-16 (D-06; 18-UI-SPEC §6): every per-risk act is reached through the assessment's Risks route and the risk's detail
+ * sheet, whose card is the editor's Risk card (18-15). The Overview keeps its assessment-wide sections: the AI proposals
+ * section (UI-D15) and Review and submit.
  */
-async function cardsOf(page: Page, withdrawn = false): Promise<CardFacts[]> {
-  return page.locator(`[data-risk-list="${withdrawn ? 'withdrawn' : 'active'}"]:not([hidden]) [data-risk-card]`).evaluateAll((cards) => cards.map((card) => ({
-    id: card.id.replace(/^risk-/, ''),
-    number: (card.querySelector('[data-slot="card-title"], h3, h4')?.textContent ?? '').trim(),
-    statement: (card.querySelector('[data-slot="card-description"], p.line-clamp-2')?.textContent ?? '').trim(),
-  })));
+
+/* The active risks on the assessment's Risks route, in the table's default order. A risk's id is its row's (FE3-12). */
+async function risksOf(page: Page, assessmentId: string): Promise<CardFacts[]> {
+  return (await riskRowsOf(page, assessmentId)).map(({ id, number }) => ({ id, number, statement: '' }));
 }
 
-function cardById(page: Page, id: string): Locator {
-  return page.locator(`[id="risk-${id}"]`);
+/* The drafted risks with their statements, each read from its own sheet's card, as the Overview's cards were read. */
+async function draftedRisks(page: Page, assessmentId: string): Promise<CardFacts[]> {
+  const risks = await risksOf(page, assessmentId);
+  for (const risk of risks) {
+    await openRiskSheet(page, { assessmentDocumentId: assessmentId, riskNumber: risk.number });
+    risk.statement = ((await sheetCard(page, risk.id).locator('[data-slot="card-description"]').first().textContent()) ?? '').trim();
+    await closeSheet(page);
+  }
+  return risks;
 }
 
-/* The card while it is in the Active list. Both Show lists stay mounted (16-REVIEW FE3-01), so a withdrawn card is still in the DOM, in the hidden Withdrawn list. */
-function activeCardById(page: Page, id: string): Locator {
-  return page.locator(`[data-risk-list="active"] [id="risk-${id}"]`);
+/* A risk's card inside the open detail sheet: `risk-{documentId}`, unencoded (FE3-12). */
+function sheetCard(page: Page, id: string): Locator {
+  return page.locator('[data-risk-sheet]').locator(`[data-risk-card][id="risk-${id}"]`);
+}
+
+/* The sheet's card while the risk is active (a withdrawn risk's card carries `data-withdrawn`). */
+function activeSheetCard(page: Page): Locator {
+  return page.locator('[data-risk-sheet] [data-risk-card]:not([data-withdrawn])');
+}
+
+/* A risk's row in the Risks route's grid, read through the DOM: an open modal sheet hides the page from the accessibility tree. */
+function riskRow(page: Page, id: string): Locator {
+  return page.locator(`main [role="grid"] tbody tr[data-row-id="${id}"]`);
+}
+
+/* Opens a risk's detail sheet (from the Risks route's row when the page is there, else from its address) and returns its card. */
+async function openCard(page: Page, assessmentId: string, risk: CardFacts, withdrawn = false): Promise<Locator> {
+  await openRiskSheet(page, { assessmentDocumentId: assessmentId, riskNumber: risk.number, withdrawn });
+  const card = sheetCard(page, risk.id);
+  await expect(card, `${risk.number}: its card is in the sheet`).toBeVisible();
+  return card;
+}
+
+/* Closes the detail sheet with its Close button, back to the Risks route's list it opened from. */
+async function closeSheet(page: Page): Promise<void> {
+  const sheet = page.locator('[data-risk-sheet]');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.get('risk'), { message: 'closing the sheet leaves its address' }).toBeNull();
 }
 
 /*
@@ -134,22 +155,29 @@ function toast(page: Page, text: string): Locator {
   return page.locator('[data-sonner-toast]:not([data-removed="true"])').filter({ hasText: text });
 }
 
-/**
- * Chooses a Show option and waits for the page it opens. `view` is the `risks` value that page's address carries:
- * `withdrawn` for Withdrawn, null (no `risks`) for Active. Each caller names it, so no option's wording decides it (TE-13).
- */
-async function chooseShow(page: Page, option: RegExp, view: 'withdrawn' | null): Promise<void> {
-  await page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: option }).click();
-  /*
-   * The choice navigates with router.replace (`?risks=withdrawn`, or no `risks` for Active), so what follows waits for the
-   * page address to carry it and reads the page the choice opened, never the one it left: Phase 19.1's full gate saw the
-   * title check pass on the old page, then axe scan the new one while its streamed metadata had no title yet.
-   */
-  await expect.poll(() => new URL(page.url()).searchParams.get('risks'), { message: `the Show choice ${option.source} reaches the page address` }).toBe(view);
+/* The Risks route's `Show` control (X-27; 18-UI-SPEC §1). */
+function showControl(page: Page): Locator {
+  return page.getByRole('main').getByRole('radiogroup', { name: 'Show' });
 }
 
-async function withdraw(page: Page, risk: CardFacts, reason: string): Promise<void> {
-  await cardAction(page, cardById(page, risk.id), risk.number, `Withdraw risk ${risk.number}`);
+/**
+ * Chooses a Show option on the Risks route and waits for the list it shows. `view` is the `show` value that address
+ * carries: `withdrawn` for Withdrawn, null (no `show`) for Active. Each caller names it, so no option's wording decides
+ * it (TE-13).
+ */
+async function chooseShow(page: Page, option: RegExp, view: 'withdrawn' | null): Promise<void> {
+  await showControl(page).getByRole('radio', { name: option }).click();
+  /*
+   * The choice moves the address in place (`?show=withdrawn`, or no `show` for Active), so what follows waits for the
+   * address to carry it and reads the list the choice shows, never the one it left (Phase 19.1's full gate).
+   */
+  await expect.poll(() => new URL(page.url()).searchParams.get('show'), { message: `the Show choice ${option.source} reaches the page address` }).toBe(view);
+}
+
+/* Withdraws a risk from its detail sheet (opened first, or the one open on it). */
+async function withdraw(page: Page, assessmentId: string, risk: CardFacts, reason: string): Promise<void> {
+  const card = await openCard(page, assessmentId, risk);
+  await cardAction(page, card, risk.number, `Withdraw risk ${risk.number}`);
   const form = page.getByRole('form', { name: `Withdraw ${risk.number}` });
   await expect(form.getByRole('textbox', { name: 'Reason for withdrawing' })).toBeFocused();
   await form.getByRole('textbox', { name: 'Reason for withdrawing' }).fill(reason);
@@ -165,7 +193,9 @@ async function openProposals(page: Page, via: 'Review AI proposals' | 'Suggest m
   if (!isPhone(page)) return page.locator('#ai-proposals');
   const sheet = page.getByRole('dialog', { name: 'AI proposals' });
   if (await sheet.isVisible()) return sheet;
-  await page.locator('#ai-proposals').getByRole('button', { name: via, exact: true }).click();
+  // The Overview is often just loaded here (18-16: the steps before it are on the Risks route), so a press that lands
+  // before the page is interactive is made again, as openWith does for every sheet the journeys open.
+  await openWith(page.locator('#ai-proposals').getByRole('button', { name: via, exact: true }), sheet, `the AI proposals sheet, from ${via}`);
   await expect(sheet).toBeVisible();
   return sheet;
 }
@@ -178,8 +208,12 @@ async function closeProposals(page: Page): Promise<void> {
   await expect(sheet).toBeHidden();
 }
 
+/*
+ * The outstanding requirements of the editor's Review and submit panel (17.1-UI-SPEC §2.1), which replaced v1's Release
+ * readiness card (17.1-14): the list named by its count line, `{met} of {total} requirements met`.
+ */
 async function readinessOutstanding(page: Page): Promise<Locator> {
-  return page.getByRole('list', { name: 'Release requirements' });
+  return page.getByRole('region', { name: 'Review and submit', exact: true }).getByRole('list', { name: /^\d+ of \d+ requirements met$/ });
 }
 
 type Draft = { requestId: string; editorPath: string; assessmentId: string };
@@ -281,33 +315,38 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
 
     const draft = await test.step('the UAT-A-like request is drafted by the deterministic provider', () => draftUatALike(page, suffix, 'Requestor', 'Security Analyst'));
     journey.assessmentId = draft.assessmentId;
+    const assessmentId = draft.assessmentId;
     await page.goto(draft.editorPath);
     await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
-    const drafted = await cardsOf(page);
+    const drafted = await draftedRisks(page, assessmentId);
     expect(drafted.length, 'the draft proposes several risks').toBeGreaterThanOrEqual(3);
     const [rewritten, , target] = drafted as [CardFacts, CardFacts, CardFacts];
     journey.withdrawn = target;
     journey.active = rewritten;
 
     await test.step('PH16_SC1_WITHDRAW_LEAVES_READINESS', async () => {
+      await page.goto(draft.editorPath);
       const requirements = await readinessOutstanding(page);
       await expect(requirements.getByRole('link', { name: new RegExp(`^${target.number}: `) }), 'the drafted risk has its readiness row').toBeVisible();
-      await cardAction(page, cardById(page, target.id), target.number, `Withdraw risk ${target.number}`);
+      await cardAction(page, await openCard(page, assessmentId, target), target.number, `Withdraw risk ${target.number}`);
       const form = page.getByRole('form', { name: `Withdraw ${target.number}` });
       await expect(form.getByRole('textbox', { name: 'Reason for withdrawing' })).toBeFocused();
       await expectAccessible(page, 'the withdraw form');
       await form.getByRole('textbox', { name: 'Reason for withdrawing' }).fill(withdrawalReason);
       await form.getByRole('button', { name: 'Withdraw risk', exact: true }).click();
       await expectDecisionRecorded(page, `${target.number} withdrawn.`, `Withdrawing ${target.number}`);
-      await expect(activeCardById(page, target.id), 'PH16_SC1_WITHDRAW_LEAVES_READINESS the card leaves Active').toHaveCount(0);
-      await page.reload();
-      await expect(page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: `Active (${drafted.length - 1})` })).toBeChecked();
+      await expect(riskRow(page, target.id), 'PH16_SC1_WITHDRAW_LEAVES_READINESS the card leaves Active').toHaveCount(0);
+      // The reload: the Risks route's Show counts it out of Active, and the Overview's Review and submit lists no row for it.
+      await page.goto(risksPathOf(assessmentId));
+      await expect(showControl(page).getByRole('radio', { name: `Active (${drafted.length - 1})` })).toBeChecked();
+      await page.goto(draft.editorPath);
       await expect(requirements.getByRole('link', { name: new RegExp(`^${target.number}: `) }), 'PH16_SC1_WITHDRAW_LEAVES_READINESS no readiness row for it').toHaveCount(0);
-      softly((await page.getByRole('list', { name: 'Met release requirements', includeHidden: true }).allTextContents()).join(' '), 'no met readiness row names it').not.toContain(target.number);
+      softly(await page.getByRole('region', { name: 'Review and submit', exact: true }).textContent(), 'no readiness row names it').not.toContain(target.number);
 
+      await page.goto(risksPathOf(assessmentId));
       await chooseShow(page, /^Withdrawn \(1\)$/, 'withdrawn');
-      await expect(page).toHaveURL(/[?&]risks=withdrawn/);
-      const card = cardById(page, target.id);
+      await expect(page).toHaveURL(/[?&]show=withdrawn/);
+      const card = await openCard(page, assessmentId, target, true);
       await expect(card.getByText(`Reason: “${withdrawalReason}”`), 'PH16_SC1_WITHDRAW_LEAVES_READINESS the reason').toBeVisible();
       await expect(card.getByText(/^Withdrawn by Bob Doe · /), 'PH16_SC1_WITHDRAW_LEAVES_READINESS who and when').toBeVisible();
       await expect(card.locator('time')).toHaveCount(1);
@@ -317,7 +356,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
     });
 
     await test.step('PH16_SC1_HISTORY', async () => {
-      const card = cardById(page, target.id);
+      const card = sheetCard(page, target.id);
       await card.getByRole('button', { name: `History of ${target.number}` }).click();
       const sheet = page.getByRole('dialog', { name: `History of ${target.number}` });
       await expect(sheet.getByText('Risk withdrawn', { exact: true }).filter({ visible: true }).first(), 'PH16_SC1_HISTORY the withdrawal is listed').toBeVisible();
@@ -329,16 +368,18 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
 
     await test.step('PH16_UNDO_AND_REINSTATE', async () => {
       // Reinstate with a reason from the Withdrawn list, then withdraw again from Active and undo it from the toast.
-      const card = cardById(page, target.id);
+      const card = sheetCard(page, target.id);
       await card.getByRole('button', { name: `Reinstate risk ${target.number}` }).click();
       const reinstate = page.getByRole('form', { name: `Reinstate ${target.number}` });
       await reinstate.getByRole('textbox', { name: 'Reason for reinstating' }).fill(reinstatementReason);
       await reinstate.getByRole('button', { name: 'Reinstate risk', exact: true }).click();
       await expectDecisionRecorded(page, `${target.number} reinstated.`, `Reinstating ${target.number}`);
+      await closeSheet(page);
       await chooseShow(page, /^Active \(/, null);
-      await expect(cardById(page, target.id), 'PH16_UNDO_AND_REINSTATE the reinstated risk is active again').toBeVisible();
+      await openCard(page, assessmentId, target);
+      await expect(activeSheetCard(page), 'PH16_UNDO_AND_REINSTATE the reinstated risk is active again').toHaveAttribute('id', `risk-${target.id}`);
 
-      await cardAction(page, cardById(page, target.id), target.number, `Withdraw risk ${target.number}`);
+      await cardAction(page, sheetCard(page, target.id), target.number, `Withdraw risk ${target.number}`);
       const form = page.getByRole('form', { name: `Withdraw ${target.number}` });
       await form.getByRole('textbox', { name: 'Reason for withdrawing' }).fill('Withdrawn by mistake');
       await form.getByRole('button', { name: 'Withdraw risk', exact: true }).click();
@@ -348,16 +389,17 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       await withdrawn.getByRole('button', { name: 'Undo' }).click();
       await page.mouse.move(0, 0);
       await expectDecisionRecorded(page, `Withdrawal undone. ${target.number} is back in the assessment.`, `Undoing the withdrawal of ${target.number}`);
-      await expect(cardById(page, target.id), 'PH16_UNDO_AND_REINSTATE Undo brings the card back').toBeVisible();
+      await expect(activeSheetCard(page), 'PH16_UNDO_AND_REINSTATE Undo brings the card back').toHaveAttribute('id', `risk-${target.id}`);
 
-      await withdraw(page, target, withdrawalReason);
-      await page.reload();
-      await expect(page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: 'Withdrawn (1)' }), 'PH16_UNDO_AND_REINSTATE it ends withdrawn').toBeVisible();
+      await withdraw(page, assessmentId, target, withdrawalReason);
+      await page.goto(risksPathOf(assessmentId));
+      await expect(showControl(page).getByRole('radio', { name: 'Withdrawn (1)' }), 'PH16_UNDO_AND_REINSTATE it ends withdrawn').toBeVisible();
     });
 
     const draftedStatements = new Set(drafted.map((risk) => risk.statement));
     let added: CardFacts | undefined;
     await test.step('PH16_SC2_SUGGEST_PAYMENT_FILE', async () => {
+      await page.goto(draft.editorPath);
       let section = await openProposals(page, 'Suggest more risks');
       const instruction = section.locator('#ai-proposals-instruction');
       await instruction.fill('Risks about payment file integrity');
@@ -385,17 +427,17 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       const openAdded = addedToast.getByRole('button', { name: `Open ${addedNumber}`, exact: true });
       await expect(openAdded, 'PH16_SC2_SUGGEST_PAYMENT_FILE the toast offers Open {risk number}').toBeVisible();
       if (!isPhone(page)) {
-        // §5.5: from 768px the section sits in the page, so the toast's action lands on the new Risk card.
+        // §5.5, 18-17 (ruling 18): from 768px the section sits in the page; the toast's action opens the new risk's sheet on Risks.
         await addedToast.hover();
         await openAdded.click();
         await page.mouse.move(0, 0);
-        await expect(page.locator('[data-risk-card]:not([data-withdrawn])').filter({ hasText: addedNumber }).first(), 'PH16_SC2_SUGGEST_PAYMENT_FILE Open {risk number} lands on the new card').toBeInViewport({ timeout: 15_000 });
+        await expect(page, 'PH16_SC2_SUGGEST_PAYMENT_FILE Open {risk number} opens the Risks route at its sheet').toHaveURL((url) => url.pathname.endsWith('/risks') && url.searchParams.get('risk') === addedNumber, { timeout: 15_000 });
+        await expect(page.locator('[data-risk-card]:not([data-withdrawn])').filter({ hasText: addedNumber }).first(), 'PH16_SC2_SUGGEST_PAYMENT_FILE Open {risk number} lands on the new card in its sheet').toBeInViewport({ timeout: 15_000 });
       }
       await closeProposals(page);
-      await page.reload();
-      added = (await cardsOf(page)).find((risk) => risk.number === addedNumber);
+      added = (await risksOf(page, assessmentId)).find((risk) => risk.number === addedNumber);
       expect(added, `PH16_SC2_SUGGEST_PAYMENT_FILE ${addedNumber} is an active risk`).toBeDefined();
-      const card = cardById(page, added!.id);
+      const card = await openCard(page, assessmentId, added!);
       await expect(card.getByText(paymentFileStatement).filter({ visible: true }).first()).toBeVisible();
       const confirm = card.getByRole('button', { name: new RegExp(`^Confirm remaining \\(\\d+\\) on ${addedNumber}$`) });
       const confirmName = String(await confirm.getAttribute('aria-label'));
@@ -405,7 +447,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
     });
 
     await test.step('PH16_SC3_REWRITE_DIFF', async () => {
-      const card = cardById(page, rewritten.id);
+      const card = await openCard(page, assessmentId, rewritten);
       await cardAction(page, card, rewritten.number, `Rewrite this risk: ${rewritten.number}`);
       const form = page.getByRole('dialog', { name: `Rewrite ${rewritten.number}` });
       await expect(form).toBeVisible();
@@ -425,14 +467,13 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
     });
 
     await test.step('PH16_READINESS_WAITS_FOR_DECISIONS', async () => {
-      await page.reload();
+      await page.goto(draft.editorPath);
       const requirements = await readinessOutstanding(page);
       const decisions = requirements.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Decisions on AI proposals' }) });
       await expect(decisions, 'PH16_READINESS_WAITS_FOR_DECISIONS outstanding').toBeVisible();
-      await expect(decisions.getByText(/^\d+ open$/)).toBeVisible();
 
-      // The rewrite's remaining change, then the suggestion request's remaining proposals, once each has rendered.
-      const card = cardById(page, rewritten.id);
+      // The rewrite's remaining change, in its sheet, then the suggestion request's remaining proposals on the Overview.
+      const card = await openCard(page, assessmentId, rewritten);
       await expect(card.getByRole('region', { name: 'AI rewrite' }), 'the rewrite still has an open change').toBeVisible();
       // FE4-13: both bulk rejections are guaranteed, so each is asserted rather than tried: the rewrite's open change, and
       // the suggestion request's S4 rewording, still open after the payment-file risk was added.
@@ -448,6 +489,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       const changesRejected = `${((await rejectChanges.innerText()).trim()).replace(/^Reject /, '')} rejected.`;
       await rejectChanges.click();
       await expectDecisionRecorded(page, changesRejected, 'Rejecting the rewrite’s remaining changes');
+      await page.goto(draft.editorPath);
       const section = await openProposals(page);
       await expect(section).toBeVisible();
       const groupRemaining = section.getByRole('button', { name: /^Reject remaining \(\d+\)/ }).first();
@@ -463,48 +505,77 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       await expect(page.getByRole('link', { name: 'Decisions on AI proposals' }), 'PH16_READINESS_WAITS_FOR_DECISIONS met after Reject remaining').toHaveCount(0);
     });
 
-    await test.step('the analyst completes, confirms and releases', async () => {
-      const forms = page.getByRole('region', { name: 'Identified Risks' }).locator('form');
-      await expect(forms, 'every active risk has its form').toHaveCount(drafted.length);
-      const count = await forms.count();
+    await test.step('the analyst completes and confirms, the risk owner decides, and the analyst releases and closes', async () => {
+      const numbers = await riskNumbersOf(page, assessmentId);
+      expect(numbers, 'every active risk has its form').toHaveLength(drafted.length);
+      const count = numbers.length;
       for (let index = 0; index < count; index += 1) await completeRiskForRelease(page, index, 'Accept');
-      const confirmRemaining = page.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
-      for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
-        const confirm = confirmRemaining.first();
-        const name = String(await confirm.getAttribute('aria-label'));
-        await confirm.click();
+      // The assessment details' remaining AI-proposed fields, confirmed on the Overview, where that section stays (18-16).
+      await page.goto(draft.editorPath);
+      await expect(page.getByRole('region', { name: 'Review and submit', exact: true }), 'the Overview has rendered').toBeVisible();
+      const detailsRemaining = page.getByRole('button', { name: /^Confirm remaining \(\d+\) in the assessment details$/ });
+      for (let pass = 0; pass < 12 && await detailsRemaining.count() > 0; pass += 1) {
+        const name = String(await detailsRemaining.first().getAttribute('aria-label'));
+        await detailsRemaining.first().click();
         await expectDecisionRecorded(page, confirmRemainingToastText(name), name);
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
       }
-      await page.reload();
-      await expect(page.getByText('All release requirements are met')).toBeVisible();
-      await page.getByRole('button', { name: 'Release assessment' }).click();
-      await page.getByRole('alertdialog', { name: 'Release this risk assessment?' }).getByRole('button', { name: 'Confirm release' }).click();
-      await expect(page.getByText('Assessment released', { exact: true })).toBeVisible();
+      // Each risk's remaining AI-proposed fields, confirmed in its own sheet.
+      for (const riskNumber of numbers) {
+        const sheet = await openRiskSheet(page, { assessmentDocumentId: assessmentId, riskNumber });
+        // The sheet reads its risk on open; its form, with any Confirm remaining, shows once that read lands.
+        await expect(sheet.getByRole('textbox', { name: 'Risk statement' }), `${riskNumber}: its form is in the sheet`).toBeVisible();
+        const confirmRemaining = sheet.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
+        for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
+          const confirm = confirmRemaining.first();
+          const name = String(await confirm.getAttribute('aria-label'));
+          await confirm.click();
+          await expectDecisionRecorded(page, confirmRemainingToastText(name), name);
+          await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+        }
+      }
+      // Phase 17.1 (D-69): Bob submits the final assessment, Jane, the risk owner, decides each risk, and Bob releases and closes.
+      await page.goto(draft.editorPath);
+      const records = await acceptanceRecordsOf(page);
+      await pickUpForSubmission(page, draft.requestId);
+      await markReviewedAndSubmit(page, records);
+      await switchTo(page, 'Requestor');
+      await decideEveryRisk(page, records);
+      await switchTo(page, 'Security Analyst');
+      await releaseAndCloseAssessment(page, records);
+      await page.goto(draft.editorPath);
     });
 
     await test.step('PH16_SC4_RELEASED_NO_CONTROLS', async () => {
       await page.reload();
       const main = page.getByRole('main');
-      // The released editor has rendered every active card before any control is proved absent.
+      // The released Overview's AI proposals section reads the released line before any control is proved absent.
       await expect(page.getByText(releasedNotice).filter({ visible: true }).first(), 'PH16_SC4_RELEASED_NO_CONTROLS the released line').toBeVisible();
-      await expect(page.locator('[data-risk-card]:not([data-withdrawn])'), 'every active risk is shown after release').toHaveCount(drafted.length);
-      await expect(cardById(page, rewritten.id).getByRole('button', { name: `History of ${rewritten.number}` })).toBeVisible();
-      for (const name of [/^Withdraw risk/, /^Reinstate risk/, /^Rewrite this risk/, /^Suggest more risks$/, /^Actions for /, /^Confirm: /, /^Discard new risk$/]) {
-        await softly(main.getByRole('button', { name }), `PH16_SC4_RELEASED_NO_CONTROLS no ${name}`).toHaveCount(0);
+      const releasedNumbers = await riskNumbersOf(page, assessmentId);
+      expect(releasedNumbers, 'every active risk is shown after release').toHaveLength(drafted.length);
+      const sheet = await openRiskSheet(page, { assessmentDocumentId: assessmentId, riskNumber: rewritten.number });
+      await expect(sheetCard(page, rewritten.id).getByRole('button', { name: `History of ${rewritten.number}` })).toBeVisible();
+      // Read in the risk's sheet, where its card is, and on the Overview, where the AI proposals section is.
+      for (const [where, scope] of [['the released sheet', sheet], ['the released Overview', main]] as const) {
+        if (where === 'the released Overview') await page.goto(draft.editorPath);
+        for (const name of [/^Withdraw risk/, /^Reinstate risk/, /^Rewrite this risk/, /^Suggest more risks$/, /^Actions for /, /^Confirm: /, /^Discard new risk$/]) {
+          await softly(scope.getByRole('button', { name }), `PH16_SC4_RELEASED_NO_CONTROLS no ${name} in ${where}`).toHaveCount(0);
+        }
       }
+      await page.goto(risksPathOf(assessmentId));
       await chooseShow(page, /^Withdrawn \(1\)$/, 'withdrawn');
-      await expect(cardById(page, target.id).getByRole('button', { name: `History of ${target.number}` }), 'history stays after release').toBeVisible();
-      await expectAccessible(page, 'the released editor under Withdrawn');
+      const withdrawnCard = await openCard(page, assessmentId, target, true);
+      await expect(withdrawnCard.getByRole('button', { name: `History of ${target.number}` }), 'history stays after release').toBeVisible();
+      await expectAccessible(page, 'the released Risks route under Withdrawn');
 
       const refusals = [
-        ['withdraw', await strapiAs(request, 'Security Analyst', 'POST', `/v1/risk_assessments/${draft.assessmentId}/risk_withdrawals`, { riskIds: [rewritten.id], reason: 'After release' })],
-        ['reinstate', await strapiAs(request, 'Security Analyst', 'POST', `/v1/risk_assessments/${draft.assessmentId}/risk_reinstatements`, { riskIds: [target.id], reason: 'After release' })],
-        ['suggest', await strapiAs(request, 'Security Analyst', 'POST', `/v1/risk_assessments/${draft.assessmentId}/risk_suggestions`, {})],
-        ['rewrite', await strapiAs(request, 'Security Analyst', 'POST', `/v1/risks/${rewritten.id}/rewrite`, {})],
+        ['withdraw', await strapiRequest(request, { identity: 'Bob', method: 'POST', path: `/v1/risk_assessments/${draft.assessmentId}/risk_withdrawals`, body: { riskIds: [rewritten.id], reason: 'After release' } })],
+        ['reinstate', await strapiRequest(request, { identity: 'Bob', method: 'POST', path: `/v1/risk_assessments/${draft.assessmentId}/risk_reinstatements`, body: { riskIds: [target.id], reason: 'After release' } })],
+        ['suggest', await strapiRequest(request, { identity: 'Bob', method: 'POST', path: `/v1/risk_assessments/${draft.assessmentId}/risk_suggestions`, body: {} })],
+        ['rewrite', await strapiRequest(request, { identity: 'Bob', method: 'POST', path: `/v1/risks/${rewritten.id}/rewrite`, body: {} })],
       ] as const;
       for (const [act, response] of refusals) {
-        softly({ status: response.status, reason: reasonOf(response.body) }, `PH16_SC4_RELEASED_NO_CONTROLS the API refuses ${act} after release`).toEqual({ status: 409, reason: 'ASSESSMENT_NOT_MUTABLE' });
+        softly({ status: response.status, reason: response.reason }, `PH16_SC4_RELEASED_NO_CONTROLS the API refuses ${act} after release`).toEqual({ status: 409, reason: 'ASSESSMENT_NOT_MUTABLE' });
       }
     });
 
@@ -555,7 +626,7 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
       await expect(notice, 'PH16_REGISTER_WITHDRAWN_FILTER the read-only notice').toContainText(`Bob Doe withdrew this risk on`);
       await expect(notice).toContainText(`“${withdrawalReason}”`);
       const open = notice.getByRole('link', { name: /^Open / });
-      await expect(open, 'PH16_REGISTER_WITHDRAWN_FILTER Open {assessment number}').toHaveAttribute('href', `/app/review/assessments/${draft.assessmentId}?risks=withdrawn#risk-${target.id}`);
+      await expect(open, 'PH16_REGISTER_WITHDRAWN_FILTER Open {assessment number}').toHaveAttribute('href', `/app/review/assessments/${draft.assessmentId}/risks?show=withdrawn&risk=${encodeURIComponent(target.number)}`);
       await expect(page.getByRole('button', { name: 'Show history' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Edit risk' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /mitigation control/i })).toHaveCount(0);
@@ -579,14 +650,14 @@ test.describe.serial('risk curation and targeted AI re-runs', () => {
     expect(await page.content()).not.toContain(withdrawn!.number);
     await expectAccessible(page, 'the unrelated Requestor’s not-found page');
 
-    const risks = await strapiAs(request, 'Secondary Requestor', 'GET', `/v1/risk_assessments/${assessmentId}/risks`);
-    const missingRisks = await strapiAs(request, 'Secondary Requestor', 'GET', '/v1/risk_assessments/csrm-no-such-assessment/risks');
-    const controls = await strapiAs(request, 'Secondary Requestor', 'GET', `/v1/risks/${withdrawn!.id}/control_implementations`);
-    const missingControls = await strapiAs(request, 'Secondary Requestor', 'GET', '/v1/risks/csrm-no-such-risk/control_implementations');
+    const risks = await strapiRequest(request, { identity: 'Maya', method: 'GET', path: `/v1/risk_assessments/${assessmentId}/risks` });
+    const missingRisks = await strapiRequest(request, { identity: 'Maya', method: 'GET', path: '/v1/risk_assessments/csrm-no-such-assessment/risks' });
+    const controls = await strapiRequest(request, { identity: 'Maya', method: 'GET', path: `/v1/risks/${withdrawn!.id}/control_implementations` });
+    const missingControls = await strapiRequest(request, { identity: 'Maya', method: 'GET', path: '/v1/risks/csrm-no-such-risk/control_implementations' });
     expect(risks.status, 'PH16_NEG_UNRELATED_REQUESTOR the risk list is 404').toBe(404);
     expect(controls.status, 'PH16_NEG_UNRELATED_REQUESTOR the withdrawn risk’s control implementations are 404').toBe(404);
-    expect(risks.body, 'PH16_NEG_UNRELATED_REQUESTOR the risk list refusal reads as a missing record').toBe(missingRisks.body);
-    expect(controls.body, 'PH16_NEG_UNRELATED_REQUESTOR the control refusal reads as a missing record').toBe(missingControls.body);
+    expect(risks.json, 'PH16_NEG_UNRELATED_REQUESTOR the risk list refusal reads as a missing record').toEqual(missingRisks.json);
+    expect(controls.json, 'PH16_NEG_UNRELATED_REQUESTOR the control refusal reads as a missing record').toEqual(missingControls.json);
   });
 });
 
@@ -606,24 +677,33 @@ test('PH16_NEG_REQUESTING_ANALYST @journey: the analyst who raised the request s
   await expect(page.getByText(requestingAnalystLine).filter({ visible: true }).first(), 'PH16_NEG_REQUESTING_ANALYST the requesting analyst’s line').toBeVisible();
   const main = page.getByRole('main');
   await expect(main.getByRole('button', { name: 'Suggest more risks' }), 'PH16_NEG_REQUESTING_ANALYST no Suggest more risks').toHaveCount(0);
-  await expect(main.getByRole('button', { name: /^Rewrite this risk/ }), 'PH16_NEG_REQUESTING_ANALYST no Rewrite this risk').toHaveCount(0);
-  const [first] = await cardsOf(page);
+  await expectAccessible(page, 'the requesting analyst’s editor');
+  // The risk's own acts are read in its detail sheet, where its card is (18-16; D-06).
+  const [first] = await risksOf(page, draft.assessmentId);
+  const card = await openCard(page, draft.assessmentId, first!);
+  await expect(card.getByRole('button', { name: /^Rewrite this risk/ }), 'PH16_NEG_REQUESTING_ANALYST no Rewrite this risk').toHaveCount(0);
   if (isPhone(page)) {
-    await cardById(page, first.id).getByRole('button', { name: `Actions for ${first.number}` }).click();
+    await card.getByRole('button', { name: `Actions for ${first!.number}` }).click();
     await expect(page.getByRole('menuitem', { name: /^Rewrite this risk/ }), 'PH16_NEG_REQUESTING_ANALYST no Rewrite in the menu').toHaveCount(0);
-    await expect(page.getByRole('menuitem', { name: `Withdraw risk ${first.number}` })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: `Withdraw risk ${first!.number}` })).toBeVisible();
     await expectAccessible(page, 'the requesting analyst’s actions menu');
     await page.keyboard.press('Escape');
+  } else {
+    // The absence above is read on a card that offers its other acts.
+    await expect(card.getByRole('button', { name: `Withdraw risk ${first!.number}`, exact: true }), 'PH16_NEG_REQUESTING_ANALYST the card offers Withdraw').toBeVisible();
   }
-  await expectAccessible(page, 'the requesting analyst’s editor');
-  await withdraw(page, first, 'Covered by another risk in this assessment');
-  await expect(activeCardById(page, first.id), 'PH16_NEG_REQUESTING_ANALYST she can still withdraw').toHaveCount(0);
+  await expectAccessible(page, 'the requesting analyst’s risk sheet');
+  await withdraw(page, draft.assessmentId, first!, 'Covered by another risk in this assessment');
+  await expect(riskRow(page, first!.id), 'PH16_NEG_REQUESTING_ANALYST she can still withdraw').toHaveCount(0);
 });
 
 /*
- * 16-UI-SPEC §5 and §6.3: Undo, and every act after a `Show` change, keeps the analyst where they were. The `Show`
- * choice moves the page address without a navigation; the act's refreshed page must not then move the page to its top
- * or remount the editor, which would take a just-opened menu out of view (found by PH16_UNDO_AND_REINSTATE at 375).
+ * 16-UI-SPEC §5 and §6.3: Undo, and every act after a `Show` change, keeps the analyst where they were. On the Risks route
+ * (18-16; worker decision W-1) the `Show` choice moves the page address without a navigation, and the acts are the
+ * sheet's; the act's refreshed page must not then move the page behind the sheet to its top, or remount the sheet or the
+ * table, which would take the restored card's actions out of view and lose the analyst's place in the list (found on the
+ * Overview by PH16_UNDO_AND_REINSTATE at 375). The window is made short, so the Risks route scrolls and a move to its top
+ * shows at both widths.
  */
 test('PH16_UNDO_KEEPS_PLACE @journey: after a Show change, Undo keeps the restored card in view and the editor in place', async ({ page }, testInfo) => {
   test.setTimeout(600_000);
@@ -631,26 +711,36 @@ test('PH16_UNDO_KEEPS_PLACE @journey: after a Show change, Undo keeps the restor
   const draft = await draftUatALike(page, `place-${Date.now().toString(36)}-${testInfo.project.name}`, 'Requestor', 'Security Analyst');
   await page.goto(draft.editorPath);
   await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
-  const [, , target] = await cardsOf(page) as [CardFacts, CardFacts, CardFacts];
-  const show = page.getByRole('radiogroup', { name: 'Show' });
+  const [, , target] = await risksOf(page, draft.assessmentId) as [CardFacts, CardFacts, CardFacts];
+  const show = showControl(page);
 
-  await withdraw(page, target, withdrawalReason);
+  await withdraw(page, draft.assessmentId, target, withdrawalReason);
+  await closeSheet(page);
   await chooseShow(page, /^Withdrawn \(1\)$/, 'withdrawn');
-  await page.getByRole('button', { name: `Reinstate risk ${target.number}` }).click();
+  const withdrawnCard = await openCard(page, draft.assessmentId, target, true);
+  await withdrawnCard.getByRole('button', { name: `Reinstate risk ${target.number}` }).click();
   const reinstate = page.getByRole('form', { name: `Reinstate ${target.number}` });
   await reinstate.getByRole('textbox', { name: 'Reason for reinstating' }).fill(reinstatementReason);
   await reinstate.getByRole('button', { name: 'Reinstate risk', exact: true }).click();
   await expectDecisionRecorded(page, `${target.number} reinstated.`, `Reinstating ${target.number}`);
   await page.waitForLoadState('networkidle');
+  await closeSheet(page);
   await chooseShow(page, /^Active \(/, null);
-  await expect(page).not.toHaveURL(/[?&]risks=/);
+  await expect(page).not.toHaveURL(/[?&]show=/);
   // §6.3: choosing an option keeps focus on it.
   await expect(show.getByRole('radio', { name: /^Active \(/ }), 'PH16_UNDO_KEEPS_PLACE choosing Active keeps focus on it').toBeFocused();
 
-  await withdraw(page, target, 'Withdrawn by mistake');
+  // The page behind the sheet is scrolled from its top before the act, so a move to its top would show.
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  await page.setViewportSize({ width: size.width, height: 400 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await openCard(page, draft.assessmentId, target);
+  expect(await page.evaluate(() => window.scrollY), 'PH16_UNDO_KEEPS_PLACE the Risks route is scrolled from its top behind the sheet').toBeGreaterThan(0);
+  await withdraw(page, draft.assessmentId, target, 'Withdrawn by mistake');
   await page.waitForLoadState('networkidle');
-  // The editor is marked, so a remount by the refreshed page shows as a lost mark; every scroll after Undo is recorded.
-  await page.locator('[data-risk-show]').evaluate((node) => { node.setAttribute('data-place-probe', 'kept'); });
+  // The sheet and the table are marked, so a remount by the refreshed page shows as a lost mark; every scroll after Undo is recorded.
+  await page.locator('[data-risk-sheet]').evaluate((node) => { node.setAttribute('data-place-probe', 'kept'); });
+  await page.locator('main [role="grid"]').evaluate((node) => { node.setAttribute('data-place-probe', 'kept'); });
   await page.evaluate(() => {
     const scrolls: number[] = [];
     (window as unknown as { __placeScrolls: number[] }).__placeScrolls = scrolls;
@@ -661,7 +751,7 @@ test('PH16_UNDO_KEEPS_PLACE @journey: after a Show change, Undo keeps the restor
   await withdrawn.getByRole('button', { name: 'Undo' }).click();
   await page.mouse.move(0, 0);
   await expectDecisionRecorded(page, `Withdrawal undone. ${target.number} is back in the assessment.`, `Undoing the withdrawal of ${target.number}`);
-  const card = cardById(page, target.id);
+  const card = sheetCard(page, target.id);
   // §6.1: the card returns and gets focus, landed on so its header (its number and actions) shows.
   await expect(card, 'PH16_UNDO_KEEPS_PLACE the restored card gets focus').toBeFocused();
   const trigger = isPhone(page)
@@ -675,5 +765,6 @@ test('PH16_UNDO_KEEPS_PLACE @journey: after a Show change, Undo keeps the restor
   expect(scrolls, 'PH16_UNDO_KEEPS_PLACE the refreshed page never moves to its top').not.toContain(0);
   expect(await page.evaluate(() => window.scrollY), 'PH16_UNDO_KEEPS_PLACE the page stays where Undo left it').toBe(landed);
   await expect(trigger, 'PH16_UNDO_KEEPS_PLACE the card’s actions stay in view').toBeInViewport();
-  await expect(page.locator('[data-risk-show][data-place-probe="kept"]'), 'PH16_UNDO_KEEPS_PLACE the editor is not remounted').toHaveCount(1);
+  await expect(page.locator('[data-risk-sheet][data-place-probe="kept"]'), 'PH16_UNDO_KEEPS_PLACE the editor is not remounted').toHaveCount(1);
+  await expect(page.locator('main [role="grid"][data-place-probe="kept"]'), 'PH16_UNDO_KEEPS_PLACE the table is not remounted').toHaveCount(1);
 });

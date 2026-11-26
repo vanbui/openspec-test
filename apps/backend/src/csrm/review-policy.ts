@@ -1,4 +1,4 @@
-import { isRiskRating, type RiskRating } from "./risk-scale";
+import { scaleLabel, type RiskRating } from "./risk-scale";
 
 /*
  * Phase 17.1 (D-11; decision 17): the review policy, in one configuration point. Peer approval is required when any
@@ -46,7 +46,11 @@ export function peerApprovalRequirement(activeRisks: readonly PeerApprovalRiskFa
   const threshold = policy.peerApproval;
   if (!(REVIEW_POLICY_THRESHOLDS as readonly string[]).includes(threshold)) throw new RangeError("The review policy threshold is unknown.");
   const riskNumbers = activeRisks
-    .filter((risk) => (risk.residualRating === null || isRiskRating(risk.residualRating) ? meets(threshold, risk.residualRating) : threshold === "all"))
+    .filter((risk) => {
+      // 18-REVIEW BS-02: the stored rating read through readScaleValue; a rating off the scale meets only "all".
+      const rating = risk.residualRating === null ? null : scaleLabel("rating", risk.residualRating);
+      return risk.residualRating === null || rating !== null ? meets(threshold, rating) : threshold === "all";
+    })
     .map((risk) => risk.riskNumber);
   return { required: riskNumbers.length > 0, reason: { threshold, riskNumbers } };
 }

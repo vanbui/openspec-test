@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "description": "Phase 18's interim Playwright allow-list (18-PLAN-CHECK iteration 2, ruling 4; canonical form 12, in the form of 17.2's list). It is committed empty before PHASE_18_BASE and no entry is predicted (rulings 15 and 19; F-B18, F-B24). The full runs at the end of 18-03, 18-05, 18-06, 18-15, 18-16, 18-17 and 18-18 compare their failures with it, matched by file, title path and project; any failure not listed stops the plan and is fixed at its source, never listed. Entries are only ever removed, never added, and the phase gate requires the list empty. file is relative to apps/csrm/e2e; titlePath is the test's describe titles, then its own title, exactly as Playwright reports them.",
+  "entries": [],
+  "skippedWhileListed": []
+}

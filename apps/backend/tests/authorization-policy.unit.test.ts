@@ -423,6 +423,26 @@ const ACCEPTANCE_ROUND_OPERATION_URLS: readonly string[] = [
   "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
   "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
 ];
+/* Phase 17.2 (D-08, D-20; 17.2-04): answering a contest point, human Security Analyst work only. */
+const CONTEST_POINT_ANSWER_OPERATION = "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers";
+/*
+ * Phase 18 (D-13, D-23, D-25; 18-07, 18-09): the risk table's bulk save and the import's four operations, human Security
+ * Analyst work only. Written out here, never read from the policy, so a member dropped there fails below.
+ */
+const RISK_TABLE_OPERATION_URLS: readonly string[] = [
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+  "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+];
+/* Phase 18 (D-09, D-25; 18-10): a human Security Analyst's own saved views, listed, created, changed and deleted. */
+const SAVED_VIEW_OPERATION_URLS: readonly string[] = [
+  "GET:/api/v1/saved_views",
+  "POST:/api/v1/saved_views",
+  "PATCH:/api/v1/saved_views/{viewId}",
+  "DELETE:/api/v1/saved_views/{viewId}",
+];
 /*
  * Phase 17 (D-09, D-12, D-38, D-64; 17-09, 17-13): opening and closing a response round, and deciding the responses,
  * human Security Analyst work only.
@@ -636,6 +656,45 @@ const birthrightIdentities = {
     documentId: "acceptance-analyst",
     accountStatus: "active",
     roles: [role("Security Analyst", ACCEPTANCE_ROUND_OPERATION_URLS)],
+  },
+  // Phase 17.2 (17.2-04): deliberately mis-granted, an automation role holding the contest point answer.
+  misGrantedContestAnswerAgent: {
+    id: 267,
+    documentId: "mis-granted-contest-answer-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", [CONTEST_POINT_ANSWER_OPERATION])],
+  },
+  contestAnswerAnalyst: {
+    id: 268,
+    documentId: "contest-answer-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", [CONTEST_POINT_ANSWER_OPERATION])],
+  },
+  // Phase 18 (code review TS-02): deliberately mis-granted, an automation role holding the risk table's five operations.
+  misGrantedRiskTableAgent: {
+    id: 269,
+    documentId: "mis-granted-risk-table-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", RISK_TABLE_OPERATION_URLS)],
+  },
+  riskTableAnalyst: {
+    id: 270,
+    documentId: "risk-table-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", RISK_TABLE_OPERATION_URLS)],
+  },
+  // Phase 18 (code review TS-02): deliberately mis-granted, an automation role holding the four saved-view operations.
+  misGrantedSavedViewAgent: {
+    id: 271,
+    documentId: "mis-granted-saved-view-agent",
+    accountStatus: "active",
+    roles: [role("Security Analyst Agent", SAVED_VIEW_OPERATION_URLS)],
+  },
+  savedViewAnalyst: {
+    id: 272,
+    documentId: "saved-view-analyst",
+    accountStatus: "active",
+    roles: [role("Security Analyst", SAVED_VIEW_OPERATION_URLS)],
   },
 } as const satisfies Record<string, SeededIdentity>;
 
@@ -872,6 +931,56 @@ test("Strapi tells a mis-granted Security Analyst Agent that acceptance rounds r
 });
 
 /*
+ * Phase 17.2 (D-08, D-20; the approved record's sentence, pilot-confirmed 2026-11-16; 17.2-04): an automation identity
+ * holding the contest point answer by mistake is told that answers need a human Security Analyst, in their own sentence
+ * and never the questionnaire governance fallback; the same grant held by a Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that contest point answers require a human Security Analyst", async () => {
+  assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(CONTEST_POINT_ANSWER_OPERATION), "CONTEST_POINT_ANSWER_NOT_HUMAN_ONLY");
+  assert.equal(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(CONTEST_POINT_ANSWER_OPERATION), false, "CONTEST_POINT_ANSWER_IN_THE_BIRTHRIGHT_SET");
+  const agent = await authorizeBirthright(birthrightIdentities.misGrantedContestAnswerAgent, { operation: CONTEST_POINT_ANSWER_OPERATION });
+  assert.equal(agent.allowed, false);
+  assert.deepEqual(agent.forbiddenMessages, ["CSRM contest point answers require a human Security Analyst."]);
+  assert.equal(agent.decision, undefined);
+  const analyst = await authorizeBirthright(birthrightIdentities.contestAnswerAnalyst, { operation: CONTEST_POINT_ANSWER_OPERATION });
+  assert.equal(analyst.allowed, true);
+  assert.deepEqual(analyst.forbiddenMessages, []);
+});
+
+/*
+ * Phase 18 code review TS-02 (18-REVIEW.md; D-13, D-23, D-25): the mounted suites' agents hold none of the Phase 18
+ * Functions, so their 403s come from the missing grant. Here an automation identity holds each risk table operation by
+ * mistake: it is still refused, in the risk table's own sentence and never the questionnaire governance fallback, and
+ * the same grant held by a Security Analyst passes.
+ */
+test("Strapi tells a mis-granted Security Analyst Agent that risk table changes require a human Security Analyst (TS-02)", async () => {
+  for (const operation of RISK_TABLE_OPERATION_URLS) {
+    assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `RISK_TABLE_OPERATION_NOT_HUMAN_ONLY ${operation}`);
+    const agent = await authorizeBirthright(birthrightIdentities.misGrantedRiskTableAgent, { operation });
+    assert.equal(agent.allowed, false, operation);
+    assert.deepEqual(agent.forbiddenMessages, ["CSRM risk table changes require a human Security Analyst."], operation);
+    assert.equal(agent.decision, undefined, operation);
+    const analyst = await authorizeBirthright(birthrightIdentities.riskTableAnalyst, { operation });
+    assert.equal(analyst.allowed, true, operation);
+    assert.deepEqual(analyst.forbiddenMessages, [], operation);
+  }
+});
+
+/* Phase 18 code review TS-02 (D-09, D-25; 18-10): the same for the four saved-view operations, in their own sentence. */
+test("Strapi tells a mis-granted Security Analyst Agent that saved views require a human Security Analyst (TS-02)", async () => {
+  for (const operation of SAVED_VIEW_OPERATION_URLS) {
+    assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `SAVED_VIEW_OPERATION_NOT_HUMAN_ONLY ${operation}`);
+    const agent = await authorizeBirthright(birthrightIdentities.misGrantedSavedViewAgent, { operation });
+    assert.equal(agent.allowed, false, operation);
+    assert.deepEqual(agent.forbiddenMessages, ["CSRM saved views require a human Security Analyst."], operation);
+    assert.equal(agent.decision, undefined, operation);
+    const analyst = await authorizeBirthright(birthrightIdentities.savedViewAnalyst, { operation });
+    assert.equal(analyst.allowed, true, operation);
+    assert.deepEqual(analyst.forbiddenMessages, [], operation);
+  }
+});
+
+/*
  * Phase 13 (D-26, D-30; IN-101's pattern): an automation identity holding the note AI-input mark by mistake is told that
  * marking a note for the AI needs a human Security Analyst, never the questionnaire governance sentence; the same grant
  * held by a Security Analyst passes, with the resolved caller's facts.
@@ -1067,9 +1176,36 @@ const RISK_ACCEPTANCE_OPERATION_URLS: readonly string[] = [
   "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
 ];
 
+/*
+ * Phase 17.2 (D-20; the approved record's sentence, pilot-confirmed 2026-11-16; 17.2-04): the contest point operations
+ * join the set and refuse automation in the contest points' own sentence, never the exports'. Written out here as a
+ * closed literal list, independent of the policy's CONTEST_POINT_SERVICE_REFUSED_OPERATIONS.
+ */
+const CONTEST_POINTS_REFUSED_TO_AUTOMATION = "CSRM contest points are refused to automation identities.";
+const CONTEST_POINT_OPERATION_URLS: readonly string[] = [
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+  "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+  "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+  // 17.2-05: sending an assessment back, in the contest points' sentence (the approved record's eight literals).
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+];
+
+/*
+ * Phase 17.2 (D-15, D-19; the approved record's sentence; 17.2-08): the assessment history joins the set and refuses
+ * automation in its own sentence, never the exports'.
+ */
+const ASSESSMENT_HISTORY_REFUSED_TO_AUTOMATION = "CSRM assessment history is refused to automation identities.";
+const ASSESSMENT_HISTORY_OPERATION = "GET:/api/v1/risk_assessments/{assessmentId}/history";
+
 /** The sentence the service identity is refused a SERVICE_IDENTITY_REFUSED_OPERATIONS member in: its family's own. */
 function serviceIdentityRefusal(operation: string): string {
   if (operation === PEOPLE_SEARCH) return PEOPLE_SEARCH_REFUSED_TO_AUTOMATION;
+  if (operation === ASSESSMENT_HISTORY_OPERATION) return ASSESSMENT_HISTORY_REFUSED_TO_AUTOMATION;
+  if (CONTEST_POINT_OPERATION_URLS.includes(operation)) return CONTEST_POINTS_REFUSED_TO_AUTOMATION;
   if (RISK_ACCEPTANCE_OPERATION_URLS.includes(operation)) return RISK_ACCEPTANCE_REFUSED_TO_AUTOMATION;
   if (RESPONSE_OPERATION_URLS.includes(operation)) return RESPONSES_REFUSED_TO_AUTOMATION;
   return NOTIFICATION_OPERATION_URLS.includes(operation) ? NOTIFICATION_REFUSED_TO_AUTOMATION : EXPORT_REFUSED_TO_AUTOMATION;
@@ -1084,6 +1220,10 @@ test("Strapi refuses the service identity every SERVICE_IDENTITY_REFUSED_OPERATI
   for (const operation of RISK_ACCEPTANCE_OPERATION_URLS) {
     assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `RISK_ACCEPTANCE_NOT_REFUSED_TO_THE_SERVICE_IDENTITY_${operation}`);
   }
+  for (const operation of CONTEST_POINT_OPERATION_URLS) {
+    assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `CONTEST_POINT_NOT_REFUSED_TO_THE_SERVICE_IDENTITY_${operation}`);
+  }
+  assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(ASSESSMENT_HISTORY_OPERATION), "ASSESSMENT_HISTORY_NOT_REFUSED_TO_THE_SERVICE_IDENTITY");
   for (const operation of SERVICE_IDENTITY_REFUSED_OPERATIONS) {
     const throughAgentRole: SeededIdentity = {
       id: 240, documentId: "export-agent", accountStatus: "active", roles: [role("Security Analyst Agent", [operation, REGISTER_READ])],
@@ -1102,7 +1242,8 @@ test("Strapi refuses the service identity every SERVICE_IDENTITY_REFUSED_OPERATI
       assert.equal(result.decision, undefined, `${label}_${operation}`);
       assert.ok(!result.forbiddenMessages.includes(QUESTIONNAIRE_GOVERNANCE_REQUIRES_HUMAN), `${label}_GOVERNANCE_WORDING_${operation}`);
       // A notification refusal never reads as export wording, in any case.
-      if (NOTIFICATION_OPERATION_URLS.includes(operation) || operation === PEOPLE_SEARCH || RESPONSE_OPERATION_URLS.includes(operation)) {
+      if (NOTIFICATION_OPERATION_URLS.includes(operation) || operation === PEOPLE_SEARCH || RESPONSE_OPERATION_URLS.includes(operation)
+        || CONTEST_POINT_OPERATION_URLS.includes(operation) || operation === ASSESSMENT_HISTORY_OPERATION) {
         assert.ok(result.forbiddenMessages.every((message) => !/export/i.test(message)), `${label}_EXPORT_WORDING_${operation}`);
       }
     }

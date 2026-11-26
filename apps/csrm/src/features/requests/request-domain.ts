@@ -151,6 +151,14 @@ export function isAnalystAssignmentView(view: RequestAssignmentView): view is Re
   return 'actions' in view;
 }
 
+/**
+ * The analyst reading the request, as Strapi resolved them (`AssessmentRequestAssignment.viewer`: their IdamBox User), or
+ * null when the read served no analyst view (code review WD-01). Presentation only: Strapi authorises every act.
+ */
+export function servedAnalystViewer(view: RequestAssignmentView | null | undefined): RequestAssignment['viewer'] | null {
+  return view && isAnalystAssignmentView(view) ? view.viewer : null;
+}
+
 export interface CsrmAssessmentRequest {
   documentId: string;
   requestNumber: string;

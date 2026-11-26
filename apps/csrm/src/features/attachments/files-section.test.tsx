@@ -1,5 +1,5 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { RequestAttachmentSummary } from '@/features/requests/request-domain';
 import type { RequestAttachment, RequestAttachmentAiPolicy, RequestAttachmentsPage } from './attachments-schema';
@@ -49,6 +49,17 @@ function section(props: Partial<FilesSectionProps> = {}) {
     </TimeZoneProvider>,
   );
 }
+
+/*
+ * 18-PLAN-CHECK ruling E-1 (T-a): the Files table loads on demand, so the first render shows its loading state until the
+ * DataTable module has loaded (files-list-on-demand.test.tsx proves that). Load it once here, so each case below starts
+ * from the loaded table as a person sees it once the page has settled.
+ */
+beforeAll(async () => {
+  section();
+  await screen.findByRole('table', { name: 'Files' });
+  cleanup();
+});
 
 afterEach(() => {
   vi.clearAllMocks();

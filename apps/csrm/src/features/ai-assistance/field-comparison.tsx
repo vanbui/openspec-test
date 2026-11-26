@@ -1,6 +1,6 @@
 'use client';
 
-import { Equal, PenLine } from 'lucide-react';
+import { Equal, Minus, PenLine, Plus } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
 
 import { StatusBadge } from '@/components/csrm/status-badge';
@@ -48,10 +48,18 @@ type FieldComparisonBase = {
   emphasis?: boolean | ((row: ComparedRow) => boolean);
   /** What follows a value in both layouts, such as a proposed statement's sources (16-UI-SPEC §4.3); null for nothing. */
   afterValue?: (row: ComparedRow, side: 'current' | 'proposed') => ReactNode;
+  /**
+   * Phase 17.2 (17.2-11; D-10; 17.2-UI-SPEC §5.6): the earlier column alone, every row listed, for a contest target that
+   * left the assessment. Without it every Phase 15 and 16 comparison renders as before.
+   */
+  beforeOnly?: boolean;
 };
 
+/** Phase 17.2 (17.2-11; X-50): a control implementation added or removed since the point was raised, captioned as such. */
+export type NotedRow = ComparedRow & { readonly note?: 'Added' | 'Removed' };
+
 export type FieldComparisonProps = FieldComparisonBase & (
-  | { rows: readonly ComparedRow[]; groups?: never }
+  | { rows: readonly NotedRow[]; groups?: never }
   | { groups: readonly ComparisonGroup[]; rows?: never }
 );
 
@@ -65,7 +73,11 @@ function SameNote({ className }: { className?: string }) {
   return <span className={cn('inline-flex items-center gap-1 text-foreground-secondary', className)}><Equal aria-hidden="true" className="size-3" />Same</span>;
 }
 
-function RowNote({ className, row, showSame }: { className?: string; row: ComparedRow; showSame: boolean }) {
+function RowNote({ className, row, showSame }: { className?: string; row: NotedRow; showSame: boolean }) {
+  if (row.note) {
+    const Icon = row.note === 'Added' ? Plus : Minus;
+    return <span className={cn('inline-flex items-center gap-1 text-foreground-secondary', className)}><Icon aria-hidden="true" className="size-3" />{row.note}</span>;
+  }
   if (row.changed) return <ChangedNote className={className} />;
   return showSame ? <SameNote className={className} /> : null;
 }
@@ -83,13 +95,14 @@ function markedWords(row: ComparedRow, side: Side): ReactNode {
 }
 
 export function FieldComparison(props: FieldComparisonProps) {
-  const { afterValue, caption, columns, density, emphasis = false, renderEmphasis, showSame = false } = props;
+  const { afterValue, beforeOnly = false, caption, columns, density, emphasis = false, renderEmphasis } = props;
+  const showSame = !beforeOnly && (props.showSame ?? false);
   const [showUnchanged, setShowUnchanged] = useState(false);
   const grouped = props.groups !== undefined;
   const groups: readonly ComparisonGroup[] = props.groups ?? [{ key: 'rows', label: '', rows: props.rows ?? [] }];
   const allRows = groups.flatMap((group) => group.rows);
-  const unchanged = showSame ? 0 : allRows.filter((row) => !row.changed).length;
-  const shownRows = (rows: readonly ComparedRow[]) => (showSame || showUnchanged ? rows : rows.filter((row) => row.changed));
+  const unchanged = showSame || beforeOnly ? 0 : allRows.filter((row) => !row.changed).length;
+  const shownRows = (rows: readonly ComparedRow[]) => (beforeOnly || showSame || showUnchanged ? rows : rows.filter((row) => row.changed));
   const shownGroups = groups.map((group) => ({ ...group, rows: shownRows(group.rows) })).filter((group) => group.rows.length > 0);
   const hasDecision = grouped && groups.some((group) => group.decision !== undefined);
   const before = columns?.before ?? 'Current';
@@ -114,7 +127,7 @@ export function FieldComparison(props: FieldComparisonProps) {
     <TableRow className="hover:bg-transparent" key={row.label}>
       <th className={cn('text-left align-top text-sm font-medium text-foreground', cell)} scope="row">{row.label}</th>
       <TableCell className={valueCell}>{value(row, 'current')}{after(row, 'current')}</TableCell>
-      <TableCell className={valueCell}><RowNote className="mb-1 text-xs font-normal" row={row} showSame={showSame} />{value(row, 'proposed')}{after(row, 'proposed')}</TableCell>
+      {beforeOnly ? null : <TableCell className={valueCell}><RowNote className="mb-1 text-xs font-normal" row={row} showSame={showSame} />{value(row, 'proposed')}{after(row, 'proposed')}</TableCell>}
       {decision ? <TableCell className={cn('w-px align-top whitespace-normal', cell)} rowSpan={decision.span}>{decision.node}</TableCell> : null}
     </TableRow>
   );
@@ -124,9 +137,13 @@ export function FieldComparison(props: FieldComparisonProps) {
       <p className="micro-label text-foreground-secondary">{before}</p>
       <p className="whitespace-pre-wrap text-sm text-foreground [overflow-wrap:anywhere]" data-comparison-value="">{value(row, 'current')}</p>
       {after(row, 'current')}
-      <p className="micro-label text-foreground-secondary">{afterLabel}</p>
-      <p className="whitespace-pre-wrap text-sm text-foreground [overflow-wrap:anywhere]" data-comparison-value="">{value(row, 'proposed')}</p>
-      {after(row, 'proposed')}
+      {beforeOnly ? null : (
+        <>
+          <p className="micro-label text-foreground-secondary">{afterLabel}</p>
+          <p className="whitespace-pre-wrap text-sm text-foreground [overflow-wrap:anywhere]" data-comparison-value="">{value(row, 'proposed')}</p>
+          {after(row, 'proposed')}
+        </>
+      )}
     </>
   );
 
@@ -139,7 +156,7 @@ export function FieldComparison(props: FieldComparisonProps) {
             <TableRow className="hover:bg-transparent">
               <TableHead className={cn('micro-label w-40', cell)} scope="col"><span className="sr-only">Field</span></TableHead>
               <TableHead className={cn('micro-label', cell)} scope="col">{before}</TableHead>
-              <TableHead className={cn('micro-label', cell)} scope="col">{afterLabel}</TableHead>
+              {beforeOnly ? null : <TableHead className={cn('micro-label', cell)} scope="col">{afterLabel}</TableHead>}
               {hasDecision ? <TableHead className={cn('micro-label w-px', cell)} scope="col"><span className="sr-only">Decision</span></TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -173,7 +190,7 @@ export function FieldComparison(props: FieldComparisonProps) {
         <ul aria-label={caption} className="grid gap-3 md:hidden" data-comparison-layout="stacked">
           {shownGroups.flatMap((group) => group.rows).map((row) => (
             <li className="grid gap-1 border-b border-border pb-3 last:border-b-0" key={row.label}>
-              <p className="flex flex-wrap items-center gap-2"><span className="micro-label text-foreground">{row.label}</span><RowNote className="micro-label" row={row} showSame={showSame} /></p>
+              <p className="flex flex-wrap items-center gap-2"><span className="micro-label text-foreground">{row.label}</span>{beforeOnly ? null : <RowNote className="micro-label" row={row} showSame={showSame} />}</p>
               {stackedPair(row)}
             </li>
           ))}

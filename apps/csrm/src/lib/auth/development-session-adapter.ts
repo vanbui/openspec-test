@@ -23,7 +23,9 @@ export type DevelopmentFixtureIdentity =
   /** D-31: the second human Security Analyst, development and E2E only, with no Keycloak fixture subject. */
   | 'sam.analyst@idambox.com'
   /** D-67: the first-line risk owner who is not the Requestor, development and E2E only, with no explicit role. */
-  | 'riley.chen@idambox.com';
+  | 'riley.chen@idambox.com'
+  /** D-61: the executive approver to sign in as, development and E2E only, with no explicit role. */
+  | 'morgan.lee@idambox.com';
 
 export function developmentFixtureIdentityForRole(
   role: DevelopmentRole,
@@ -39,6 +41,8 @@ export function developmentFixtureIdentityForRole(
       return 'sam.analyst@idambox.com';
     case 'Payroll Manager':
       return 'riley.chen@idambox.com';
+    case 'Chief Operating Officer':
+      return 'morgan.lee@idambox.com';
     default:
       return null;
   }

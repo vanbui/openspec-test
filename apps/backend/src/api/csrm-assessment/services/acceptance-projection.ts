@@ -2,22 +2,26 @@ import { isActiveRisk } from "../../../csrm/active-risk";
 import {
   ACCEPTANCE_STATES,
   allowedActFor,
+  completesAuthority,
   standingActs,
   type AcceptanceState,
   type DecisionBecause,
   type DecisionPart,
   type DecisionRowFacts,
 } from "../../../csrm/acceptance/decision-sequence";
-import { decisionFingerprint } from "../../../csrm/decision-fingerprint";
+import type { ContestSnapshot } from "../../../csrm/contest-snapshot";
+import { currentDecisionFingerprintOf } from "../../../csrm/decision-fingerprint";
 import {
   acceptanceAuthority,
   executiveApproverRequired,
   isException,
-  isRiskRating,
+  scaleLabel,
   reviewDateFor,
   reviewIntervalMonths,
   type AcceptanceAuthority,
 } from "../../../csrm/risk-scale";
+import { compareSnapshot, normaliseDecisionSnapshot, type DecisionSnapshotLabels, type SnapshotComparison } from "../../../csrm/snapshot-comparison";
+import { PARTICIPANT_PARTS, type ParticipantPart } from "./assessment-participation";
 import { instant, personOf, relationId } from "./response-stage-helpers";
 
 /*
@@ -50,6 +54,8 @@ export type AcceptanceRoundView = {
   closedBy: { documentId: string; displayName: string } | null;
   outcome: string | null;
   outcomeReason: string | null;
+  /** Phase 17.2 (D-11, D-13): the participant parts a returned round was sent back in; null for any other round. */
+  closedByParts: ParticipantPart[] | null;
 };
 
 export type RiskDecisionView = {
@@ -76,6 +82,11 @@ export type RiskDecisionView = {
   voidCause: string | null;
   voidRoundNumber: number | null;
   recordedAt: string | null;
+  /**
+   * Phase 17.2 (D-14; 17.2-07): served by the acceptance read only, on each of its rows: the voided act's (or the changed
+   * standing act's) stored decision snapshot against the participant-visible risk now, or null.
+   */
+  comparison?: SnapshotComparison | null;
 };
 
 /** The relations a decision row is read with for the projection (and for the decision rules, 17.1-08). */
@@ -112,6 +123,17 @@ export function voidsIdsOf(value: unknown): string[] {
   return value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 255);
 }
 
+/**
+ * A returned round's stored `closedByParts` (`{ schemaVersion: 1, parts }`), parsed closed: the participant parts in
+ * their order, each once; anything else, and a round closed any other way, reads as null.
+ */
+function closedByPartsOf(value: unknown): ParticipantPart[] | null {
+  if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.parts)) return null;
+  const stored = value.parts;
+  const parts = PARTICIPANT_PARTS.filter((part) => stored.includes(part));
+  return parts.length > 0 ? parts : null;
+}
+
 /** One acceptance round as AcceptanceRound publishes it. */
 export function projectAcceptanceRound(round: RecordValue): AcceptanceRoundView {
   const number = wholeNumber(round.number);
@@ -125,11 +147,15 @@ export function projectAcceptanceRound(round: RecordValue): AcceptanceRoundView 
     closedBy: personOf(round.closedBy),
     outcome: text(round.outcome),
     outcomeReason: text(round.outcomeReason),
+    closedByParts: round.outcome === "returned" ? closedByPartsOf(round.closedByParts) : null,
   };
 }
 
-/** One decision row as RiskDecisionView publishes it: people as ActiveUserSummary, no fingerprint and no snapshot. */
-export function projectRiskDecision(row: RecordValue): RiskDecisionView {
+/**
+ * One decision row as RiskDecisionView publishes it: people as ActiveUserSummary, no fingerprint and no snapshot. The
+ * acceptance read passes each row's comparison (Phase 17.2, D-14), null included; every other read passes none.
+ */
+export function projectRiskDecision(row: RecordValue, comparison?: SnapshotComparison | null): RiskDecisionView {
   const id = relationId(row.documentId);
   const riskId = relationId(row.risk);
   if (id === null || riskId === null || typeof row.act !== "string") throw new Error("CSRM risk decision state is malformed.");
@@ -158,6 +184,7 @@ export function projectRiskDecision(row: RecordValue): RiskDecisionView {
     voidCause: text(row.voidCause),
     voidRoundNumber: wholeNumber(row.voidRoundNumber),
     recordedAt: instant(row.recordedAt),
+    ...(comparison === undefined ? {} : { comparison }),
   };
 }
 
@@ -169,27 +196,137 @@ function byRecordedAt(left: RiskDecisionView, right: RiskDecisionView): number {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
+/*
+ * D-39 (code review BW-02): what a participant never reads of a withdrawal: its void row, and each act that void
+ * cancelled. Without the second half a reinstated risk would serve its pre-withdrawal acts without their void, and the
+ * web, which rebuilds standing from the served links, would read a voided decision as standing.
+ */
+function withoutWithdrawals<T>(rows: readonly T[], rowOf: (entry: T) => RecordValue): T[] {
+  const cancelled = new Set<string>();
+  for (const entry of rows) {
+    const row = rowOf(entry);
+    if (row.voidCause !== "risk-withdrawn") continue;
+    for (const id of voidsIdsOf(row.voids)) cancelled.add(id);
+  }
+  return rows.filter((entry) => {
+    const row = rowOf(entry);
+    const id = relationId(row.documentId);
+    return row.voidCause !== "risk-withdrawn" && (id === null || !cancelled.has(id));
+  });
+}
+
 /**
  * The acceptance view for `viewer` (AcceptanceView): every acceptance round newest first, and every decision row oldest
- * first. A participant's view leaves out each row on a risk withdrawn now and each void a withdrawal caused (D-39).
- * `risks` is the assessment's risks as the caller read them (with `withdrawnAt`), so a row on a risk the read does not
- * hold is never shown to a participant.
+ * first. A participant's view leaves out each row on a risk withdrawn now, each void a withdrawal caused and each act
+ * such a void cancelled (D-39), so a reinstated risk's voided acts never read as standing. `risks` is the assessment's
+ * risks as the caller read them (with `withdrawnAt`), so a row on a risk the read does not hold is never shown to a
+ * participant.
  */
 export function projectAcceptanceView(input: {
   viewer: AcceptanceViewer;
   rounds: readonly RecordValue[];
   rows: readonly RecordValue[];
   risks: readonly RecordValue[];
+  /** Phase 17.2 (D-14): each row's comparison by row id (projectDecisionComparisons); a row it does not hold reads null. */
+  comparisons?: ReadonlyMap<string, SnapshotComparison>;
 }): { rounds: AcceptanceRoundView[]; decisions: RiskDecisionView[] } {
   const rounds = input.rounds.map(projectAcceptanceRound).sort((left, right) => right.number - left.number);
   const activeRiskIds = new Set(input.risks.filter((risk) => isActiveRisk(risk)).map((risk) => relationId(risk.documentId)).filter((id): id is string => id !== null));
   const visible = input.viewer === "analyst"
     ? input.rows
-    : input.rows.filter((row) => {
+    : withoutWithdrawals(input.rows, (row) => row).filter((row) => {
       const riskId = relationId(row.risk);
-      return riskId !== null && activeRiskIds.has(riskId) && row.voidCause !== "risk-withdrawn";
+      return riskId !== null && activeRiskIds.has(riskId);
     });
-  return { rounds, decisions: visible.map(projectRiskDecision).sort(byRecordedAt) };
+  const comparisons = input.comparisons;
+  const decisions = visible.map((row) => (comparisons === undefined ? projectRiskDecision(row) : projectRiskDecision(row, comparisons.get(String(relationId(row.documentId))) ?? null)));
+  return { rounds, decisions: decisions.sort(byRecordedAt) };
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Phase 17.2 (D-14; 17.1 D-35, D-39; 17.2-07; docs/contract-gaps/phase-17.2-contest-points.md "Comparisons and
+ * History"): what changed since each decision. The acceptance read's void rows and its standing acts whose risk changed
+ * since they were recorded each compare the act's stored decision snapshot (17.1's, normalised through its fingerprint
+ * version) with the participant-visible risk now, through the one comparison module. The web never diffs, and no
+ * fingerprint or raw snapshot is ever projected.
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+/* The relation keys of a decision snapshot that name a person (decision-fingerprint.ts's canonical form). */
+const SNAPSHOT_PEOPLE_KEYS = ["riskOwner", "executiveApprover", "treatmentOwner"] as const;
+
+/**
+ * The people, controls, information systems and assets the rows' stored decision snapshots name by documentId, for one
+ * batched lookup each (BR-02: a system or asset the risk no longer names is labelled from this lookup alone).
+ */
+export function decisionSnapshotIds(rows: readonly DecisionRowInput[]): { people: string[]; controls: string[]; systems: string[]; assets: string[] } {
+  const people = new Set<string>();
+  const controls = new Set<string>();
+  const systems = new Set<string>();
+  const assets = new Set<string>();
+  const add = (into: Set<string>, value: unknown) => {
+    if (typeof value === "string" && value.length > 0 && value.length <= 255) into.add(value);
+  };
+  for (const { row } of rows) {
+    const snapshot = isRecord(row.snapshot) ? row.snapshot : null;
+    if (snapshot === null) continue;
+    for (const key of SNAPSHOT_PEOPLE_KEYS) add(people, snapshot[key]);
+    add(systems, snapshot.informationSystemImpacted);
+    add(assets, snapshot.informationAssetImpacted);
+    for (const implementation of Array.isArray(snapshot.controlImplementations) ? snapshot.controlImplementations : []) {
+      if (!isRecord(implementation)) continue;
+      add(controls, implementation.control);
+      add(people, implementation.controlOwner);
+    }
+  }
+  return { people: [...people], controls: [...controls], systems: [...systems], assets: [...assets] };
+}
+
+/**
+ * Each row's comparison by row id: a void row's from the act it voids (the first act named in voidsIds whose snapshot
+ * normalises), and a standing act's from its own snapshot when its risk's fingerprint under the act's version no longer
+ * matches; no other row is compared. `currentFingerprintOf` gives an active risk's current fingerprints (submission's
+ * definition), `nowOf` the participant-visible snapshot of a risk now (null when it cannot be cut: a risk being
+ * prepared, or one the projection does not hold), and `labels` the batched names. A comparison that cannot be built is
+ * left out, so the row reads null.
+ */
+export function projectDecisionComparisons(input: {
+  assessmentId: string;
+  rows: readonly DecisionRowInput[];
+  currentFingerprintOf: (riskId: string) => ((version: number) => string) | null;
+  nowOf: (riskId: string) => ContestSnapshot | null;
+  labels: DecisionSnapshotLabels;
+}): Map<string, SnapshotComparison> {
+  const comparisons = new Map<string, SnapshotComparison>();
+  const byId = new Map(input.rows.map((row) => [row.id, row]));
+  const compare = (act: DecisionRowInput): SnapshotComparison | null => {
+    if (act.fingerprintVersion === null) return null;
+    const before = normaliseDecisionSnapshot({ snapshot: act.row.snapshot, fingerprintVersion: act.fingerprintVersion, assessmentId: input.assessmentId, labels: input.labels });
+    const now = before === null ? null : input.nowOf(act.riskId);
+    return before === null || now === null ? null : compareSnapshot({ before, now });
+  };
+  for (const row of input.rows) {
+    if (row.act !== "void") continue;
+    for (const voidedId of row.voidsIds ?? []) {
+      const voided = byId.get(voidedId);
+      const comparison = voided === undefined ? null : compare(voided);
+      if (comparison !== null) {
+        comparisons.set(row.id, comparison);
+        break;
+      }
+    }
+  }
+  const riskIds = [...new Set(input.rows.map((row) => row.riskId))];
+  for (const riskId of riskIds) {
+    const current = input.currentFingerprintOf(riskId);
+    if (current === null) continue;
+    for (const act of standingActs(input.rows.filter((row) => row.riskId === riskId))) {
+      const stillMatches = typeof act.fingerprint === "string" && typeof act.fingerprintVersion === "number" && act.fingerprint === current(act.fingerprintVersion);
+      if (stillMatches) continue;
+      const comparison = compare(act);
+      if (comparison !== null) comparisons.set(act.id, comparison);
+    }
+  }
+  return comparisons;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -212,8 +349,10 @@ export type RiskAuthorityView = {
 };
 
 /** The authority a rating needs, or null for a risk with no residual rating. */
-export function projectRiskAuthority(rating: unknown): RiskAuthorityView | null {
-  if (!isRiskRating(rating)) return null;
+export function projectRiskAuthority(stored: unknown): RiskAuthorityView | null {
+  // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
+  const rating = scaleLabel("rating", stored);
+  if (rating === null) return null;
   return {
     kind: acceptanceAuthority(rating),
     reviewIntervalMonths: reviewIntervalMonths(rating),
@@ -242,6 +381,8 @@ export type ViewerActView = {
   revisesDecisionId: string | null;
   /** The risk owner's standing decision an approval approves (the item's approvesDecisionId; D-29). */
   approvesDecisionId: string | null;
+  /** Phase 17.2 (D-14; 17.1 D-35): the round the act this act would revise was recorded in, when it stands into a later round. */
+  standsFromRound: number | null;
 };
 
 /* Each authority's act per part (decision-sequence.ts's sequences); null where the part takes no act at that rating. */
@@ -251,12 +392,6 @@ const PART_ACTS: Readonly<Record<AcceptanceAuthority, Readonly<Record<DecisionPa
   "executive-exception": Object.freeze({ "risk-owner": "propose", "executive-approver": "decide" }),
 });
 
-/* Whether the act completes the authority and so carries the review date (risk-decisions.ts's rule). */
-function completesAuthority(authority: AcceptanceAuthority, part: DecisionPart, act: ViewerAct): boolean {
-  if (authority === "risk-owner") return part === "risk-owner" && act === "decide";
-  if (authority === "risk-owner-with-executive-approval") return act === "approve";
-  return part === "executive-approver" && act === "decide";
-}
 
 /*
  * The risk's Planned control implementations (D-27: the residual rating counts them, so Accept is not available), and
@@ -294,8 +429,9 @@ export function projectViewerActs(input: {
   today: string;
 }): ViewerActView[] {
   const { risk, viewerId, openRoundNumber } = input;
-  if (viewerId === null || openRoundNumber === null || !isActiveRisk(risk) || !isRiskRating(risk.residualRating)) return [];
-  const rating = risk.residualRating;
+  // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
+  const rating = scaleLabel("rating", risk.residualRating);
+  if (viewerId === null || openRoundNumber === null || !isActiveRisk(risk) || rating === null) return [];
   const actor = { isOwner: relationId(risk.riskOwner) === viewerId, isExecutive: relationId(risk.executiveApprover) === viewerId };
   if (!actor.isOwner && !actor.isExecutive) return [];
   const authority = acceptanceAuthority(rating);
@@ -322,6 +458,7 @@ export function projectViewerActs(input: {
       plannedControlLabel: act === "approve" ? null : planned.label,
       revisesDecisionId: own?.id ?? null,
       approvesDecisionId: approves?.id ?? null,
+      standsFromRound: own !== null && own.roundNumber > 0 && own.roundNumber < openRoundNumber ? own.roundNumber : null,
     });
   }
   return acts;
@@ -338,7 +475,8 @@ export type RiskDecisionBlock = {
 
 /**
  * One risk's decision block for `viewer`: the executive approver (ActiveUserSummary), the stored decision state, the
- * authority its rating needs, its decision rows oldest first (a participant's without a withdrawal's void, D-39) and
+ * authority its rating needs, its decision rows oldest first (a participant's without a withdrawal's void or the acts it
+ * cancelled, D-39) and
  * the viewer's own acts. `risk` is read with its riskOwner, executiveApprover (named), residualRating, acceptanceState,
  * withdrawnAt and control implementations with their controls.
  */
@@ -351,7 +489,7 @@ export function projectRiskDecisionBlock(input: {
   today: string;
 }): RiskDecisionBlock {
   const { risk } = input;
-  const visible = input.viewer === "analyst" ? input.rows : input.rows.filter((row) => row.row.voidCause !== "risk-withdrawn");
+  const visible = input.viewer === "analyst" ? input.rows : withoutWithdrawals(input.rows, (row) => row.row);
   return {
     executiveApprover: personOf(risk.executiveApprover),
     acceptanceState: acceptanceStateOf(risk),
@@ -361,17 +499,6 @@ export function projectRiskDecisionBlock(input: {
   };
 }
 
-/* The risk's current decision fingerprint under `version`, "" for a version this code cannot compute (never matches). */
-function currentFingerprintOf(risk: RecordValue): (version: number) => string {
-  return (version: number) => {
-    try {
-      return decisionFingerprint(risk, version);
-    } catch (error) {
-      if (error instanceof RangeError) return "";
-      throw error;
-    }
-  };
-}
 
 /** DecisionOutlook: between rounds, whether the risk's recorded decision stands if the analyst submits again (D-40). */
 export type DecisionOutlookView = { stands: boolean; decidedBy: { documentId: string; displayName: string } | null; roundNumber: number | null };
@@ -393,7 +520,7 @@ export function projectDecisionOutlook(input: {
   if (input.openRoundNumber !== null || input.released || !isActiveRisk(input.risk)) return null;
   const standing = standingActs(input.rows);
   if (standing.length === 0) return null;
-  const current = currentFingerprintOf(input.risk);
+  const current = currentDecisionFingerprintOf(input.risk);
   const stands = standing.every((act) => typeof act.fingerprint === "string" && typeof act.fingerprintVersion === "number"
     && act.fingerprint === current(act.fingerprintVersion));
   const chosen = standing.filter((act) => act.act !== "approve").sort((left, right) => (left.recordedAt < right.recordedAt ? 1 : left.recordedAt > right.recordedAt ? -1 : 0))[0]
@@ -460,7 +587,8 @@ export function projectAcceptanceRoundSummary(input: {
       const person = state === "awaiting-owner" ? personOf(risk.riskOwner) : state === "awaiting-executive" ? personOf(risk.executiveApprover) : null;
       if (person === null) continue;
       const entry = waiting.get(person.documentId) ?? { person, toDecide: 0, toApprove: 0 };
-      const approves = state === "awaiting-executive" && isRiskRating(risk.residualRating) && PART_ACTS[acceptanceAuthority(risk.residualRating)]["executive-approver"] === "approve";
+      const rating = scaleLabel("rating", risk.residualRating);
+      const approves = state === "awaiting-executive" && rating !== null && PART_ACTS[acceptanceAuthority(rating)]["executive-approver"] === "approve";
       if (approves) entry.toApprove += 1;
       else entry.toDecide += 1;
       waiting.set(person.documentId, entry);
@@ -472,11 +600,14 @@ export function projectAcceptanceRoundSummary(input: {
     current,
     latest,
     progress: { decided, total: active.length },
-    waitingOn: [...waiting.values()].sort((left, right) => left.person.displayName.localeCompare(right.person.displayName)
+    waitingOn: [...waiting.values()].sort((left, right) => WAITING_ON_ORDER.compare(left.person.displayName, right.person.displayName)
       || (left.person.documentId < right.person.documentId ? -1 : left.person.documentId > right.person.documentId ? 1 : 0)),
     lastDecisionId: newestId,
   };
 }
+
+/* Code review BW-12: who a round waits on reads in one fixed collation, never the host locale's, so every instance sorts alike. */
+const WAITING_ON_ORDER = new Intl.Collator("en");
 
 /**
  * The newest decision row of round `roundNumber` (record 3, "The body": release and close's `lastDecisionId`), by

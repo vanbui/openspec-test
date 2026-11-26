@@ -184,12 +184,12 @@ test('register selects the named content-API strategy and every served human rou
       assert.equal(source.includes('content-api-token'), false, file);
       settings += (source.match(/strategies: \["idambox-keycloak"\]/g) ?? []).length;
     }
-    assert.equal(settings, 131);
+    assert.equal(settings, 133);
     // A route with no `auth` falls back to Strapi's default and never resolves an IdamBox User; every served human route names the strategy.
     const inventory = JSON.parse(readFileSync(path.join(root, 'docs/references/served-operations.json'), 'utf8')) as { served: { method: string; path: string; authStrategies: string[] | null }[] };
     const unbound = inventory.served.filter(route => !route.path.startsWith('/scim/') && route.authStrategies?.join() !== 'idambox-keycloak');
     assert.deepEqual(unbound.map(route => `${route.method} ${route.path}`), []);
-    assert.equal(inventory.served.length - inventory.served.filter(route => route.path.startsWith("/scim/")).length, 151);
+    assert.equal(inventory.served.length - inventory.served.filter(route => route.path.startsWith("/scim/")).length, 171);
     // Operator-approved with 02-07: CSRM's request service calls the request core router, so all five of its actions select the strategy.
     const coreRouter = readFileSync(path.join(root, 'apps/backend/src/api/csrm-assessment-request/routes/csrm-assessment-request.ts'), 'utf8');
     assert.match(coreRouter, /const keycloakAuth = \{ strategies: \['idambox-keycloak'\] \}/);

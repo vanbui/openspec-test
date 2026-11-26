@@ -21,5 +21,7 @@ const grants: Record<DevelopmentRole, readonly Capability[]> = {
   'Second Security Analyst': securityAnalystGrants,
   // D-67: the first-line risk owner holds no explicit role, so exactly the Requestor birthright's grants.
   'Payroll Manager': requestorGrants,
+  // D-61: the executive approver holds no explicit role either; acting as one is a per-risk naming Strapi checks.
+  'Chief Operating Officer': requestorGrants,
 };
 export class DevelopmentCapabilityAdapter implements CapabilityAdapter { constructor(private readonly role: DevelopmentRole) {} async granted() { return new Set<Capability>(grants[this.role]); } }

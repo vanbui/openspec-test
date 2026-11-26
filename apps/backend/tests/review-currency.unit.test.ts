@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { riskEditDescriptor } from "../src/api/csrm-assessment/services/assessment-workflow";
+
 import {
   PEER_APPROVAL_STATES,
+  REVIEW_EDIT_RISK_KINDS,
   REVIEW_LOG_MAX_ENTRIES,
   REVIEW_STATES,
   changedSections,
@@ -76,6 +79,42 @@ test("parseReviewLog returns a v1 log's entries and fails safe on anything else,
   for (const value of ["log", 42, [], true]) assert.deepEqual(parseReviewLog(value), unreadable, `non-object ${JSON.stringify(value)}`);
   const tooMany = { schemaVersion: 1, entries: Array.from({ length: 1001 }, () => ({ action: "undone", by: "ana", at: REVIEWED_AT })) };
   assert.deepEqual(parseReviewLog(tooMany), unreadable, "beyond the 1,000-entry bound");
+});
+
+/*
+ * Phase 18 (18-PLAN-CHECK ruling 11; the Phase 18 amendment to docs/contract-gaps/phase-17.1-review-and-peer-approval.md):
+ * a risk table save and an import commit name themselves in the review log, so the log says truthfully what withdrew
+ * the review. Only the kind list grows: the envelope's shape is unchanged and every stored entry parses as before.
+ */
+test("the review log's risk edit kinds end with the table save and the import commit, and a withdrawn entry with either parses", () => {
+  assert.deepEqual([...REVIEW_EDIT_RISK_KINDS], [
+    "fields", "created", "withdrawn", "reinstated", "owner", "executive-approver", "control-added", "control-updated", "control-removed",
+    "ai-accepted", "response-accepted", "table-saved", "import-committed",
+  ]);
+  assert.ok(Object.isFrozen(REVIEW_EDIT_RISK_KINDS));
+  for (const kind of ["table-saved", "import-committed"]) {
+    const entry = { action: "withdrawn", by: "ana", at: REVIEWED_AT, edit: { target: "risk", riskId: "risk-1", riskNumber: "RSK-0001", kind } };
+    assert.deepEqual(parseReviewLog({ schemaVersion: 1, entries: [entry] }), { readable: true, entries: [entry] }, kind);
+    // The assessment target keeps its one kind: a bulk act always names its first changed risk.
+    assert.deepEqual(parseReviewLog({ schemaVersion: 1, entries: [{ ...entry, edit: { target: "assessment", kind } }] }), { readable: false, entries: [] }, `assessment ${kind}`);
+  }
+});
+
+/*
+ * 18-REVIEW WD-15: a table save's or an import commit's withdrawal always names its first changed risk by number, so the
+ * history never reads it as a change to the assessment details: the descriptor refuses a risk without a number, and a
+ * logged withdrawal of either kind without one is not read.
+ */
+test("18-REVIEW WD-15: a table save or an import commit always serves its first changed risk's number", () => {
+  for (const kind of ["table-saved", "import-committed"] as const) {
+    assert.deepEqual(riskEditDescriptor({ documentId: "risk-1", riskNumber: "RSK-0001" }, kind), { target: "risk", riskId: "risk-1", riskNumber: "RSK-0001", kind }, `${kind}: DESCRIPTOR`);
+    for (const riskNumber of [null, "", undefined]) {
+      assert.throws(() => riskEditDescriptor({ documentId: "risk-1", riskNumber }, kind), /CSRM Risk persistence is invalid\./, `${kind} ${String(riskNumber)}: A_DESCRIPTOR_WITHOUT_A_NUMBER`);
+      const edit = riskNumber === undefined ? { target: "risk", riskId: "risk-1", kind } : { target: "risk", riskId: "risk-1", riskNumber, kind };
+      const entry = { action: "withdrawn", by: "ana", at: REVIEWED_AT, edit };
+      assert.deepEqual(parseReviewLog({ schemaVersion: 1, entries: [entry] }), { readable: false, entries: [] }, `${kind} ${String(riskNumber)}: A_LOGGED_WITHDRAWAL_WITHOUT_A_NUMBER`);
+    }
+  }
 });
 
 test("latestReviewedEntry is the last reviewed entry, or null", () => {

@@ -24,12 +24,14 @@ describe('scoped marking queue', () => {
     expect(links).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute('href', `/marking/${'s'.repeat(24)}`);
     expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute('href', '/marking?page=3&pageSize=1');
-    expect(screen.getAllByText('Marking saved')).toHaveLength(2);
+    // P13-14: the saved state is a status Badge in both layouts, never "Saved state" or "Not provided".
+    expect(screen.getAllByText('Draft marks')).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/Saved state|Not provided/);
   });
   it('resets class intent to page one and masks old rows and counts during navigation', async () => {
     navigation.push.mockImplementation(() => new Promise<void>(resolve => { navigation.pending = resolve; }));
     render(<MarkingQueue {...props}><p>Old counts</p></MarkingQueue>);
-    fireEvent.change(screen.getByLabelText('Class'), { target: { value: b } });
+    fireEvent.change(screen.getByLabelText('Class context'), { target: { value: b } });
     expect(navigation.push).toHaveBeenCalledWith(`/marking?pageSize=1&classId=${b}`);
     expect(screen.getByText('Loading marking queue…')).toBeVisible();
     expect(screen.queryByText('Old counts')).not.toBeInTheDocument();
@@ -39,7 +41,7 @@ describe('scoped marking queue', () => {
   it('never submits an unlisted class', () => {
     render(<MarkingQueue {...props} />);
     navigation.push.mockClear();
-    const select = screen.getByLabelText('Class');
+    const select = screen.getByLabelText('Class context');
     select.appendChild(new Option('Foreign', 'foreign'));
     fireEvent.change(select, { target: { value: 'foreign' } });
     expect(navigation.push).not.toHaveBeenCalled();
@@ -74,18 +76,18 @@ describe('scoped marking queue', () => {
 it('keeps the latest class intent when an older render arrives after it', async () => {
   navigation.push.mockImplementation(() => undefined);
   const view = render(<MarkingQueue {...props} />);
-  fireEvent.change(screen.getByLabelText('Class'), { target: { value: a } });
-  fireEvent.change(screen.getByLabelText('Class'), { target: { value: b } });
+  fireEvent.change(screen.getByLabelText('Class context'), { target: { value: a } });
+  fireEvent.change(screen.getByLabelText('Class context'), { target: { value: b } });
   await act(async () => {});
   view.rerender(<MarkingQueue {...props} query={{ ...props.query, page: 1, classId: a }} result={{ status: 'available', data: { ...data, classId: a } }} />);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Class')).toHaveValue(b);
+  expect(screen.getByLabelText('Class context')).toHaveValue(b);
   view.rerender(<MarkingQueue {...props} query={{ ...props.query, page: 1, classId: b }} result={{ status: 'available', data: { ...data, classId: b } }} />);
   expect(screen.getByRole('table')).toBeVisible();
-  expect(screen.getByLabelText('Class')).toHaveValue(b);
+  expect(screen.getByLabelText('Class context')).toHaveValue(b);
   view.rerender(<MarkingQueue {...props} query={{ ...props.query, page: 1, classId: a }} />);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Class')).toHaveValue(b);
+  expect(screen.getByLabelText('Class context')).toHaveValue(b);
 });
 it('ignores a same path and query Navigation API revalidation', () => {
   const previousUrl = window.location.href;
@@ -111,9 +113,11 @@ it('masks page navigation and retries with its exact current scope', async () =>
 });
 it('omits supplied-state claims when date and saved metadata are absent', () => {
   render(<MarkingQueue {...props} result={{ status: 'available', data: { ...data, rows: [{ documentId: 's'.repeat(24), student: {} }] } }} />);
-  expect(screen.getAllByText('Student name unavailable')).toHaveLength(2);
+  expect(screen.getAllByText(/Student name unavailable/)).toHaveLength(2);
   expect(screen.getAllByText('Homework title unavailable')).toHaveLength(2);
-  expect(screen.queryByText('Marking saved')).not.toBeInTheDocument();
+  expect(screen.getAllByText('Not marked')).toHaveLength(2);
+  expect(screen.queryByText('Draft marks')).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toContain('Not provided');
 });
 
 

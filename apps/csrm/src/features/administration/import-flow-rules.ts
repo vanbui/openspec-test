@@ -2,6 +2,9 @@ import { importColumns } from '@/features/exports/export-vocabulary';
 
 import { getAdministrationConfig, type AdministrationKind } from './administration-config';
 
+// The words both import flows show (18-19 moved them to their own module so the risk import shows them without these rules).
+export { ERROR_REPORT_LINE, IMPORT_FILE_HINT, reportToastBody, VALUE_RULES } from './import-flow-copy';
+
 /*
  * The import flow's rules and sentence parts (Phase 19 D-25 to D-32; 19-UI-SPEC §5.3 to §5.8), kept out of the flow's
  * JSX: the Guidance's columns and value rules, the preview's warnings and notes. A pure module with no directive, no zod
@@ -34,18 +37,6 @@ export function guidanceColumns(kind: AdministrationKind): readonly GuidanceColu
     format: column.format,
   }));
 }
-
-/** §5.3: the `How values are read` list. */
-export const VALUE_RULES: readonly string[] = [
-  'Headers match whatever their capitals and spacing, by the column name or the name in the template.',
-  'Yes/No columns accept Yes, No, Y, N, TRUE or FALSE.',
-  'A blank cell leaves an existing value unchanged. To empty an optional value, type #CLEAR.',
-  'Columns that aren’t listed here are ignored, and you’ll see which.',
-  'If you edit in Excel, use the Excel template or an Excel export: Excel removes leading zeros (0042) and changes date-like text when it opens a CSV.',
-];
-
-/** §5.4: the file field's hint. */
-export const IMPORT_FILE_HINT = 'A CSV (UTF-8) or Excel workbook (.xlsx), up to 5 MB and 5,000 rows.';
 
 /** A written-out list: `A`, `A and B`, `A, B and C`. */
 export function listed(items: readonly string[]): string {
@@ -193,7 +184,3 @@ export function reportOfferedAtReview(summary: PreviewSummary): boolean {
 export function reportOfferedAtResults(summary: Readonly<Record<'rejected' | 'ambiguous', number>>): boolean {
   return summary.rejected + summary.ambiguous > 0;
 }
-
-/** §5.8 the line beside the button, and the saved report's toast body. */
-export const ERROR_REPORT_LINE = 'The rows that weren’t imported, exactly as in your file, with an Issues column. Correct them and import the file again.';
-export const reportToastBody = (count: number) => `${count.toLocaleString('en-AU')} ${rows(count)} to correct.`;

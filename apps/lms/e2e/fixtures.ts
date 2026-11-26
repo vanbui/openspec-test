@@ -165,7 +165,7 @@ export async function replaceSession(context: BrowserContext, token: Record<stri
   await context.addCookies(chunks.map((chunk, index) => ({ name: chunks.length === 1 ? sessionName : `${sessionName}.${index}`, value: chunk, url: 'http://localhost:3001', httpOnly: true, sameSite: 'Lax' as const })));
 }
 
-export const isMobile = (page: Page) => (page.viewportSize()?.width ?? 0) < 768;
+export const isMobile = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 export async function openNavigation(page: Page) {
   if (isMobile(page)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
   return page.getByRole('navigation', { name: 'Main navigation' });

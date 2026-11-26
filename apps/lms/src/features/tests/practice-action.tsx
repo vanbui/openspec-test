@@ -7,6 +7,7 @@ import { addTestToPractice } from './test-actions';
 import type { ResultInput } from './result-schema';
 import type { Outcome } from './result-service';
 import { testFailureMessage } from './test-messages';
+import { LiveMessage } from '@/features/shell/states';
 export function PracticeAction({ input }: { input: ResultInput }) {
   const refuse = useAnnouncementRefusal();
   const busy = useRef(false);
@@ -28,8 +29,8 @@ export function PracticeAction({ input }: { input: ResultInput }) {
     finally { busy.current = false; setPending(false); }
   }
   return <section aria-label="Add test to practice" className="space-y-3"><Button disabled={pending || !retryAllowed || Date.now() < retryAt} onClick={() => { void add(); }}>Add questions to practice</Button>
-    {pending && <p role="status">Adding questions…</p>}
-    {outcome?.status === 'available' && <p role="status">Questions added to your practice. <Link href="/practice" className="lms-inline-link" prefetch={false}>Open practice</Link></p>}
-    {outcome && outcome.status !== 'available' && <p role="alert">{outcome.status === 'conflict' ? 'Practice could not be added in the current attempt state.' : testFailureMessage(outcome)} Adding questions is not confirmed. Retrying this action is safe.</p>}
+    {pending && <LiveMessage>Adding questions…</LiveMessage>}
+    {outcome?.status === 'available' && <LiveMessage>Questions added to your practice. <Link href="/practice" className="lms-inline-link" prefetch={false}>Open practice</Link></LiveMessage>}
+    {outcome && outcome.status !== 'available' && <LiveMessage urgent>{outcome.status === 'conflict' ? 'Practice could not be added in the current attempt state.' : testFailureMessage(outcome)} Adding questions is not confirmed. Retrying this action is safe.</LiveMessage>}
   </section>;
 }

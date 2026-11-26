@@ -78,3 +78,21 @@ it('an untimed test shows no timer, never expires and stays editable as time pas
   fireEvent.click(screen.getByRole('radio', { name: 'One' })); expect(screen.getByRole('radio', { name: 'One' })).toBeChecked();
   await act(async () => vi.advanceTimersByTimeAsync(1000)); expect(save).toHaveBeenCalledTimes(1);
 });
+it('Student admissions keep the Student failure and conflict wording exactly', async () => {
+  const save = vi.fn(async () => ({ status: 'not-found' as const }));
+  render(<TestPlayer {...props} saveAction={save} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'One' })); await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(within(region()).getByRole('alert')).toHaveTextContent('This test could not be found. Return to your assigned tests. Your local selections have been kept.');
+});
+it('an untimed exam-link admission counts down to the link end less the margin, warns and freezes', async () => {
+  const save = vi.fn(async (input: { answers: typeof answers }): Promise<SaveOutcome> => ({ status: 'available', data: input.answers }));
+  const linked = { ...admission, definition: { ...testDefinition, durationSeconds: undefined }, linkExpiresAt: new Date(now + 7 * 60_000).toISOString() };
+  render(<TestPlayer {...props} admission={linked} saveAction={save} />);
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(region()).toHaveTextContent('Complete this test by');
+  expect(within(region()).getByRole('timer')).toHaveTextContent('06:00');
+  await act(async () => vi.advanceTimersByTimeAsync(61_000)); expect(region()).toHaveTextContent('Five minutes or less remaining.');
+  await act(async () => vi.advanceTimersByTimeAsync(240_000)); expect(region()).toHaveTextContent('One minute or less remaining.');
+  await act(async () => vi.advanceTimersByTimeAsync(60_000)); expect(region()).toHaveTextContent('Time has ended');
+  expect(screen.getByRole('radio', { name: 'One' })).toBeDisabled();
+});

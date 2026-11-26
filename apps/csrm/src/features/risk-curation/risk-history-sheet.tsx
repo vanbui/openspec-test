@@ -1,12 +1,17 @@
 'use client';
 
-import { Archive, ArchiveRestore, CircleMinus, FilePenLine, History, Plus, RotateCcw, Sparkles, Undo2, type LucideIcon } from 'lucide-react';
+import {
+  Archive, ArchiveRestore, ArchiveX, BadgeCheck, BadgeX, CalendarDays, CircleCheck, CircleCheckBig, CircleDashed, CircleMinus, Clock3, ClockAlert,
+  FilePenLine, History, LockKeyhole, LockKeyholeOpen, NotebookPen, Paperclip, Plus, RotateCcw, Scale, ShieldCheck, Sparkles, Undo2, UserRoundPen,
+  type LucideIcon,
+} from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { LocalInstant, useViewerTimeZone } from '@/components/csrm/local-time';
 import { RecordLink } from '@/components/csrm/record-link';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
 import { SegmentedControl } from '@/components/csrm/segmented-control';
+import { statusLabel, type TreatmentStatus } from '@/components/csrm/status-badge';
 import { Button } from '@/components/ui/button';
 import { formatInstant } from '@/lib/time/format-instant';
 import { cn } from '@/lib/utils';
@@ -46,7 +51,13 @@ const PAGE_SIZE = 25;
 
 const ICONS: Readonly<Record<HistoryEntryIcon, LucideIcon>> = {
   Plus, Sparkles, FilePenLine, Undo2, Archive, ArchiveRestore, CircleMinus, History,
+  // Phase 20 (20-UI-SPEC §12 and pilot amendment 4): the post-release kinds' icons.
+  ShieldCheck, CircleDashed, Clock3, CircleCheck, NotebookPen, CircleCheckBig, RotateCcw, CalendarDays, UserRoundPen, ClockAlert, Paperclip, ArchiveX,
+  Scale, LockKeyhole, LockKeyholeOpen, BadgeCheck, BadgeX,
 };
+
+/* Phase 20 (20-UI-SPEC §1, §12): a treatment status or progress value reads as the one status mapping labels it. */
+const treatmentLabel = (value: string): string => statusLabel('treatment', value as TreatmentStatus);
 
 /* UI-SPEC §4.3: the long-text fields whose changed words are marked (statements, cause, impact, rationales, the plan). */
 const LONG_TEXT_FIELDS = ['issueStatement', 'riskStatement', 'riskCause', 'potentialImpact', 'inherentRatingRationale', 'residualRatingRationale', 'treatmentPlan'];
@@ -129,7 +140,7 @@ function EntryComparison({ changes, density, label }: { changes: readonly RiskHi
 }
 
 function HistoryEntry({ density, event, proposalHref }: { density: Density; event: RiskHistoryEvent; proposalHref?: RiskHistorySheetProps['proposalHref'] }) {
-  const entry = historyEntryPresentation(event);
+  const entry = historyEntryPresentation(event, { statusLabelOf: treatmentLabel });
   const Icon = ICONS[entry.icon];
   const href = entry.showInProposals ? proposalHref?.(event) ?? null : null;
   const text = 'text-sm text-foreground [overflow-wrap:anywhere]';

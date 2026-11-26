@@ -1,0 +1,27 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_reminder_deliveries",
+  "info": {
+    "singularName": "csrm-reminder-delivery",
+    "pluralName": "csrm-reminder-deliveries",
+    "displayName": "CSRM Reminder Delivery",
+    "description": "One reminder per recipient per period, claimed exactly once through its unique reminder key, with its email delivery state (Phase 20, docs/contract-gaps/phase-20-reminders-and-email.md)."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "reminderKey": { "type": "string", "required": true, "maxLength": 255, "column": { "unique": true } },
+    "kind": { "type": "string", "required": true, "maxLength": 64 },
+    "periodKey": { "type": "string", "maxLength": 64 },
+    "recipient": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "notification": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-notification.csrm-notification" },
+    "risk": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-risk.csrm-risk" },
+    "assessment": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment.csrm-assessment" },
+    "emailStatus": { "type": "string", "required": true, "maxLength": 16 },
+    "emailSkipReason": { "type": "string", "maxLength": 32 },
+    "emailAttempts": { "type": "integer", "default": 0, "min": 0 },
+    "emailLastAttemptAt": { "type": "datetime" },
+    "emailSentAt": { "type": "datetime" },
+    "emailErrorCode": { "type": "string", "maxLength": 64 }
+  }
+}

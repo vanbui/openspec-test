@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-15T08:52:08.299Z",
+  "generatedAt": "2026-11-21T23:58:04.569Z",
   "served": [
     {
       "method": "DELETE",
@@ -74,6 +74,31 @@
       "specOperationId": "questionnaire-workflow/delete-questionnaire-question",
       "webCallers": [
         "src/features/questionnaires/questionnaire-service.ts"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/saved_views/:viewId",
+      "catalogueUrl": "DELETE:/api/v1/saved_views/{viewId}",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/csrm-saved-view.ts",
+      "handler": "api::csrm-saved-view.csrm-saved-view.delete",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "DELETE:/api/v1/saved_views/{viewId}",
+      "policyConfig": {
+        "operation": "DELETE:/api/v1/saved_views/{viewId}"
+      },
+      "functionApiIds": [
+        "function.saved_views.manage_api.api.04"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "saved-views/delete-saved-view",
+      "webCallers": [
+        "src/features/saved-views/saved-views-service.ts"
       ]
     },
     {
@@ -1602,7 +1627,10 @@
         "role.requestor",
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/get-acceptance-rounds"
+      "specOperationId": "assessment-workflow/get-acceptance-rounds",
+      "webCallers": [
+        "src/features/acceptance/acceptance-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -1627,6 +1655,58 @@
       "specOperationId": "risk-ai-proposals/list-risk-ai-proposals",
       "webCallers": [
         "src/features/risk-curation/risk-curation-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points"
+      },
+      "functionApiIds": [
+        "function.contest_points.read_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "contest-points/list-contest-points",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points/:pointNumber",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.findOne",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}"
+      },
+      "functionApiIds": [
+        "function.contest_points.read_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "contest-points/get-contest-point",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
       ]
     },
     {
@@ -1658,6 +1738,32 @@
       "specOperationId": "assessment-workflow/export-released-risk-assessment",
       "webCallers": [
         "src/features/assessments/assessment-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/history",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/history",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.getHistory",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/history",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/history"
+      },
+      "functionApiIds": [
+        "function.contest_points.read_api.api.04"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/get-risk-assessment-history",
+      "webCallers": [
+        "src/features/assessment-history/history-service.ts"
       ]
     },
     {
@@ -1705,7 +1811,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/get-risk-assessment-peer-approvers"
+      "specOperationId": "assessment-workflow/get-risk-assessment-peer-approvers",
+      "webCallers": [
+        "src/features/review/review-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -1731,6 +1840,31 @@
       "specOperationId": "response-rounds/list-response-rounds",
       "webCallers": [
         "src/features/responses/responses-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_imports/:table/template",
+      "catalogueUrl": "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-table.ts",
+      "handler": "api::csrm-assessment.risk-table.downloadRiskImportTemplate",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template"
+      },
+      "functionApiIds": [
+        "function.risk_table.import_api.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-table/download-risk-import-template",
+      "webCallers": [
+        "src/features/risk-table/risk-table-service.ts"
       ]
     },
     {
@@ -2027,6 +2161,31 @@
       "specOperationId": "risk-curation/get-risk-history",
       "webCallers": [
         "src/features/risk-curation/risk-curation-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/saved_views",
+      "catalogueUrl": "GET:/api/v1/saved_views",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/csrm-saved-view.ts",
+      "handler": "api::csrm-saved-view.csrm-saved-view.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/saved_views",
+      "policyConfig": {
+        "operation": "GET:/api/v1/saved_views"
+      },
+      "functionApiIds": [
+        "function.saved_views.manage_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "saved-views/list-saved-views",
+      "webCallers": [
+        "src/features/saved-views/saved-views-service.ts"
       ]
     },
     {
@@ -2489,6 +2648,31 @@
       "specOperationId": "assessment-workflow/update-risk",
       "webCallers": [
         "src/features/assessments/assessment-service.ts"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/saved_views/:viewId",
+      "catalogueUrl": "PATCH:/api/v1/saved_views/{viewId}",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/csrm-saved-view.ts",
+      "handler": "api::csrm-saved-view.csrm-saved-view.update",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PATCH:/api/v1/saved_views/{viewId}",
+      "policyConfig": {
+        "operation": "PATCH:/api/v1/saved_views/{viewId}"
+      },
+      "functionApiIds": [
+        "function.saved_views.manage_api.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "saved-views/update-saved-view",
+      "webCallers": [
+        "src/features/saved-views/saved-views-service.ts"
       ]
     },
     {
@@ -3464,7 +3648,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/submit-final-risk-assessment"
+      "specOperationId": "assessment-workflow/submit-final-risk-assessment",
+      "webCallers": [
+        "src/features/review/review-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3486,7 +3673,35 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/recall-acceptance-round"
+      "specOperationId": "assessment-workflow/recall-acceptance-round",
+      "webCallers": [
+        "src/features/acceptance/acceptance-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/acceptance_rounds/:roundNumber/return",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/csrm-assessment.ts",
+      "handler": "api::csrm-assessment.csrm-assessment.returnAcceptanceRound",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return"
+      },
+      "functionApiIds": [
+        "function.contest_points.raise_api.api.05"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "assessment-workflow/return-acceptance-round",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3512,6 +3727,157 @@
       "webCallers": [
         "src/features/ai-assistance/ai-assistance-service.ts",
         "src/features/risk-curation/risk-curation-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.raise",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points"
+      },
+      "functionApiIds": [
+        "function.contest_points.raise_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "contest-points/raise-contest-point",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points/:pointNumber/answers",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.answer",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers"
+      },
+      "functionApiIds": [
+        "function.contest_points.answer_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "contest-points/answer-contest-point",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points/:pointNumber/replies",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.reply",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies"
+      },
+      "functionApiIds": [
+        "function.contest_points.read_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "contest-points/reply-to-contest-point",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points/:pointNumber/resolve",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.resolve",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve"
+      },
+      "functionApiIds": [
+        "function.contest_points.raise_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "contest-points/resolve-contest-point",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points/:pointNumber/undo",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.undo",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo"
+      },
+      "functionApiIds": [
+        "function.contest_points.raise_api.api.04"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "contest-points/undo-contest-point-act",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/contest_points/:pointNumber/withdraw",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+      "apiName": "csrm-contest-point",
+      "routerFile": "csrm-contest-point/routes/contest-points.ts",
+      "handler": "api::csrm-contest-point.contest-point.withdraw",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw"
+      },
+      "functionApiIds": [
+        "function.contest_points.raise_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "contest-points/withdraw-contest-point",
+      "webCallers": [
+        "src/features/contest-points/contest-service.ts"
       ]
     },
     {
@@ -3559,7 +3925,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/approve-risk-assessment-as-peer"
+      "specOperationId": "assessment-workflow/approve-risk-assessment-as-peer",
+      "webCallers": [
+        "src/features/review/review-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3707,7 +4076,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/mark-risk-assessment-reviewed"
+      "specOperationId": "assessment-workflow/mark-risk-assessment-reviewed",
+      "webCallers": [
+        "src/features/review/review-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3729,7 +4101,35 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/undo-risk-assessment-review"
+      "specOperationId": "assessment-workflow/undo-risk-assessment-review",
+      "webCallers": [
+        "src/features/review/review-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_changes",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-table.ts",
+      "handler": "api::csrm-assessment.risk-table.saveRiskChanges",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes"
+      },
+      "functionApiIds": [
+        "function.risk_table.changes_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-table/save-risk-changes",
+      "webCallers": [
+        "src/features/risk-table/risk-table-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3751,7 +4151,85 @@
       "roleIds": [
         "role.requestor"
       ],
-      "specOperationId": "assessment-workflow/record-risk-decisions"
+      "specOperationId": "assessment-workflow/record-risk-decisions",
+      "webCallers": [
+        "src/features/acceptance/acceptance-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_imports/:table/commit",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-table.ts",
+      "handler": "api::csrm-assessment.risk-table.commitRiskImport",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit"
+      },
+      "functionApiIds": [
+        "function.risk_table.import_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-table/commit-risk-import",
+      "webCallers": [
+        "src/features/risk-table/risk-table-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_imports/:table/error_report",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-table.ts",
+      "handler": "api::csrm-assessment.risk-table.downloadRiskImportErrorReport",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report"
+      },
+      "functionApiIds": [
+        "function.risk_table.import_api.api.04"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-table/download-risk-import-error-report",
+      "webCallers": [
+        "src/features/risk-table/risk-table-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/risk_imports/:table/preview",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-table.ts",
+      "handler": "api::csrm-assessment.risk-table.previewRiskImport",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview"
+      },
+      "functionApiIds": [
+        "function.risk_table.import_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-table/preview-risk-import",
+      "webCallers": [
+        "src/features/risk-table/risk-table-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3852,6 +4330,32 @@
       "specOperationId": "assessment-workflow/create-assessment-risk",
       "webCallers": [
         "src/features/assessments/assessment-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_assessments/:assessmentId/risks/export",
+      "catalogueUrl": "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+      "apiName": "csrm-assessment",
+      "routerFile": "csrm-assessment/routes/risk-table.ts",
+      "handler": "api::csrm-assessment.risk-table.exportRiskTable",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+        "underlyingRead": "GET:/api/v1/risk_assessments/{assessmentId}"
+      },
+      "functionApiIds": [
+        "function.risk_table.export_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-table/export-risk-table",
+      "webCallers": [
+        "src/features/risk-table/risk-table-service.ts"
       ]
     },
     {
@@ -4032,6 +4536,31 @@
       "specOperationId": "risk-ai-proposals/start-risk-rewrite",
       "webCallers": [
         "src/features/risk-curation/risk-curation-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/saved_views",
+      "catalogueUrl": "POST:/api/v1/saved_views",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/csrm-saved-view.ts",
+      "handler": "api::csrm-saved-view.csrm-saved-view.create",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/saved_views",
+      "policyConfig": {
+        "operation": "POST:/api/v1/saved_views"
+      },
+      "functionApiIds": [
+        "function.saved_views.manage_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "saved-views/create-saved-view",
+      "webCallers": [
+        "src/features/saved-views/saved-views-service.ts"
       ]
     },
     {
@@ -4248,7 +4777,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/set-risk-executive-approvers"
+      "specOperationId": "assessment-workflow/set-risk-executive-approvers",
+      "webCallers": [
+        "src/features/acceptance/acceptance-service.ts"
+      ]
     },
     {
       "method": "PUT",
@@ -4295,7 +4827,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/set-risk-assessment-peer-approver"
+      "specOperationId": "assessment-workflow/set-risk-assessment-peer-approver",
+      "webCallers": [
+        "src/features/review/review-service.ts"
+      ]
     },
     {
       "method": "PUT",

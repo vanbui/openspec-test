@@ -5,6 +5,17 @@ import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/se
 import type { LmsSession } from '@/lib/auth/session-adapter';
 import { responseFailure, suppliedText, type Result } from '@/features/shell/result';
 import { profileResponseSchema } from './profile-schema';
+import type { EffectiveAccess } from '@/features/access/access-schema';
+import type { MembershipResult } from '@/features/access/membership-schema';
+import { isTutorWithoutEnrolment } from '@/features/access/route-registry';
+
+/**
+ * P10-04: a Tutor without Student enrolment sees their account only, with no learner read or learner wording.
+ * Everyone else keeps the learner section, including a Student whose learner profile is not linked yet.
+ */
+export function showsLearnerDetails(access: EffectiveAccess, membership: MembershipResult): boolean {
+  return !isTutorWithoutEnrolment(access, membership);
+}
 
 export type ProfileField = { label: string; value: string };
 export type ProfileResult = Result<ProfileField[]> | { status: 'absent' };
@@ -12,7 +23,7 @@ const genderLabels = { MALE: 'Male', FEMALE: 'Female', NON_BINARY: 'Non-binary',
 
 export function profileIdentity(session: LmsSession, displayName: string): ProfileField[] {
   return [
-    { label: 'Session name', value: suppliedText(session.displayName) },
+    { label: 'Signed in as', value: suppliedText(session.displayName) },
     { label: 'Email', value: suppliedText(session.email) },
     { label: 'Display name', value: suppliedText(displayName) },
   ];

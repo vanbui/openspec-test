@@ -182,10 +182,70 @@ describe('the report model', () => {
       overallControlEffectiveness: 'Partially Effective',
       nextReviewDate: '2027-02-28',
       aiAssisted: true,
-      risks: [{ risk: riskOne, controls: [implementation] }, { risk: riskTwo, controls: [] }],
+      risks: [{ risk: riskOne, controls: [implementation], decision: null }, { risk: riskTwo, controls: [], decision: null }],
       controlCount: 1,
+      // Phase 17.1 (D-51): a read that carries no decision block counts no decisions.
+      decisionCounts: null,
     });
     expect(JSON.stringify(model)).not.toMatch(/Gen Analyst|analyst-9|generatedBy|reviewedBy/);
+  });
+});
+
+/*
+ * Phase 17.1 (17.1-12; D-51; 17.1-UI-SPEC §9): each risk's decision block in the model and on paper, and the overview
+ * line `Decisions: {a} accepted · {t} treated · {x} {exception|exceptions}`.
+ */
+type ReportDecisionRow = import('./assessment-schema').RiskDecisionView;
+const decider = { documentId: 'owner-riley', displayName: 'Riley Chen' };
+const reportDecision = (overrides: Partial<ReportDecisionRow> & Pick<ReportDecisionRow, 'id'>): ReportDecisionRow => ({
+  riskId: 'risk-1', riskNumber: 'RSK-0001', roundNumber: 1, act: 'decide', part: 'risk-owner', actor: decider, choice: 'Accept',
+  rationale: 'Within appetite.', comment: null, treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null, reviewDate: '2027-11-02',
+  authority: 'risk-owner', residualRating: 'Moderate', revision: 1, supersedesId: null, approvesId: null, voidsIds: [], voidCause: null,
+  voidRoundNumber: null, recordedAt: '2026-11-02T03:00:00.000Z', ...overrides,
+});
+const reportAuthority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false };
+const acceptedBlock = { authority: reportAuthority, decisions: [reportDecision({ id: 'd-1' })] };
+const treatedBlock = {
+  authority: reportAuthority,
+  decisions: [reportDecision({ id: 'd-2', riskId: 'risk-2', riskNumber: 'RSK-0002', choice: 'Treat', rationale: null, treatmentPlan: 'Patch it.', treatmentOwner: decider, treatmentResolveDate: '2027-05-31' })],
+};
+
+describe('the report model’s decisions (17.1-12)', () => {
+  it('carries each risk’s decision block and the overview counts, and prints the group per risk with the overview line', async () => {
+    const { toAssessmentReportModel } = await loadModel();
+    const model = toAssessmentReportModel({
+      actor: 'requestor',
+      assessment: releasedDetail,
+      risks: [{ ...riskTwo, decision: treatedBlock }, { ...riskOne, decision: acceptedBlock }],
+      controlsByRisk: { 'risk-1': [implementation], 'risk-2': [] },
+    });
+    expect(model.risks.map((entry) => entry.decision)).toEqual([acceptedBlock, treatedBlock]);
+    expect(model.decisionCounts).toEqual({ accepted: 1, treated: 1, exceptions: 0 });
+
+    const { AssessmentReport } = await load<typeof import('./assessment-report')>('./assessment-report');
+    render(<AssessmentReport generatedAt="2026-11-14T03:04:00.000Z" model={model} timeZone="UTC" />);
+    expect(screen.getByText('Decisions: 1 accepted · 1 treated · 0 exceptions')).toBeInTheDocument();
+    expect(screen.getAllByRole('region', { name: 'Decision' })).toHaveLength(2);
+  });
+
+  it('words one exception in the singular, and prints no line and no group for a release before this flow', async () => {
+    const { toAssessmentReportModel } = await loadModel();
+    const exception = { authority: { kind: 'executive-exception' as const, reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true }, decisions: [
+      reportDecision({ id: 'd-3', act: 'propose', authority: 'executive-exception', residualRating: 'Critical' }),
+      reportDecision({ id: 'd-4', part: 'executive-approver', actor: { documentId: 'exec-1', displayName: 'Morgan Lee' }, authority: 'executive-exception', residualRating: 'Critical', reviewDate: '2027-02-01' }),
+    ] };
+    const exceptional = toAssessmentReportModel({ actor: 'requestor', assessment: releasedDetail, risks: [{ ...riskOne, decision: exception }], controlsByRisk: {} });
+    expect(exceptional.decisionCounts).toEqual({ accepted: 1, treated: 0, exceptions: 1 });
+    const { AssessmentReport } = await load<typeof import('./assessment-report')>('./assessment-report');
+    const { unmount } = render(<AssessmentReport generatedAt="2026-11-14T03:04:00.000Z" model={exceptional} timeZone="UTC" />);
+    expect(screen.getByText('Decisions: 1 accepted · 0 treated · 1 exception')).toBeInTheDocument();
+    unmount();
+
+    const legacy = toAssessmentReportModel({ actor: 'requestor', assessment: releasedDetail, risks: [{ ...riskOne, decision: { authority: reportAuthority, decisions: [] } }], controlsByRisk: {} });
+    expect(legacy.decisionCounts).toBeNull();
+    render(<AssessmentReport generatedAt="2026-11-14T03:04:00.000Z" model={legacy} timeZone="UTC" />);
+    expect(screen.queryByText(/^Decisions: /)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
   });
 });
 
@@ -660,6 +720,14 @@ describe('the analyst’s released assessment', () => {
     expect(model.risks.map(({ risk }) => risk.riskNumber)).toEqual(['RSK-0001', 'RSK-0002']);
     expect(releasedAssessmentScopeSentence(model)).toBe('ASM-0042 as released: its summary, 2 risks and 1 mitigation control.');
     expect(model).toEqual(await requestorModel());
+  });
+
+  it('takes each risk’s decision block from the analyst detail’s risks, so the analyst’s paper counts the same decisions (17.1-12)', async () => {
+    const { toAssessmentReportModel } = await loadModel();
+    const detail = { ...analystDetail, risks: analystDetail.risks.map((entry) => (entry.documentId === 'risk-1' ? { ...entry, ...acceptedBlock } : { ...entry, ...treatedBlock })) };
+    const model = toAssessmentReportModel({ actor: 'analyst', assessment: detail, risks: [riskTwo, riskOne], controlsByRisk: { 'risk-1': [implementation], 'risk-2': [] } });
+    expect(model.risks.map((entry) => entry.decision)).toEqual([acceptedBlock, treatedBlock]);
+    expect(model.decisionCounts).toEqual({ accepted: 1, treated: 1, exceptions: 0 });
   });
 
   it('renders the same document at the analyst’s report route', async () => {

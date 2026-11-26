@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type DependencyList, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type DependencyList, type FocusEvent, type ReactNode, type RefObject } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -94,10 +94,24 @@ export function useHorizontalOverflow(ref: RefObject<HTMLElement | null>, deps: 
   return overflow;
 }
 
+/*
+ * WCAG 2.4.11 (18-16): Chrome scrolls a keyboard-focused region taller than the space below the sticky header into view
+ * with its top under the header (it aligns the end edge, and ignores scroll-margin). Its start is brought below the
+ * header, to the page's scroll-padding-top, as every other focused control lands. A pointer press, or focus on a
+ * control inside the region, never moves the page.
+ */
+function keepRegionStartClear(event: FocusEvent<HTMLElement>) {
+  const region = event.currentTarget;
+  if (event.target !== region || !region.matches(':focus-visible')) return;
+  const clear = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const top = region.getBoundingClientRect().top;
+  if (top < clear - 1) window.scrollBy({ top: top - clear, behavior: 'instant' });
+}
+
 /** The region semantics for a scroller: a named, focusable region while it overflows, nothing otherwise. */
 export function horizontalScrollRegionProps(label: string, overflowing: boolean) {
   return overflowing
-    ? ({ role: 'region', 'aria-label': `${label}, scrolls horizontally`, tabIndex: 0 } as const)
+    ? ({ role: 'region', 'aria-label': `${label}, scrolls horizontally`, tabIndex: 0, onFocus: keepRegionStartClear } as const)
     : {};
 }
 

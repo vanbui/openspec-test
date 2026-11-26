@@ -26,3 +26,18 @@ test("explicit compatible configuration uses only the supplied transport and val
   assert.equal(calls, 1); assert.equal(result?.suggestions[0].order, 1);
   for (const output of [{ suggestions: [{ order: 2, explanation: "Foreign" }] }, { suggestions: [], extra: true }, { suggestions: [{ order: 1, explanation: "One" }, { order: 1, explanation: "Two" }] }]) assert.equal(await docxSuggestions(config, [{ order: 1, body: "Question" }], async () => output), null);
 });
+
+test("DOCX enrichment sends the provider only order and body for each question", async () => {
+  const config = parseDocxConfig({ provider: "openai-compatible", baseURL: "https://provider.example.test/v1", apiKey: "test-only", model: "fixture", temperature: "0", requestTimeoutMs: "1000" });
+  const full = [{ order: 1, body: "Body one", questionType: "single", points: 7, explanation: "Secret explanation",
+    options: [{ text: "Hidden option A", isCorrect: true }, { text: "Hidden option B", isCorrect: false }] }];
+  const prompts: string[] = [];
+  await docxSuggestions(config, full as never, async request => { prompts.push(request.userPrompt); return { suggestions: [] }; });
+  assert.equal(prompts.length, 1);
+  const sent = JSON.parse(prompts[0]) as Record<string, unknown>[];
+  for (const item of sent) assert.deepEqual(Object.keys(item).sort(), ["body", "order"]);
+  for (const hidden of ["Hidden option A", "Hidden option B", "isCorrect", "Secret explanation", "points", "7"]) assert.equal(prompts[0].includes(hidden), false, hidden);
+  let deterministicCalls = 0;
+  await docxSuggestions(parseDocxConfig({}), full as never, async () => { deterministicCalls++; return { suggestions: [] }; });
+  assert.equal(deterministicCalls, 0);
+});

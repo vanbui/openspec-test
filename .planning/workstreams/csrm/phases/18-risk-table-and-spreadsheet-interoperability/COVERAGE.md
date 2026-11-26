@@ -1,0 +1,1 @@
+No external API integration: Phase 18 adds CSRM's own Strapi operations (bulk risk changes, risk import and export, saved views) and the web risk table over the existing typed API layer; it calls no third-party API or SDK.

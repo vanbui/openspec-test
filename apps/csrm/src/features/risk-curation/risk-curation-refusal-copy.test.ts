@@ -213,3 +213,14 @@ describe('the family R module', () => {
     expect(source).not.toMatch(/^'use (client|server)'/m);
   });
 });
+
+/*
+ * 18-REVIEW TS-01 (R4, the web half): accepting a suggested risk past the assessment's 1,000 stored risks is refused 409
+ * ASSESSMENT_RISK_LIMIT. It reads R3's fallback, as the act's other refusals with no sentence of their own do: no new words.
+ */
+describe('Add to assessment past the 1,000-risk limit (TS-01, R4)', () => {
+  it('reads the decisions’ fallback, blocked', () => {
+    expect(riskDecisionRefusal({ status: 409, reason: 'ASSESSMENT_RISK_LIMIT' }, { intent: 'add' }))
+      .toEqual({ message: 'Your decision can’t be recorded in this assessment’s current state.', kind: 'blocked' });
+  });
+});

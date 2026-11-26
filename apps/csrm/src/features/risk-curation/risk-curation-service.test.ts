@@ -105,12 +105,24 @@ describe('getRiskHistory (D-18 to D-21)', () => {
     (notADate.meta as Mutable).recordedFrom = 'yesterday';
     const unknownKey = clone(historyPageFixture);
     (unknownKey.data as Mutable[])[0] = { ...(unknownKey.data as Mutable[])[0], ip: '10.0.0.1' };
-    const unknownKind = clone(historyPageFixture);
-    (unknownKind.data as Mutable[])[0] = { ...(unknownKind.data as Mutable[])[0], kind: 'deleted' };
-    for (const data of [notADate, unknownKey, unknownKind]) {
+    for (const data of [notADate, unknownKey]) {
       get.mockResolvedValueOnce({ data, response: { status: 200 } });
       await expect(getRiskHistory('r1', {})).resolves.toMatchObject({ data: null, error: { operation: 'getRiskHistory' } });
     }
+  });
+
+  /* Phase 18 (ruling 8): each row is parsed on its own, so a kind or source off the web's lists never fails the page or hides a row. */
+  it('parses every row of a page with an unknown kind and an unknown source, each read as unrecognised', async () => {
+    const page = clone(historyPageFixture);
+    const rows = page.data as Mutable[];
+    rows[0] = { ...rows[0], kind: 'deleted' };
+    rows[1] = { ...rows[1], sourceKind: 'bulk' };
+    get.mockResolvedValueOnce({ data: page, response: { status: 200 } });
+    const result = await getRiskHistory('r1', {});
+    expect(result.error).toBeNull();
+    expect(result.data?.events).toHaveLength(rows.length);
+    expect(result.data?.events[0]).toMatchObject({ id: rows[0].id, kind: 'unrecognised' });
+    expect(result.data?.events[1]).toMatchObject({ id: rows[1].id, sourceKind: 'unrecognised' });
   });
 
   it('sends nothing for a page or page size outside the contract', async () => {

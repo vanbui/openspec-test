@@ -1,5 +1,6 @@
 import type { ReleaseReadinessRequirement } from './assessment-schema';
-import { releaseReadinessHref } from './assessment-domain';
+import { riskCardId, riskSheetHref } from '@/features/risk-curation/risk-curation-domain';
+import { firstScaleCell, RATING_STAGE_FIELDS, type ServedScale } from '@/features/risk-table/risk-scale-domain';
 
 /*
  * The release readiness summary (10-CONTEXT D-35, UI-SPEC §14.1). It regroups the requirements the server
@@ -33,7 +34,77 @@ export type ReleaseReadinessSummary = {
   metRisks: readonly MetRiskRow[];
 };
 
-type RiskGroup = { riskNumber: string; href: string; outstanding: string[]; met: number; waitingOn: string[] };
+type RiskGroup = { riskNumber: string; href: string | null; first: ReleaseReadinessRequirement; outstanding: string[]; met: number; waitingOn: string[] };
+
+/*
+ * 18-17 (18-UI-SPEC §1.2; D-06; UI-D16): where a readiness row leads. A row that names a risk opens Risks with the cell
+ * that needs work active (`?cell={risk number}.{field key}`), or the risk's sheet when no column holds it; a row naming a
+ * set of risks opens Risks filtered to it; every other assessment row keeps its Overview section. No row opens an
+ * Overview card fragment: the cards are the sheet's. Display only: Strapi re-checks every requirement on release.
+ */
+
+/** A risk as the readiness links read it: its identity, and the rating inputs a rating row's cell is chosen from. */
+export type ReadinessRisk = { readonly documentId: string; readonly riskNumber: string | null; readonly withdrawal: unknown } & Readonly<Record<string, unknown>>;
+export type ReadinessLinks = { readonly assessmentId: string; readonly risks: readonly ReadinessRisk[]; readonly scale: ServedScale | null };
+
+const blank = (value: unknown): boolean => typeof value !== 'string' || value.trim() === '';
+
+/* The closed map from a served risk requirement to the table's column (risk-table-columns.ts); a key it lacks opens the sheet. */
+const RISK_KEY_COLUMNS: Readonly<Record<string, string>> = Object.freeze({
+  riskStatement: 'riskStatement', riskType: 'riskType', inherentLikelihood: 'inherentLikelihood', highestInherentConsequence: 'highestInherentConsequence',
+  residualLikelihood: 'residualLikelihood', highestResidualConsequence: 'highestResidualConsequence', riskOwner: 'riskOwner', eligibleOwner: 'riskOwner',
+  treatmentAction: 'treatmentAction', targetDate: 'targetDate', treatmentPlan: 'treatmentPlan', treatmentOwner: 'treatmentOwner',
+  controlImplementations: 'mitigationControls',
+});
+
+/** The column a risk requirement names on this risk: a rating's first empty input, a recommendation's first gap. */
+function riskColumn(key: string, risk: ReadinessRisk, scale: ServedScale | null): string | null {
+  if (key === 'ratingsFollowScale') return scale ? firstScaleCell(scale, risk) : null;
+  const stage = key === 'inherentRating' ? RATING_STAGE_FIELDS.inherent : key === 'residualRating' ? RATING_STAGE_FIELDS.residual : null;
+  if (stage) return [stage.likelihood, stage.consequence].find((field) => blank(risk[field])) ?? stage.rating;
+  if (key === 'recommendation') return risk.treatmentAction === 'Accept' || risk.treatmentAction === 'Treat' ? (blank(risk.treatmentPlan) ? 'treatmentPlan' : 'treatmentAction') : 'treatmentAction';
+  return RISK_KEY_COLUMNS[key] ?? null;
+}
+
+const RISK_DESTINATION = /^risk-(.+?)(-responses)?$/;
+
+/** The risk a served destination names (`risk-{documentId}`, `risk-{documentId}-responses`), when the read holds it. */
+function destinationRisk(destination: string | undefined, links: ReadinessLinks): { risk: ReadinessRisk | null; riskId: string; part: string } | null {
+  const match = destination ? RISK_DESTINATION.exec(destination) : null;
+  if (!match) return null;
+  const exact = links.risks.find((item) => riskCardId(item.documentId) === destination);
+  if (exact) return { risk: exact, riskId: exact.documentId, part: '' };
+  const risk = links.risks.find((item) => item.documentId === match[1]) ?? null;
+  return { risk, riskId: match[1]!, part: match[2] ?? '' };
+}
+
+function risksHref(assessmentId: string, query = ''): string {
+  return `/app/review/assessments/${encodeURIComponent(assessmentId)}/risks${query ? `?${query}` : ''}`;
+}
+
+/** The AI-values filter in the view address's form (risk-table-view.ts' filterText: `{key}:present`). */
+const AI_VALUES_FILTER = new URLSearchParams([['filter', 'aiValuesToConfirm:present']]).toString();
+
+/** Where a readiness row leads (see above). */
+export function readinessHref(requirement: ReleaseReadinessRequirement, links: ReadinessLinks): string {
+  const { assessmentId } = links;
+  const sheet = (risk: ReadinessRisk | null, riskNumber: string | null, riskId: string, part = '') => {
+    const number = risk?.riskNumber ?? riskNumber;
+    return number ? riskSheetHref({ assessmentId, riskNumber: number, riskId, part, withdrawn: Boolean(risk?.withdrawal) }) : risksHref(assessmentId);
+  };
+  if (requirement.scope === 'risk') {
+    const named = destinationRisk(requirement.destination, links);
+    const risk = named?.part === '' ? named.risk : null;
+    const column = risk && !risk.withdrawal && risk.riskNumber ? riskColumn(requirement.key, risk, links.scale) : null;
+    if (risk?.riskNumber && column) return risksHref(assessmentId, new URLSearchParams([['cell', `${risk.riskNumber}.${column}`]]).toString());
+    return sheet(risk, requirement.riskNumber, named?.riskId ?? '', named?.part ?? '');
+  }
+  if (requirement.key === 'risks' || requirement.key === 'activeRisk' || requirement.destination === 'identified-risks') return risksHref(assessmentId);
+  const named = destinationRisk(requirement.destination, links);
+  if (named?.part) return sheet(named.risk, null, named.riskId, named.part);
+  if (named) return risksHref(assessmentId, AI_VALUES_FILTER);
+  return requirement.destination ? `#${requirement.destination}` : '#assessment-details';
+}
 
 /** Phase 16 D-42 (16-UI-SPEC §9.1): the served requirement that every risk AI proposal has a human decision. */
 export const AI_PROPOSALS_DECIDED_KEY = 'aiProposalsDecided';
@@ -77,7 +148,7 @@ function presentResponsesDecided(item: ReleaseReadinessAssessmentItem, outstandi
 export function summarizeReleaseReadiness(readiness: {
   ready: boolean;
   requirements: readonly ReleaseReadinessRequirement[];
-}, proposals: ReleaseReadinessProposals = {}): ReleaseReadinessSummary {
+}, links: ReadinessLinks, proposals: ReleaseReadinessProposals = {}): ReleaseReadinessSummary {
   const outstandingAssessment: ReleaseReadinessAssessmentItem[] = [];
   const metAssessment: ReleaseReadinessAssessmentItem[] = [];
   const risks = new Map<string, RiskGroup>();
@@ -85,9 +156,9 @@ export function summarizeReleaseReadiness(readiness: {
 
   for (const requirement of readiness.requirements) {
     if (requirement.state === 'met') met += 1;
-    const href = releaseReadinessHref(requirement);
     if (requirement.scope === 'assessment') {
       const outstanding = requirement.state !== 'met';
+      const href = readinessHref(requirement, links);
       const item = presentResponsesDecided(presentAiDecisions({ key: requirement.key, label: requirement.label, href }, outstanding, proposals), outstanding, proposals);
       (outstanding ? outstandingAssessment : metAssessment).push(item);
       continue;
@@ -95,17 +166,19 @@ export function summarizeReleaseReadiness(readiness: {
     // Keyed by the Risk's destination, unique per Risk: Strapi only bounds a Risk number, so two may share one (IN-205).
     let group = risks.get(requirement.destination);
     if (!group) {
-      group = { riskNumber: requirement.riskNumber, href, outstanding: [], met: 0, waitingOn: [] };
+      group = { riskNumber: requirement.riskNumber, href: null, first: requirement, outstanding: [], met: 0, waitingOn: [] };
       risks.set(requirement.destination, group);
     }
     if (requirement.state === 'met') group.met += 1;
     else {
+      // A risk's row leads to its first outstanding requirement's cell; a risk with none outstanding, to its sheet.
+      group.href ??= readinessHref(requirement, links);
       group.outstanding.push(requirement.label);
       for (const name of requirement.waitingOn ?? []) if (!group.waitingOn.includes(name)) group.waitingOn.push(name);
     }
   }
 
-  const groups = [...risks.values()];
+  const groups = [...risks.values()].map((group) => ({ ...group, href: group.href ?? readinessHref({ ...group.first, key: '' }, links) }));
   return {
     met,
     total: readiness.requirements.length,

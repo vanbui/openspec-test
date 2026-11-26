@@ -12,7 +12,7 @@ test('one learning journey preserves writing and test receipts through class, pr
   await expect(page.getByRole('region', { name: 'Modules', exact: true })).toContainText('Own lesson');
   await page.goto('/homework');
   await page.getByRole('link', { name: 'Open homework: First own homework', exact: true }).click();
-  await page.getByRole('link', { name: 'View draft 1', exact: true }).click();
+  await page.getByRole('link', { name: 'View your draft', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Writing editor', exact: true });
   await editor.getByLabel('Your writing', { exact: true }).fill('Journey writing survives route changes.');
   await editor.getByRole('button', { name: 'Save draft', exact: true }).click();
@@ -45,8 +45,8 @@ test('one learning journey preserves writing and test receipts through class, pr
   await page.goto(`/practice/${practiceSubjectA}`); await expect(page.getByRole('region', { name: 'Question prompt' })).toContainText('Unrendered question body');
   await page.goto('/progress'); await expect(page.getByRole('region', { name: 'Score trend table', exact: true }).getByRole('table')).toContainText('75%');
   await page.goto(`/announcements/${announcementA}?classId=${seed.classA}`); await expect(page.getByRole('heading', { name: 'First class notice', exact: true })).toBeVisible();
-  await page.goto(`/materials/${materialA}?classId=${seed.classA}`); await expect(page.getByRole('region', { name: 'PDF page text' })).toContainText('Private material page 1');
-  await page.goto(`/homework/${homeworkA}`); await expect(page.getByRole('link', { name: 'View writing submission 1', exact: true })).toBeVisible();
+  await page.goto(`/materials/${materialA}?classId=${seed.classA}`); await expect(page.locator('section[aria-label="PDF page text"]')).toContainText('Private material page 1');
+  await page.goto(`/homework/${homeworkA}`); await expect(page.getByRole('link', { name: 'View your submission', exact: true })).toBeVisible();
   // Draft saves may be one or more (typed save, then the flush before submit); the submit is exactly one and last.
   const methods = writingState.writes.map(row => row.method);
   expect(methods.filter(method => method === 'POST')).toHaveLength(1); expect(methods.at(-1)).toBe('POST'); expect(methods.slice(0, -1).length).toBeGreaterThan(0); expect(methods.slice(0, -1).every(method => method === 'PUT')).toBe(true);

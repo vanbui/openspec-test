@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { startAuthorizationHttpHarness, type AuthorizationHttpHarness, fieldCompletenessOf } from "./helpers/strapi-http-harness";
+import { servedSubmissionReadiness, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 17.1 (D-04, D-06 to D-08, D-10; UAT-040; docs/contract-gaps/phase-17.1-review-and-peer-approval.md "The Replaced
@@ -142,30 +142,38 @@ async function readyRisk(harness: AuthorizationHttpHarness, assessmentId: string
     riskNumber: `RSK-WITHDRAWAL-READY-${String(readyRiskSequence).padStart(3, "0")}`, riskStatement: `Release-ready withdrawal risk ${readyRiskSequence}`,
     inherentLikelihood: "Likely", highestInherentConsequence: "Major", inherentRating: "High",
     residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate",
-    riskOwner: harness.users.owner, treatmentAction: "Accept", targetDate: "2027-08-30",
+    // Code review TS-03: a recommendation is the action with its advice; v1's retired check never read the advice.
+    riskOwner: harness.users.owner, treatmentAction: "Accept", treatmentPlan: "Accept the residual risk within appetite.", targetDate: "2027-08-30",
   });
 }
 
-test("the field-completeness check reads the legacy reviewedBy stamp without reviewedAt as missing and an explicit review as met (D-10)", async () => {
+test("served submission readiness reads the legacy reviewedBy stamp without reviewedAt as Marked reviewed outstanding, and submission refuses it with nothing written; an explicit review meets it, and an edit withdraws it again (D-10; code review TS-03)", async () => {
   const harness = await harnessPromise;
   const { assessmentId } = await reviewFixture(harness, {
     assessment: { reviewedBy: harness.users.analyst, summary: "Legacy reviewed fixture", overallRating: "High", overallRiskRationale: "Review is complete" },
   });
   await readyRisk(harness, assessmentId);
-  // Phase 17.1 (17.1-10): v1's checklist retired with v1 release; the check it projected is the lifecycle's and the queue's.
-  const legacy = await fieldCompletenessOf(harness, assessmentId);
-  assert.equal(legacy.isMissing("reviewedBy"), true, "THE_LEGACY_STAMP_COUNTS_AS_A_REVIEW");
-  assert.equal(legacy.ready, false);
-  assert.deepEqual(legacy.missing, ["reviewedBy"], "THE_FIXTURE_IS_NOT_OTHERWISE_READY");
+  // Code review TS-03: the rule as served, the one "Submit final assessment" re-evaluates in its transaction.
+  const legacy = await servedSubmissionReadiness(harness, assessmentId);
+  assert.equal(legacy.row("reviewCurrent")?.state, "outstanding", "THE_LEGACY_STAMP_COUNTS_AS_A_REVIEW");
+  assert.deepEqual(legacy.outstanding, ["assessment:reviewCurrent"], "THE_FIXTURE_IS_NOT_OTHERWISE_READY");
+  const before = await reviewFacts(harness, assessmentId);
+  const submission = await harness.request({ path: `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/acceptance_rounds`, identity: harness.identities.analyst, init: json("POST", {}) });
+  const submissionText = await submission.text();
+  assert.equal(submission.status, 409, `THE_LEGACY_STAMP_SUBMITTED: ${submissionText}`);
+  const details = (JSON.parse(submissionText) as { error?: { details?: Json } }).error?.details;
+  assert.equal(details?.reason, "SUBMISSION_NOT_READY", `THE_SUBMISSION_REFUSAL_REASON: ${submissionText}`);
+  assert.deepEqual(details?.outstanding, [{ scope: "assessment", key: "reviewCurrent" }], "THE_SUBMISSION_NAMES_THE_REVIEW");
+  assert.deepEqual(await reviewFacts(harness, assessmentId), before, "A_REFUSED_SUBMISSION_WROTE");
 
   await markReviewed(harness, assessmentId);
-  const reviewed = await fieldCompletenessOf(harness, assessmentId);
-  assert.equal(reviewed.isMissing("reviewedBy"), false, "AN_EXPLICIT_REVIEW_DOES_NOT_COUNT");
-  assert.equal(reviewed.ready, true, `THE_REVIEWED_FIXTURE_IS_NOT_READY: ${JSON.stringify(reviewed.missing)}`);
+  const reviewed = await servedSubmissionReadiness(harness, assessmentId);
+  assert.equal(reviewed.row("reviewCurrent")?.state, "met", "AN_EXPLICIT_REVIEW_DOES_NOT_COUNT");
+  assert.deepEqual(reviewed.outstanding, [], "THE_REVIEWED_FIXTURE_IS_NOT_READY");
 
-  // An edit withdraws it, and the check reads the review as missing again.
+  // An edit withdraws it, and the served readiness reads the review as outstanding again.
   await ok(await patchAssessment(harness, assessmentId, { summary: "Edited after the review" }), "EDIT_AFTER_REVIEW");
-  assert.equal((await fieldCompletenessOf(harness, assessmentId)).isMissing("reviewedBy"), true, "A_WITHDRAWN_REVIEW_STILL_COUNTS");
+  assert.equal((await servedSubmissionReadiness(harness, assessmentId)).row("reviewCurrent")?.state, "outstanding", "A_WITHDRAWN_REVIEW_STILL_COUNTS");
 });
 
 /* ---------------------------------------------------------------------------------------------------------------------

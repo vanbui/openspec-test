@@ -47,10 +47,13 @@ function isRecord(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Phase 18 (D-20, D-22): the rating rule's 400s name their closed reason, so the editor shows the cell's message. */
+const RATING_BAD_REQUEST_REASONS: ReadonlySet<ConflictReason> = new Set<ConflictReason>(["SCALE_VALUE_INVALID", "RATING_SCALE_VALUES_REQUIRED", "RATING_OVERRIDE_REASON_REQUIRED"]);
+
 function safeError(ctx: RecordValue, status: 400 | 403 | 404 | 409, message: string, reason?: ConflictReason): unknown {
   const responder = status === 400 ? ctx.badRequest : status === 403 ? ctx.forbidden : status === 404 ? ctx.notFound : ctx.conflict;
   // D-22: a workflow conflict names its closed reason, as the assessment controller's do (WR-103).
-  const details = conflictDetails(status === 409 ? reason : undefined);
+  const details = conflictDetails(status === 409 || (status === 400 && reason !== undefined && RATING_BAD_REQUEST_REASONS.has(reason)) ? reason : undefined);
   if (typeof responder === "function") return details ? responder.call(ctx, message, details) : responder.call(ctx, message);
   ctx.status = status;
   return { data: null, error: { status, message, ...(details ? { details } : {}) } };
@@ -126,6 +129,13 @@ function handleError(ctx: RecordValue, error: unknown): unknown {
     ctx.status = 409;
     return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details: approverRefusal } };
   }
+  // Phase 18 (D-14): RISK_CHANGES_CONFLICT names every stale cell (RiskChangesConflictErrorResponse).
+  if (error instanceof AssessmentWorkflowError && error.reason === "RISK_CHANGES_CONFLICT" && error.conflicts && error.conflicts.length > 0) {
+    const details = { reason: error.reason, conflicts: error.conflicts };
+    if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, details);
+    ctx.status = 409;
+    return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details } };
+  }
   if (error instanceof AdministrationValidationError || error instanceof AdministrationWorkflowError) {
     return safeError(ctx, 400, "CSRM Administration query is invalid.");
   }
@@ -196,10 +206,13 @@ export function riskControllerExtension({ strapi }: { strapi: unknown }) {
         const assessmentId = routeId(ctx, "assessmentId");
         const analystId = analystDocumentId(ctx);
         if (!assessmentId || !analystId) return safeError(ctx, 400, "CSRM Risk mutation data is invalid.");
+        const state = isRecord(ctx.state) ? ctx.state : null;
         const document = await createAssessmentRisk({
           strapi: workflowStrapi,
           assessmentDocumentId: assessmentId,
           analystDocumentId: analystId,
+          // BA-01: only a human Security Analyst's create names an executive approver.
+          humanAnalyst: await isHumanSecurityAnalyst(strapi as never, state?.idamboxUser, CSRM_RISK_OPERATIONS.create),
           body: mutationBody(ctx),
         });
         ctx.status = 201;
@@ -220,11 +233,14 @@ export function riskControllerExtension({ strapi }: { strapi: unknown }) {
           strapi: workflowStrapi,
           riskDocumentId: riskId,
           analystDocumentId: analystId,
-          // Verifier W-3: only a human Security Analyst's edit moves an AI field out of proposed.
+          // Verifier W-3: only a human Security Analyst's edit moves an AI field out of proposed; BA-01: and names an
+          // executive approver.
           humanAnalyst: await isHumanSecurityAnalyst(strapi as never, state?.idamboxUser, CSRM_RISK_OPERATIONS.update),
           body: mutationBody(ctx),
         });
-        return { data: projectRiskSummary(document) };
+        // Phase 18 (D-22 step 6): each override the update cleared because it changed an input (RiskUpdateResponse).
+        const overridesCleared = Array.isArray(document.overridesCleared) ? document.overridesCleared : [];
+        return { data: projectRiskSummary(document), overridesCleared };
       } catch (error) {
         return handleError(ctx, error);
       }

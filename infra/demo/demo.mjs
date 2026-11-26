@@ -27,7 +27,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv, randomSecret, SECRET_LENGTH } from '../../docker/showcase/lib.mjs';
 import { aiParameters, assertSha, checkDns, configName, CONSOLE_GATE_USER, deployScript, describeInstance, DOH_URL, ec2Args, imageRef,
-  INSTANCE_FILTERS, PARAMETER_PATH, parseCommand, parseDohCaa, pickInstance, planSecrets, REGION, RELEASE_PATHS, REPOSITORIES, secretName,
+  INSTANCE_FILTERS, PARAMETER_PATH, parseCommand, parseDohCaa, pickInstance, planSecrets, pushEnvironment, REGION, RELEASE_PATHS, REPOSITORIES, secretName,
   showcaseScript, TERMINAL_STATUSES } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -225,11 +225,13 @@ function publish(ref) {
   const target = registry();
   // ECR's token is longer than Windows' Credential Manager accepts ("The stub received bad data"), so the login and
   // pushes use a temporary owner-only Docker config, removed afterwards; builds use yours. A config holding no auth
-  // entry makes Docker fall back to the platform's helper (wincred) again, so it holds one placeholder.
+  // entry makes Docker fall back to the platform's helper (wincred) again, so it holds one placeholder. The pushes
+  // reach the daemon your current context names, which the temporary config does not know.
+  const endpoint = process.env.DOCKER_HOST ? '' : local('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
   const dockerConfig = mkdtempSync(path.join(tmpdir(), 'idambox-docker-'));
   try {
     writeFileSync(path.join(dockerConfig, 'config.json'), `${JSON.stringify(DOCKER_FILE_STORE_CONFIG)}\n`, { mode: 0o600 });
-    const pushEnv = { ...process.env, DOCKER_CONFIG: dockerConfig };
+    const pushEnv = pushEnvironment(process.env, { dockerConfig, endpoint });
     local('docker', ['login', '--username', 'AWS', '--password-stdin', target],
       { input: aws(['ecr', 'get-login-password', '--region', region, '--output', 'text']), env: pushEnv });
     for (const [repository, { dockerfile, context }] of Object.entries(REPOSITORIES)) {

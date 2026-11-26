@@ -27,6 +27,29 @@ const RISK_OWNER_PERSONA = {
   displayName: "Riley Chen",
   accountStatus: "active",
 } as const;
+/**
+ * Phase 17.1 (D-61): an executive approver to sign in as, for development and E2E only, so the High and Critical
+ * paths can be walked by a real person. Like Riley, it holds no explicit role (the Requestor birthright only): being
+ * an executive approver is a per-risk naming Strapi checks, never a role. It has a fixed Keycloak subject with the
+ * matching user in the local realm import (ADR 0004), so it is seeded with the same claimed-fixture logic.
+ */
+export const EXECUTIVE_APPROVER_PERSONA_EMAIL = "morgan.lee@idambox.com";
+const EXECUTIVE_APPROVER_PERSONA = {
+  email: EXECUTIVE_APPROVER_PERSONA_EMAIL,
+  username: "morgan.lee",
+  firstName: "Morgan",
+  lastName: "Lee",
+  displayName: "Morgan Lee",
+  accountStatus: "active",
+} as const;
+type ClaimedFixturePersona = {
+  readonly email: keyof typeof DEVELOPMENT_FIXTURE_SUBJECTS;
+  readonly username: string;
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly displayName: string;
+  readonly accountStatus: "active";
+};
 const SECURITY_ANALYST_ROLE_NAME = "Security Analyst";
 
 export const ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE = {
@@ -36,6 +59,13 @@ export const ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE = {
   ownerAssessmentNumber: "ASM-E2E-NAV-OWNER-001",
   ownerRequestNumber: "RAR-E2E-NAV-OWNER-001",
   ownerRequestTitle: "Enterprise password manager rollout",
+  /*
+   * TE-06 (18-PLAN-CHECK, the re-check's ruling 3): Jane's draft for the Home's performance check alone, so
+   * performance.spec.ts's `/app as the Requestor` always measures work in Needs your action, whichever specs ran
+   * before it. No spec may name it (apps/csrm/src/lib/performance/requestor-performance-seed.test.ts).
+   */
+  requestorWorkRequestNumber: "RAR-E2E-NAV-PERF-001",
+  requestorWorkRequestTitle: "Requestor Home performance check draft",
 } as const;
 
 type SeedDocument = { documentId: string };
@@ -77,12 +107,12 @@ async function reconcile(
  * fixed subject still names the same person; two matches are a conflict the seed never resolves by picking one; and a
  * user an identity source claims keeps its HR-owned values on every reseed.
  */
-async function seedRiskOwnerPersona(userService: SeedDocumentService): Promise<void> {
+async function seedClaimedFixturePersona(userService: SeedDocumentService, persona: ClaimedFixturePersona): Promise<void> {
   const existing = await userService.findMany({
     populate: { identitySource: { fields: ["documentId"] } },
     filters: { $or: [
-      { email: { $eq: RISK_OWNER_PERSONA.email } }, { username: { $eq: RISK_OWNER_PERSONA.username } },
-      { externalSubject: { $eq: DEVELOPMENT_FIXTURE_SUBJECTS[RISK_OWNER_PERSONA_EMAIL] } },
+      { email: { $eq: persona.email } }, { username: { $eq: persona.username } },
+      { externalSubject: { $eq: DEVELOPMENT_FIXTURE_SUBJECTS[persona.email] } },
     ] },
     limit: 2,
   }) as Array<SeedDocument & { identitySource?: unknown }>;
@@ -91,8 +121,8 @@ async function seedRiskOwnerPersona(userService: SeedDocumentService): Promise<v
   if (existing.length === 0) {
     await userService.create({
       data: {
-        ...RISK_OWNER_PERSONA,
-        ...developmentFixtureSubject("riley.chen@idambox.com"),
+        ...persona,
+        ...developmentFixtureSubject(persona.email),
         protected: false,
         grantsGeneration: 0,
         roles: [],
@@ -102,8 +132,8 @@ async function seedRiskOwnerPersona(userService: SeedDocumentService): Promise<v
     await userService.update({
       documentId: existing[0].documentId,
       data: {
-        ...RISK_OWNER_PERSONA,
-        ...developmentFixtureSubject("riley.chen@idambox.com"),
+        ...persona,
+        ...developmentFixtureSubject(persona.email),
         roles: [],
       },
     });
@@ -136,7 +166,8 @@ export async function seedAssessmentNavigationLifecycle(strapi: Core.Strapi): Pr
     accountStatus: "active",
     roles: [securityAnalystRole.documentId],
   });
-  await seedRiskOwnerPersona(userService);
+  await seedClaimedFixturePersona(userService, RISK_OWNER_PERSONA);
+  await seedClaimedFixturePersona(userService, EXECUTIVE_APPROVER_PERSONA);
   const [owner, analyst] = await Promise.all([
     requiredUser(userService, OWNER_EMAIL),
     requiredUser(userService, ANALYST_EMAIL),
@@ -193,6 +224,19 @@ export async function seedAssessmentNavigationLifecycle(strapi: Core.Strapi): Pr
     generatedBy: analyst.documentId,
     reviewedBy: analyst.documentId,
     assessmentRequest: analystRequest.documentId,
+  });
+
+  // TE-06: a draft held by Jane, never submitted, so it stays in her Needs your action and with no analyst.
+  await reconcile(requestService, {
+    requestNumber: { $eq: ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE.requestorWorkRequestNumber },
+  }, {
+    requestNumber: ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE.requestorWorkRequestNumber,
+    title: ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE.requestorWorkRequestTitle,
+    ...seedRequestDetails(ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE.requestorWorkRequestNumber),
+    businessCriticality: "Moderate",
+    submittedDate: null,
+    requestStatus: "draft",
+    requestor: owner.documentId,
   });
 
   if (nonOwner.documentId === owner.documentId) {

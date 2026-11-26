@@ -29,7 +29,12 @@ import {
   type TreatmentDueStateCounts,
   type TreatmentStatusCounts,
 } from "../../../csrm/insights/report-math";
-import { applyTreatmentDueStatePredicate, type TreatmentDueState } from "../../../csrm/insights/treatment-due-state";
+import {
+  applyTreatmentDueStatePredicate,
+  applyTreatmentStatusPredicate,
+  TREATMENT_STATUS_FILTER_VALUES,
+  type TreatmentDueState,
+} from "../../../csrm/insights/treatment-due-state";
 import { isUtcDate, normalizeDateTime } from "../../../csrm/insights/utc-date";
 import { createAlertRepository, projectAlertRow, type AlertItem } from "./alert-repository";
 import type { ThroughputPeriod } from "./report-query";
@@ -123,7 +128,8 @@ export type AssessmentThroughputFigures = {
 };
 
 export type ReportRepository = {
-  riskExposure: () => Promise<RiskExposureFigures>;
+  /** `today` is the UTC calendar date (YYYY-MM-DD) the derived treatment status is evaluated on (Phase 20 D-08). */
+  riskExposure: (today: string) => Promise<RiskExposureFigures>;
   controlEffectiveness: () => Promise<ControlEffectivenessFigures>;
   /** `today` is the UTC calendar date (YYYY-MM-DD) the due window and the overdue list are evaluated on. */
   treatmentPerformance: (today: string) => Promise<TreatmentPerformanceFigures>;
@@ -215,7 +221,7 @@ function implementationsOnOpenDisclosableRisks(connection: Knex): QueryBuilder {
   return openRisks(applyActiveRisk(applyDisclosableParent(query)));
 }
 
-/** The four due states of an open treatment the report partitions, in the shared rule's vocabulary (D-04). */
+/** The four due states of a tracked open treatment the report partitions, in the shared rule's vocabulary (D-04; Phase 20 D-09). */
 const REPORT_DUE_STATES = Object.freeze(["overdue", "due-soon", "later", "no-target-date"] as const satisfies readonly TreatmentDueState[]);
 
 /**
@@ -286,6 +292,26 @@ function projectExposedSystem(row: RecordValue): ExposedSystem {
   };
 }
 
+/*
+ * Phase 20 D-08: a population by its derived treatment status, one count per register value (the four statuses and
+ * `none`) through the register's own predicate, so each figure equals the register's treatmentStatus list. The values
+ * partition the population, so the rows add up to it; `none` reads as no status (notProvided).
+ */
+async function derivedStatusRows(
+  population: () => QueryBuilder,
+  today: string,
+  groupColumn?: "r.residual_rating",
+): Promise<RecordValue[]> {
+  const parts = await Promise.all(TREATMENT_STATUS_FILTER_VALUES.map(async (status) => {
+    const query = applyTreatmentStatusPredicate(population(), status, { today });
+    const rows = groupColumn === undefined
+      ? [await readRow(query.countDistinct({ total: "r.id" }))]
+      : await readRows(query.select(`${groupColumn} as rating`).countDistinct({ total: "r.id" }).groupBy(groupColumn));
+    return rows.map((row) => ({ ...row, status: status === "none" ? null : status }));
+  }));
+  return parts.flat();
+}
+
 export function createReportRepository(strapi: unknown): ReportRepository {
   if (!isRecord(strapi) || !isRecord(strapi.db) || typeof strapi.db.connection !== "function") {
     throw new ReportRepositoryError("CSRM report repository is unavailable.");
@@ -293,13 +319,11 @@ export function createReportRepository(strapi: unknown): ReportRepository {
   const connection = strapi.db.connection as Knex;
 
   return {
-    async riskExposure() {
+    async riskExposure(today) {
+      assertToday(today);
       const [residualRows, inherentRows, acceptedRows, underAssessmentRows, systemRows, systemTotal, withoutSystem] = await Promise.all([
-        // (a) released open Risks by residual rating and treatment status.
-        readRows(openReleasedRisks(connection)
-          .select("r.residual_rating as rating", "r.treatment_status as status")
-          .countDistinct({ total: "r.id" })
-          .groupBy("r.residual_rating", "r.treatment_status")),
+        // (a) released open Risks by residual rating and derived treatment status (Phase 20 D-08).
+        derivedStatusRows(() => openReleasedRisks(connection), today, "r.residual_rating"),
         // (b) released open Risks by inherent rating.
         readRows(ratingRowsBy(openReleasedRisks(connection), "r.inherent_rating")),
         // D-41: the register's treatmentAction=Accept on the released branch; the value is a bound constant.
@@ -375,11 +399,8 @@ export function createReportRepository(strapi: unknown): ReportRepository {
       );
       const [dueRows, statusRows, overdueRows, overdueTotal] = await Promise.all([
         Promise.all(REPORT_DUE_STATES.map(dueStateCount)),
-        // Every open Risk in either stage by its recorded treatment status (D-43).
-        readRows(openDisclosableRisks(connection)
-          .select("r.treatment_status as status")
-          .countDistinct({ total: "r.id" })
-          .groupBy("r.treatment_status")),
+        // Every open Risk in either stage by its derived treatment status (D-43; Phase 20 D-08).
+        derivedStatusRows(() => openDisclosableRisks(connection), today),
         // The most overdue are the risk-treatment-overdue alerts: the same branch, order and projection.
         alerts.listPage({ kinds: overdueKinds, page: 1, pageSize: MOST_OVERDUE_TREATMENTS_LIMIT, today }),
         alerts.count({ kinds: overdueKinds, today }),
@@ -387,7 +408,7 @@ export function createReportRepository(strapi: unknown): ReportRepository {
       const [overdue, dueWithinWindow, later, noTargetDate] = dueRows.map((row) => wholeCount(row.total));
       return {
         dueWindowDays: TREATMENT_REPORT_DUE_WINDOW_DAYS,
-        // The four states partition the open treatments, so their sum is the total.
+        // The four states partition the tracked open treatments that are not Complete, so their sum is the total.
         dueState: treatmentDueStateCounts({ overdue, dueWithinWindow, later, noTargetDate, total: overdue + dueWithinWindow + later + noTargetDate }),
         treatmentStatus: treatmentStatusCounts(statusRows.map((row) => ({ status: row.status, total: row.total }))),
         mostOverdue: {

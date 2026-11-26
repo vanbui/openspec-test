@@ -55,7 +55,7 @@ const VIEW_COMPONENTS: Record<string, string> = {
   'my-questionnaires': 'features/questionnaires/questionnaire-list.tsx',
   alerts: 'features/alerts/alert-list.tsx',
   'my-requests': 'features/requests/request-table.tsx',
-  'my-risk-assessments': 'features/assessments/released-assessment.tsx',
+  'my-risk-assessments': 'features/assessments/released-assessment-list.tsx',
 };
 
 /**

@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertCircleIcon } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 
 import { ConfirmDialog } from '@/components/csrm/confirm-dialog';
@@ -13,6 +13,7 @@ import {
 } from '@/components/csrm/relation-picker';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -28,6 +29,9 @@ import type {
   RiskUpdateInput,
 } from '@/features/assessments/assessment-schema';
 import { OwnerCombobox, type OwnerSearchInput, type OwnerSearchResult } from '@/features/assessments/owner-combobox';
+import { conflictCellLine } from '@/lib/api/risk-table-refusal-copy';
+import type { ServedCellConflict, ServedCellValue } from '@/lib/api/transport/server-client';
+import { formatInstant } from '@/lib/time/format-instant';
 import { updateRiskDetailAction, type RiskDetailServerActionResult } from './risk-actions';
 import type { RiskDetail } from './risk-schema';
 
@@ -169,6 +173,11 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
   const initial = useMemo(() => initialValues(detail), [detail]);
   const form = useForm<RiskUpdateInput>({ defaultValues: initial, mode: 'onBlur' });
   const [formError, setFormError] = useState<string | null>(null);
+  /* 18-15 (D-14; X-56): each stale field of the last save, and the bases `Keep mine` and `Take theirs` moved on. */
+  const [conflicts, setConflicts] = useState<Readonly<Record<string, ServedCellConflict>>>({});
+  const [rebased, setRebased] = useState<Readonly<Record<string, ServedCellValue>>>({});
+  /* WR-08: the names the save's re-read gave the conflicts' newer people and records, by documentId. */
+  const [conflictNames, setConflictNames] = useState<Readonly<Record<string, string>>>({});
   const [selectedOwners, setSelectedOwners] = useState<Record<string, ActiveUser>>(() => Object.fromEntries(options.users.map((owner) => [owner.documentId, owner])));
   const values = form.watch();
   const selectedRiskOwner = selectedOwners[values.riskOwner ?? ''] ?? null;
@@ -198,8 +207,23 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
       onNoChange();
       return;
     }
-    const result = await updateRiskDetailAction({ riskId: detail.documentId, values: changed });
+    setConflicts({});
+    /* D-14: each changed field's base, the value it was edited from, as stored (text trimmed, blank as null, a relation by id). */
+    const baseOf = (field: string): ServedCellValue => {
+      if (field in rebased) return rebased[field] ?? null;
+      const value = (initial as Readonly<Record<string, unknown>>)[field];
+      if (typeof value === 'string') return value.trim() === '' ? null : value.trim();
+      return typeof value === 'number' || typeof value === 'boolean' ? value : null;
+    };
+    const bases = Object.fromEntries(Object.keys(changed).filter((field) => field !== 'exemptionReviewDate').map((field) => [field, baseOf(field)]));
+    const result = await updateRiskDetailAction({ riskId: detail.documentId, values: changed, ...(Object.keys(bases).length > 0 ? { bases } : {}) });
     if (!result.ok) {
+      if ('reason' in result && result.reason === 'RISK_CHANGES_CONFLICT') {
+        setConflicts(Object.fromEntries((result.conflicts ?? []).map((conflict) => [conflict.field, conflict])));
+        setConflictNames((current) => ({ ...current, ...('conflictNames' in result ? result.conflictNames : undefined) }));
+        setFormError(result.formError);
+        return;
+      }
       if ('conflict' in result && result.conflict) {
         onConflict(result as Extract<RiskDetailServerActionResult<never>, { conflict: true }>);
         return;
@@ -212,8 +236,58 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
       setFormError(result.formError);
       return;
     }
+    setRebased({});
     onSaved(mergeDetail(detail, changed, result.data as unknown as Record<string, unknown>, options, selectedOwners, selectedRelations));
   }
+
+  /* §3.5 (X-56): a stale field's line under it; `Keep mine` rebases the edit, `Take theirs` drops it. */
+  const zone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  /* WR-08 (D-34): a person or record is named, never shown by its id; one not yet named is null, and its line waits. */
+  const shown = (field: string, value: unknown): string | null => {
+    if (value === null || value === undefined || value === '') return 'Not set';
+    const text = String(value);
+    if (field === 'riskOwner' || field === 'treatmentOwner') return selectedOwners[text]?.displayName ?? conflictNames[text] ?? null;
+    if (field === 'riskType') return options.riskTypes.find((type) => type.documentId === text)?.name ?? null;
+    if (field === 'informationSystemImpacted' || field === 'informationAssetImpacted') return (selectedRelations[field]?.documentId === text ? selectedRelations[field]!.name : null) ?? conflictNames[text] ?? options.requestSystems.concat(options.requestAssets).find((item) => item.documentId === text)?.name ?? null;
+    return text;
+  };
+  const conflictFor = (field: string): ReactNode => {
+    const conflict = conflicts[field];
+    if (!conflict) return null;
+    const settle = (take: boolean) => {
+      if (take) form.setValue(field as keyof RiskUpdateInput, (conflict.current ?? null) as never, { shouldDirty: true });
+      /* WR-08: the picker taken to theirs names them, as the line did. */
+      const name = typeof conflict.current === 'string' ? shown(field, conflict.current) : null;
+      if (take && typeof conflict.current === 'string' && name !== null) {
+        const item = { documentId: conflict.current, name };
+        if (field === 'riskOwner' || field === 'treatmentOwner') setSelectedOwners((current) => ({ ...current, [item.documentId]: { documentId: item.documentId, displayName: name } }));
+        if (field === 'informationSystemImpacted' || field === 'informationAssetImpacted') setSelectedRelations((current) => ({ ...current, [field]: item }));
+      }
+      setRebased((current) => ({ ...current, [field]: conflict.current }));
+      setConflicts((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== field)));
+    };
+    return (
+      <div className="grid gap-2 rounded-md border border-warning-border bg-warning-subtle p-2" data-slot="field-conflict">
+        {(() => {
+          const yours = shown(field, form.getValues(field as keyof RiskUpdateInput));
+          const theirs = shown(field, conflict.current);
+          return yours !== null && theirs !== null
+            ? <p className="text-sm text-foreground">{conflictCellLine({ yours, theirs, changedBy: conflict.changedBy?.displayName ?? null, at: formatInstant(conflict.changedAt, { zone, style: 'date-time' }) })}</p>
+            : <Skeleton aria-hidden="true" className="h-4 w-full" />;
+        })()}
+        <div className="flex flex-wrap gap-2">
+          <Button className="rounded-full" onClick={() => settle(false)} size="sm" type="button" variant="outline">Keep mine</Button>
+          <Button className="rounded-full" onClick={() => settle(true)} size="sm" type="button" variant="outline">Take theirs</Button>
+        </div>
+      </div>
+    );
+  };
 
   function cancel() {
     form.reset(initial);
@@ -226,10 +300,11 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
     <form aria-label="Edit Risk" className="grid max-w-[640px] gap-6" noValidate onSubmit={form.handleSubmit(submit)}>
       {formError ? <Alert variant="destructive"><AlertTitle>Risk not saved</AlertTitle><AlertDescription>{formError}</AlertDescription></Alert> : null}
       <div className="grid gap-5">
-        {textFields.map(([name, label, multiline], index) => <TextField autoFocus={index === 0} error={form.formState.errors[name]?.message} key={name} label={label} multiline={multiline} name={name} register={form.register} />)}
+        {textFields.map(([name, label, multiline], index) => <div className="grid gap-2" key={name}><TextField autoFocus={index === 0} error={form.formState.errors[name]?.message} label={label} multiline={multiline} name={name} register={form.register} />{conflictFor(name)}</div>)}
         <h2 className="pt-2 text-heading-md">Ratings</h2>
         <SelectField error={form.formState.errors.riskType?.message} label="Risk type" name="riskType" options={options.riskTypes.map((item) => ({ label: item.name, value: item.documentId }))} register={form.register} />
-        <div><OwnerCombobox errorId="riskOwner-error" invalid={Boolean(form.formState.errors.riskOwner)} label="Risk owner" onValueChange={(owner) => chooseOwner('riskOwner', owner)} searchOwners={searchOwners} value={selectedRiskOwner} /><FieldError id="riskOwner-error" message={form.formState.errors.riskOwner?.message} /></div>
+        {conflictFor('riskType')}
+        <div><OwnerCombobox errorId="riskOwner-error" invalid={Boolean(form.formState.errors.riskOwner)} label="Risk owner" onValueChange={(owner) => chooseOwner('riskOwner', owner)} searchOwners={searchOwners} value={selectedRiskOwner} /><FieldError id="riskOwner-error" message={form.formState.errors.riskOwner?.message} />{conflictFor('riskOwner')}</div>
         <div className="grid min-w-0 gap-2">
           <RelationPicker
             errorId={systemErrorId}
@@ -248,6 +323,7 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
             value={selectedRelations.informationSystemImpacted}
           />
           <FieldError id={systemErrorId} message={form.formState.errors.informationSystemImpacted?.message} />
+          {conflictFor('informationSystemImpacted')}
         </div>
         <div className="grid min-w-0 gap-2">
           <RelationPicker
@@ -267,12 +343,13 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
             value={selectedRelations.informationAssetImpacted}
           />
           <FieldError id={assetErrorId} message={form.formState.errors.informationAssetImpacted?.message} />
+          {conflictFor('informationAssetImpacted')}
         </div>
-        {choiceFields.map(([name, label, choices]) => <SelectField error={form.formState.errors[name]?.message} key={name} label={label} name={name} options={choices.map((value) => ({ label: value, value }))} register={form.register} />)}
-        {dateFields.map(([name, label]) => <DateField error={form.formState.errors[name]?.message} key={name} label={label} name={name} register={form.register} />)}
+        {choiceFields.map(([name, label, choices]) => <div className="grid gap-2" key={name}><SelectField error={form.formState.errors[name]?.message} label={label} name={name} options={choices.map((value) => ({ label: value, value }))} register={form.register} />{conflictFor(name)}</div>)}
+        {dateFields.map(([name, label]) => <div className="grid gap-2" key={name}><DateField error={form.formState.errors[name]?.message} label={label} name={name} register={form.register} />{conflictFor(name)}</div>)}
         <DateField error={form.formState.errors.exemptionReviewDate?.message} label="Exemption review date" name="exemptionReviewDate" register={form.register} />
         <h2 className="pt-2 text-heading-md">Ownership and treatment</h2>
-        <div><OwnerCombobox errorId="treatmentOwner-error" invalid={Boolean(form.formState.errors.treatmentOwner)} label="Treatment owner" onValueChange={(owner) => chooseOwner('treatmentOwner', owner)} searchOwners={searchOwners} value={selectedTreatmentOwner} /><FieldError id="treatmentOwner-error" message={form.formState.errors.treatmentOwner?.message} /></div>
+        <div><OwnerCombobox errorId="treatmentOwner-error" invalid={Boolean(form.formState.errors.treatmentOwner)} label="Treatment owner" onValueChange={(owner) => chooseOwner('treatmentOwner', owner)} searchOwners={searchOwners} value={selectedTreatmentOwner} /><FieldError id="treatmentOwner-error" message={form.formState.errors.treatmentOwner?.message} />{conflictFor('treatmentOwner')}</div>
         <label className="grid gap-2"><span className="text-sm font-medium">Exempted</span><select className="h-9 rounded-md border border-input bg-surface px-3 text-sm" {...form.register('isExempted', { setValueAs: (value) => value === '' ? null : value === 'true' })}><option value="">Not specified</option><option value="true">Yes</option><option value="false">No</option></select></label>
       </div>
       <div className="sticky bottom-0 flex flex-wrap gap-3 border-t border-border bg-surface py-4">

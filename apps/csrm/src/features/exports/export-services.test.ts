@@ -135,19 +135,31 @@ const listExports: ListExportCase[] = [
   {
     name: 'exportRiskAssessments',
     run: () => assessmentService.exportRiskAssessments({
-      query: { q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', sort: 'generatedDate:desc' },
+      query: { q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', peer: 'me', sort: 'generatedDate:desc' },
       format: 'xlsx',
       columns: ['assessmentNumber'],
     }),
     path: '/v1/risk_assessments/export',
-    query: { q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', sort: 'generatedDate:desc', format: 'xlsx', columns: 'assessmentNumber' },
+    // 17.1-16 (UI-D14): the file holds the list's rows, so peer=me travels as filters[peer].
+    query: { q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', 'filters[peer]': 'me', sort: 'generatedDate:desc', format: 'xlsx', columns: 'assessmentNumber' },
+  },
+  {
+    name: 'exportRiskAssessments (assigned and contest points; 17.2-PLAN-CHECK ruling 21)',
+    run: () => assessmentService.exportRiskAssessments({
+      query: { q: '', assigned: 'me', contestPoints: 'open', peer: 'me', sort: 'generatedDate:desc' },
+      format: 'xlsx',
+    }),
+    path: '/v1/risk_assessments/export',
+    // The file holds exactly the filtered list's rows: the list's assigned and contest points filters travel with peer.
+    query: { 'filters[assigned]': 'me', 'filters[contestPoints]': 'open', 'filters[peer]': 'me', sort: 'generatedDate:desc', format: 'xlsx' },
   },
   {
     name: 'exportMyRiskAssessments',
     // Plan 17-18 (Phase 19 D-05): the file holds the list's rows, so it sends the list's Part, Stage and Response filters.
     run: () => assessmentService.exportMyRiskAssessments({ query: { q: '', sort: 'generatedDate:desc', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' }, format: 'xlsx' }),
     path: '/v1/my_risk_assessments/export',
-    query: { sort: 'generatedDate:desc', 'filters[part]': 'risk-owner', 'filters[stage]': 'released-for-response', 'filters[awaiting]': 'me', format: 'xlsx' },
+    // 17.1-16 (B4): the URL value awaiting=me is Strapi's filters[awaiting]=any.
+    query: { sort: 'generatedDate:desc', 'filters[part]': 'risk-owner', 'filters[stage]': 'released-for-response', 'filters[awaiting]': 'any', format: 'xlsx' },
   },
   {
     name: 'exportMyRiskAssessments (no stage chosen)',

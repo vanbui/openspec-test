@@ -416,3 +416,65 @@ Decided in Phase 17.1 (17.1-CONTEXT D-54 and D-55 with its Orchestrator Confirma
 - **Backward compatibility:** additive. Seven kind values, one part value and their facts shapes beside the existing ones; every existing notification reads, is worded and links as today, `assessment-released` included; the widened destination pattern still matches every existing destination. No content type, operation, grant or refusal changes.
 
 Phase 17.1 amendment status: **approved by the pilot on 2026-11-08** (G-6). The pilot checked the seven kinds against G-18 and decision 18, the reused `assessment-released` with its closed lead, decision 11's analyst-participant destination, and that both specification changes sit inside Phase 19.1's stripped keys.
+
+## Phase 17.2 amendment (2026-10-01): contest kinds
+
+Decided in Phase 17.2 (17.2-CONTEXT D-17 and D-18 with its Orchestrator Confirmation; NOTIFY-04; G-18) and written on 2026-11-16 by plan 17.2-01, before any code writes these kinds. It is what "Kinds, Parts and Later Phases" foresaw for a later phase: a registry row, an enum value and a web parser value per kind, in one plan (17.2-09), and no content-type change. `CsrmNotification`, its read state, its operations, its Function and the centre are unchanged. The contest points and the send back are in `docs/contract-gaps/phase-17.2-contest-points.md`.
+
+- **Four new kinds**, each written in the same transaction as its event, facts carrying identifiers and numbers only:
+
+  | Kind | Event | Recipient and part | Subject | Facts | Destination | Read by acting | Read by reversal |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | `contest-point-raised` | A participant raises a contest point | The assigned analyst, `security-analyst` (none while unassigned) | request, assessment | `{ pointNumber, roundNumber }` | `/app/review/assessments/{assessmentId}#point-{k}` | An answer to the point, by the answerer | The point's withdrawal, the raise's Undo included, for every `security-analyst` recipient of the point |
+  | `contest-point-answered` | An analyst answers a point, every time | The raiser, in the first of their current parts in the order `risk-owner`, `executive-approver`, `requestor` | request, assessment | `{ pointNumber, entrySequence, answerOutcome }` | The raiser's page, `#point-{k}` | The raiser's reply, resolution or withdrawal of the point | none |
+  | `contest-point-replied` | A reply is posted | The raiser (their part), the assigned analyst and every other analyst who answered the point (`security-analyst`), never the author | request, assessment | `{ pointNumber, entrySequence }` | `#point-{k}` on the part's page | An answer by the answerer; an analyst's own reply; the raiser's reply, resolution or withdrawal | none |
+  | `assessment-returned` | A risk owner or executive approver sends the assessment back | The assigned analyst (`security-analyst`) and every participant other than the sender, in their part | request, assessment | `{ roundNumber }` | `/app/review/assessments/{assessmentId}#review-and-submit` for the analyst; `/app/assessments/{assessmentId}#acceptance-round` for a participant | The next submission (the assigned analyst) | The next submission and round n+1's opening (the participants) |
+
+  `contest-point-replied` extends G-18's list under decision 18's rule that people are told when work waits for them (Orchestrator Confirmation; NOTIFY-04 records it). A participant's notification never names the analyst (UI-D6); the sentences are 17.2-UI-SPEC §10's, with 19.1's part-named and record-level forms where the actor has no name to show.
+- **No new part.** The four kinds use `requestor`, `risk-owner`, `executive-approver` and `security-analyst`. Readability is the assessment's read when the list and the count are read: Phase 17 D-22 for the participant parts and the analyst read for `security-analyst`, so a former participant's notifications leave the list and the counts at once.
+- **The send back's reversal read.** A send back reads every participant's unread `acceptance-requested`, `decision-voided` and `executive-approval-requested` on the assessment, on the closing path recall shares, so recall's reversal read and the send back's are one read (17.2 D-18; 17.1's Orchestrator Confirmation).
+- **Point-scoped reads** follow 19.1-03's `readNoteNotificationsThrough` pattern: select the reader's unread rows of the three contest-point kinds whose subject is the assessment, parse `facts` in code, and read the ids whose `pointNumber` matches. Unlike the note read ("through sequence N"), a row whose facts fail to parse stays unread, because it cannot be matched to a point and reading it could read another point's notifications.
+- **The web and the specification.** The web's closed kind list and destination parser (`apps/csrm/src/features/notifications/`) gain the four kinds and the anchor `#point-{k}` (a positive integer) on both page prefixes, keeping every existing anchor and refusing any other; the specification's `NotificationKind` gains the four values and `Notification.destination`'s `pattern` the anchor. Both sit inside `PHASE19_1_CONTRACT_DELTA`'s keys (`NotificationKind` and `Notification`, removed by key before hashing), so they need no `PHASE17_2_CONTRACT_DELTA` entry and no before-image.
+- **D-55 of Phase 17.1 holds**: never to the actor, a service identity or an inactive user; nothing about a record the recipient may no longer read; worded and linked at read time for the recipient's part.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the notification operations or reads the notifications these kinds write.
+- **`iam`, `lms` and `demo`**: on 2026-11-16, the contest-point record's grep A, which names `notification-kinds` and `notification-service`, printed 33 files over `.planning/workstreams/iam/`, 125 over `.planning/workstreams/lms/` (exit status 0 each) and nothing over `.planning/workstreams/demo/` (exit status 1); its grep B, which names `contest-point`, printed nothing over any of them (exit status 1 each); and its direct-callers grep printed nothing (exit status 1) (`docs/contract-gaps/phase-17.2-contest-points.md`, "Affected Workstreams").
+- **Backward compatibility:** additive. Four kind values and their facts shapes beside the existing ones, and one more anchor; every existing notification reads, is worded and links as today, and the widened destination pattern still matches every existing destination. No content type, operation, grant or refusal changes, and the iam- and lms-owned digests and `USER_BEARER_OPERATION_COUNT` 129 are unchanged.
+
+Phase 17.2 amendment status: **approved by the pilot on 2026-11-16** (G-6). What the pilot checked: the new kinds, each worded at read time with no stored title, never sent to the actor, a service identity or an inactive user, and never about a record the recipient may not read. The reversal read on send back mirrors recall's. No content type, operation, grant or refusal changes.
+
+## Phase 20 amendment (2026-10-01): reminders and post-release kinds
+
+Decided in Phase 20 (20-CONTEXT D-25 and its Orchestrator Confirmation on the notification service) and written on 2026-11-23 by plan 20-01 through `docs/contract-gaps/phase-20-reminders-and-email.md` (record 2), before any code writes these kinds. It is what "Kinds, Parts and Later Phases" foresaw for a later phase, plus four service changes reminders need. `CsrmNotification`'s schema, read state, operations, Function and the centre are unchanged (D-33).
+
+- **Eight new kinds:**
+
+  | Kind | Actor | Recipient and part | Subject | Email |
+  | --- | --- | --- | --- | --- |
+  | `treatment-due-soon` | system | the treatment owner, `treatment-owner` | risk | yes |
+  | `treatment-overdue` | system | the treatment owner, `treatment-owner` | risk | yes |
+  | `treatment-overdue-escalated` | system | the assigned analyst (`security-analyst`) and the risk owner (`risk-owner`) | risk | yes |
+  | `decision-waiting` | system | the decider, `risk-owner` or `executive-approver` | assessment | yes |
+  | `decision-review-due` | system | the reviewer, `risk-owner` or `executive-approver` | risk | yes |
+  | `assessment-review-due` | system | the assigned analyst, `security-analyst` | assessment | yes |
+  | `treatment-assigned` | person | the new treatment owner, `treatment-owner` | risk | no: in the app only |
+  | `decision-review-not-confirmed` | person | the assigned analyst, `security-analyst` | risk | no: in the app only |
+
+  The when, repeats and keys of each are record 2's; facts carry identifiers, dates and numbers only, and the sentences are 20-UI-SPEC §13's, worded at read time.
+- **The part `treatment-owner`** joins `NOTIFICATION_PARTS`. Its kinds, and the owner parts' Phase 20 kinds, are readable through the risk's-people predicate (record 1): someone who stops holding a part on the risk stops reading its notifications at once, in the list and the counts.
+- **A system actor.** A kind spec gains `actor: "person" | "system"`. For system kinds `actorDocumentId` is null in the event and the facts, the facts parser accepts null for those kinds only, and the sentence names no actor. Without it every reminder write throws (research §R11).
+- **An explicit recipient rule.** `recipients: "explicit"`, where the event carries `[{ userDocumentId, part }]`, because record 2's one-per-person collapse and part choice happen in the reminder rules. D-06 still holds inside the service: never the actor, a service identity or an inactive user.
+- **Returned ids.** `notify` returns `{ recipientDocumentId, notificationId }[]` (today a count), so a delivery row can link its notification.
+- **The `risk` subject.** Risk-scoped kinds set the optional `risk` relation this record provides; `decision-waiting` and `assessment-review-due` use the assessment subject.
+- **Readability at write and at send** (D-13): through the risk's-people predicate for owner parts, the participant predicate for `decision-waiting`, and the analyst read for `security-analyst`.
+- **The specification and the web.** `NotificationKind` gains the eight values and the notification's part vocabulary gains `treatment-owner`, inside `PHASE19_1_CONTRACT_DELTA`'s keys, removed by key before hashing, so they need no `PHASE20_CONTRACT_DELTA` entry and no before-image; the web's closed kind list and destination parser gain them, with the owner risk page's destination.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the notification operations or reads the notifications these kinds write.
+- **`iam`, `lms` and `demo`:** record 1's five greps of 2026-11-23, at `13f5f02f` (`docs/contract-gaps/phase-20-treatment-tracking.md`, "Affected Workstreams"): grep B, which names `csrm-reminder-delivery`, printed nothing over any of the three (exit status 1 each), the direct callers printed only 3 csrm-owned files (exit status 0), and the showcase grep printed nothing (exit status 1).
+- **Backward compatibility:** additive. Eight kind values, one part and their facts beside the existing ones; every existing kind keeps `actor: "person"` and its recipient rule, and every existing caller of `notify` that ignores its return value is unaffected. No content type, operation, grant or refusal of this record changes, and `USER_BEARER_OPERATION_COUNT` 129 and both digests are unchanged.
+
+Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.

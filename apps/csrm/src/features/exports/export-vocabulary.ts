@@ -6,6 +6,9 @@ import vocabularyJson from './export-vocabulary.json';
  * export-vocabulary.test.ts proves the copy, the label parity with the one status mapping, the list headers and the
  * report tables. This module imports no validation library and nothing limited to the server, so the export dialog's client
  * component can read the columns it offers.
+ *
+ * Phase 18 (18-08; F-W5): the assessment's two risk import kinds carry the risk column kinds, aliases and record kinds
+ * (RiskImportColumnSpec), read through riskImportColumns; every other import keeps Phase 19's three kinds (ImportSpec).
  */
 
 export type ExportCellType = 'text' | 'number' | 'date' | 'instant' | 'flag' | 'label' | 'person' | 'record';
@@ -52,13 +55,28 @@ export type ImportSpec = {
   readonly readOnlyLabels: readonly string[];
 };
 
+/** The assessment's two risk import kinds (Phase 18 D-23). */
+export const RISK_IMPORT_KINDS = ['assessment-risks', 'assessment-mitigation-controls'] as const;
+
+export type RiskImportColumnSpec = Omit<ImportColumnSpec, 'kind'> & {
+  readonly kind: ImportColumnSpec['kind'] | 'date' | 'likelihood' | 'consequence' | 'rating' | 'person' | 'record' | 'controls';
+  readonly aliases?: readonly string[];
+  readonly recordKind?: string;
+};
+
+export type RiskImportSpec = Omit<ImportSpec, 'columns'> & { readonly columns: readonly RiskImportColumnSpec[] };
+
+function isRiskImportKind(kind: string): boolean {
+  return (RISK_IMPORT_KINDS as readonly string[]).includes(kind);
+}
+
 type ExportVocabulary = {
   readonly schemaVersion: 1;
   readonly labels: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly views: Readonly<Record<string, Omit<ExportViewMeta, 'key'>>>;
   readonly tables: Readonly<Record<string, Readonly<Record<string, { readonly heading: string; readonly columns: readonly ExportTableColumn[] }>>>>;
   readonly reports: Readonly<Record<string, ExportReportSpec>>;
-  readonly imports: Readonly<Record<string, ImportSpec>>;
+  readonly imports: Readonly<Record<string, ImportSpec | RiskImportSpec>>;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -99,11 +117,19 @@ export function exportReport(reportKey: string): ExportReportSpec {
   return report;
 }
 
-/** A collection's import columns, natural key, example key and read-only labels. */
+/** A collection's import columns, natural key, example key and read-only labels (the four administration imports). */
 export function importColumns(kind: string): ImportSpec {
-  const spec = own(exportVocabulary.imports, kind);
+  const spec = isRiskImportKind(kind) ? undefined : own(exportVocabulary.imports, kind);
   if (!spec) throw new Error(`The export vocabulary has no import ${kind}.`);
-  return spec;
+  // Strapi admits only Phase 19's three kinds outside the two risk imports, and the parity test pins this copy to it.
+  return spec as ImportSpec;
+}
+
+/** One of the assessment's two risk imports, with the risk column kinds (18-08). */
+export function riskImportColumns(kind: string): RiskImportSpec {
+  const spec = isRiskImportKind(kind) ? own(exportVocabulary.imports, kind) : undefined;
+  if (!spec) throw new Error(`The export vocabulary has no risk import ${kind}.`);
+  return spec as RiskImportSpec;
 }
 
 /** The label a stored value shows in its family, or the value unchanged when the family does not map it. */

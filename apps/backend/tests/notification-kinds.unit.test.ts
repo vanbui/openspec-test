@@ -29,6 +29,7 @@ import {
   projectNotification,
   type NotificationRow,
 } from "../src/api/csrm-notification/services/notification-projection";
+import { notify, NotificationServiceError, type NotifyStrapi } from "../src/api/csrm-notification/services/notification-service";
 import { CSRM_QUESTIONNAIRE_OPERATIONS } from "../src/api/csrm-questionnaire/operations";
 import { CSRM_REQUEST_NOTE_OPERATIONS } from "../src/api/csrm-request-note/operations";
 
@@ -87,10 +88,19 @@ const ACCEPTANCE_FACTS: Readonly<Record<string, Record<string, unknown>>> = {
   "decision-recorded": { schemaVersion: 1, actorDocumentId: ACTOR, roundNumber: 2, actCount: 2, allDecided: false },
 };
 
+/* Phase 17.2 (D-17, D-18; the contest record's "Notifications"): each contest kind's envelope, ids and numbers only. */
+const CONTEST_FACTS: Readonly<Record<string, Record<string, unknown>>> = {
+  "contest-point-raised": { schemaVersion: 1, actorDocumentId: ACTOR, roundNumber: 2, pointNumber: 3 },
+  "contest-point-answered": { schemaVersion: 1, actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 4, answerOutcome: "kept" },
+  "contest-point-replied": { schemaVersion: 1, actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 5 },
+  "assessment-returned": { schemaVersion: 1, actorDocumentId: ACTOR, roundNumber: 2 },
+};
+
 /** The kind's facts for a well-formed envelope. */
 function factsFor(kind: string): Record<string, unknown> {
   if (kind === "note-added") return noteFacts();
   if (kind in ACCEPTANCE_FACTS) return { ...ACCEPTANCE_FACTS[kind] };
+  if (kind in CONTEST_FACTS) return { ...CONTEST_FACTS[kind] };
   return ROUND_KINDS.includes(kind) ? roundFacts() : actorFacts();
 }
 
@@ -99,12 +109,13 @@ const DECIDER_KINDS: readonly string[] = ["acceptance-requested", "decision-void
 
 /* ---------------------------------------------------------------- the registry ---------------------------------------------------------------- */
 
-test("registry: exactly the fourteen kinds and the four parts, under the approved content type (D-08, D-11; Phase 17 D-57; Phase 17.1 D-54)", () => {
+test("registry: exactly the eighteen kinds and the four parts, under the approved content type (D-08, D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17)", () => {
   assert.equal(NOTIFICATION_UID, "api::csrm-notification.csrm-notification");
   assert.deepEqual([...NOTIFICATION_KINDS], [
     "request-assigned", "questionnaire-released", "questionnaire-submitted", "assessment-released", "note-added", "response-requested", "response-submitted",
     "acceptance-requested", "decision-voided", "executive-approval-requested", "decision-recorded", "acceptance-round-recalled",
     "peer-approval-requested", "peer-approval-given",
+    "contest-point-raised", "contest-point-answered", "contest-point-replied", "assessment-returned",
   ]);
   assert.deepEqual([...NOTIFICATION_PARTS], ["requestor", "security-analyst", "risk-owner", "executive-approver"]);
   for (const kind of NOTIFICATION_KINDS) {
@@ -217,6 +228,32 @@ test("registry: each kind's parts, subject, recipients, analyst read, actor nami
       kind: "peer-approval-given", parts: ["security-analyst"], subject: "assessment", recipients: "assigned-analyst",
       analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
       namesActor: { requestor: false, "security-analyst": true, "risk-owner": false, "executive-approver": false }, usesNoteAnchor: false,
+    },
+    /*
+     * Phase 17.2 (D-17; 17.2-UI-SPEC §10): the assigned analyst is told of a raise and names the raiser; the raiser is
+     * told of every answer and never reads the analyst's name (UI-D6); a reply reaches the raiser, the assigned analyst
+     * and every analyst who answered, and a return the assigned analyst and every other participant, each naming the
+     * person who acted wherever the recipient's own read shows them.
+     */
+    "contest-point-raised": {
+      kind: "contest-point-raised", parts: ["security-analyst"], subject: "assessment", recipients: "assigned-analyst",
+      analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
+      namesActor: { requestor: false, "security-analyst": true, "risk-owner": false, "executive-approver": false }, usesNoteAnchor: false,
+    },
+    "contest-point-answered": {
+      kind: "contest-point-answered", parts: ["requestor", "risk-owner", "executive-approver"], subject: "assessment", recipients: "contest-raiser",
+      analystReadOperation: null,
+      namesActor: { requestor: false, "security-analyst": false, "risk-owner": false, "executive-approver": false }, usesNoteAnchor: false,
+    },
+    "contest-point-replied": {
+      kind: "contest-point-replied", parts: ["requestor", "security-analyst", "risk-owner", "executive-approver"], subject: "assessment", recipients: "contest-thread",
+      analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
+      namesActor: { requestor: true, "security-analyst": true, "risk-owner": true, "executive-approver": true }, usesNoteAnchor: false,
+    },
+    "assessment-returned": {
+      kind: "assessment-returned", parts: ["requestor", "security-analyst", "risk-owner", "executive-approver"], subject: "assessment", recipients: "returned-participants",
+      analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
+      namesActor: { requestor: true, "security-analyst": true, "risk-owner": true, "executive-approver": true }, usesNoteAnchor: false,
     },
   } as const;
   assert.deepEqual(Object.keys(expected), [...NOTIFICATION_KINDS], "KIND_SPECS_NOT_EVERY_KIND");
@@ -655,7 +692,10 @@ test("reversal reads: reversing the event reads the recipient's notification abo
   assert.deepEqual(NOTIFICATION_REVERSAL_READS, {
     "change-assignee": {
       part: "security-analyst",
-      kinds: ["request-assigned", "questionnaire-submitted", "note-added", "response-submitted", "decision-recorded", "peer-approval-requested", "peer-approval-given"],
+      kinds: [
+        "request-assigned", "questionnaire-submitted", "note-added", "response-submitted", "decision-recorded", "peer-approval-requested", "peer-approval-given",
+        "contest-point-raised", "contest-point-replied", "assessment-returned",
+      ],
       subject: "request",
       recipient: "former-assignee",
     },
@@ -686,6 +726,13 @@ test("reversal reads: reversing the event reads the recipient's notification abo
     },
     "revise-high-decision": {
       part: "executive-approver", kinds: ["executive-approval-requested"], subject: "assessment", recipient: "named",
+    },
+    /*
+     * Phase 17.2 (D-18): the next submission reads every unread return on the assessment, the assigned analyst's
+     * (acting) and the participants' (round n+1's opening) in one read.
+     */
+    "submit-final-assessment": {
+      part: null, kinds: ["assessment-returned"], subject: "assessment", recipient: "any",
     },
   });
 });
@@ -920,4 +967,269 @@ test("acceptance destinations: a decider opens their decisions, an analyst the r
     assert.equal(destination(kind, part, factsFor(kind)), null, `DESTINATION_${kind}_${part}`);
     assert.equal(notificationSentence(row(kind, part, factsFor(kind)), PEOPLE), null, `SENTENCE_${kind}_${part}`);
   }
+});
+
+/* ------------------------------------------------------- Phase 17.2: the contest kinds ------------------------------------------------------- */
+
+/** A row's read-time contest context (the target, the reply's author part, the sender's part), never stored. */
+function withContest(contest: Record<string, unknown> | null): Partial<NotificationRow> {
+  return { contest } as unknown as Partial<NotificationRow>;
+}
+
+/* 17.2-UI-SPEC pilot amendment 3: a person whose display name is blank after trimming has no name to show. */
+const BLANK: ReadonlyMap<string, Person> = new Map([[ACTOR, { documentId: ACTOR, displayName: " " }]]);
+
+const CONTEST_TARGET = "RSK-2026-0001 · Treatment plan";
+const PARTICIPANT_PARTS_TOLD = ["requestor", "risk-owner", "executive-approver"] as const;
+
+test("contest envelopes: each kind stores exactly its recorded ids and numbers, and the builder and the parser refuse a name, free text or any other value (Phase 17.2 D-17, D-18; T-17.2-29)", () => {
+  const inputs: Readonly<Record<string, Record<string, unknown>>> = {
+    "contest-point-raised": { actorDocumentId: ACTOR, roundNumber: 2, pointNumber: 3 },
+    "contest-point-answered": { actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 4, answerOutcome: "kept" },
+    "contest-point-replied": { actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 5 },
+    "assessment-returned": { actorDocumentId: ACTOR, roundNumber: 2 },
+  };
+  for (const [kind, input] of Object.entries(inputs)) {
+    assert.deepEqual(buildNotificationFacts(kind as never, input as never), CONTEST_FACTS[kind], `CONTEST_ENVELOPE_${kind}`);
+    assert.deepEqual(parseNotificationFacts(kind as never, CONTEST_FACTS[kind]), CONTEST_FACTS[kind], `CONTEST_PARSED_${kind}`);
+    // A name, a title or the point's text never enters the envelope: the builder refuses an unknown value outright.
+    for (const extra of [{ actorName: "Bob Doe" }, { reason: "The plan owner is wrong" }, { body: "Agreed." }, { targetLabel: CONTEST_TARGET }]) {
+      assert.throws(() => buildNotificationFacts(kind as never, { ...input, ...extra } as never), NotificationFactsError, `CONTEST_BUILDER_ACCEPTED_${kind}_${Object.keys(extra)[0]}`);
+      assert.equal(parseNotificationFacts(kind as never, { ...CONTEST_FACTS[kind], ...extra }), null, `CONTEST_PARSER_ACCEPTED_${kind}_${Object.keys(extra)[0]}`);
+    }
+  }
+  const answered = (overrides: Record<string, unknown>) => () => buildNotificationFacts("contest-point-answered" as never, { ...inputs["contest-point-answered"], ...overrides } as never);
+  const refused: Array<[string, () => unknown]> = [
+    ["a raise without its point", () => buildNotificationFacts("contest-point-raised" as never, { actorDocumentId: ACTOR, roundNumber: 2 } as never)],
+    ["a raise without its round", () => buildNotificationFacts("contest-point-raised" as never, { actorDocumentId: ACTOR, pointNumber: 3 } as never)],
+    ["point 0", () => buildNotificationFacts("contest-point-raised" as never, { actorDocumentId: ACTOR, roundNumber: 2, pointNumber: 0 } as never)],
+    ["a string point", () => buildNotificationFacts("contest-point-raised" as never, { actorDocumentId: ACTOR, roundNumber: 2, pointNumber: "3" } as never)],
+    ["a fractional point", () => buildNotificationFacts("contest-point-replied" as never, { actorDocumentId: ACTOR, pointNumber: 1.5, entrySequence: 2 } as never)],
+    ["a reply without its entry", () => buildNotificationFacts("contest-point-replied" as never, { actorDocumentId: ACTOR, pointNumber: 3 } as never)],
+    ["entry 0", () => buildNotificationFacts("contest-point-replied" as never, { actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 0 } as never)],
+    ["a round on a reply", () => buildNotificationFacts("contest-point-replied" as never, { actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 5, roundNumber: 2 } as never)],
+    ["an outcome on a reply", () => buildNotificationFacts("contest-point-replied" as never, { actorDocumentId: ACTOR, pointNumber: 3, entrySequence: 5, answerOutcome: "kept" } as never)],
+    ["an outcome outside the closed pair", answered({ answerOutcome: "accepted" })],
+    ["an outcome as free text", answered({ answerOutcome: "kept, because the owner is right" })],
+    ["an answer without its outcome", answered({ answerOutcome: undefined })],
+    ["an answer without its entry", answered({ entrySequence: undefined })],
+    ["a point on a return", () => buildNotificationFacts("assessment-returned" as never, { actorDocumentId: ACTOR, roundNumber: 2, pointNumber: 3 } as never)],
+    ["a return without its round", () => buildNotificationFacts("assessment-returned" as never, { actorDocumentId: ACTOR } as never)],
+    ["a point on an actor kind", () => buildNotificationFacts("assessment-released", { actorDocumentId: ACTOR, pointNumber: 3 } as never)],
+    ["a point on a note kind", () => buildNotificationFacts("note-added", { actorDocumentId: ACTOR, note: { documentId: NOTE, sequence: 7 }, pointNumber: 3 } as never)],
+  ];
+  for (const [name, build] of refused) assert.throws(build, NotificationFactsError, `CONTEST_BUILDER_ACCEPTED_${name}`);
+  const nulls: Array<[string, string, unknown]> = [
+    ["a string point", "contest-point-raised", { ...CONTEST_FACTS["contest-point-raised"], pointNumber: "3" }],
+    ["a missing point", "contest-point-replied", { schemaVersion: 1, actorDocumentId: ACTOR, entrySequence: 5 }],
+    ["an outcome outside the pair", "contest-point-answered", { ...CONTEST_FACTS["contest-point-answered"], answerOutcome: "Kept" }],
+    ["a reply's envelope on an answer", "contest-point-answered", CONTEST_FACTS["contest-point-replied"]],
+    ["a raise's envelope on a return", "assessment-returned", CONTEST_FACTS["contest-point-raised"]],
+    ["schemaVersion 2", "contest-point-raised", { ...CONTEST_FACTS["contest-point-raised"], schemaVersion: 2 }],
+  ];
+  for (const [name, kind, value] of nulls) assert.equal(parseNotificationFacts(kind as never, value), null, `CONTEST_PARSER_ACCEPTED_${name}`);
+});
+
+test("contest wording: a raise names the raiser and the target to the assigned analyst, else the part, else the record (17.2-UI-SPEC §10)", () => {
+  const target = withContest({ targetLabel: CONTEST_TARGET, authorPart: null, senderPart: null });
+  assert.equal(notificationSentence(row("contest-point-raised", "security-analyst", factsFor("contest-point-raised"), target), PEOPLE),
+    `Bob Doe raised contest point 3 on ${CONTEST_TARGET}: ${ASSESSMENT_RECORD}`);
+  assert.equal(notificationSentence(row("contest-point-raised", "security-analyst", factsFor("contest-point-raised"), target), NOBODY),
+    `A participant raised a contest point: ${ASSESSMENT_RECORD}`);
+  // Without the point's target to show, the raise reads its part-named form, never an empty target.
+  for (const overrides of [{}, withContest(null), withContest({ targetLabel: null, authorPart: null, senderPart: null })]) {
+    assert.equal(notificationSentence(row("contest-point-raised", "security-analyst", factsFor("contest-point-raised"), overrides), PEOPLE),
+      `A participant raised a contest point: ${ASSESSMENT_RECORD}`, "RAISE_WITHOUT_ITS_TARGET");
+  }
+  assert.equal(notificationSentence(row("contest-point-raised", "security-analyst", { schemaVersion: 2 }, target), PEOPLE), `Contest point raised: ${ASSESSMENT_RECORD}`);
+});
+
+test("contest wording: an answer tells the raiser the point and its outcome and never names the analyst (17.2-UI-SPEC §10; 19.1 UI-D6)", () => {
+  for (const part of PARTICIPANT_PARTS_TOLD) {
+    assert.equal(notificationSentence(row("contest-point-answered", part, factsFor("contest-point-answered")), PEOPLE),
+      `A Security Analyst answered your contest point 3 (Kept): ${ASSESSMENT_RECORD}`, `ANSWERED_KEPT_${part}`);
+    assert.equal(notificationSentence(row("contest-point-answered", part, { ...CONTEST_FACTS["contest-point-answered"], answerOutcome: "changed" }), PEOPLE),
+      `A Security Analyst answered your contest point 3 (Changed): ${ASSESSMENT_RECORD}`, `ANSWERED_CHANGED_${part}`);
+    assert.equal(notificationSentence(row("contest-point-answered", part, { schemaVersion: 2 }), PEOPLE), `Contest point answered: ${ASSESSMENT_RECORD}`, `ANSWERED_RECORD_${part}`);
+    assert.equal(String(notificationSentence(row("contest-point-answered", part, factsFor("contest-point-answered")), PEOPLE)).includes("Bob Doe"), false, `ANSWER_NAMES_THE_ANALYST_${part}`);
+  }
+});
+
+test("contest wording: a reply names its author to an analyst, and to a participant only when the author took part; an analyst author is never named to a participant (17.2-UI-SPEC §10)", () => {
+  const byParticipant = withContest({ targetLabel: null, authorPart: "participant", senderPart: null });
+  const byAnalyst = withContest({ targetLabel: null, authorPart: "security-analyst", senderPart: null });
+  const unknown = withContest({ targetLabel: null, authorPart: null, senderPart: null });
+  const replied = (part: string, overrides: Partial<NotificationRow>, people: ReadonlyMap<string, Person>) =>
+    notificationSentence(row("contest-point-replied", part, factsFor("contest-point-replied"), overrides), people);
+  assert.equal(replied("security-analyst", byParticipant, PEOPLE), `Bob Doe replied to contest point 3: ${ASSESSMENT_RECORD}`);
+  assert.equal(replied("security-analyst", byAnalyst, PEOPLE), `Bob Doe replied to contest point 3: ${ASSESSMENT_RECORD}`);
+  assert.equal(replied("security-analyst", byParticipant, NOBODY), `A participant replied to contest point 3: ${ASSESSMENT_RECORD}`);
+  assert.equal(replied("security-analyst", byAnalyst, NOBODY), `A Security Analyst replied to contest point 3: ${ASSESSMENT_RECORD}`);
+  assert.equal(replied("security-analyst", unknown, NOBODY), `New reply on a contest point: ${ASSESSMENT_RECORD}`);
+  for (const part of PARTICIPANT_PARTS_TOLD) {
+    assert.equal(replied(part, byParticipant, PEOPLE), `Bob Doe replied to contest point 3: ${ASSESSMENT_RECORD}`, `REPLY_BY_PARTICIPANT_${part}`);
+    assert.equal(replied(part, byAnalyst, PEOPLE), `A Security Analyst replied to contest point 3: ${ASSESSMENT_RECORD}`, `REPLY_BY_ANALYST_${part}`);
+    assert.equal(replied(part, byParticipant, NOBODY), `A participant replied to contest point 3: ${ASSESSMENT_RECORD}`, `REPLY_BY_PARTICIPANT_NAMELESS_${part}`);
+    // Not knowing who wrote it, a participant's line never risks the analyst's name: it reads at the record level.
+    assert.equal(replied(part, unknown, PEOPLE), `New reply on a contest point: ${ASSESSMENT_RECORD}`, `REPLY_UNKNOWN_AUTHOR_${part}`);
+    assert.equal(replied(part, {}, PEOPLE), `New reply on a contest point: ${ASSESSMENT_RECORD}`, `REPLY_NO_CONTEXT_${part}`);
+  }
+  assert.equal(notificationSentence(row("contest-point-replied", "risk-owner", { schemaVersion: 2 }, byParticipant), PEOPLE), `New reply on a contest point: ${ASSESSMENT_RECORD}`);
+});
+
+test("contest wording: a return names its sender in every part, else the sender's part, else the record (17.2-UI-SPEC §10)", () => {
+  const byOwner = withContest({ targetLabel: null, authorPart: null, senderPart: "risk-owner" });
+  const byApprover = withContest({ targetLabel: null, authorPart: null, senderPart: "executive-approver" });
+  for (const part of ["requestor", "security-analyst", "risk-owner", "executive-approver"]) {
+    const returned = (overrides: Partial<NotificationRow>, people: ReadonlyMap<string, Person>) =>
+      notificationSentence(row("assessment-returned", part, factsFor("assessment-returned"), overrides), people);
+    assert.equal(returned(byOwner, PEOPLE), `Bob Doe sent the assessment back in acceptance round 2: ${ASSESSMENT_RECORD}`, `RETURNED_NAMED_${part}`);
+    assert.equal(returned(byOwner, NOBODY), `A risk owner sent the assessment back: ${ASSESSMENT_RECORD}`, `RETURNED_BY_OWNER_${part}`);
+    assert.equal(returned(byApprover, NOBODY), `An executive approver sent the assessment back: ${ASSESSMENT_RECORD}`, `RETURNED_BY_APPROVER_${part}`);
+    assert.equal(returned({}, NOBODY), `Assessment sent back: ${ASSESSMENT_RECORD}`, `RETURNED_NO_CONTEXT_${part}`);
+    assert.equal(notificationSentence(row("assessment-returned", part, { schemaVersion: 2 }, byOwner), PEOPLE), `Assessment sent back: ${ASSESSMENT_RECORD}`, `RETURNED_RECORD_${part}`);
+  }
+});
+
+test("contest wording, nameless first (17.2-UI-SPEC pilot amendment 3): an actor whose display name is blank reads each kind's §10 part-named sentence, never an empty name", () => {
+  const raised = notificationSentence(row("contest-point-raised", "security-analyst", factsFor("contest-point-raised"),
+    withContest({ targetLabel: CONTEST_TARGET, authorPart: null, senderPart: null })), BLANK);
+  assert.equal(raised, `A participant raised a contest point: ${ASSESSMENT_RECORD}`);
+  assert.equal(notificationSentence(row("contest-point-replied", "security-analyst", { ...CONTEST_FACTS["contest-point-replied"], pointNumber: 1 },
+    withContest({ targetLabel: null, authorPart: "participant", senderPart: null })), BLANK), `A participant replied to contest point 1: ${ASSESSMENT_RECORD}`);
+  assert.equal(notificationSentence(row("contest-point-replied", "risk-owner", { ...CONTEST_FACTS["contest-point-replied"], pointNumber: 1 },
+    withContest({ targetLabel: null, authorPart: "security-analyst", senderPart: null })), BLANK), `A Security Analyst replied to contest point 1: ${ASSESSMENT_RECORD}`);
+  assert.equal(notificationSentence(row("assessment-returned", "security-analyst", factsFor("assessment-returned"),
+    withContest({ targetLabel: null, authorPart: null, senderPart: "risk-owner" })), BLANK), `A risk owner sent the assessment back: ${ASSESSMENT_RECORD}`);
+  for (const kind of ["contest-point-raised", "contest-point-answered", "contest-point-replied", "assessment-returned"]) {
+    for (const part of notificationKindSpec(kind)?.parts ?? []) {
+      const sentence = String(notificationSentence(row(kind, part, factsFor(kind), withContest({ targetLabel: CONTEST_TARGET, authorPart: "participant", senderPart: "risk-owner" })), BLANK));
+      assert.equal(/^\s|\s\s|^ ?(raised|replied|sent)\b/u.test(sentence), false, `EMPTY_NAME_${kind}_${part}: ${sentence}`);
+    }
+  }
+});
+
+test("contest destinations: each kind opens the point or the assessment on its part's page, and a failed envelope opens the page without the anchor (17.2-UI-SPEC §10; D-18)", () => {
+  assert.equal(destination("contest-point-raised", "security-analyst", factsFor("contest-point-raised")), "/app/review/assessments/asmt%26id%203#point-3");
+  assert.equal(destination("contest-point-raised", "security-analyst", null), "/app/review/assessments/asmt%26id%203");
+  for (const part of PARTICIPANT_PARTS_TOLD) {
+    assert.equal(destination("contest-point-answered", part, factsFor("contest-point-answered")), "/app/assessments/asmt%26id%203#point-3", `ANSWERED_${part}`);
+    assert.equal(destination("contest-point-replied", part, factsFor("contest-point-replied")), "/app/assessments/asmt%26id%203#point-3", `REPLIED_${part}`);
+    assert.equal(destination("assessment-returned", part, factsFor("assessment-returned")), "/app/assessments/asmt%26id%203#acceptance-round", `RETURNED_${part}`);
+    assert.equal(destination("contest-point-answered", part, null), "/app/assessments/asmt%26id%203", `ANSWERED_FAILED_ENVELOPE_${part}`);
+    // No third analyst-participant exception: a human Security Analyst told in a participant part opens the participant page.
+    assert.equal(notificationDestination(row("contest-point-answered", part, factsFor("contest-point-answered"), ENCODED_IDS),
+      parseNotificationFacts("contest-point-answered" as never, factsFor("contest-point-answered")), { recipientIsHumanAnalyst: true }),
+    "/app/assessments/asmt%26id%203#point-3", `ANSWERED_HUMAN_ANALYST_${part}`);
+  }
+  assert.equal(destination("contest-point-replied", "security-analyst", factsFor("contest-point-replied")), "/app/review/assessments/asmt%26id%203#point-3");
+  assert.equal(destination("assessment-returned", "security-analyst", factsFor("assessment-returned")), "/app/review/assessments/asmt%26id%203#review-and-submit");
+  const missing: Partial<NotificationRow> = { ...ENCODED_IDS, assessment: null };
+  assert.equal(destination("contest-point-raised", "security-analyst", factsFor("contest-point-raised"), missing), "/app/review/requests/req%20id%2F1");
+  assert.equal(destination("contest-point-answered", "risk-owner", factsFor("contest-point-answered"), missing), "/app/requests/req%20id%2F1");
+  for (const [kind, part] of [["contest-point-raised", "risk-owner"], ["contest-point-raised", "requestor"], ["contest-point-answered", "security-analyst"]]) {
+    assert.equal(destination(kind, part, factsFor(kind)), null, `CONTEST_DESTINATION_${kind}_${part}`);
+    assert.equal(notificationSentence(row(kind, part, factsFor(kind)), PEOPLE), null, `CONTEST_SENTENCE_${kind}_${part}`);
+  }
+});
+
+/* ------------------------------------------------- Phase 17.2: the three new recipient rules ------------------------------------------------- */
+
+const BOB = "bob-document-id";
+const SECOND = "second-analyst-document-id";
+const JANE = "jane-document-id";
+const OWNER = "risk-owner-document-id";
+const APPROVER = "approver-document-id";
+const INACTIVE = "inactive-document-id";
+
+/**
+ * A NotifyStrapi stand-in: the request names `assignedAnalyst` (or nobody), every user is an active person but
+ * `inactive`, no user is a registered source service, and every notification written is kept in `created`.
+ */
+function notifyStub(assignedAnalyst: string | null): { strapi: NotifyStrapi; created: Array<Record<string, unknown>> } {
+  const created: Array<Record<string, unknown>> = [];
+  const query = { select: () => query, where: () => query, forUpdate: () => query, transacting: () => query, execute: async () => [] };
+  const strapi = {
+    documents: (uid: string) => ({
+      findOne: async (params: { documentId: string }) => {
+        if (uid === "api::csrm-assessment-request.csrm-assessment-request") {
+          return { documentId: params.documentId, requestor: { documentId: JANE }, assignedAnalyst: assignedAnalyst === null ? null : { documentId: assignedAnalyst } };
+        }
+        if (uid === "api::idambox-user.idambox-user") {
+          return { documentId: params.documentId, accountStatus: params.documentId === INACTIVE ? "inactive" : "active", roles: [] };
+        }
+        return null;
+      },
+      findMany: async () => [],
+      create: async (params: { data: Record<string, unknown> }) => {
+        created.push(params.data);
+        return params.data;
+      },
+    }),
+    db: {
+      inTransaction: () => true,
+      transaction: async <T>(work: (context: { trx: unknown }) => Promise<T>) => work({ trx: {} }),
+      queryBuilder: () => query,
+    },
+  };
+  return { strapi: strapi as unknown as NotifyStrapi, created };
+}
+
+const AT = new Date("2026-11-16T09:00:00.000Z");
+const told = (created: ReadonlyArray<Record<string, unknown>>) => created.map((data) => [data.recipient, data.recipientPart]);
+
+test("recipient rule contest-raiser: the raiser alone, in the part the event names; nobody when they no longer take part; refused without the raiser (Phase 17.2 D-17; F-W2)", async () => {
+  const answered = (contestRaiser: unknown, actor = BOB) => ({
+    kind: "contest-point-answered", actorDocumentId: actor, requestDocumentId: "request-document-id", assessmentDocumentId: "assessment-document-id",
+    contest: { pointNumber: 2, entrySequence: 3, answerOutcome: "kept" }, contestRaiser, at: AT,
+  }) as never;
+  const one = notifyStub(BOB);
+  assert.equal(await notify(one.strapi, answered({ documentId: OWNER, part: "risk-owner" })), 1);
+  assert.deepEqual(told(one.created), [[OWNER, "risk-owner"]]);
+  assert.deepEqual(one.created[0].facts, { schemaVersion: 1, actorDocumentId: BOB, pointNumber: 2, entrySequence: 3, answerOutcome: "kept" });
+  assert.equal(one.created[0].assessment, "assessment-document-id");
+  const none = notifyStub(BOB);
+  assert.equal(await notify(none.strapi, answered(null)), 0, "A_FORMER_RAISER_WAS_TOLD");
+  assert.equal(await notify(notifyStub(BOB).strapi, answered({ documentId: INACTIVE, part: "requestor" })), 0, "AN_INACTIVE_RAISER_WAS_TOLD");
+  assert.equal(await notify(notifyStub(BOB).strapi, answered({ documentId: OWNER, part: "risk-owner" }, OWNER)), 0, "THE_ACTOR_WAS_TOLD");
+  await assert.rejects(notify(notifyStub(BOB).strapi, answered(undefined)), NotificationServiceError, "ANSWER_WITHOUT_ITS_RAISER");
+  await assert.rejects(notify(notifyStub(BOB).strapi, answered({ documentId: OWNER, part: "security-analyst" })), NotificationServiceError, "RAISER_IN_THE_ANALYST_PART");
+  await assert.rejects(notify(notifyStub(BOB).strapi, { ...(answered({ documentId: OWNER, part: "risk-owner" }) as object), contest: { pointNumber: 2 } } as never),
+    NotificationServiceError, "ANSWER_WITHOUT_ITS_ENTRY");
+});
+
+test("recipient rule contest-thread: the raiser in their part, the assigned analyst and every analyst who answered, each once and never the author (Phase 17.2 D-17; F-W2)", async () => {
+  const replied = (actor: string, contestRaiser: unknown, answerers: unknown) => ({
+    kind: "contest-point-replied", actorDocumentId: actor, requestDocumentId: "request-document-id", assessmentDocumentId: "assessment-document-id",
+    contest: { pointNumber: 1, entrySequence: 4 }, contestRaiser, contestAnswererDocumentIds: answerers, at: AT,
+  }) as never;
+  const byJane = notifyStub(BOB);
+  assert.equal(await notify(byJane.strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, [BOB, SECOND, JANE])), 3);
+  assert.deepEqual(told(byJane.created), [[OWNER, "risk-owner"], [BOB, "security-analyst"], [SECOND, "security-analyst"]]);
+  assert.deepEqual(byJane.created[0].facts, { schemaVersion: 1, actorDocumentId: JANE, pointNumber: 1, entrySequence: 4 });
+  const byRaiser = notifyStub(BOB);
+  assert.equal(await notify(byRaiser.strapi, replied(OWNER, { documentId: OWNER, part: "risk-owner" }, [SECOND])), 2);
+  assert.deepEqual(told(byRaiser.created), [[BOB, "security-analyst"], [SECOND, "security-analyst"]]);
+  const unassigned = notifyStub(null);
+  assert.equal(await notify(unassigned.strapi, replied(BOB, null, [])), 0, "AN_UNASSIGNED_THREAD_WITHOUT_ITS_RAISER_TOLD_SOMEONE");
+  await assert.rejects(notify(notifyStub(BOB).strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, undefined)), NotificationServiceError, "REPLY_WITHOUT_ITS_ANSWERERS");
+  await assert.rejects(notify(notifyStub(BOB).strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, [""])), NotificationServiceError, "REPLY_WITH_AN_EMPTY_ANSWERER");
+  await assert.rejects(notify(notifyStub(BOB).strapi, replied(JANE, undefined, [])), NotificationServiceError, "REPLY_WITHOUT_ITS_RAISER");
+});
+
+test("recipient rule returned-participants: the assigned analyst in the analyst part and every participant but the sender in their part (Phase 17.2 D-17; F-W2)", async () => {
+  const returned = (participants: unknown) => ({
+    kind: "assessment-returned", actorDocumentId: OWNER, requestDocumentId: "request-document-id", assessmentDocumentId: "assessment-document-id",
+    roundNumber: 1, participants, at: AT,
+  }) as never;
+  const participants = [{ documentId: JANE, part: "requestor" }, { documentId: OWNER, part: "risk-owner" }, { documentId: APPROVER, part: "executive-approver" }];
+  const assigned = notifyStub(BOB);
+  assert.equal(await notify(assigned.strapi, returned(participants)), 3);
+  assert.deepEqual(told(assigned.created), [[BOB, "security-analyst"], [JANE, "requestor"], [APPROVER, "executive-approver"]]);
+  assert.deepEqual(assigned.created[0].facts, { schemaVersion: 1, actorDocumentId: OWNER, roundNumber: 1 });
+  const unassigned = notifyStub(null);
+  assert.equal(await notify(unassigned.strapi, returned(participants)), 2);
+  assert.deepEqual(told(unassigned.created), [[JANE, "requestor"], [APPROVER, "executive-approver"]]);
+  await assert.rejects(notify(notifyStub(BOB).strapi, returned(undefined)), NotificationServiceError, "RETURN_WITHOUT_ITS_PARTICIPANTS");
+  await assert.rejects(notify(notifyStub(BOB).strapi, returned([{ documentId: SECOND, part: "security-analyst" }])), NotificationServiceError, "A_PARTICIPANT_IN_THE_ANALYST_PART");
 });

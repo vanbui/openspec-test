@@ -6,20 +6,23 @@ import Link from 'next/link';
 import { SignOutControl } from '@/components/shell/account-menu';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/page/page-header';
 import { formatRetryTime } from './result';
+
+export { EmptyState, ExpiredState, FailureNotice, LiveMessage, LoadingState, UnavailableSection, type StateAnnouncement } from './states';
 
 export type SectionRetry = () => Promise<ReactNode>;
 const subscribe = () => () => {};
 const loadingMessages: Record<string, string> = {
-  'Retry learner details': 'Loading learner details',
-  'Retry classes': 'Loading classes',
+  'Retry learner details': 'Loading learner details…',
+  'Retry classes': 'Loading classes…',
   'Retry homework': 'Loading homework…',
   'Retry class access': 'Loading class access…',
 };
 
 /** A section refusal keeps the page's sole h1 and reuses the shell's sign-out recovery. */
 export function SectionRefusal({ dashboardAllowed }: { dashboardAllowed: boolean }) {
-  return <Alert>
+  return <Alert tone="warning">
     <CircleAlert className="lms-state-icon" aria-hidden="true" />
     <h3 className="lms-section-title">Access unavailable</h3>
     <p>Your account does not have access to this page. If you expected access, contact your learning centre.</p>
@@ -47,9 +50,9 @@ export function StatePanel({ message, retryLabel, retry, rateLimited = false, re
   }, [retryAt]);
   if (replacement !== undefined) return replacement;
   return <div aria-busy={pending}>
-    {title && <h1 className="lms-page-title">{title}</h1>}
-    {pending && <p role="status" aria-live="polite">{loadingMessages[retryLabel] ?? 'Loading page'}</p>}
-    <Alert>
+    {title && <PageHeader title={title} />}
+    {pending && <p role="status" aria-live="polite">{loadingMessages[retryLabel] ?? 'Loading page…'}</p>}
+    <Alert tone={rateLimited ? 'warning' : 'error'}>
       <CircleAlert className="lms-state-icon" aria-hidden="true" />
       <p>{rateLimited ? retryAt === undefined ? 'Please wait a moment, then try again.' : 'Please wait before trying again.' : message}</p>
       {!permitted && <p role="status">Try again after {time}</p>}
@@ -60,3 +63,4 @@ export function StatePanel({ message, retryLabel, retry, rateLimited = false, re
     {children}
   </div>;
 }
+

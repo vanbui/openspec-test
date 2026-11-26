@@ -17,6 +17,9 @@ import { readZipDirectory, readZipEntry, writeStoredZip, ZIP_EXTRACTION_MAX_INFL
  *
  * Phase 19 (19-03; D-25, D-26) adds readFirstSheet for imports: the same verified archive, the first sheet only, with
  * nothing trimmed (19-RESEARCH Pitfall 11), and every failure carrying the closed reason an import refuses with.
+ *
+ * Phase 18 (18-08; D-23; F-W8) adds readNamedSheet for an assessment's risk import, built on readWorkbookSheets: the
+ * sheet named for the table, matched case-insensitively, else null, under the same bounds and refusals.
  */
 
 /** The library and version behind every XLSX read, recorded in the extractor version. */
@@ -66,10 +69,20 @@ export interface XlsxReadOptions {
    * written in place of that part, UTF-8 encoded, so the library reads exactly the sheet the import bounded.
    */
   readonly sheetXml?: string;
+  /**
+   * With `sheetPart` (18-08): what the library reads in place of every other part that holds sheet data. `withhold`
+   * (readFirstSheet's, the default) leaves those parts out; `blank` (readNamedSheet's) writes each as an empty sheet,
+   * because readWorkbookSheets reads every sheet the workbook lists and refuses one that is missing. Either way the
+   * library reads only the sheet the import checked.
+   */
+  readonly otherSheets?: "withhold" | "blank";
 }
 
 /** A part that holds worksheet cells. */
 const SHEET_DATA = /<(?:[\w.-]+:)?sheetData\b/u;
+
+/** The empty worksheet readNamedSheet's library reads in place of every sheet the import did not check. */
+const BLANK_SHEET_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>';
 
 /** The parts the library reads (its own filter, matched exactly): everything else stays out of the rebuilt archive. */
 const INFLATED_PART = /\.xml(\.rels)?$/;
@@ -87,7 +100,7 @@ function toCell(value: unknown): XlsxCell {
  * library's parser would skip a DTD rather than refuse it), then rebuilt as stored entries. The archive is returned as
  * an ArrayBuffer holding exactly its bytes, as the library takes a whole ArrayBuffer.
  */
-function canonicalWorkbook(bytes: Uint8Array, parts: readonly ZipEntry[], sheetPart?: string, sheetXml?: string): ArrayBuffer {
+function canonicalWorkbook(bytes: Uint8Array, parts: readonly ZipEntry[], sheetPart?: string, sheetXml?: string, otherSheets: "withhold" | "blank" = "withhold"): ArrayBuffer {
   const verified: StoredZipPart[] = [];
   for (const entry of parts) {
     let data: Buffer;
@@ -103,7 +116,10 @@ function canonicalWorkbook(bytes: Uint8Array, parts: readonly ZipEntry[], sheetP
       throw new XlsxReadError("XLSX_UNREADABLE", "a part is not UTF-8 or UTF-16", error);
     }
     if (DTD_DECLARATION.test(xml)) throw new XlsxReadError("XLSX_UNREADABLE", "a part declares a DOCTYPE or ENTITY");
-    if (sheetPart !== undefined && entry.name.toLowerCase() !== sheetPart && SHEET_DATA.test(xml)) continue;
+    if (sheetPart !== undefined && entry.name.toLowerCase() !== sheetPart && SHEET_DATA.test(xml)) {
+      if (otherSheets === "blank") verified.push({ name: entry.name, data: Buffer.from(BLANK_SHEET_XML, "utf8") });
+      continue;
+    }
     if (sheetPart !== undefined && sheetXml !== undefined && entry.name.toLowerCase() === sheetPart) {
       if (DTD_DECLARATION.test(sheetXml)) throw new XlsxReadError("XLSX_UNREADABLE", "a part declares a DOCTYPE or ENTITY");
       verified.push({ name: entry.name, data: Buffer.from(sheetXml, "utf8") });
@@ -152,7 +168,7 @@ function verifiedWorkbook(bytes: Uint8Array, options: XlsxReadOptions): ArrayBuf
   }
   const declared = parts.reduce((total, entry) => total + entry.uncompressedSize, 0);
   if (declared > maxInflated) throw new XlsxReadError("XLSX_TOO_LARGE", `the workbook declares ${declared} bytes of XML`);
-  return canonicalWorkbook(bytes, parts, options.sheetPart?.toLowerCase(), options.sheetXml);
+  return canonicalWorkbook(bytes, parts, options.sheetPart?.toLowerCase(), options.sheetXml, options.otherSheets);
 }
 
 /** The Compound File Binary signature: a legacy `.xls` (or an encrypted OOXML, which the import tells apart first). */
@@ -191,6 +207,30 @@ export async function readFirstSheet(bytes: Uint8Array, options: XlsxReadOptions
   } catch (error) {
     throw new XlsxReadError("XLSX_UNREADABLE", "the first sheet could not be read", error, readerReason(error));
   }
+}
+
+/**
+ * The sheet of a workbook whose name equals `sheetName` without regard to case, in the same typed cells as
+ * readFirstSheet and with nothing trimmed, or null when the workbook holds no such sheet (18-08; D-23; F-W8). It is
+ * built on readWorkbookSheets, so it reads the same verified, rebuilt archive; with `sheetPart` every other sheet is
+ * read as empty (`otherSheets: "blank"`). Every failure is an XlsxReadError carrying the import's closed reason.
+ */
+export async function readNamedSheet(bytes: Uint8Array, sheetName: string, options: XlsxReadOptions = {}): Promise<XlsxCell[][] | null> {
+  if (bytes.byteLength >= CFB_SIGNATURE.length && CFB_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
+    throw new XlsxReadError("XLSX_UNREADABLE", "a legacy .xls workbook", undefined, "IMPORT_LEGACY_XLS");
+  }
+  let sheets: XlsxSheet[];
+  try {
+    sheets = await readWorkbookSheets(bytes, options.sheetPart === undefined ? options : { ...options, otherSheets: "blank" });
+  } catch (error) {
+    if (error instanceof XlsxReadError && error.code === "XLSX_UNREADABLE") {
+      throw new XlsxReadError("XLSX_UNREADABLE", "the named sheet could not be read", error.cause, readerReason(error.cause));
+    }
+    throw error;
+  }
+  const wanted = sheetName.trim().toLowerCase();
+  const sheet = sheets.find((candidate) => candidate.name.trim().toLowerCase() === wanted);
+  return sheet ? sheet.rows.map((row) => [...row]) : null;
 }
 
 /** One cell as text: dates as `YYYY-MM-DD`, booleans as `TRUE` and `FALSE`, numbers as `String(n)`, empty as "". */

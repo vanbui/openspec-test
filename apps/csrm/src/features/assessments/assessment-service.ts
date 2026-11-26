@@ -23,7 +23,6 @@ import {
   assessmentRequestQueueItemSchema,
   queuePersonSchema,
   type QueuePerson,
-  assessmentRiskListResponseSchema,
   assessmentStatusSummarySchema,
   assessmentStatusSchema,
   assessmentSummarySchema,
@@ -38,6 +37,7 @@ import {
   riskCreateInputSchema,
   riskSchema,
   riskTypeSchema,
+  riskSaveInputSchema,
   riskUpdateInputSchema,
   type ActiveUser,
   type AnalystAssessmentDetail,
@@ -59,6 +59,7 @@ import {
   type Risk,
   type RiskCreateInput,
   type RiskType,
+  type RiskSaveInput,
   type RiskUpdateInput,
 } from './assessment-schema';
 import {
@@ -66,6 +67,7 @@ import {
   myRiskAssessmentListResponseSchema,
   participantRiskListResponseSchema,
   releasedAssessmentDetailForActorSchema,
+  releasedRiskListResponseSchema,
   releasedAssessmentSummarySchema,
   type MyRiskAssessmentSummary,
   type ReleasedAssessmentDetailForActor,
@@ -103,6 +105,11 @@ const releasedAssessmentResponseSchema = responseOf(releasedAssessmentDetailSche
 const releasedAssessmentDetailGetResponseSchema = responseOf(releasedAssessmentDetailForActorSchema);
 const assessmentResponseSchema = responseOf(assessmentDetailSchema);
 const riskResponseSchema = responseOf(riskSchema);
+/** Phase 18 (D-22 step 6): the risk update's response also names each rating override the update cleared. */
+const riskUpdateResponseSchema = z.object({
+  data: riskSchema,
+  overridesCleared: z.array(z.object({ stage: z.enum(['inherent', 'residual']), reason: z.string().min(1).max(500) }).strict()).max(2),
+}).strict();
 const controlImplementationResponseSchema = responseOf(controlImplementationSchema);
 const controlImplementationListResponseSchema = listResponseOf(controlImplementationSchema);
 const riskTypeListResponseSchema = listResponseOf(riskTypeSchema);
@@ -196,7 +203,7 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   },
   // D-34: the assessment's risk list carries the treatment and ownership facts both released views render.
   // A Phase 10 parser: every bound is the contract's own, so it is never grandfathered.
-  { label: 'listAssessmentRiskItems', component: 'AssessmentRiskListResponse', parser: assessmentRiskListResponseSchema, branch: 'AssessmentRiskListItem' },
+  { label: 'listAssessmentRiskItems', component: 'AssessmentRiskListResponse', parser: releasedRiskListResponseSchema, branch: 'AssessmentRiskListItem' },
   // Phase 17 (D-25, D-26; W9): a participant's risk list, its own closed item with the being-prepared mask.
   { label: 'listParticipantAssessmentRiskItems', component: 'AssessmentRiskListResponse', parser: participantRiskListResponseSchema, branch: 'ParticipantRiskListItem' },
   { label: 'listControlImplementations', component: 'ControlImplementationListResponse', parser: controlImplementationListResponseSchema },
@@ -204,6 +211,16 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   { label: 'listControls', component: 'ControlListResponse', parser: controlListResponseSchema },
   { label: 'listActiveUsers', component: 'ActiveUserListResponse', parser: activeUserListResponseSchema },
   { label: 'getRatingSummary', component: 'AssessmentRatingSummaryResponse', parser: ratingSummaryResponseSchema },
+  {
+    // 18-REVIEW WD-14: the risk update's strict response (Phase 18, D-22 step 6), so a drift fails here, not every risk save.
+    label: 'updateRisk',
+    component: 'RiskUpdateResponse',
+    parser: riskUpdateResponseSchema,
+    // The Risk component leaves its documentId, risk number and statement unbounded. Deliberately narrower (the contract is
+    // unchanged): a saved risk always has an id and a number of 1 to 255 characters, and its statement is held to the
+    // risk text fields' 65,535 characters, as every risk form and the risk table's save bound it.
+    narrowedPaths: ['data.documentId', 'data.riskNumber', 'data.riskStatement'],
+  },
 ];
 
 export const responseParserModule = {
@@ -246,7 +263,22 @@ function withoutInvertedRange<T extends { approvedFrom?: string | undefined; app
     ? { ...query, approvedFrom: undefined, approvedTo: undefined }
     : query;
 }
-const collectionQuerySchema = z.object(collectionQueryShape).strict().transform(withoutInvertedRange);
+/*
+ * Plan 17.1-16 (UI-D14; 17.1-UI-SPEC §11.3): the analyst list's peer=me, the assessments whose peer approval is asked of
+ * the viewer, which the analyst Home's Peer approvals for you opens. Closed as the contract publishes it; Strapi reads the
+ * viewer. My risk assessments' query is built from the shape, so it never carries it.
+ */
+/*
+ * Phase 17.2 (17.2-07; D-16; X-10; 17.2-PLAN-CHECK ruling 15): the analyst list's contestPoints=open, the assessments with
+ * an open contest point, and assigned=me, those whose request is assigned to the viewer, closed as the contract publishes
+ * them; Strapi reads the viewer. Together they are the analyst Home's Assessments with open contest points.
+ */
+const collectionQuerySchema = z.object({
+  ...collectionQueryShape,
+  peer: z.enum(['me']).optional().catch(undefined),
+  contestPoints: z.enum(['open']).optional().catch(undefined),
+  assigned: z.enum(['me']).optional().catch(undefined),
+}).strict().transform(withoutInvertedRange);
 /*
  * Plan 17-18 (D-28; 17-UI-SPEC §14.1): My risk assessments' query, the collection's keys plus the viewer's part, the
  * stage and whether their response is awaited, each closed as the contract publishes it. A hand-edited value falls back
@@ -254,10 +286,11 @@ const collectionQuerySchema = z.object(collectionQueryShape).strict().transform(
  */
 const myRiskAssessmentQuerySchema = z.object({
   ...collectionQueryShape,
-  // The published filter keeps the respondents' two parts (17.1-11 adds executive-approver to it).
-  part: z.enum(['requestor', 'risk-owner']).optional().catch(undefined),
-  stage: z.enum(['released-for-response', 'with-security-analyst', 'released']).optional().catch(undefined),
-  awaiting: z.enum(['me']).optional().catch(undefined),
+  // The published filter's parts and stages, with 17.1-11's executive-approver and awaiting-acceptance (17.1-16; D-50).
+  part: z.enum(['requestor', 'risk-owner', 'executive-approver']).optional().catch(undefined),
+  stage: z.enum(['released-for-response', 'with-security-analyst', 'awaiting-acceptance', 'released']).optional().catch(undefined),
+  // 17.1-16 (B4): the web's URL values, which myRiskAssessmentFilterParams maps onto Strapi's closed filters[awaiting].
+  awaiting: z.enum(['me', 'response', 'decision']).optional().catch(undefined),
 }).strict().transform(withoutInvertedRange);
 const reviewQueueSchema = z.enum(['requires-attention', 'awaiting-requestor', 'generation-in-progress', 'open', 'released', 'all']);
 const requestReviewQuerySchema = z.object({
@@ -283,7 +316,7 @@ export type CollectionPagination = { page: number; pageSize: number; pageCount: 
 export type AssessmentCollectionResult<T> = { records: readonly T[]; pagination: CollectionPagination };
 /** One page of the review queue and the viewer the read names (13-12). */
 export type AssessmentRequestQueueResult = AssessmentCollectionResult<z.infer<typeof assessmentRequestQueueItemSchema>> & { viewer: QueuePerson };
-export function parseAssessmentCollectionQuery(value: Record<string, string | string[] | undefined>): AssessmentCollectionQuery { return collectionQuerySchema.parse({ q: Array.isArray(value.q) ? value.q[0] : value.q, status: Array.isArray(value.status) ? value.status[0] : value.status, overallRating: Array.isArray(value.overallRating) ? value.overallRating[0] : value.overallRating, approvedFrom: Array.isArray(value.approvedFrom) ? value.approvedFrom[0] : value.approvedFrom, approvedTo: Array.isArray(value.approvedTo) ? value.approvedTo[0] : value.approvedTo, sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
+export function parseAssessmentCollectionQuery(value: Record<string, string | string[] | undefined>): AssessmentCollectionQuery { return collectionQuerySchema.parse({ peer: Array.isArray(value.peer) ? value.peer[0] : value.peer, contestPoints: Array.isArray(value.contestPoints) ? value.contestPoints[0] : value.contestPoints, assigned: Array.isArray(value.assigned) ? value.assigned[0] : value.assigned, q: Array.isArray(value.q) ? value.q[0] : value.q, status: Array.isArray(value.status) ? value.status[0] : value.status, overallRating: Array.isArray(value.overallRating) ? value.overallRating[0] : value.overallRating, approvedFrom: Array.isArray(value.approvedFrom) ? value.approvedFrom[0] : value.approvedFrom, approvedTo: Array.isArray(value.approvedTo) ? value.approvedTo[0] : value.approvedTo, sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
 const firstOf = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 /** My risk assessments' query from its URL (17-18): the collection's keys and the Part, Stage and Response filters. */
 export function parseMyRiskAssessmentQuery(value: Record<string, string | string[] | undefined>): MyRiskAssessmentQuery {
@@ -382,8 +415,8 @@ function toAssessmentUpdateBody(input: AssessmentUpdateInput): AssessmentUpdateB
   };
 }
 
-function toRiskMutationBody(input: RiskCreateInput | RiskUpdateInput, create: boolean): RiskMutationBody {
-  const parsed = create ? riskCreateInputSchema.parse(input) : riskUpdateInputSchema.parse(input);
+function toRiskMutationBody(input: RiskCreateInput | RiskSaveInput, create: boolean): RiskMutationBody {
+  const parsed: RiskSaveInput = create ? riskCreateInputSchema.parse(input) : riskSaveInputSchema.parse(input);
   return {
     ...(parsed.issueStatement !== undefined ? { issueStatement: parsed.issueStatement } : {}),
     ...(parsed.riskStatement !== undefined ? { riskStatement: parsed.riskStatement } : {}),
@@ -419,6 +452,10 @@ function toRiskMutationBody(input: RiskCreateInput | RiskUpdateInput, create: bo
     ...(parsed.treatmentOwner !== undefined ? { treatmentOwner: parsed.treatmentOwner } : {}),
     ...(parsed.treatmentResolveDate !== undefined ? { treatmentResolveDate: parsed.treatmentResolveDate } : {}),
     ...(parsed.treatmentStatus !== undefined ? { treatmentStatus: parsed.treatmentStatus } : {}),
+    /* Phase 17.1 (17.1-14; D-15 to D-17): the request builder's one new field; Strapi refuses it where no rating needs one. */
+    ...(parsed.executiveApprover !== undefined ? { executiveApprover: parsed.executiveApprover } : {}),
+    ...(parsed.inherentRatingOverrideReason !== undefined ? { inherentRatingOverrideReason: parsed.inherentRatingOverrideReason } : {}),
+    ...(parsed.residualRatingOverrideReason !== undefined ? { residualRatingOverrideReason: parsed.residualRatingOverrideReason } : {}),
   };
 }
 
@@ -517,8 +554,33 @@ export function listAnalystAssessments(): Promise<TransportResult<readonly Asses
 export function listAnalystAssessments(query: AssessmentCollectionQuery): Promise<TransportResult<AssessmentCollectionResult<AssessmentSummary>>>;
 export async function listAnalystAssessments(query?: AssessmentCollectionQuery): Promise<TransportResult<AssessmentCollectionResult<AssessmentSummary> | readonly AssessmentSummary[]>> {
   const resolved = query ?? { q: '', sort: 'generatedDate:desc' as const, page: 1, pageSize: 25 };
-  const result = await request((client) => client.GET('/v1/risk_assessments', { params: { query: collectionParams(resolved) } }), (payload) => { const parsed = analystAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; });
+  const result = await request((client) => client.GET('/v1/risk_assessments', { params: { query: { ...collectionParams(resolved), ...peerParams(resolved), ...contestListParams(resolved) } } }), (payload) => { const parsed = analystAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; });
   return query || result.error ? result : { data: result.data.records, error: null };
+}
+
+/** 17.1-16 (UI-D14): the analyst list's peer filter, sent only when set, on the list, its count and its export. */
+function peerParams({ peer }: Pick<AssessmentCollectionQuery, 'peer'>) {
+  return peer ? { 'filters[peer]': peer } : {};
+}
+
+/**
+ * 17.2-07 (D-16; X-10; ruling 15): the analyst list's assigned and contest points filters, each sent only when set, on the
+ * list and its count. 17.2-14 Task 3 sends it on the list's export too (ruling 21), as 17.1-16 sent peerParams.
+ */
+function contestListParams({ assigned, contestPoints }: Pick<AssessmentCollectionQuery, 'assigned' | 'contestPoints'>) {
+  return { ...(assigned ? { 'filters[assigned]': assigned } : {}), ...(contestPoints ? { 'filters[contestPoints]': contestPoints } : {}) };
+}
+
+/**
+ * The total of the analyst's Risk assessments for the filters asked, read as a one-row page of the same list (17.1-16;
+ * X-10): the analyst Home's Peer approvals for you and (17.2-14) Assessments with open contest points, each the total of
+ * the list its row opens.
+ */
+export async function countAnalystAssessments(filters: Pick<AssessmentCollectionQuery, 'peer' | 'assigned' | 'contestPoints'>): Promise<TransportResult<number>> {
+  return request(
+    (client) => client.GET('/v1/risk_assessments', { params: { query: { ...peerParams(filters), ...contestListParams(filters), page: 1, pageSize: 1 } } }),
+    (payload) => analystAssessmentListResponseSchema.parse(payload).meta.pagination.total,
+  );
 }
 
 export async function getAssessmentStatusSummary(): Promise<TransportResult<z.infer<typeof assessmentStatusSummarySchema>>> {
@@ -556,7 +618,7 @@ export async function updateAssessment(assessmentId: string, input: AssessmentUp
 export function listAssessmentRisks(assessmentId: string): Promise<TransportResult<readonly AssessmentRiskListItem[]>> {
   return request((client) => client.GET('/v1/risk_assessments/{assessmentId}/risks', {
     params: { path: { assessmentId: id(assessmentId) } },
-  }), (payload) => assessmentRiskListResponseSchema.parse(payload).data);
+  }), (payload) => releasedRiskListResponseSchema.parse(payload).data);
 }
 
 /** Phase 17 (D-25, D-26; W9): a participant's risk list (ParticipantRiskListItem), masked items included. */
@@ -573,11 +635,20 @@ export async function createRisk(assessmentId: string, input: RiskCreateInput): 
   }), (payload) => riskResponseSchema.parse(payload).data);
 }
 
-export async function updateRisk(riskId: string, input: RiskUpdateInput): Promise<TransportResult<Risk>> {
+/** The value each field was changed from, normalised as stored (18-06's PATCH `bases`; D-14). */
+export type RiskFieldBases = Readonly<Record<string, string | number | boolean | null>>;
+
+/*
+ * Phase 18 (18-15; D-14): a single-risk save sends the value each changed field was edited from as one top-level `bases`
+ * key beside the fields (the flat RiskMutationRequest, never a `{ data, bases }` wrapper), so Strapi refuses a stale field
+ * with 409 RISK_CHANGES_CONFLICT and its conflicts. Without bases the update is as before.
+ */
+export async function updateRisk(riskId: string, input: RiskSaveInput, bases?: RiskFieldBases): Promise<TransportResult<Risk>> {
+  const body = toRiskMutationBody(input, false);
   return request((client) => client.PATCH('/v1/risks/{riskId}', {
     params: { path: { riskId: id(riskId) } },
-    body: toRiskMutationBody(input, false),
-  }), (payload) => riskResponseSchema.parse(payload).data);
+    body: bases && Object.keys(bases).length > 0 ? { ...body, bases: { ...bases } } : body,
+  }), (payload) => riskUpdateResponseSchema.parse(payload).data);
 }
 
 function readControlImplementations(riskId: string): Promise<TransportResult<readonly ControlImplementation[]>> {
@@ -631,11 +702,14 @@ export async function searchActiveUsers(search: string): Promise<TransportResult
 
 /**
  * Release and close (Phase 17.1 D-41, D-42): the body names the acceptance round and its newest decision the analyst
- * saw, as the analyst detail served them, so a decision revised since is never released unseen.
+ * saw, as the analyst detail served them (null for a round that holds no decision row, record 3's amendment of
+ * 2026-11-15), so a decision revised since is never released unseen. A RELEASE_NOT_READY
+ * refusal passes through with the risks it names (details.risks as the transport's closed waitingRisks), which V5 names
+ * (17.1-14; 17.1-UI-SPEC §12).
  */
 export async function releaseAssessment(
   assessmentId: string,
-  tokens: { roundNumber: number; lastDecisionId: string },
+  tokens: { roundNumber: number; lastDecisionId: string | null },
 ): Promise<TransportResult<ReleasedAssessmentDetail>> {
   return request((client) => client.POST('/v1/risk_assessments/{assessmentId}/release', {
     params: { path: { assessmentId: id(assessmentId) } },
@@ -652,12 +726,20 @@ export async function listMyReleasedAssessments(query?: AssessmentCollectionQuer
   return query || result.error ? result : { data: result.data.records, error: null };
 }
 
+/*
+ * Plan 17.1-16 (B4 as 17.1-11 applies it; X-10): the one place the web's awaiting values meet Strapi's. awaiting=me, the
+ * link the sidebar and Home open, selects any (a response or a decision of the viewer's); response selects the viewer's
+ * awaited response, which Strapi names me; decision selects decision. So the sidebar's figure, read with awaiting=me,
+ * equals the total of the list it opens.
+ */
+const servedAwaiting = { me: 'any', response: 'me', decision: 'decision' } as const satisfies Record<NonNullable<MyRiskAssessmentQuery['awaiting']>, NonNullable<NonNullable<paths['/v1/my_risk_assessments']['get']['parameters']['query']>['filters[awaiting]']>>;
+
 /** The My list's own filters (17-18; D-28), each sent only when set, as the list and its export both take them. */
 function myRiskAssessmentFilterParams({ awaiting, part, stage }: Pick<MyRiskAssessmentQuery, 'awaiting' | 'part' | 'stage'>) {
   return {
     ...(part ? { 'filters[part]': part } : {}),
     ...(stage ? { 'filters[stage]': stage } : {}),
-    ...(awaiting ? { 'filters[awaiting]': awaiting } : {}),
+    ...(awaiting ? { 'filters[awaiting]': servedAwaiting[awaiting] } : {}),
   };
 }
 
@@ -739,7 +821,7 @@ export async function exportRiskAssessments(input: ListExportOptions & { query: 
   try {
     const client = await createStrapiClient();
     const exported = await client.GET('/v1/risk_assessments/export', {
-      params: { query: { ...collectionExportParams(input.query), ...listExportParams(input) } },
+      params: { query: { ...collectionExportParams(input.query), ...peerParams(input.query), ...contestListParams(input.query), ...listExportParams(input) } },
       parseAs: 'arrayBuffer',
     });
     return checkExportResponse(exported, input.format);

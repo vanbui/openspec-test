@@ -34,9 +34,17 @@ test("the JDL contains the exact approved LMS section once, including every enti
   const anchor = "  masteryAppliedAt Instant\n";
   assert.equal(historical.split(anchor).length - 1, 1);
   assert.equal(historical.includes(amendment), false);
-  const section = historical.replace(anchor, `${anchor}${amendment}`);
-  assert.equal(section.replace(amendment, ""), historical);
-  assert.equal(section.split(amendment).length - 1, 1);
+  const amended = historical.replace(anchor, `${anchor}${amendment}`);
+  assert.equal(amended.replace(amendment, ""), historical);
+  assert.equal(amended.split(amendment).length - 1, 1);
+  // docs/contract-gaps/lms-class-campus.md: exactly one relationship line in the LMS OneToMany block.
+  const campusAnchor = "  LmsCampus{learnerProfiles} to LmsLearnerProfile{campus}\n";
+  const campusLine = "  LmsCampus{classes} to LmsClass{campus}\n";
+  assert.equal(amended.split(campusAnchor).length - 1, 1);
+  assert.equal(historical.includes(campusLine), false);
+  const section = amended.replace(campusAnchor, `${campusAnchor}${campusLine}`);
+  assert.equal(section.replace(campusLine, ""), amended);
+  assert.equal(section.split(campusLine).length - 1, 1);
   assert.equal(jdl.split(begin).length - 1, 1);
   assert.equal(jdl.split(end).length - 1, 1);
   assert.equal(jdl.slice(jdl.indexOf(begin)), `${section}\n`);

@@ -9,6 +9,11 @@ export const EXAM_OPERATIONS: Readonly<Record<string, ExamOperation>> = Object.f
   "PUT:/api/v1/lms/exam/attempt": "save-exam-attempt",
   "POST:/api/v1/lms/exam/attempt/submit": "submit-exam-attempt",
 });
+/** The router matches paths case-insensitively and with a trailing slash, so the lookup must too (08-REVIEW A-WR-02). */
+export function examOperation(method: unknown, path: unknown): ExamOperation | undefined {
+  const key = `${String(method ?? "").toUpperCase()}:${String(path ?? "").toLowerCase().replace(/\/+$/, "")}`;
+  return Object.prototype.hasOwnProperty.call(EXAM_OPERATIONS, key) ? EXAM_OPERATIONS[key] : undefined;
+}
 export type ExamContext = PublicRequest & {
   method: string; path: string; state: { lmsExamAdmission?: ExamRequestAdmission };
   params?: Record<string, unknown>; query?: unknown; querystring?: string; request?: { body?: unknown; headers?: Record<string, unknown> };
@@ -21,7 +26,7 @@ type ExamPolicyContext = {
 
 export default async (ctx: ExamPolicyContext, _config: unknown, { strapi: host }: { strapi: Core.Strapi }) => {
   delete ctx.state.lmsExamAdmission;
-  const operation = EXAM_OPERATIONS[`${ctx.request.method}:${ctx.request.path}`];
+  const operation = examOperation(ctx.request.method, ctx.request.path);
   if (!operation) return examFailure(404);
   const header = ctx.request.get("x-lms-exam-token");
   const token = typeof header === "string" ? header : "";

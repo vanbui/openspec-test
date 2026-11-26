@@ -8,6 +8,7 @@ import { decisionFingerprint } from "../src/csrm/decision-fingerprint";
 import { assessmentReleasedLead } from "../src/api/csrm-notification/services/notification-projection";
 import { addUtcMonths, utcToday } from "../src/csrm/insights/utc-date";
 import { isRiskRating } from "../src/csrm/risk-scale";
+import { withAssessmentMovedUnderTheLock, withChangeUnderTheLock } from "./helpers/assessment-move";
 import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -60,6 +61,12 @@ async function send(h: Harness, identity: string, method: string, path: string, 
 const base = (assessmentId: string) => `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`;
 const releasePath = (assessmentId: string) => `${base(assessmentId)}/release`;
 const today = () => utcToday(new Date());
+
+/*
+ * Code review TS-12: a review date the server stamped at a decision, as the row's own UTC date plus `months`, read from
+ * its recordedAt rather than the test's clock, so a run that crosses UTC midnight after the decision still agrees.
+ */
+const reviewDateOf = (row: Json, months: number): string => addUtcMonths(utcToday(new Date(String(row.recordedAt))), months);
 
 /* The residual fields that give each rating. */
 const RESIDUAL: Readonly<Record<Rating, Json>> = {
@@ -279,7 +286,8 @@ test("with every risk of round 1 decided (Accept on a Moderate risk, Treat on a 
     assert.ok(Number.isFinite(at) && at >= before - 1000, `${field.toUpperCase()}_IS_NOW`);
   }
   assert.equal((assessment.assessmentRequest as Json).requestStatus, "closed", "THE_REQUEST_IS_CLOSED");
-  assert.equal(String(assessment.nextReviewDate).slice(0, 10), addUtcMonths(today(), 12), "THE_NEXT_REVIEW_DATE_IS_THE_EARLIEST_DECISION'S");
+  const [firstRow] = await decisionRowsOf(h, fixture.assessmentId);
+  assert.equal(String(assessment.nextReviewDate).slice(0, 10), reviewDateOf(firstRow, 12), "THE_NEXT_REVIEW_DATE_IS_THE_EARLIEST_DECISION'S");
 
   const [round] = await roundsOf(h, fixture.assessmentId);
   assert.equal(round.outcome, "completed", "THE_ROUND_IS_COMPLETED");
@@ -317,9 +325,11 @@ test("the next review date: an earlier date the analyst set wins over the decisi
   const h = await harnessPromise;
   const earlier = addUtcMonths(today(), 1);
   const later = addUtcMonths(today(), 30);
-  for (const [analystDate, expected] of [[earlier, earlier], [later, addUtcMonths(today(), 12)]] as const) {
+  for (const analystDate of [earlier, later]) {
     const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }], { assessment: { nextReviewDate: analystDate } });
     await decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0])]);
+    const [row] = await decisionRowsOf(h, fixture.assessmentId);
+    const expected = analystDate === earlier ? earlier : reviewDateOf(row, 12);
     const reply = await release(h, h.identities.analyst, fixture.assessmentId, await tokensOf(h, fixture.assessmentId));
     assert.equal(reply.status, 200, `RELEASE_${analystDate}: ${reply.status} ${reply.text}`);
     assert.equal(String((await h.getAssessment(fixture.assessmentId))?.nextReviewDate).slice(0, 10), expected, `NEXT_REVIEW_DATE_${analystDate}`);
@@ -342,7 +352,7 @@ test("releaseThroughAcceptance takes an unreviewed assessment with a Critical ri
   const executiveDecide = rows.find((row) => row.act === "decide" && row.part === "executive-approver");
   assert.ok(executiveDecide, "THE_EXECUTIVE_DECIDED");
   const reviewDate = String(executiveDecide.reviewDate).slice(0, 10);
-  assert.equal(reviewDate, addUtcMonths(today(), 3), "A_CRITICAL_RISK_IS_REVIEWED_IN_THREE_MONTHS");
+  assert.equal(reviewDate, reviewDateOf(executiveDecide, 3), "A_CRITICAL_RISK_IS_REVIEWED_IN_THREE_MONTHS");
   const fields = await releasedFieldsOf(h, critical);
   assert.deepEqual(fields, {
     treatmentAction: "Accept", treatmentPlan: "Within appetite: retained at release and close.", treatmentOwner: null, treatmentResolveDate: null,
@@ -408,6 +418,65 @@ test("RELEASE_NOT_READY names who each undecided risk waits on, and the acceptan
   const fresh = await release(h, h.identities.analyst, revised.assessmentId, await tokensOf(h, revised.assessmentId));
   assert.equal(fresh.status, 200, `THE_FRESH_TOKENS_RELEASE: ${fresh.status} ${fresh.text}`);
   assert.equal((await releasedFieldsOf(h, revised.riskIds[0])).treatmentPlan, "Within appetite after a second look.", "THE_REVISION_IS_RELEASED");
+});
+
+/*
+ * Code review BW-01 (17.1-PLAN-CHECK ruling 40; record 3's amendment of 2026-11-15): a recall that voids nothing (an edit
+ * to an assessment field only, G-15) opens a round that holds no decision row, its risks decided by their earlier acts.
+ * The detail serves `lastDecisionId: null`, and release and close takes that null as the token: null passes only while
+ * the open round holds no decision row, and a string only when it is that round's newest row.
+ */
+async function recalledWithNothingVoided(h: Harness): Promise<{ fixture: Fixture; roundOneRowId: string }> {
+  const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }]);
+  await decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0])]);
+  const roundOne = await tokensOf(h, fixture.assessmentId);
+  const recall = await send(h, h.identities.analyst, "POST", `${base(fixture.assessmentId)}/acceptance_rounds/1/recall`, { reason: "The summary needs another look." });
+  assert.equal(recall.status, 200, `RECALL: ${recall.status} ${recall.text}`);
+  const edit = await send(h, h.identities.analyst, "PATCH", base(fixture.assessmentId), { summary: "Only the summary changed." });
+  assert.equal(edit.status, 200, `ASSESSMENT_EDIT: ${edit.status} ${edit.text}`);
+  assert.equal((await send(h, h.identities.analyst, "POST", `${base(fixture.assessmentId)}/review`, {})).status, 200, "REVIEW_AGAIN");
+  assert.equal((await send(h, h.identities.analyst, "POST", `${base(fixture.assessmentId)}/acceptance_rounds`, {})).status, 201, "ROUND_2");
+  const rows = await decisionRowsOf(h, fixture.assessmentId);
+  assert.deepEqual(rows.map((row) => [row.act, (row.round as Json | null)?.number]), [["decide", 1]], "THE_RESUBMISSION_VOIDED_NOTHING");
+  return { fixture, roundOneRowId: roundOne.lastDecisionId };
+}
+
+test("code review BW-01: after a recall that voids nothing (an assessment-level edit only) and a resubmission, round 2 holds no decision row, the detail serves lastDecisionId null with release and close allowed, and release and close with null closes the request with the round-1 decision released; the round-1 row's id as the token is a stale string, DECISION_CHANGED with nothing written (ruling 40; record 3 amendment 2026-11-15)", async () => {
+  const h = await harnessPromise;
+  const { fixture, roundOneRowId } = await recalledWithNothingVoided(h);
+  const detail = await analystDetail(h, fixture.assessmentId);
+  const round = detail.acceptanceRound as Json;
+  assert.deepEqual([(round.current as Json | null)?.number, round.lastDecisionId], [2, null], "ROUND_2_SERVES_A_NULL_TOKEN");
+  assert.deepEqual((detail.actions as Json[]).find((entry) => entry.action === "release-and-close"), { action: "release-and-close", allowed: true, reason: null }, "THE_DETAIL_OFFERS_RELEASE_AND_CLOSE");
+  const expected = await expectedReleaseFields(h, fixture);
+
+  await refusedUnchanged(h, fixture, h.identities.analyst, { roundNumber: 2, lastDecisionId: roundOneRowId }, 409, "DECISION_CHANGED", "A_STALE_STRING");
+  await refusedUnchanged(h, fixture, h.identities.analyst, { roundNumber: 2, lastDecisionId: "no-such-decision" }, 409, "DECISION_CHANGED", "AN_UNKNOWN_STRING");
+
+  const reply = await release(h, h.identities.analyst, fixture.assessmentId, { roundNumber: 2, lastDecisionId: null });
+  assert.equal(reply.status, 200, `RELEASE_WITH_NULL: ${reply.status} ${reply.text}`);
+  assert.equal(reply.data?.assessmentStatus, "approved", "THE_RESPONSE_IS_THE_RELEASED_ASSESSMENT");
+  assert.equal((await h.getRequest(fixture.requestId))?.requestStatus, "closed", "THE_REQUEST_IS_CLOSED");
+  const rounds = await roundsOf(h, fixture.assessmentId);
+  assert.deepEqual(rounds.map((entry) => [entry.number, entry.outcome]), [[1, "recalled"], [2, "completed"]], "ROUND_2_IS_COMPLETED");
+  await assertInvariant(h, fixture, expected, "BW_01");
+  assert.equal((await releasedFieldsOf(h, fixture.riskIds[0])).treatmentAction, "Accept", "THE_ROUND_1_DECISION_IS_RELEASED");
+});
+
+test("code review BW-01: null is refused once the open round holds a decision row, DECISION_CHANGED with nothing written, both in a first round with a decision and when a decider revises in a round that held none; the fresh string then releases (ruling 40; record 3 amendment 2026-11-15)", async () => {
+  const h = await harnessPromise;
+  const decided = await readyFixture(h, [{ owner: h.users.riskOwner }]);
+  await decide(h, h.identities.riskOwner, decided.assessmentId, [accept(decided.riskIds[0])]);
+  await refusedUnchanged(h, decided, h.identities.analyst, { roundNumber: 1, lastDecisionId: null }, 409, "DECISION_CHANGED", "NULL_WITH_A_ROW");
+
+  // The last-revision race stays closed: the analyst saw a round with no row, and a decider revised during the confirmation.
+  const { fixture, roundOneRowId } = await recalledWithNothingVoided(h);
+  assert.equal(((await analystDetail(h, fixture.assessmentId)).acceptanceRound as Json).lastDecisionId, null, "ROUND_2_SERVES_A_NULL_TOKEN");
+  await decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0], { roundNumber: 2, rationale: "Within appetite after the recall.", revisesDecisionId: roundOneRowId })]);
+  await refusedUnchanged(h, fixture, h.identities.analyst, { roundNumber: 2, lastDecisionId: null }, 409, "DECISION_CHANGED", "NULL_AFTER_A_REVISION");
+  const fresh = await release(h, h.identities.analyst, fixture.assessmentId, await tokensOf(h, fixture.assessmentId));
+  assert.equal(fresh.status, 200, `THE_FRESH_STRING_RELEASES: ${fresh.status} ${fresh.text}`);
+  assert.equal((await releasedFieldsOf(h, fixture.riskIds[0])).treatmentPlan, "Within appetite after the recall.", "THE_REVISION_IS_RELEASED");
 });
 
 test("a decided risk whose decision-scope content changed after its decision (a direct document write) no longer has a valid decision: RELEASE_NOT_READY, nothing written (D-41; Pitfall 26)", async () => {
@@ -481,14 +550,65 @@ test("every caller but the assignee is refused: the second analyst 403 NOT_ASSIG
   assert.equal((await release(h, h.identities.analyst, fixture.assessmentId, tokens)).status, 200, "THE_ASSIGNEE_RELEASES");
 });
 
-test("a malformed body is 400 and writes nothing: no body, a missing token, an extra key, a round below 1, a fractional round or a blank decision id (record 3, \"The body\")", async () => {
+test("the assignee named on a risk of the assessment does not release it: named before the call, the assignee rule refuses 403 NOT_ASSIGNED_ANALYST and the detail's action agrees; named between the pre-lock checks and the locked read, release and close's own G-11 check refuses 409 ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER and the naming rolls back; each writes nothing, and unnamed the same tokens release (TS-01; G-11; record 3 step 3)", async () => {
+  const h = await harnessPromise;
+  const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }]);
+  const [riskId] = fixture.riskIds;
+  await decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(riskId)]);
+  const tokens = await tokensOf(h, fixture.assessmentId);
+  // D-24 hands the round to whoever holds the request, and that analyst may be named on a risk (here written directly).
+  for (const [label, named, unnamed, reason] of [
+    ["OWNER", { riskOwner: h.users.analyst }, { riskOwner: h.users.riskOwner }, "ACTOR_IS_RISK_OWNER"],
+    ["APPROVER", { executiveApprover: h.users.analyst }, { executiveApprover: null }, "ACTOR_IS_EXECUTIVE_APPROVER"],
+  ] as const) {
+    await h.updateFixtureDocument(RISK_UID, riskId, named);
+    await refusedUnchanged(h, fixture, h.identities.analyst, tokens, 403, "NOT_ASSIGNED_ANALYST", `NAMED_BEFORE_THE_CALL_${label}`);
+    const actions = (await analystDetail(h, fixture.assessmentId)).actions as Json[];
+    assert.deepEqual(actions.find((entry) => entry.action === "release-and-close"), { action: "release-and-close", allowed: false, reason: "NOT_ASSIGNED_ANALYST" }, `THE_DETAIL_AGREES_${label}`);
+    await h.updateFixtureDocument(RISK_UID, riskId, unnamed);
+
+    // The pre-lock checks pass, and the naming lands just before the locked read: only release and close's G-11 sees it.
+    const before = await persistence(h, fixture);
+    const late = await withChangeUnderTheLock(h, { assessmentId: fixture.assessmentId, change: async (write) => { await write(RISK_UID, riskId, named); } },
+      () => release(h, h.identities.analyst, fixture.assessmentId, tokens));
+    assert.equal(late.changed, true, `NAMED_UNDER_THE_LOCK_${label}_DID_NOT_RUN`);
+    assert.equal(late.result.status, 409, `NAMED_UNDER_THE_LOCK_${label}: ${late.result.status} ${late.result.text}`);
+    assert.equal(late.result.reason, reason, `NAMED_UNDER_THE_LOCK_${label}_REASON: ${late.result.text}`);
+    assert.deepEqual(await persistence(h, fixture), before, `NAMED_UNDER_THE_LOCK_${label}_WROTE_SOMETHING`);
+  }
+  const reply = await release(h, h.identities.analyst, fixture.assessmentId, tokens);
+  assert.equal(reply.status, 200, `UNNAMED_AGAIN: ${reply.status} ${reply.text}`);
+});
+
+test("release and close while the assessment moves to another request under the lock is 409 ASSESSMENT_CHANGED with nothing written, and the move rolls back with it (TS-02; Phase 17.1 decision 17)", async () => {
+  const h = await harnessPromise;
+  const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }]);
+  await decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0])]);
+  const tokens = await tokensOf(h, fixture.assessmentId);
+  sequence += 1;
+  const elsewhere = await h.createFixtureDocument(REQUEST_UID, {
+    requestNumber: `REQ-CLOSE-MOVED-${sequence}`, title: `Release and close elsewhere ${sequence}`, requestStatus: "under-review",
+    requestor: h.users.owner, assignedAnalyst: h.users.analyst,
+  });
+  const before = await persistence(h, fixture);
+  const moved = await withAssessmentMovedUnderTheLock(h, { assessmentId: fixture.assessmentId, toRequestId: elsewhere }, () => release(h, h.identities.analyst, fixture.assessmentId, tokens));
+  assert.equal(moved.moved, true, "THE_RELEASE_WAS_NOT_MOVED");
+  assert.equal(moved.result.status, 409, `MOVED: ${moved.result.status} ${moved.result.text}`);
+  assert.equal(moved.result.reason, "ASSESSMENT_CHANGED", `MOVED_REASON: ${moved.result.text}`);
+  assert.deepEqual(await persistence(h, fixture), before, "A_MOVED_RELEASE_WROTE");
+  assert.equal(relationId((await h.getAssessment(fixture.assessmentId))?.assessmentRequest), fixture.requestId, "THE_MOVE_WAS_NOT_ROLLED_BACK");
+  assert.equal((await release(h, h.identities.analyst, fixture.assessmentId, tokens)).status, 200, "THE_UNMOVED_RELEASE");
+});
+
+test("a malformed body is 400 and writes nothing: no body, a missing token, an extra key, a round below 1, a fractional round, or a decision id that is blank, too long or neither a string nor null (record 3, \"The body\", and its amendment of 2026-11-15: the key stays required)", async () => {
   const h = await harnessPromise;
   const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }]);
   await decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0])]);
   const tokens = await tokensOf(h, fixture.assessmentId);
   const before = await persistence(h, fixture);
   for (const body of [undefined, {}, { roundNumber: tokens.roundNumber }, { lastDecisionId: tokens.lastDecisionId }, { ...tokens, extra: true },
-    { ...tokens, roundNumber: 0 }, { ...tokens, roundNumber: 1.5 }, { ...tokens, roundNumber: "1" }, { ...tokens, lastDecisionId: "" }, [tokens]]) {
+    { ...tokens, roundNumber: 0 }, { ...tokens, roundNumber: 1.5 }, { ...tokens, roundNumber: "1" }, { ...tokens, lastDecisionId: "" },
+    { ...tokens, lastDecisionId: "d".repeat(256) }, { ...tokens, lastDecisionId: 7 }, { ...tokens, lastDecisionId: false }, [tokens]]) {
     const reply = await release(h, h.identities.analyst, fixture.assessmentId, body);
     assert.equal(reply.status, 400, `BODY_${JSON.stringify(body)}: ${reply.status} ${reply.text}`);
   }

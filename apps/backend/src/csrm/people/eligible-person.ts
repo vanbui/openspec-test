@@ -50,8 +50,16 @@ const USER = "api::idambox-user.idambox-user";
  */
 const PEOPLE_BY_NAME_SQL = "SELECT document_id, display_name FROM idambox_users WHERE account_status = ? AND LOWER(display_name) LIKE LOWER(?) ESCAPE '!' ORDER BY display_name ASC LIMIT ?";
 
+/*
+ * 18-REVIEW BI-01: the exact-name read of the same table, for a spreadsheet's person cells: the display name equal to
+ * the cell, both sides lower-cased, by equality, never a LIKE pattern, so `%`, `_` and a trailing backslash are literal
+ * characters on every dialect. One constant SELECT, in the form iam's write guard reads as a read. Its bindings: the
+ * account status, the name and the row bound.
+ */
+const PEOPLE_NAMED_SQL = "SELECT document_id, display_name FROM idambox_users WHERE account_status = ? AND LOWER(display_name) = LOWER(?) ORDER BY display_name ASC LIMIT ?";
+
 /** The rows a raw SELECT answers: an array on SQLite (better-sqlite3), `{ rows }` on PostgreSQL; anything else, none. */
-function selectedRows(result: unknown): Array<Record<string, unknown>> {
+export function selectedRows(result: unknown): Array<Record<string, unknown>> {
   const rows: unknown = Array.isArray(result) ? result
     : typeof result === "object" && result !== null ? (result as { rows?: unknown }).rows : undefined;
   return Array.isArray(rows)
@@ -85,6 +93,19 @@ export function literalNamePattern(term: string): string {
  * applied here, in its display-name order, so 20 eligible people still come back when excluded people match first.
  */
 export async function findEligiblePeopleByName(strapi: EligiblePeopleReader, term: string): Promise<EligiblePersonSummary[]> {
+  const excluded = await ineligibleActiveIds(strapi);
+  const result = await strapi.db.connection.raw(PEOPLE_BY_NAME_SQL, ["active", literalNamePattern(term), PEOPLE_SEARCH_LIMIT + excluded.size]);
+  return selectedRows(result)
+    .filter((row) => typeof row.document_id === "string" && typeof row.display_name === "string" && !excluded.has(row.document_id))
+    .slice(0, PEOPLE_SEARCH_LIMIT)
+    .map((row) => ({ documentId: row.document_id as string, displayName: row.display_name as string }));
+}
+
+/*
+ * The set-level exclusion both reads share: the holders of the agent role and iam's registered source services. The
+ * agent-role read fails closed at its cap, so an unread holder can never be returned.
+ */
+async function ineligibleActiveIds(strapi: EligiblePeopleReader): Promise<Set<string>> {
   const agentHolders = await strapi.documents(USER).findMany({
     filters: { roles: { name: { $eq: SECURITY_ANALYST_AGENT_ROLE_NAME } } },
     fields: ["documentId"],
@@ -94,9 +115,34 @@ export async function findEligiblePeopleByName(strapi: EligiblePeopleReader, ter
   const excluded = new Set<string>();
   for (const holder of agentHolders) if (typeof holder.documentId === "string") excluded.add(holder.documentId);
   for (const id of await registeredSourceServiceUserDocumentIds(strapi)) excluded.add(id);
-  const result = await strapi.db.connection.raw(PEOPLE_BY_NAME_SQL, ["active", literalNamePattern(term), PEOPLE_SEARCH_LIMIT + excluded.size]);
-  return selectedRows(result)
-    .filter((row) => typeof row.document_id === "string" && typeof row.display_name === "string" && !excluded.has(row.document_id))
-    .slice(0, PEOPLE_SEARCH_LIMIT)
-    .map((row) => ({ documentId: row.document_id as string, displayName: row.display_name as string }));
+  return excluded;
+}
+
+/** The longest display name the exact-name read looks up; a longer cell names no one. */
+const EXACT_NAME_MAX_LENGTH = 255;
+
+/*
+ * Phase 18 (18-09; D-19, D-23): the eligible people whose display name is exactly each of `names` (trimmed, compared
+ * case-insensitively), for a spreadsheet's person cells, as isEligiblePerson admits them: active, without the agent
+ * role, never a registered source service. Each name answers at most two people (two means "more than one", which an
+ * import never guesses between), keyed by the name lower-cased. The match is PEOPLE_NAMED_SQL's equality (18-REVIEW
+ * BI-01: Strapi's `$eqi` is `LOWER(col) LIKE LOWER(?)` with no escape, so it treated `%` and `_` as wildcards), one
+ * bounded read per distinct name. It over-fetches by the excluded count and applies the exclusion here, as the people
+ * search does, then keeps at most two.
+ */
+export async function findEligiblePeopleNamed(strapi: EligiblePeopleReader, names: readonly string[]): Promise<Map<string, EligiblePersonSummary[]>> {
+  const found = new Map<string, EligiblePersonSummary[]>();
+  const wanted = [...new Set(names.map((name) => name.trim()).filter((name) => name !== "" && name.length <= EXACT_NAME_MAX_LENGTH))];
+  if (wanted.length === 0) return found;
+  const excluded = await ineligibleActiveIds(strapi);
+  for (const name of wanted) {
+    const key = name.toLocaleLowerCase("en-AU");
+    if (found.has(key)) continue;
+    const result = await strapi.db.connection.raw(PEOPLE_NAMED_SQL, ["active", name, 2 + excluded.size]);
+    found.set(key, selectedRows(result)
+      .filter((row) => typeof row.document_id === "string" && typeof row.display_name === "string" && !excluded.has(row.document_id))
+      .slice(0, 2)
+      .map((row) => ({ documentId: row.document_id as string, displayName: row.display_name as string })));
+  }
+  return found;
 }

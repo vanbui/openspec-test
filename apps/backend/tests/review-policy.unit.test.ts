@@ -50,3 +50,10 @@ test("high means High or Critical; all means any active risk; off never", () => 
 test("an unknown threshold is refused loudly rather than read as off", () => {
   assert.throws(() => peerApprovalRequirement(lowAndCritical, { peerApproval: "sometimes" } as unknown as ReviewPolicy), RangeError);
 });
+
+test("18-REVIEW BS-02: a stored residual rating reads through readScaleValue, so a case or space variant of Critical requires peer approval", () => {
+  const variant = [{ riskNumber: "RSK-0009", residualRating: " critical" }];
+  assert.deepEqual(peerApprovalRequirement(variant), { required: true, reason: { threshold: "critical", riskNumbers: ["RSK-0009"] } }, "A_CRITICAL_VARIANT_NEEDS_NO_PEER_APPROVAL");
+  assert.equal(peerApprovalRequirement([{ riskNumber: "RSK-0010", residualRating: "high" }], { peerApproval: "high" }).required, true, "A_HIGH_VARIANT_NEEDS_NO_PEER_APPROVAL");
+  assert.equal(peerApprovalRequirement([{ riskNumber: "RSK-0011", residualRating: "Extreme" }], { peerApproval: "high" }).required, false, "AN_OFF_SCALE_RATING_MET_HIGH");
+});

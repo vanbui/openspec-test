@@ -5,10 +5,10 @@ import { MessageSquareDot } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent } from 'react';
 
+import { COLUMN_CHOICE_LISTS, type OfferedColumn } from '@/components/csrm/column-choice-storage';
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
 import { LocalInstant } from '@/components/csrm/local-time';
 import { ParticipationStatusBadge } from '@/components/csrm/participation-status-badge';
-import { PageHeader } from '@/components/csrm/page-header';
 import { RecordLink } from '@/components/csrm/record-link';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
 import { StatusBadge, statusLabel } from '@/components/csrm/status-badge';
@@ -18,14 +18,35 @@ import { Input } from '@/components/ui/input';
 import { nativeSelectClassName } from '@/components/csrm/native-select';
 import { formatRequestDate, requestStatuses, type RequestStatus } from '@/features/requests/request-domain';
 import { QueuePickUpButton } from '@/features/request-assignment/queue-pick-up-button';
+import { openPointsLabel } from '@/features/contest-points/contest-domain';
 import { assessmentRatings, assessmentStatuses } from './assessment-domain';
 import type { AssessmentRequestQueueItem, AssessmentSummary, QueuePerson } from './assessment-schema';
 import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery, CollectionPagination } from './assessment-service';
-import { pageHeadings } from '@/config/navigation/page-headings';
+
+/*
+ * The lists' loading headers and skeletons render on the server (17.2-PLAN-CHECK ruling 26; 18-PLAN-CHECK ruling 14);
+ * this module re-exports them for the pages and tests that import them here.
+ */
+export {
+  AssessmentListHeader,
+  AssessmentListSkeleton,
+  AssessmentRequestListHeader,
+  AssessmentRequestListSkeleton,
+  AssignedRequestListHeader,
+} from './assessment-list-skeleton';
 
 export type AssessmentCollectionState = 'populated' | 'empty' | 'error' | 'permission';
 
 type Query = AssessmentCollectionQuery | AssessmentRequestReviewQuery;
+
+/*
+ * 18-03 (D-10; 18-UI-SPEC §5.4, pilot amendment 6; ruling 20): every column a list shows is offered in its chooser, in its
+ * order, checked by default, so the defaults are today's columns: Requests' `Assigned to` checked, Assigned to me without
+ * it, and Risk assessments' `Contest points` last, checked and hideable (the re-check's ruling 11).
+ */
+function offeredColumns<T extends object>(columns: readonly DataTableColumn<T>[]): OfferedColumn[] {
+  return columns.map((column) => ({ id: column.id ?? column.accessorKey, header: column.header, defaultVisible: true }));
+}
 
 function requestHref(documentId: string): string {
   return `/app/review/requests/${encodeURIComponent(documentId)}`;
@@ -119,6 +140,10 @@ function navigateFor(pathname: string, router: ReturnType<typeof useRouter>, nex
     if (next.overallRating) params.set('overallRating', next.overallRating);
     if (next.approvedFrom) params.set('approvedFrom', next.approvedFrom);
     if (next.approvedTo) params.set('approvedTo', next.approvedTo);
+    // 17.2-14 (rulings 15 and 20): the Home row's assigned=me and the contestPoints=open filter stay on every navigation.
+    if (next.assigned) params.set('assigned', next.assigned);
+    if (next.contestPoints) params.set('contestPoints', next.contestPoints);
+    if (next.peer) params.set('peer', next.peer);
   }
   if ('queue' in next && next.queue !== defaultQueue) params.set('queue', next.queue);
   if ('queue' in next && next.assignee) params.set('assignee', next.assignee);
@@ -397,21 +422,27 @@ const triageColumns: DataTableColumn<AssessmentRequestQueueItem>[] = [
  */
 /*
  * Plan 17-18 (D-06; 17-UI-SPEC §14.3; UI-D17): while the business responds or the analyst decides the responses, the
- * status gains the stage badge on a second line, in the cell and on the card. No new column or filter.
+ * status gains the stage badge on a second line, in the cell and on the card. No new column or filter. Plan 17.1-16
+ * (17.1-UI-SPEC §11.3): the acceptance stage too, and once every risk is decided the caption Ready to release and close.
  */
 function stageLine(assessment: Pick<AssessmentSummary, 'stage'>) {
-  return assessment.stage === 'released-for-response' || assessment.stage === 'with-security-analyst'
+  return assessment.stage === 'released-for-response' || assessment.stage === 'with-security-analyst' || assessment.stage === 'awaiting-acceptance'
     ? <ParticipationStatusBadge family="stage" value={assessment.stage} />
     : null;
 }
 
-function AssessmentStatusBadge({ align = 'start', assessment }: { align?: 'start' | 'end'; assessment: Pick<AssessmentSummary, 'assessmentStatus' | 'stage'> }) {
+const READY_TO_RELEASE_AND_CLOSE = 'Ready to release and close';
+
+function AssessmentStatusBadge({ align = 'start', assessment }: { align?: 'start' | 'end'; assessment: Pick<AssessmentSummary, 'assessmentStatus' | 'stage' | 'readyToReleaseAndClose'> }) {
   const stage = stageLine(assessment);
   if (!stage) return <StatusBadge family="assessment" value={assessment.assessmentStatus} />;
   return (
     <div className={align === 'end' ? 'flex flex-col items-end gap-1' : 'flex flex-col items-start gap-1'}>
       <StatusBadge family="assessment" value={assessment.assessmentStatus} />
       {stage}
+      {assessment.stage === 'awaiting-acceptance' && assessment.readyToReleaseAndClose
+        ? <span className="text-xs text-muted-foreground">{READY_TO_RELEASE_AND_CLOSE}</span>
+        : null}
     </div>
   );
 }
@@ -457,9 +488,23 @@ const assessmentColumns: DataTableColumn<AssessmentSummary>[] = [
     header: 'Released',
     cell: (_value, assessment) => <LocalInstant fallback={NOT_RELEASED} style="date" value={assessment.approvalDate} />,
   },
+  /*
+   * 17.2-UI-SPEC §11 (17.2-14; D-16) and pilot amendment 7 (17.2-PLAN-CHECK ruling 36): the open contest points,
+   * `{o} open`, blank at zero, always the last column. A table's columns never depend on the page's contents, so the
+   * column stands on every page and under every filter.
+   */
+  {
+    accessorKey: 'openContestPointCount',
+    header: 'Contest points',
+    cell: (_value, assessment) => (assessment.openContestPointCount > 0 ? <span className="tabular-nums">{openContestPoints(assessment.openContestPointCount)}</span> : null),
+  },
 ];
 
-const clearedAssessmentFilters = { overallRating: undefined, approvedFrom: undefined, approvedTo: undefined } as const;
+function openContestPoints(open: number): string {
+  return `${countFormatter.format(open)} open`;
+}
+
+const clearedAssessmentFilters = { overallRating: undefined, approvedFrom: undefined, approvedTo: undefined, peer: undefined, assigned: undefined, contestPoints: undefined } as const;
 const clearedRequestFilters = { assignee: undefined, notes: undefined } as const;
 
 /** The chips of the risk assessment list's own filters: the overall rating and the released date range (UI-SPEC §7.2). */
@@ -468,6 +513,12 @@ function assessmentFilterChips(query: AssessmentCollectionQuery): DataTableFilte
     ...(query.overallRating ? [{ id: 'overallRating', label: 'Overall rating', value: query.overallRating }] : []),
     ...(query.approvedFrom ? [{ id: 'approvedFrom', label: 'Released from (UTC)', value: formatRequestDate(query.approvedFrom) ?? query.approvedFrom }] : []),
     ...(query.approvedTo ? [{ id: 'approvedTo', label: 'Released to (UTC)', value: formatRequestDate(query.approvedTo) ?? query.approvedTo }] : []),
+    // 17.2-UI-SPEC pilot amendment 4 (17.2-14; ruling 20): assigned=me has no control and reads as the request queue's chip.
+    ...(query.assigned ? [{ id: 'assigned', label: 'Assigned to', value: assigneeFilterLabels.me }] : []),
+    // 17.2-UI-SPEC §11 (17.2-14): contestPoints=open, the chip `Contest points: Open`, which the Home row opens.
+    ...(query.contestPoints ? [{ id: 'contestPoints', label: 'Contest points', value: 'Open' }] : []),
+    // 17.1-UI-SPEC §11.3 (17.1-16): peer=me has no control and shows only as its chip, as the released dates do.
+    ...(query.peer ? [{ id: 'peer', label: 'Peer approval', value: 'Asked of you' }] : []),
   ];
 }
 
@@ -478,6 +529,7 @@ function clearedFilter(id: string): Partial<AssessmentCollectionQuery> {
 
 function ListFrame<T extends { documentId: string }>({
   ariaLabel,
+  columnChoiceKey,
   columns,
   data,
   defaultQueue = 'requires-attention',
@@ -499,6 +551,8 @@ function ListFrame<T extends { documentId: string }>({
   totalCount,
 }: {
   ariaLabel: string;
+  /** The list's column chooser key (COLUMN_CHOICE_LISTS); its columns are offered in their order. */
+  columnChoiceKey: string;
   columns: DataTableColumn<T>[];
   data: readonly T[];
   /** The view's default queue, to which Clear filters returns and which its URL leaves out. */
@@ -544,6 +598,7 @@ function ListFrame<T extends { documentId: string }>({
   return (
     <DataTable
       ariaLabel={ariaLabel}
+      columnChoice={{ listKey: columnChoiceKey, offered: offeredColumns(columns) }}
       columns={columns}
       data={[...data]}
       densityUserId={densityUserId}
@@ -620,6 +675,7 @@ export function AssessmentRequestList({
       />
       <ListFrame
         ariaLabel="Assessment requests for review"
+        columnChoiceKey={assigned ? COLUMN_CHOICE_LISTS.assigned : COLUMN_CHOICE_LISTS.requests}
         columns={requestColumnsFor(viewer, holders)}
         data={requests}
         defaultQueue={defaultQueue}
@@ -699,10 +755,11 @@ export function AssessmentList({
       />
       <ListFrame
         ariaLabel="Risk assessments for review"
+        columnChoiceKey={COLUMN_CHOICE_LISTS.assessments}
         columns={assessmentColumns}
         data={assessments}
         densityUserId="assessment-review-assessments"
-        filtered={Boolean(query.q || query.status || query.overallRating || query.approvedFrom || query.approvedTo)}
+        filtered={Boolean(query.q || query.status || query.overallRating || query.approvedFrom || query.approvedTo || query.peer || query.assigned || query.contestPoints)}
         loadingLabel="Loading risk assessments for review"
         noun="risk assessments"
         onNavigate={(page) => navigate({ ...query, page })}
@@ -719,6 +776,7 @@ export function AssessmentList({
             </div>
             <p className="line-clamp-3 break-words">{assessment.requestTitle ?? NOT_RECORDED}</p>
             <AssessmentCardRisks assessment={assessment} />
+            {assessment.openContestPointCount > 0 ? <p className="text-xs text-muted-foreground tabular-nums">{openPointsLabel(assessment.openContestPointCount)}</p> : null}
             <p className="text-xs text-muted-foreground">Draft initiated by {assessment.generatedBy?.displayName ?? NOT_RECORDED}</p>
             {assessment.approvalDate ? (
               <p className="text-xs text-muted-foreground">
@@ -733,65 +791,4 @@ export function AssessmentList({
       />
     </div>
   );
-}
-
-/** The queue's loading state: ten columns on Requests, nine on Assigned to me (13-UI-SPEC §2.1). */
-export function AssessmentRequestListSkeleton({ view = 'requests' }: { view?: RequestQueueView } = {}) {
-  return (
-    <ListFrame
-      ariaLabel="Assessment requests for review"
-      columns={requestColumnsFor(null, view === 'requests')}
-      data={[]}
-      densityUserId="assessment-review-requests"
-      filtered={false}
-      loadingLabel="Loading assessment requests for review"
-      noun="assessment requests"
-      onNavigate={() => undefined}
-      page={1}
-      pageSize={25}
-      query={{ q: '', queue: 'requires-attention', sort: 'submittedDate:desc', page: 1, pageSize: 25 }}
-      renderMobileCard={() => null}
-      state="loading"
-      totalCount={0}
-    />
-  );
-}
-
-export function AssessmentListSkeleton() {
-  return (
-    <ListFrame
-      ariaLabel="Risk assessments for review"
-      columns={assessmentColumns}
-      data={[]}
-      densityUserId="assessment-review-assessments"
-      filtered={false}
-      loadingLabel="Loading risk assessments for review"
-      noun="risk assessments"
-      onNavigate={() => undefined}
-      page={1}
-      pageSize={25}
-      query={{ q: '', sort: 'generatedDate:desc', page: 1, pageSize: 25 }}
-      renderMobileCard={() => null}
-      state="loading"
-      totalCount={0}
-    />
-  );
-}
-
-/*
- * The three review headers. `action` is the header's Export, which only each page's data component passes, after a
- * successful read; the Suspense fallback renders the header without it (Phase 19 export placement).
- */
-type ListHeaderProps = { action?: React.ReactNode };
-
-export function AssessmentRequestListHeader({ action }: ListHeaderProps = {}) {
-  return <PageHeader action={action} description="Submitted requests across the team. Pick up a request to make it yours." title={pageHeadings.reviewRequests} />;
-}
-
-export function AssignedRequestListHeader({ action }: ListHeaderProps = {}) {
-  return <PageHeader action={action} description="Requests you’re accountable for, and what each needs next." title={pageHeadings.assignedToMe} />;
-}
-
-export function AssessmentListHeader({ action }: ListHeaderProps = {}) {
-  return <PageHeader action={action} description="Open reviewable assessment drafts and continue analyst-controlled review." title={pageHeadings.reviewAssessments} />;
 }

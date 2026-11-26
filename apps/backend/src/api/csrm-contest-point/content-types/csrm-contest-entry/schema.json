@@ -1,0 +1,23 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_contest_entries",
+  "info": {
+    "singularName": "csrm-contest-entry",
+    "pluralName": "csrm-contest-entries",
+    "displayName": "CSRM Contest Entry",
+    "description": "One act on one contest point (Phase 17.2, docs/contract-gaps/phase-17.2-contest-points.md): a reply, an answer, a resolution, a withdrawal or an undo, with its author and parts. Append-only; written only by the contest operations, never updated and never by a core route."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "point": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-contest-point.csrm-contest-point" },
+    "sequence": { "type": "integer", "required": true, "min": 1 },
+    "kind": { "type": "string", "required": true, "maxLength": 32 },
+    "author": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "authorParts": { "type": "json" },
+    "body": { "type": "text" },
+    "answerOutcome": { "type": "string", "maxLength": 16 },
+    "viaUndo": { "type": "boolean", "default": false },
+    "postedAt": { "type": "datetime", "required": true }
+  }
+}

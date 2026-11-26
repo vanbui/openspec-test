@@ -16,7 +16,19 @@ import {
   switchTo,
   toastWith,
 } from './helpers/request-collaboration';
-import { completeRiskForRelease, confirmRemainingToastText, expectDecisionRecorded } from './helpers/assessment-release';
+import {
+  acceptanceRecordsOf,
+  completeRiskForRelease,
+  confirmRemainingToastText,
+  decideEveryRisk,
+  expectDecisionRecorded,
+  markReviewedAndSubmit,
+  openRiskSheet,
+  releaseAndCloseAssessment,
+  riskNumbersOf,
+  type AcceptanceRecords,
+} from './helpers/assessment-release';
+import { escapeRegExp, notificationControl } from './helpers/journey-guards';
 import { createSubmittedRequest } from './helpers/requests';
 
 /*
@@ -30,13 +42,6 @@ import { createSubmittedRequest } from './helpers/requests';
  * at the start of the step, asserting only changes from that reading, never an absolute count (pilot ruling 2026-10-18,
  * C-B6).
  */
-
-const notificationsName = /^Notifications(, [1-9]\d* unread)?$/;
-
-/** The header's notification control, whatever its count. */
-function notificationControl(page: Page): Locator {
-  return page.getByRole('banner').getByRole('button', { name: notificationsName });
-}
 
 /** The control's exact name for `unread` (UI-SPEC §1.1). */
 const controlName = (unread: number) => (unread === 0 ? 'Notifications' : `Notifications, ${unread} unread`);
@@ -531,8 +536,6 @@ test('NOTIFY01_SC3_COUNT_EXACT_WITHOUT_POLLING @journey: at 375 the count follow
   await countExactWithoutPolling(page, browser, testInfo, 375);
 });
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /** A record's number and title as its page header shows them: the level-one heading and the line beneath it. */
 async function pageHeaderRecord(page: Page): Promise<{ number: string; title: string }> {
   const header = page.locator('.page-header').first();
@@ -606,38 +609,47 @@ async function answerAndSubmitQuestionnaire(page: Page): Promise<void> {
   await expect(page.getByText('Questionnaire submitted.')).toBeVisible();
 }
 
-/** Bob generates the assessment draft from the submitted questionnaire, completes and confirms it, and releases it (v1). */
-async function bobDraftsAndReleasesAssessment(page: Page, documentId: string, label: string): Promise<{ assessmentId: string; assessmentNumber: string }> {
+/**
+ * The assigned analyst generates the assessment draft from the submitted questionnaire, completes each Risk with Jane as
+ * its risk owner and a recommendation, confirms the AI proposals, marks the assessment reviewed and submits the final
+ * assessment (Phase 17.1, 17.1-UI-SPEC §2; D-69): acceptance round 1 asks Jane to decide every risk.
+ */
+async function draftsAndSubmitsAssessment(page: Page, documentId: string, label: string): Promise<AcceptanceRecords & { riskCount: number }> {
   await page.goto(analystPath(documentId));
   await page.getByRole('button', { name: 'Generate assessment draft' }).click();
   const open = page.getByRole('link', { name: 'Open assessment draft' });
   await expect(open, `${label}: the draft is generated`).toBeVisible({ timeout: 60_000 });
-  const editorPath = String(await open.getAttribute('href'));
-  const assessmentId = decodeURIComponent(editorPath.split('/').at(-1)!);
-  await page.goto(editorPath);
-  await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
-  // The editor's page header names the assessment by its number, the line beneath its heading.
-  const numberLine = page.locator('.page-header p').filter({ hasText: /^ASM-/ }).filter({ visible: true }).first();
-  await expect(numberLine, `${label}: the assessment’s number`).toBeVisible();
-  const assessmentNumber = ((await numberLine.textContent()) ?? '').trim();
-  const forms = page.getByRole('region', { name: 'Identified Risks' }).locator('form');
-  await expect(forms.first()).toBeVisible();
-  const count = await forms.count();
-  for (let index = 0; index < count; index += 1) await completeRiskForRelease(page, index, 'Accept');
-  const confirmRemaining = page.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
-  for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
-    const confirm = confirmRemaining.first();
-    const name = String(await confirm.getAttribute('aria-label'));
-    await confirm.click();
+  await page.goto(String(await open.getAttribute('href')));
+  const records = await acceptanceRecordsOf(page);
+  // 18-16 (D-06): the assessment's risks are counted on its Risks route and each is completed in its sheet.
+  const numbers = await riskNumbersOf(page, records.assessmentId);
+  expect(numbers.length, `${label}: the draft holds risks`).toBeGreaterThan(0);
+  const riskCount = numbers.length;
+  for (let index = 0; index < riskCount; index += 1) await completeRiskForRelease(page, index, 'Accept');
+  // The assessment details' remaining AI-proposed fields, confirmed on the Overview, where that section stays (18-16).
+  const detailsRemaining = page.getByRole('button', { name: /^Confirm remaining \(\d+\) in the assessment details$/ });
+  for (let pass = 0; pass < 12 && await detailsRemaining.count() > 0; pass += 1) {
+    const name = String(await detailsRemaining.first().getAttribute('aria-label'));
+    await detailsRemaining.first().click();
     await expectDecisionRecorded(page, confirmRemainingToastText(name), name);
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   }
-  await page.reload();
-  await expect(page.getByText('All release requirements are met'), `${label}: the draft is ready to release`).toBeVisible();
-  await page.getByRole('button', { name: 'Release assessment' }).click();
-  await page.getByRole('alertdialog', { name: 'Release this risk assessment?' }).getByRole('button', { name: 'Confirm release' }).click();
-  await expect(page.getByText('Assessment released', { exact: true })).toBeVisible();
-  return { assessmentId, assessmentNumber };
+  // Each risk's remaining AI-proposed fields, confirmed in its own sheet.
+  for (const riskNumber of numbers) {
+    const sheet = await openRiskSheet(page, { assessmentDocumentId: records.assessmentId, riskNumber });
+    // The sheet reads its risk on open; its form, with any Confirm remaining, shows once that read lands.
+    await expect(sheet.getByRole('textbox', { name: 'Risk statement' }), `${label}: ${riskNumber}'s form is in the sheet`).toBeVisible();
+    const confirmRemaining = sheet.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
+    for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
+      const confirm = confirmRemaining.first();
+      const name = String(await confirm.getAttribute('aria-label'));
+      await confirm.click();
+      await expectDecisionRecorded(page, confirmRemainingToastText(name), name);
+      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+    }
+  }
+  await markReviewedAndSubmit(page, records);
+  return { ...records, riskCount };
 }
 
 /*
@@ -645,8 +657,10 @@ async function bobDraftsAndReleasesAssessment(page: Page, documentId: string, la
  * waits for it, in the server's words, naming its record by number and title, and opens it in one step. Bob assigns
  * Jane's request to the Second Security Analyst and releases its questionnaire: Jane is told and opens it, and her
  * submission tells the assigned analyst. Jane's note reaches the assignee and the assignee's reply reaches Jane, each
- * opening at the note. Bob's v1 release tells Jane and opens her released assessment. Counts are read at the start of
- * each step (C-B6), and every note this journey posts is read in its thread, so no later spec finds it new.
+ * opening at the note. Phase 17.1 (D-69): the assignee's submission of the final assessment asks Jane to decide her
+ * risks, which she opens in one step and records; the assignee's release and close then tells Jane, who opens her released
+ * assessment in one step. Counts are read at the start of each step (C-B6), and every note this journey posts is read in
+ * its thread, so no later spec finds it new.
  */
 async function releasesSubmissionAndNotes(page: Page, testInfo: TestInfo, width: 1440 | 375): Promise<void> {
   const label = `NOTIFY01_SC2_RELEASES_SUBMISSION_AND_NOTES at ${width}`;
@@ -724,16 +738,32 @@ async function releasesSubmissionAndNotes(page: Page, testInfo: TestInfo, width:
   await expect(noteWith(page, requestNumber, samsReply)).toBeVisible();
   await expectNoneNewOnNextRender(page, requestNumber, `${label} (clean-up, Jane)`);
 
-  // Bob's v1 release tells Jane, who opens her released assessment in one step.
-  await switchTo(page, 'Security Analyst');
-  const { assessmentId, assessmentNumber } = await bobDraftsAndReleasesAssessment(page, documentId, label);
+  // The assignee submits the final assessment, which asks Jane to decide every risk; she opens her decisions in one step.
+  await switchTo(page, 'Second Security Analyst');
+  const records = await draftsAndSubmitsAssessment(page, documentId, label);
+  const assessmentPath = `/app/assessments/${encodeURIComponent(records.assessmentId)}`;
+  await switchTo(page, 'Requestor');
+  await page.goto('/app');
+  await expect(notificationControl(page), `${label}: Jane is asked to decide`).toHaveAccessibleName(controlName(j0 + 1));
+  await openNotificationFromPanel(
+    page,
+    { href: `${assessmentPath}#your-decisions` },
+    `A Security Analyst asked you to decide ${records.riskCount} ${records.riskCount === 1 ? 'risk' : 'risks'}: ${records.assessmentNumber} · ${title}`,
+    j0,
+    `${label} (decisions requested)`,
+  );
+  await decideEveryRisk(page, records);
+
+  // The assignee's release and close tells Jane, who opens her released assessment in one step.
+  await switchTo(page, 'Second Security Analyst');
+  await releaseAndCloseAssessment(page, records);
   await switchTo(page, 'Requestor');
   await page.goto('/app');
   await expect(notificationControl(page), `${label}: Jane is told of the release`).toHaveAccessibleName(controlName(j0 + 1));
   await openNotificationFromPanel(
     page,
-    { href: `/app/assessments/${encodeURIComponent(assessmentId)}` },
-    `A Security Analyst released a risk assessment: ${assessmentNumber} · ${title}`,
+    { href: assessmentPath },
+    `A Security Analyst released a risk assessment and closed its request: ${records.assessmentNumber} · ${title}`,
     j0,
     `${label} (assessment released)`,
   );

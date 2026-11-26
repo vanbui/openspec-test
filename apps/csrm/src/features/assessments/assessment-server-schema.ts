@@ -16,7 +16,19 @@ import {
   requireReleaseFacts,
   type ReleasedAssessmentSummary,
 } from './assessment-schema';
+import type { DecisionBlock } from '@/features/acceptance/decision-record-model';
+import { returnedRoundLines } from '@/features/acceptance/returned-round-lines';
+import {
+  decisionIdSchema,
+  decisionPersonSchema,
+  riskAuthoritySchema,
+  riskDecisionViewSchema,
+} from '@/features/acceptance/decision-schema';
+import { CONTEST_ACT_REASONS } from '@/features/contest-points/contest-act-reasons';
+
 import { isAiAssistedGeneration } from './assessment-report-model';
+import { responseRoundSchema } from '@/features/responses/responses-schema';
+import { acceptanceRoundSchema, assessmentReviewStateSchema } from '@/features/review/review-schema';
 
 /* Phase 17 (D-28; RD-B1): the viewer's own facts on a My risk assessments item, as the contract bounds them. */
 const myRiskAssessmentFactsShape = {
@@ -29,6 +41,13 @@ const myRiskAssessmentFactsShape = {
   // Phase 17.1 (D-50; UI-D13): the viewer's pending acts in the open acceptance round.
   pendingDecideCount: z.number().int().nonnegative(),
   pendingApproveCount: z.number().int().nonnegative(),
+  // Phase 17.2 (17.2-07; D-16): the assessment's open contest points and the viewer's own answered ones.
+  openContestPointCount: z.number().int().nonnegative(),
+  viewerAnsweredPointCount: z.number().int().nonnegative(),
+  // Phase 17.2 (17.2-PLAN-CHECK ruling 7): optional, for 17.2-14's Home: the open round, the re-decides, the approver's risks.
+  acceptanceRound: z.object({ number: z.number().int().min(1).max(20), submittedAt: z.iso.datetime({ offset: true }) }).strict().nullable().optional(),
+  pendingRedecideCount: z.number().int().nonnegative().optional(),
+  executiveApproverRiskCount: z.number().int().nonnegative().optional(),
 };
 
 const collectionMetaSchema = z.object({
@@ -79,18 +98,7 @@ export const releasedAssessmentSummarySchema = z.object({ ...assessmentSummarySc
 const uniqueParts = (parts: readonly string[]) => new Set(parts).size === parts.length;
 const roundPersonSchema = z.object({ documentId: z.string(), displayName: z.string() }).strict().nullable();
 const responseStatusSchema = z.enum(['requested', 'draft', 'submitted', 'not-submitted']);
-
-/* Phase 17 (D-09, D-12): one response round as the analyst reads it (ResponseRound). */
-const responseRoundSchema = z.object({
-  number: z.number().int().min(1).max(20),
-  openedAt: z.iso.datetime({ offset: true }),
-  openedBy: roundPersonSchema,
-  message: z.string().max(2_000).nullable(),
-  closedAt: z.iso.datetime({ offset: true }).nullable(),
-  closedBy: roundPersonSchema,
-  askedCount: z.number().int().nonnegative(),
-  submittedCount: z.number().int().nonnegative(),
-}).strict();
+/* Phase 17 (D-09, D-12): each response round reads through the one ResponseRound parser, responses-schema.ts (WD-11). */
 
 /*
  * Phase 17 (D-10): the closed release-for-response requirement keys (ReleaseForResponseRequirementKey); Phase 17.1 (D-22;
@@ -129,7 +137,7 @@ const analystResponseStageShape = {
       state: z.enum(['met', 'outstanding']),
       destination: z.string(),
       riskId: z.string().optional(),
-    }).strict()).max(4_007),
+    }).strict()).max(4_008),
     undecidedFromEarlierRounds: z.number().int().nonnegative(),
   }).strict(),
   releaseForResponse: z.object({ viewerMayAct: z.boolean(), assignedAnalyst: roundPersonSchema }).strict(),
@@ -183,10 +191,49 @@ const participantAcceptanceRoundSchema = z.object({
   openedAt: timestampSchema,
   openedByName: z.string().nullable(),
   closedAt: timestampSchema.nullable(),
-  outcome: z.enum(['recalled', 'completed']).nullable(),
-  outcomeReason: z.string().max(500).nullable(),
+  // Phase 17.2 (D-11, D-13; ruling 13): a round an owner or approver sent back, with its message of up to 2,000 characters.
+  outcome: z.enum(['recalled', 'returned', 'completed']).nullable(),
+  outcomeReason: z.string().max(2_000).nullable(),
 }).strict();
 const participantReviewDisclosureSchema = z.object({ reviewed: z.boolean(), peerApproved: z.boolean() }).strict();
+
+/*
+ * Phase 17.2 (17.2-07; D-04, D-10, D-11, D-13, D-16): the served contest facts, closed. The raise form's vocabulary
+ * (ContestTargetVocabulary), the points counted by status in total, per target and per risk (ContestFacts), the latest
+ * closed acceptance round's outcome (LatestRoundOutcome) and the viewer's raise and send back (ViewerContestActs), each
+ * act decided by the function the write uses, with its closed reason when refused.
+ */
+const contestCountSchema = z.number().int().nonnegative();
+const contestStatusCountsShape = { open: contestCountSchema, answered: contestCountSchema, closed: contestCountSchema };
+const contestTargetFieldSchema = z.object({
+  key: z.string().min(1).max(64),
+  label: z.string().min(1).max(255),
+  covers: z.array(z.string().min(1).max(64)).min(1).max(20),
+}).strict();
+export const contestTargetVocabularySchema = z.object({
+  assessmentFields: z.array(contestTargetFieldSchema).max(50),
+  riskFields: z.array(contestTargetFieldSchema).max(50),
+  controlImplementationCovers: z.array(z.string().min(1).max(64)).max(20),
+}).strict();
+export const contestFactsSchema = z.object({
+  counts: z.object(contestStatusCountsShape).strict(),
+  byTarget: z.array(z.object({ key: z.string().min(1).max(600), ...contestStatusCountsShape }).strict()).max(2_000),
+  byRisk: z.array(z.object({ riskId: z.string().min(1).max(255), ...contestStatusCountsShape }).strict()).max(1_000),
+}).strict();
+const latestRoundOutcomeSchema = z.object({
+  number: z.number().int().min(1).max(20),
+  outcome: z.enum(['recalled', 'returned', 'completed']),
+  closedAt: timestampSchema,
+  closedByName: z.string().nullable(),
+  closedByParts: z.array(participantPartSchema).min(1).max(3).refine(uniqueParts, 'Parts repeat.').nullable(),
+  message: z.string().max(2_000).nullable(),
+}).strict();
+/* The contest refusal reasons, from the one list the contest reads share (WD-06). */
+const contestActReasonSchema = z.enum(CONTEST_ACT_REASONS);
+export const viewerContestActsSchema = z.object({
+  raise: z.object({ allowed: z.boolean(), reason: contestActReasonSchema.optional() }).strict(),
+  sendBack: z.object({ allowed: z.boolean(), reason: contestActReasonSchema.optional(), ownOpenPointCount: contestCountSchema }).strict(),
+}).strict();
 
 const { generatedBy: _analystOnlyGenerator, ...participantDetailShape } = assessmentDetailShape;
 export const participantAssessmentDetailSchema = z.object({
@@ -206,6 +253,11 @@ export const participantAssessmentDetailSchema = z.object({
   acceptanceRound: participantAcceptanceRoundSchema.nullable(),
   review: participantReviewDisclosureSchema,
   viewerPendingActCount: z.number().int().nonnegative(),
+  // Phase 17.2 (17.2-07): the raise form's vocabulary, the contest counts, the latest closed round and the viewer's acts.
+  contestTargetVocabulary: contestTargetVocabularySchema,
+  contestPoints: contestFactsSchema,
+  latestRoundOutcome: latestRoundOutcomeSchema.nullable(),
+  viewerContestActs: viewerContestActsSchema,
 }).strict().superRefine((detail, context) => {
   if (detail.stage === 'released') requireReleaseFacts(detail, context as unknown as z.RefinementCtx<typeof detail>);
 });
@@ -217,40 +269,7 @@ export type ParticipantAssessmentRead = z.infer<typeof participantAssessmentDeta
  * projector both reads use: one decision row (RiskDecisionView: never a fingerprint or a snapshot), the authority its
  * rating needs, the Security Analyst's recommendation and the viewer's own acts, each closed.
  */
-const decisionPersonSchema = z.object({ documentId: z.string(), displayName: z.string() }).strict();
-const decisionIdSchema = z.string().min(1).max(255);
-const decisionAuthoritySchema = z.enum(['risk-owner', 'risk-owner-with-executive-approval', 'executive-exception']);
-export const riskDecisionViewSchema = z.object({
-  id: decisionIdSchema,
-  riskId: decisionIdSchema,
-  riskNumber: z.string().nullable(),
-  roundNumber: z.number().int().min(1).nullable(),
-  act: z.enum(['decide', 'propose', 'approve', 'void']),
-  part: z.enum(['risk-owner', 'executive-approver']).nullable(),
-  actor: decisionPersonSchema.nullable(),
-  choice: z.enum(['Accept', 'Treat']).nullable(),
-  rationale: z.string().nullable(),
-  comment: z.string().nullable(),
-  treatmentPlan: z.string().nullable(),
-  treatmentOwner: decisionPersonSchema.nullable(),
-  treatmentResolveDate: z.iso.date().nullable(),
-  reviewDate: z.iso.date().nullable(),
-  authority: decisionAuthoritySchema.nullable(),
-  residualRating: z.string().nullable(),
-  revision: z.number().int().min(1).nullable(),
-  supersedesId: decisionIdSchema.nullable(),
-  approvesId: decisionIdSchema.nullable(),
-  voidsIds: z.array(decisionIdSchema),
-  voidCause: z.enum(['risk-changed', 'risk-withdrawn']).nullable(),
-  voidRoundNumber: z.number().int().min(1).nullable(),
-  recordedAt: timestampSchema.nullable(),
-}).strict();
-export const riskAuthoritySchema = z.object({
-  kind: decisionAuthoritySchema,
-  reviewIntervalMonths: z.number().int().min(1),
-  exception: z.boolean(),
-  executiveApproverRequired: z.boolean(),
-}).strict();
+export { riskAuthoritySchema, riskDecisionViewSchema };
 const riskRecommendationSchema = z.object({
   treatmentAction: z.enum(['Accept', 'Treat']),
   advice: z.string().max(65_535).nullable(),
@@ -268,6 +287,8 @@ export const viewerDecisionActSchema = z.object({
   plannedControlLabel: z.string().max(511).nullable(),
   revisesDecisionId: decisionIdSchema.nullable(),
   approvesDecisionId: decisionIdSchema.nullable(),
+  // Phase 17.2 (D-14; 17.1 D-35; 17.2-07): the round the act this act would revise stands from, in a later round.
+  standsFromRound: z.number().int().min(1).max(20).nullable(),
 }).strict();
 export const acceptanceStateSchema = z.enum(['awaiting-owner', 'awaiting-executive', 'decided']);
 
@@ -278,7 +299,22 @@ export const acceptanceStateSchema = z.enum(['awaiting-owner', 'awaiting-executi
  * and the decision block. The analyst list keeps assessmentRiskListResponseSchema unchanged.
  */
 const participantRiskTextSchema = z.string().max(65_535).nullable();
+/*
+ * Phase 18 (D-22; the Phase 18 amendment to phase-17-participant-read.md): why each rating departs from the matrix,
+ * beside its rating on every risk read (the analyst detail, the released list item and the participant item). Parsed
+ * here, never in the client-loaded assessment-schema.ts, which types them only.
+ */
+const ratingOverrideReasonsShape = {
+  inherentRatingOverrideReason: z.string().max(500).nullable(),
+  residualRatingOverrideReason: z.string().max(500).nullable(),
+};
+/** Phase 18: the released risk list item (AssessmentRiskListItem) with its two reasons. */
+export const releasedRiskListItemSchema = assessmentRiskListItemSchema.extend(ratingOverrideReasonsShape).strict();
+export const releasedRiskListResponseSchema = z.object({
+  data: z.array(releasedRiskListItemSchema).max(1_000),
+}).strict();
 export const participantRiskListItemSchema = assessmentRiskListItemSchema.extend({
+  ...ratingOverrideReasonsShape,
   issueStatement: participantRiskTextSchema,
   riskCause: participantRiskTextSchema,
   potentialImpact: participantRiskTextSchema,
@@ -309,47 +345,8 @@ export const participantRiskListResponseSchema = z.object({
  * stage (ruling 9), closed at every level.
  */
 const reviewPersonSchema = z.object({ documentId: z.string(), displayName: z.string() }).strict();
-const riskNumbersSchema = z.array(z.string().min(1).max(255)).max(1_000);
-const reviewEditSchema = z.union([
-  z.object({ target: z.literal('assessment'), kind: z.literal('fields') }).strict(),
-  z.object({
-    target: z.literal('risk'),
-    riskId: z.string().min(1).max(255),
-    riskNumber: z.string().min(1).max(255),
-    kind: z.enum(['fields', 'created', 'withdrawn', 'reinstated', 'owner', 'executive-approver', 'control-added', 'control-updated', 'control-removed', 'ai-accepted', 'response-accepted']),
-  }).strict(),
-]);
-export const assessmentReviewStateSchema = z.object({
-  state: z.enum(['not-reviewed', 'current', 'withdrawn', 'reviewed-before-reassignment', 'reviewed-before-recall']),
-  reviewedAt: timestampSchema.nullable(),
-  reviewedBy: reviewPersonSchema.nullable(),
-  withdrawal: z.object({ at: timestampSchema, by: reviewPersonSchema.nullable(), edit: reviewEditSchema.nullable() }).strict().nullable(),
-  changed: z.object({
-    assessmentChanged: z.boolean(),
-    changedRiskNumbers: riskNumbersSchema,
-    addedRiskNumbers: riskNumbersSchema,
-    withdrawnRiskNumbers: riskNumbersSchema,
-  }).strict().nullable(),
-  peerApproval: z.object({
-    state: z.enum(['not-required', 'not-asked', 'asked', 'approved']),
-    required: z.boolean(),
-    reason: z.object({ threshold: z.enum(['critical', 'high', 'all', 'off']), riskNumbers: riskNumbersSchema }).strict(),
-    approver: reviewPersonSchema.nullable(),
-    requestedAt: timestampSchema.nullable(),
-    approvedAt: timestampSchema.nullable(),
-    approvedBy: reviewPersonSchema.nullable(),
-  }).strict(),
-}).strict();
-const acceptanceRoundSchema = z.object({
-  number: z.number().int().min(1).max(20),
-  openedAt: timestampSchema,
-  openedBy: reviewPersonSchema.nullable(),
-  message: z.string().max(2_000).nullable(),
-  closedAt: timestampSchema.nullable(),
-  closedBy: reviewPersonSchema.nullable(),
-  outcome: z.enum(['recalled', 'completed']).nullable(),
-  outcomeReason: z.string().max(500).nullable(),
-}).strict();
+/* The review block and each acceptance round read through review-schema.ts's parsers, one of each (WD-11). */
+export { assessmentReviewStateSchema };
 export const acceptanceRoundSummarySchema = z.object({
   current: acceptanceRoundSchema.nullable(),
   latest: acceptanceRoundSchema.nullable(),
@@ -379,12 +376,31 @@ const analystRiskAcceptanceShape = {
   decisionOutlook: decisionOutlookSchema.nullable(),
   viewerActs: z.array(viewerDecisionActSchema).max(2),
 };
-export const analystRiskReadSchema = analystRiskDetailSchema.extend(analystRiskAcceptanceShape).strict();
+/** Phase 18 (D-27; RiskControlSummary): one of the risk's control implementations as the table's mitigation column names it. */
+const riskControlSummarySchema = z.object({
+  documentId: z.string().min(1).max(255),
+  controlNumber: z.string().max(255).nullable(),
+  title: z.string().max(255).nullable(),
+  status: z.enum(['Existing', 'Planned', 'Implemented', 'Retired']).nullable(),
+}).strict();
+export const analystRiskReadSchema = analystRiskDetailSchema.extend({
+  ...analystRiskAcceptanceShape,
+  // Phase 18 (D-22, D-27): both override reasons and the control summary.
+  ...ratingOverrideReasonsShape,
+  controlImplementations: z.array(riskControlSummarySchema).max(1_000),
+}).strict();
 const analystAcceptanceShape = {
   review: assessmentReviewStateSchema,
   submissionReadiness: releaseReadinessSchema,
   acceptanceRound: acceptanceRoundSummarySchema,
   actions: z.array(assessmentAllowedActionSchema).max(6),
+  // Phase 17.2 (17.2-07; D-08, D-16, D-19; ruling 16): the contest counts, the viewer's answer permission and, for an
+  // analyst who takes part, the participant detail's acts (null for one who takes none).
+  contestPoints: contestFactsSchema,
+  viewerContestAnswer: z.object({ allowed: z.boolean(), reason: contestActReasonSchema.optional() }).strict(),
+  viewerContestActs: viewerContestActsSchema.nullable(),
+  // 17.2-13 (17.2-PLAN-CHECK ruling 31): the participant's raise vocabulary beside those acts, null exactly when they are.
+  contestTargetVocabulary: contestTargetVocabularySchema.nullable(),
 };
 const analystAcceptanceSchema = z.object({ ...analystAcceptanceShape, risks: z.array(analystRiskReadSchema).max(1_000) }).strict();
 /** The analyst detail's acceptance facts, typed for client modules through AnalystAssessmentDetail (erased at build). */
@@ -392,11 +408,54 @@ export type AnalystAcceptanceFacts = z.infer<typeof analystAcceptanceSchema>;
 /** One analyst risk with its decision facts (AnalystRiskDetail as served since 17.1-09). */
 export type AnalystRiskRead = z.infer<typeof analystRiskReadSchema>;
 
+/*
+ * Phase 18 (D-05; F-W3): the risk table's mode, the guard's own answer for the reading analyst (RiskTableMode), parsed
+ * here so the client-loaded assessment-schema.ts gains a type only and the editor's route keeps its headroom (form 15).
+ * The table presents it and never infers it; every write re-runs the guard.
+ */
+const riskTableModeSchema = z.object({
+  editable: z.boolean(),
+  reason: z.enum(['ASSESSMENT_NOT_MUTABLE', 'RESPONSE_ROUND_OPEN', 'ACCEPTANCE_ROUND_OPEN', 'ACTOR_IS_RISK_OWNER', 'ACTOR_IS_EXECUTIVE_APPROVER']).nullable(),
+  roundNumber: z.number().int().min(1).nullable(),
+}).strict();
+export type RiskTableMode = z.infer<typeof riskTableModeSchema>;
+
+/*
+ * Phase 18 (D-20, D-27; RiskScale): the scale in use, so the table, the picker and the readiness fixes label and derive
+ * only from what the server serves, never a copy. The contract pins five, five and four entries; the parser bounds
+ * them from above only, as the contract-instance generator the parity test uses does not honour minItems.
+ */
+const scaleTextSchema = z.string().min(1).max(500);
+const riskScaleSchema = z.object({
+  schemaVersion: z.literal(1),
+  likelihoods: z.array(z.object({
+    label: z.enum(['Rare', 'Unlikely', 'Possible', 'Likely', 'Almost certain']),
+    score: z.number().int().min(1).max(5),
+    description: scaleTextSchema,
+  }).strict()).max(5),
+  consequences: z.array(z.object({
+    label: z.enum(['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe']),
+    score: z.number().int().min(1).max(5),
+    descriptions: z.object({
+      financial: scaleTextSchema, operational: scaleTextSchema, regulatoryLegal: scaleTextSchema,
+      reputational: scaleTextSchema, privacy: scaleTextSchema, safety: scaleTextSchema,
+    }).strict(),
+  }).strict()).max(5),
+  bands: z.array(z.object({
+    rating: z.enum(['Low', 'Moderate', 'High', 'Critical']),
+    minScore: z.number().int().min(1).max(25),
+    maxScore: z.number().int().min(1).max(25),
+  }).strict()).max(4),
+}).strict();
+export type PublishedRiskScaleRead = z.infer<typeof riskScaleSchema>;
+
 export const analystAssessmentReadSchema = analystAssessmentDetailSchema.extend({
   released: z.boolean(),
   ...analystResponseStageShape,
   ...analystAcceptanceShape,
   risks: z.array(analystRiskReadSchema).max(1_000),
+  riskTableMode: riskTableModeSchema,
+  riskScale: riskScaleSchema,
 }).strict();
 
 /*
@@ -436,11 +495,42 @@ export type ParticipantViewFacts = {
   requestorName: string | null;
   request: z.infer<typeof participantAssessmentDetailSchema>['request'];
   responseRound: z.infer<typeof participantAssessmentDetailSchema>['responseRound'];
+  /*
+   * Phase 17.1 (17.1-15; 17.1-UI-SPEC §6.1 to §6.3; D-47 as amended): the latest acceptance round with its recall reason,
+   * the review disclosure the AI notice reads, how many acts wait on the viewer, and the assigned analyst's name.
+   */
+  acceptanceRound?: z.infer<typeof participantAssessmentDetailSchema>['acceptanceRound'];
+  review?: z.infer<typeof participantAssessmentDetailSchema>['review'];
+  viewerPendingActCount?: number;
+  assignedAnalystName?: string | null;
+  /* Phase 17.2 (17.2-11; ruling 27): the served raise and send back, which the points panel reads; never derived. */
+  viewerContestActs?: z.infer<typeof participantAssessmentDetailSchema>['viewerContestActs'];
+  /* Phase 17.2 (17.2-12): the raise form's served vocabulary and the counts the markers read (D-04, D-16). */
+  contestTargetVocabulary?: z.infer<typeof participantAssessmentDetailSchema>['contestTargetVocabulary'];
+  contestPoints?: z.infer<typeof participantAssessmentDetailSchema>['contestPoints'];
+  /* Phase 17.2 (17.2-13; D-13): the latest closed round, which names who sent a returned round back, in which part, and why. */
+  latestRoundOutcome?: z.infer<typeof participantAssessmentDetailSchema>['latestRoundOutcome'];
+  /*
+   * 17.2-13 (§6.3; ruling 33): a returned round's stage notice, worded here on the server by returnedRoundLines, so the
+   * participant page's first load carries none of the returned round's words; null for any other round.
+   */
+  returnedStageNotice?: string | null;
 };
+/** §6.3: the returned round's stage notice, from the served latest outcome, or the round's own facts, nameless. */
+function returnedStageNoticeOf(
+  round: z.infer<typeof participantAssessmentDetailSchema>['acceptanceRound'],
+  outcome: z.infer<typeof participantAssessmentDetailSchema>['latestRoundOutcome'],
+): string | null {
+  if (!round || round.outcome !== 'returned' || !round.closedAt) return null;
+  const served = outcome && outcome.number === round.number && outcome.outcome === 'returned' ? outcome : null;
+  return returnedRoundLines(served ?? { number: round.number, closedAt: round.closedAt, closedByName: null, closedByParts: null, message: round.outcomeReason }).stageNotice;
+}
+
 type ReleasedAssessmentView = z.infer<typeof releasedAssessmentViewSchema>;
 type ReleasedAssessmentViewForActor =
   | (ReleasedAssessmentView & { actor: 'participant'; aiAssisted: boolean; participation?: ParticipantViewFacts })
-  | (ReleasedAssessmentView & { actor: 'analyst'; aiAssisted: boolean });
+  /* Phase 17.1 (D-51): each risk's decision block from the analyst detail's risks, by risk id, for the released record. */
+  | (ReleasedAssessmentView & { actor: 'analyst'; aiAssisted: boolean; decisionsByRisk?: Readonly<Record<string, DecisionBlock>> });
 
 /**
  * `/v1/risk_assessments/{id}` serves the analyst detail to an analyst and the
@@ -481,9 +571,29 @@ export const releasedAssessmentDetailForActorSchema = z
         ...parsed.data,
         actor: detail.actor,
         aiAssisted: detail.aiAssisted,
-        participation: { parts: detail.parts, ownRiskIds: detail.ownRiskIds, requestorName: detail.requestorName, request: detail.request, responseRound: detail.responseRound },
+        participation: {
+          parts: detail.parts,
+          ownRiskIds: detail.ownRiskIds,
+          requestorName: detail.requestorName,
+          request: detail.request,
+          responseRound: detail.responseRound,
+          acceptanceRound: detail.acceptanceRound,
+          review: detail.review,
+          viewerPendingActCount: detail.viewerPendingActCount,
+          assignedAnalystName: detail.assignedAnalystName,
+          viewerContestActs: detail.viewerContestActs,
+          contestTargetVocabulary: detail.contestTargetVocabulary,
+          contestPoints: detail.contestPoints,
+          latestRoundOutcome: detail.latestRoundOutcome,
+          returnedStageNotice: returnedStageNoticeOf(detail.acceptanceRound, detail.latestRoundOutcome),
+        },
       }
-      : { ...parsed.data, actor: detail.actor, aiAssisted: isAiAssistedGeneration(detail.generation) };
+      : {
+        ...parsed.data,
+        actor: detail.actor,
+        aiAssisted: isAiAssistedGeneration(detail.generation),
+        decisionsByRisk: Object.fromEntries(detail.risks.map((risk) => [risk.documentId, { authority: risk.authority, decisions: risk.decisions }])),
+      };
   });
 /** The view of a readable detail; the parse's null, an analyst's unreleased assessment, never leaves getParticipantAssessment. */
 export type ReleasedAssessmentDetailForActor = NonNullable<z.infer<typeof releasedAssessmentDetailForActorSchema>>;

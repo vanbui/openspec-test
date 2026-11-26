@@ -239,13 +239,12 @@ test("an open acceptance round lists each decider's acts in My risk assessments,
     assert.deepEqual([row.pendingDecideCount, row.pendingApproveCount], [0, 0], `${label}_CLOSED_COUNTS`);
     assert.equal(listed(await myList(h, identity, "filters[awaiting]=any"), f.assessmentId), false, `${label}_CLOSED_WAITS`);
     /*
-     * The released half is Phase 19's one released predicate (released-assessment-read.ts), which 17.1-12 widens to a
-     * closed request in its three twins together (D-45). Until then a closed request is not in the released half, so
-     * its stage is not yet released, the released filter leaves it out and the rating summary does not count it;
-     * 17.1-12 flips these three.
+     * The released half is Phase 19's one released predicate (released-assessment-read.ts), which 17.1-12 widened to a
+     * closed request in its three twins together (D-45): the closed request's assessment is released, under the released
+     * filter (tests/released-predicate.integration.test.ts walks its rating summary and every other released route).
      */
-    assert.equal(row.stage, "with-security-analyst", `${label}_CLOSED_STAGE_UNTIL_17_1_12`);
-    assert.equal(listed(await myList(h, identity, "filters[stage]=released"), f.assessmentId), false, `${label}_CLOSED_RELEASED_UNTIL_17_1_12`);
+    assert.equal(row.stage, "released", `${label}_CLOSED_STAGE`);
+    assert.equal(listed(await myList(h, identity, "filters[stage]=released"), f.assessmentId), true, `${label}_CLOSED_NOT_RELEASED`);
   }
 });
 

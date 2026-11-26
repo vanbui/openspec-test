@@ -7,7 +7,8 @@ import { notificationKindSpec, type NotificationKind, type NotificationKindSpec,
  * Phase 19.1 (D-16, D-17; docs/contract-gaps/phase-19.1-notifications.md "Wording and Destinations"): a stored
  * notification worded and linked for its recipient at read time. Nothing here is stored: titles are joined from the
  * record, a person is resolved from the envelope's id, and the destination is built from the part. The sentences are
- * 19.1-UI-SPEC §3.2's, 17-UI-SPEC §12's and 17.1-UI-SPEC §10's, verbatim, and the web shows them as given.
+ * 19.1-UI-SPEC §3.2's, 17-UI-SPEC §12's, 17.1-UI-SPEC §10's and 17.2-UI-SPEC §10's, verbatim, and the web shows them as
+ * given.
  */
 
 /** One stored notification with the records it names, as 19.1-03's repository reads it for its recipient. */
@@ -30,6 +31,18 @@ export type NotificationRow = {
   decision?: {
     requested: "approval" | "decision" | null;
     deciderPart: "risk-owner" | "executive-approver" | null;
+  } | null;
+  /**
+   * Phase 17.2 (17.2-UI-SPEC §10): what the contest records tell the wording of three contest kinds, joined at read
+   * time from the point, the entry or the round the envelope names, never stored: for `contest-point-raised` the point's
+   * target as its snapshot labels it; for `contest-point-replied` whether the reply's author wrote as a participant or
+   * as a Security Analyst; for `assessment-returned` the part the sender sent it back in. Absent or null, a form that
+   * needs one reads the next form down, so a target, an author's part or a sender's part is never guessed.
+   */
+  contest?: {
+    targetLabel: string | null;
+    authorPart: "participant" | "security-analyst" | null;
+    senderPart: "risk-owner" | "executive-approver" | null;
   } | null;
 };
 
@@ -86,10 +99,12 @@ export function assessmentReleasedLead(requestStatus: unknown): AssessmentReleas
  * kind words its round from it (Phase 17); the other kinds ignore it.
  */
 type DecisionContext = NonNullable<NotificationRow["decision"]> | null;
+type ContestContext = NonNullable<NotificationRow["contest"]> | null;
 type SentenceForms = {
+  /** Null from a form that cannot be worded from what it was given: the sentence then reads the part-named form. */
+  named: ((actor: string, record: string, facts: NotificationFacts, decision: DecisionContext, contest: ContestContext) => string | null) | null;
   /** Null from a form that cannot be worded from what it was given: the sentence then reads at the record level. */
-  named: ((actor: string, record: string, facts: NotificationFacts, decision: DecisionContext) => string | null) | null;
-  partNamed: (record: string, requestStatus: string, facts: NotificationFacts, decision: DecisionContext) => string | null;
+  partNamed: (record: string, requestStatus: string, facts: NotificationFacts, decision: DecisionContext, contest: ContestContext) => string | null;
   recordLevel: (record: string, requestStatus: string) => string;
 };
 
@@ -131,6 +146,56 @@ const ROUND_RECALLED_SENTENCES: SentenceForms = Object.freeze({
   named: null,
   partNamed: (record: string, _requestStatus: string, facts: NotificationFacts) => `A Security Analyst recalled acceptance round ${roundOf(facts)}: ${record}`,
   recordLevel: (record: string) => `Acceptance round recalled: ${record}`,
+});
+
+/** The contest point a parsed contest envelope names (its parser has required a positive safe integer). */
+function pointOf(facts: NotificationFacts): string {
+  return "pointNumber" in facts ? String(facts.pointNumber) : "";
+}
+
+/* Phase 17.2 (17.2-UI-SPEC §10): the contest kinds. A participant's line never names the analyst (19.1 UI-D6). */
+const CONTEST_ANSWERED_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: (record: string, _requestStatus: string, facts: NotificationFacts) =>
+    `A Security Analyst answered your contest point ${pointOf(facts)} (${(facts as { answerOutcome?: unknown }).answerOutcome === "changed" ? "Changed" : "Kept"}): ${record}`,
+  recordLevel: (record: string) => `Contest point answered: ${record}`,
+});
+
+/** `A participant` or `A Security Analyst`, from the reply's author part, or null when it is not known. */
+function replyAuthorOf(contest: ContestContext): string | null {
+  if (contest?.authorPart === "participant") return "A participant";
+  if (contest?.authorPart === "security-analyst") return "A Security Analyst";
+  return null;
+}
+
+const replyPartNamed = (record: string, _requestStatus: string, facts: NotificationFacts, _decision: DecisionContext, contest: ContestContext) => {
+  const author = replyAuthorOf(contest);
+  return author === null ? null : `${author} replied to contest point ${pointOf(facts)}: ${record}`;
+};
+const replyRecordLevel = (record: string) => `New reply on a contest point: ${record}`;
+
+/* An analyst reads every author's name on the thread. */
+const CONTEST_REPLIED_ANALYST_SENTENCES: SentenceForms = Object.freeze({
+  named: (actor: string, record: string, facts: NotificationFacts) => `${actor} replied to contest point ${pointOf(facts)}: ${record}`,
+  partNamed: replyPartNamed,
+  recordLevel: replyRecordLevel,
+});
+/* A participant reads a participant author's name only: an analyst author, or an author whose part is unknown, is not named. */
+const CONTEST_REPLIED_PARTICIPANT_SENTENCES: SentenceForms = Object.freeze({
+  named: (actor: string, record: string, facts: NotificationFacts, _decision: DecisionContext, contest: ContestContext) =>
+    (contest?.authorPart === "participant" ? `${actor} replied to contest point ${pointOf(facts)}: ${record}` : null),
+  partNamed: replyPartNamed,
+  recordLevel: replyRecordLevel,
+});
+
+/* Every part reads the sender, a participant, on the returned round. */
+const ASSESSMENT_RETURNED_SENTENCES: SentenceForms = Object.freeze({
+  named: (actor: string, record: string, facts: NotificationFacts) => `${actor} sent the assessment back in acceptance round ${roundOf(facts)}: ${record}`,
+  partNamed: (record: string, _requestStatus: string, _facts: NotificationFacts, _decision: DecisionContext, contest: ContestContext) => {
+    const sender = contest?.senderPart === "risk-owner" ? "A risk owner" : contest?.senderPart === "executive-approver" ? "An executive approver" : null;
+    return sender === null ? null : `${sender} sent the assessment back: ${record}`;
+  },
+  recordLevel: (record: string) => `Assessment sent back: ${record}`,
 });
 
 /* The release sentences, one set for every part a release is told in; the lead is chosen at read time. */
@@ -257,6 +322,32 @@ const SENTENCES = {
       recordLevel: (record: string) => `Peer approval given: ${record}`,
     },
   },
+  /* Phase 17.2 (17.2-UI-SPEC §10): the named raise needs the point's target, so without it the part-named form reads. */
+  "contest-point-raised": {
+    "security-analyst": {
+      named: (actor: string, record: string, facts: NotificationFacts, _decision: DecisionContext, contest: ContestContext) =>
+        (contest?.targetLabel ? `${actor} raised contest point ${pointOf(facts)} on ${contest.targetLabel}: ${record}` : null),
+      partNamed: (record: string) => `A participant raised a contest point: ${record}`,
+      recordLevel: (record: string) => `Contest point raised: ${record}`,
+    },
+  },
+  "contest-point-answered": {
+    requestor: CONTEST_ANSWERED_SENTENCES,
+    "risk-owner": CONTEST_ANSWERED_SENTENCES,
+    "executive-approver": CONTEST_ANSWERED_SENTENCES,
+  },
+  "contest-point-replied": {
+    requestor: CONTEST_REPLIED_PARTICIPANT_SENTENCES,
+    "security-analyst": CONTEST_REPLIED_ANALYST_SENTENCES,
+    "risk-owner": CONTEST_REPLIED_PARTICIPANT_SENTENCES,
+    "executive-approver": CONTEST_REPLIED_PARTICIPANT_SENTENCES,
+  },
+  "assessment-returned": {
+    requestor: ASSESSMENT_RETURNED_SENTENCES,
+    "security-analyst": ASSESSMENT_RETURNED_SENTENCES,
+    "risk-owner": ASSESSMENT_RETURNED_SENTENCES,
+    "executive-approver": ASSESSMENT_RETURNED_SENTENCES,
+  },
 } as const satisfies Record<NotificationKind, Partial<Record<NotificationPart, SentenceForms>>>;
 
 type DestinationIds = {
@@ -264,6 +355,8 @@ type DestinationIds = {
   questionnaireId: string | null;
   assessmentId: string | null;
   noteDocumentId: string | null;
+  /** Phase 17.2: the contest point a contest kind's envelope names, or null when the envelope cannot be read. */
+  pointNumber: number | null;
   /** Whether the recipient holds the notification list through the human Security Analyst role (decision 10). */
   recipientIsHumanAnalyst: boolean;
 };
@@ -307,6 +400,22 @@ const yourDecisions = participantAnchor("your-decisions");
 const analystAssessmentAt = (anchor: "acceptance-round" | "peer-approval" | "review-and-submit") => (ids: DestinationIds) =>
   (ids.assessmentId === null ? analystRequestPage(ids) : `/app/review/assessments/${encode(ids.assessmentId)}#${anchor}`);
 
+/*
+ * Phase 17.2 (17.2-UI-SPEC §10; D-18): a contest point on the participant or the analyst page (`#point-{k}`), or the
+ * page itself when the envelope cannot be read; a row without its assessment opens the part's request page.
+ */
+const pointOn = (page: "participant" | "analyst") => (ids: DestinationIds) => {
+  if (ids.assessmentId === null) return page === "analyst" ? analystRequestPage(ids) : requestorRequestPage(ids);
+  const path = `${page === "analyst" ? "/app/review/assessments" : "/app/assessments"}/${encode(ids.assessmentId)}`;
+  return ids.pointNumber === null ? path : `${path}#point-${ids.pointNumber}`;
+};
+const participantPoint = pointOn("participant");
+const analystPoint = pointOn("analyst");
+
+/* Phase 17.2: a returned assessment opens the participant page at the acceptance round. */
+const participantAcceptanceRound = (ids: DestinationIds) =>
+  (ids.assessmentId === null ? requestorRequestPage(ids) : `/app/assessments/${encode(ids.assessmentId)}#acceptance-round`);
+
 /* D-17: the page the recipient's part opens, per kind; `satisfies` keeps every kind linked. */
 const DESTINATIONS = {
   "request-assigned": {
@@ -347,6 +456,18 @@ const DESTINATIONS = {
   },
   "peer-approval-requested": { "security-analyst": analystAssessmentAt("peer-approval") },
   "peer-approval-given": { "security-analyst": analystAssessmentAt("review-and-submit") },
+  /* Phase 17.2 (17.2-UI-SPEC §10): the point on the part's page; a return the analyst's review or the participant's round. */
+  "contest-point-raised": { "security-analyst": analystPoint },
+  "contest-point-answered": { requestor: participantPoint, "risk-owner": participantPoint, "executive-approver": participantPoint },
+  "contest-point-replied": {
+    requestor: participantPoint, "security-analyst": analystPoint, "risk-owner": participantPoint, "executive-approver": participantPoint,
+  },
+  "assessment-returned": {
+    requestor: participantAcceptanceRound,
+    "security-analyst": analystAssessmentAt("review-and-submit"),
+    "risk-owner": participantAcceptanceRound,
+    "executive-approver": participantAcceptanceRound,
+  },
 } as const satisfies Record<NotificationKind, Partial<Record<NotificationPart, DestinationBuilder>>>;
 
 const SENTENCE_TABLE: ReadonlyMap<string, Partial<Record<NotificationPart, SentenceForms>>> = new Map(Object.entries(SENTENCES));
@@ -399,14 +520,16 @@ export function notificationSentence(row: NotificationRow, people: ReadonlyMap<s
   const facts = parseNotificationFacts(spec.kind, row.facts);
   if (facts === null) return forms.recordLevel(record, status);
   const decision = row.decision ?? null;
+  const contest = row.contest ?? null;
   const name = spec.namesActor[part] && forms.named !== null ? actorName(people, facts) : null;
-  const named = name !== null && forms.named !== null ? forms.named(name, record, facts, decision) : null;
-  return named ?? forms.partNamed(record, status, facts, decision) ?? forms.recordLevel(record, status);
+  const named = name !== null && forms.named !== null ? forms.named(name, record, facts, decision, contest) : null;
+  return named ?? forms.partNamed(record, status, facts, decision, contest) ?? forms.recordLevel(record, status);
 }
 
 /**
  * The in-app path the recipient's part opens (D-17), with every id URI-encoded, or null for a kind or part the
- * registry does not hold. A note kind opens at the note `facts` names, and at the request when `facts` is null. Only a
+ * registry does not hold. A note kind opens at the note `facts` names, and at the request when `facts` is null; a
+ * contest point kind at the point `facts` names, and at the assessment page when `facts` is null (Phase 17.2). Only a
  * response request (decision 10) and the three decider kinds (decision 11) read `options.recipientIsHumanAnalyst`;
  * absent, it is false.
  */
@@ -417,11 +540,13 @@ export function notificationDestination(row: NotificationRow, facts: Notificatio
   const build = DESTINATION_TABLE.get(spec.kind)?.[part];
   if (build === undefined) return null;
   const noteDocumentId = spec.usesNoteAnchor && facts !== null && "noteDocumentId" in facts ? facts.noteDocumentId : null;
+  const pointNumber = facts !== null && "pointNumber" in facts ? facts.pointNumber : null;
   return build({
     requestId: row.request.documentId,
     questionnaireId: row.questionnaire?.documentId ?? null,
     assessmentId: row.assessment?.documentId ?? null,
     noteDocumentId,
+    pointNumber,
     recipientIsHumanAnalyst: options.recipientIsHumanAnalyst === true,
   });
 }

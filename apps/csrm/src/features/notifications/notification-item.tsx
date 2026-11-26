@@ -4,12 +4,16 @@ import {
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
+  CornerDownLeft,
   CornerUpLeft,
   Gavel,
   Inbox,
   ListChecks,
+  MessageSquareQuote,
   MessageSquareReply,
   MessageSquareText,
+  MessageSquareWarning,
+  MessagesSquare,
   RotateCcw,
   ShieldCheck,
   Stamp,
@@ -55,7 +59,7 @@ import type { NotificationKind, NotificationItem as NotificationRecord } from '.
  * This module loads only with the panel, on demand, and with the Notifications page (D-32).
  */
 
-/** UI-SPEC §3.3, 17-UI-SPEC §12 and 17.1-UI-SPEC §10: each kind's icon, matching the list it belongs to. */
+/** UI-SPEC §3.3, 17-UI-SPEC §12, 17.1-UI-SPEC §10 and 17.2-UI-SPEC §10: each kind's icon, matching the list it belongs to. */
 export const NOTIFICATION_KIND_ICONS: Readonly<Record<NotificationKind, LucideIcon>> = {
   'request-assigned': UserRoundCheck,
   'questionnaire-released': ClipboardList,
@@ -71,6 +75,10 @@ export const NOTIFICATION_KIND_ICONS: Readonly<Record<NotificationKind, LucideIc
   'acceptance-round-recalled': CornerUpLeft,
   'peer-approval-requested': UserRoundSearch,
   'peer-approval-given': UsersRound,
+  'contest-point-raised': MessageSquareWarning,
+  'contest-point-answered': MessageSquareQuote,
+  'contest-point-replied': MessagesSquare,
+  'assessment-returned': CornerDownLeft,
 };
 
 export type NotificationItemProps = {

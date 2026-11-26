@@ -102,6 +102,19 @@ export type NotificationEvent = {
    * risk is now decided. Each event names one recipient, so the counts are theirs.
    */
   acceptance?: { riskCount?: number; voidedCount?: number; newCount?: number; decisionId?: string; actCount?: number; allDecided?: boolean };
+  /**
+   * Phase 17.2 (D-17, D-18): the contest kinds' values, each for the kind whose envelope holds it: the point's number on
+   * the assessment, the entry's sequence on the point, and an answer's outcome.
+   */
+  contest?: { pointNumber?: number; entrySequence?: number; answerOutcome?: "changed" | "kept" };
+  /**
+   * Phase 17.2 (D-17; F-W2): the point's raiser, in the first of their current parts in the order `risk-owner`,
+   * `executive-approver`, `requestor`, for `contest-raiser` and `contest-thread`; null when the raiser no longer takes
+   * part, so nobody is told in their place. The contest act reads it under its lock from the participation module.
+   */
+  contestRaiser?: { documentId: string; part: NotificationAcceptancePart } | null;
+  /** Phase 17.2 (D-17): every analyst who answered the point, for `contest-thread`, each told in the analyst part. */
+  contestAnswererDocumentIds?: readonly string[];
   /** When the event happened; stored as `notifiedAt`. */
   at: Date;
 };
@@ -158,9 +171,22 @@ function assertEvent(spec: NotificationKindSpec, event: NotificationEvent): void
   if (spec.recipients === "note-other-part" && (!isRecord(event.note) || !isNotificationPart(event.note.authorPart))) {
     throw new NotificationServiceError("CSRM notification note is missing.");
   }
-  // Phase 17 (D-57): the round's participants; Phase 17.1 (D-54): the acceptance round's, with the executive approver part.
+  // Phase 17.2 (D-17; F-W2): the raiser, named or explicitly nobody, and the analysts who answered the point.
+  if (spec.recipients === "contest-raiser" || spec.recipients === "contest-thread") {
+    const raiser = event.contestRaiser;
+    if (raiser === undefined) throw new NotificationServiceError("CSRM notification contest raiser is missing.");
+    if (raiser !== null && (!isRecord(raiser) || !isDocumentId(raiser.documentId) || typeof raiser.part !== "string" || !ACCEPTANCE_PARTS.has(raiser.part))) {
+      throw new NotificationServiceError("CSRM notification contest raiser is invalid.");
+    }
+  }
+  if (spec.recipients === "contest-thread") {
+    const answerers = event.contestAnswererDocumentIds;
+    if (!Array.isArray(answerers) || !answerers.every(isDocumentId)) throw new NotificationServiceError("CSRM notification contest answerers are missing.");
+  }
+  // Phase 17 (D-57): the round's participants; Phase 17.1 (D-54): the acceptance round's, with the executive approver part;
+  // Phase 17.2 (D-17): the participants a send back tells.
   const parts = spec.recipients === "response-participants" ? PARTICIPANT_PARTS
-    : spec.recipients === "acceptance-participants" || spec.recipients === "voided-deciders" ? ACCEPTANCE_PARTS : null;
+    : spec.recipients === "acceptance-participants" || spec.recipients === "voided-deciders" || spec.recipients === "returned-participants" ? ACCEPTANCE_PARTS : null;
   if (parts !== null) {
     const participants = event.participants;
     if (!Array.isArray(participants)) throw new NotificationServiceError("CSRM notification participants are missing.");
@@ -179,6 +205,7 @@ function factsOf(spec: NotificationKindSpec, event: NotificationEvent) {
       ...(event.note === undefined ? {} : { note: { documentId: event.note.documentId, sequence: event.note.sequence } }),
       ...(event.roundNumber === undefined ? {} : { roundNumber: event.roundNumber }),
       ...(event.acceptance ?? {}),
+      ...(event.contest ?? {}),
     });
   } catch (error) {
     if (error instanceof NotificationFactsError) throw new NotificationServiceError(error.message);
@@ -290,6 +317,20 @@ async function recipientsOf(strapi: NotifyStrapi, spec: NotificationKindSpec, ev
     case "peer-approver":
       // Phase 17.1 (D-54): the colleague asked, told in the analyst part; assertEvent has checked them.
       return [{ documentId: event.peerApproverDocumentId as string, part: "security-analyst" }];
+    case "contest-raiser":
+      // Phase 17.2 (D-17): the point's raiser in their part, or nobody when they no longer take part; assertEvent has checked them.
+      return event.contestRaiser ? [{ documentId: event.contestRaiser.documentId, part: event.contestRaiser.part }] : [];
+    case "contest-thread": {
+      // Phase 17.2 (D-17): the raiser in their part, then the assigned analyst and every analyst who answered the point,
+      // in the analyst part; notify drops the author and tells each person once.
+      const raiser: Candidate[] = event.contestRaiser ? [{ documentId: event.contestRaiser.documentId, part: event.contestRaiser.part }] : [];
+      const answerers: Candidate[] = (event.contestAnswererDocumentIds ?? []).map((documentId) => ({ documentId, part: "security-analyst" }));
+      return [...raiser, ...await assignedAnalystCandidates(strapi, event), ...answerers];
+    }
+    case "returned-participants":
+      // Phase 17.2 (D-17): the assigned analyst in the analyst part, then every participant the send back names, in their
+      // part; notify drops the sender. assertEvent has checked each participant.
+      return [...await assignedAnalystCandidates(strapi, event), ...(event.participants ?? []).map(({ documentId, part }) => ({ documentId, part }))];
     default:
       throw new NotificationServiceError("CSRM notification recipient rule is unknown.");
   }

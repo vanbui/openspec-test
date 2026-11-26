@@ -19,7 +19,7 @@ import type {
 import { controlImplementationWritableFields, riskWritableFields } from './assessment-schema';
 import { canMutateAssessment } from './assessment-domain';
 import type { AiProvenanceHeaderProps } from '@/features/ai-assistance/ai-provenance-domain';
-import type { RiskAiProposals, RiskAiRunFacts, RiskProposalJob } from '@/features/risk-curation/risk-curation-domain';
+import type { RiskAiProposals, RiskAiRunFacts } from '@/features/risk-curation/risk-curation-domain';
 
 const actionMocks = vi.hoisted(() => ({
   createControlImplementationAction: vi.fn(),
@@ -49,6 +49,7 @@ const curationActions = vi.hoisted(() => ({
   decideRiskProposalsAction: vi.fn(),
 }));
 const routerRefresh = vi.hoisted(() => vi.fn());
+const routerPush = vi.hoisted(() => vi.fn());
 const routerReplace = vi.hoisted(() => vi.fn((href: string) => { window.history.replaceState(window.history.state, '', href); }));
 vi.mock('@/features/risk-curation/risk-curation-actions', () => curationActions);
 /* Phase 17 (17-15): the response stage's actions, which the round panel and the on-demand card send. */
@@ -64,9 +65,39 @@ const responseActions = vi.hoisted(() => ({
   submitMyResponseAction: vi.fn(),
 }));
 vi.mock('@/features/responses/response-actions', () => responseActions);
+/* Phase 17.1 (17.1-13): the review and submission actions the Review and submit panel sends. */
+const reviewActions = vi.hoisted(() => ({
+  markReviewedAction: vi.fn(),
+  undoReviewAction: vi.fn(),
+  listPeerApproversAction: vi.fn(),
+  setPeerApproverAction: vi.fn(),
+  approveAsPeerAction: vi.fn(),
+  submitFinalAssessmentAction: vi.fn(),
+}));
+vi.mock('@/features/review/review-actions', () => reviewActions);
+/* Phase 17.1 (17.1-14): the analyst's acceptance actions the round panel, the approver sheet and the Risk form send. */
+const acceptanceActions = vi.hoisted(() => ({
+  readAcceptanceRoundsAction: vi.fn(),
+  recallAcceptanceRoundAction: vi.fn(),
+  setExecutiveApproversAction: vi.fn(),
+  recordRiskDecisionsAction: vi.fn(),
+}));
+vi.mock('@/features/acceptance/acceptance-actions', () => acceptanceActions);
+/* 17.2-13: the contest Server Actions, mocked so the raise form and the points panel load on demand in jsdom. */
+vi.mock('@/features/contest-points/contest-actions', () => ({
+  raiseContestPointAction: vi.fn(),
+  withdrawContestPointAction: vi.fn(),
+  resolveContestPointAction: vi.fn(),
+  undoContestPointAction: vi.fn(),
+  answerContestPointAction: vi.fn(),
+  replyToContestPointAction: vi.fn(),
+  loadContestPointsAction: vi.fn(() => new Promise(() => {})),
+  loadContestPointAction: vi.fn(),
+  sendBackAction: vi.fn(),
+}));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/review/assessments/assessment%2Fid',
-  useRouter: () => ({ push: vi.fn(), refresh: routerRefresh, replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, refresh: routerRefresh, replace: routerReplace }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -80,15 +111,17 @@ vi.stubGlobal('ResizeObserver', TestResizeObserver);
 Element.prototype.scrollIntoView ??= () => {};
 
 import { TimeZoneProvider } from '@/components/csrm/local-time';
-import { installTestResizeObserver } from '@/test/layout-stubs';
 import { analystAcceptanceFacts } from '@/test/analyst-acceptance-fixtures';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
+import { RecordHeaderActionsProvider, RegisterRecordHeaderActions } from '@/components/csrm/record-header-actions';
+import { AssessmentRecordHeader } from './assessment-record-header';
 import {
   AssessmentEditor,
   AssessmentEditorSkeleton,
 } from './assessment-editor';
 import { ControlImplementationEditor } from './control-implementation-editor';
 import { RiskEditor } from './risk-editor';
+import { risksForwardHref } from '@/features/risk-table/risk-table-arrival';
 
 const analyst = { documentId: 'bob-id', displayName: 'Bob Doe' };
 const assessment: AnalystAssessmentDetail = {
@@ -116,14 +149,11 @@ const assessment: AnalystAssessmentDetail = {
   ownerLabels: [analyst],
   generation: null,
   aiProvenance: null,
+  /*
+   * Phase 17.1 (17.1-14): no acceptance round is open, so the editor is editable and Review and submit takes the place
+   * release readiness held; the paused editor's cases build their own round.
+   */
   ...analystAcceptanceFacts,
-  // Phase 17.1 (17.1-10; D-41, D-42): a release-ready assessment has its acceptance round open, whose round number and
-  // newest decision the release control sends.
-  acceptanceRound: {
-    ...analystAcceptanceFacts.acceptanceRound,
-    current: { number: 1, openedAt: '2026-08-29T02:00:00.000Z', openedBy: null, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null },
-    lastDecisionId: 'decision-42',
-  },
   releaseReadiness: {
     ready: true,
     requirements: [
@@ -267,10 +297,21 @@ const requestAssets = [{ documentId: 'asset-1', name: 'Customer data' }, { docum
 const searchSystems = vi.fn(async (_input: { search: string }): Promise<PickerSearchResult> => ({ ok: true, data: [] }));
 const searchAssets = vi.fn(async (_input: { search: string }): Promise<PickerSearchResult> => ({ ok: true, data: [] }));
 
+/*
+ * 18-17 (18-UI-SPEC §1.1): the record's layout renders the page header above the editor; the editor keeps its status
+ * badge live there and the Overview places its header actions in it. These cases render that frame.
+ */
+const inRecordFrame = (editor: ReactNode, record: AnalystAssessmentDetail, actions?: ReactNode) => (
+  <RecordHeaderActionsProvider>
+    <AssessmentRecordHeader assessment={record} />
+    {actions ? <RegisterRecordHeaderActions>{actions}</RegisterRecordHeaderActions> : null}
+    {editor}
+  </RecordHeaderActionsProvider>
+);
+
 const editorProps = {
   assessment,
   risks: [risk],
-  controlImplementations: { 'risk-1': [implementation] },
   riskTypes: [internetExposure],
   users: [analyst],
   requestSystems,
@@ -297,11 +338,13 @@ const riskLabels = [
   'Highest inherent consequence', 'Inherent rating', 'Inherent rating rationale',
   'Residual likelihood', 'Highest residual consequence', 'Residual rating',
   'Residual rating rationale', 'Control effectiveness', 'Risk velocity', 'Identified date',
-  'Target date', 'Closure date', 'Exempted', 'Exemption review date', 'Escalation details',
-  'Comments', 'Risk communication date', 'Treatment action', 'Treatment plan',
-  'Treatment owner', 'Treatment resolve date', 'Treatment status',
+  'Target date', 'Closure date', 'Escalation details',
+  'Comments', 'Risk communication date', 'Recommended treatment', 'Advice to the risk owner',
+  'Suggested treatment owner (optional)', 'Suggested resolve date (optional)', 'Treatment status',
 ];
-const selectRiskLabels = riskLabels.filter((label) => label !== 'Risk owner' && label !== 'Treatment owner');
+/* 17.1-14 (17.1-UI-SPEC §2.6; D-44): the exemption fields are no longer offered before release. */
+const riskLabelFields = riskWritableFields.filter((field) => field !== 'isExempted' && field !== 'exemptionReviewDate');
+const selectRiskLabels = riskLabels.filter((label) => label !== 'Risk owner' && label !== 'Suggested treatment owner (optional)');
 
 const controlLabels = [
   'Control', 'Control owner', 'Control status', 'Effectiveness rating', 'Evidence',
@@ -342,9 +385,24 @@ describe('analyst assessment editor contract', () => {
     }
   });
 
+  it('renders no page header of its own: the record frame holds it (18-17)', () => {
+    const { container } = render(<AssessmentEditor {...editorProps} />);
+    expect(container.querySelector('.page-header')).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
+  it('shows no second page header in a state after the record frame read the assessment (framed)', () => {
+    const framed = render(<AssessmentEditor framed state="error" />);
+    expect(framed.container.querySelector('.page-header')).toBeNull();
+    expect(screen.getByText('We couldn’t load this assessment')).toBeInTheDocument();
+    framed.unmount();
+    const unframed = render(<AssessmentEditor state="error" />);
+    expect(unframed.container.querySelector('.page-header')).not.toBeNull();
+  });
+
   it('shows the header status through the shared tinted badge and announces it politely', () => {
     const headerBadge = (root: HTMLElement) => root.querySelector<HTMLElement>('.page-header > [data-slot="badge"]');
-    const inReview = render(<AssessmentEditor {...editorProps} />);
+    const inReview = render(inRecordFrame(<AssessmentEditor {...editorProps} />, assessment));
     const reviewBadge = headerBadge(inReview.container);
     expect(reviewBadge).toHaveTextContent('In review');
     expect(reviewBadge).toHaveAttribute('data-tone', 'warning');
@@ -353,7 +411,8 @@ describe('analyst assessment editor contract', () => {
     expect(reviewBadge?.querySelectorAll('svg')).toHaveLength(1);
     inReview.unmount();
 
-    const released = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, assessmentStatus: 'approved', assessmentDate: '2026-08-30T02:00:00.000Z', approvalDate: '2026-08-30T02:00:00.000Z', approvedBy: analyst }} />);
+    const releasedRecord = { ...assessment, assessmentStatus: 'approved', assessmentDate: '2026-08-30T02:00:00.000Z', approvalDate: '2026-08-30T02:00:00.000Z', approvedBy: analyst } as AnalystAssessmentDetail;
+    const released = render(inRecordFrame(<AssessmentEditor {...editorProps} assessment={releasedRecord} />, releasedRecord));
     const releasedBadge = headerBadge(released.container);
     expect(releasedBadge).toHaveTextContent(/^Released$/);
     expect(releasedBadge).toHaveAttribute('data-tone', 'success');
@@ -361,11 +420,12 @@ describe('analyst assessment editor contract', () => {
   });
 
   it('places a passed header action last in the header, after the status, and renders none by default', () => {
-    const plain = render(<AssessmentEditor {...editorProps} />);
-    expect(plain.container.querySelector('.page-header-actions')).toBeNull();
+    const plain = render(inRecordFrame(<AssessmentEditor {...editorProps} />, assessment));
+    // The record frame keeps its actions' outlet (display: contents), empty until a route places one.
+    expect(plain.container.querySelector('.page-header-actions')).toBeEmptyDOMElement();
     plain.unmount();
 
-    const { container } = render(<AssessmentEditor {...editorProps} headerAction={<a href="/app/review/assessments/assessment-1/report">Print report</a>} />);
+    const { container } = render(inRecordFrame(<AssessmentEditor {...editorProps} />, assessment, <a href="/app/review/assessments/assessment-1/report">Print report</a>));
     const header = container.querySelector<HTMLElement>('.page-header')!;
     const actions = header.lastElementChild as HTMLElement;
     expect(actions).toHaveClass('page-header-actions');
@@ -373,6 +433,17 @@ describe('analyst assessment editor contract', () => {
     const badge = header.querySelector('[data-slot="badge"]')!;
     expect(badge.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(actions).not.toContainElement(badge as HTMLElement);
+  });
+
+  /* Phase 17.2 (17.2-14; D-23; 17.2-UI-SPEC §9): `History` in the header from the gate on, never before it. */
+  it('links History to the analyst history route from the gate on', () => {
+    const before = render(inRecordFrame(<AssessmentEditor {...editorProps} />, assessment));
+    expect(screen.queryByRole('link', { name: 'History' })).toBeNull();
+    before.unmount();
+    const shared = { ...assessment, stage: 'released-for-response' } as AnalystAssessmentDetail;
+    render(inRecordFrame(<AssessmentEditor {...editorProps} assessment={shared} />, shared));
+    const header = document.querySelector<HTMLElement>('.page-header')!;
+    expect(within(header).getByRole('link', { name: 'History' })).toHaveAttribute('href', '/app/review/assessments/assessment%2Fid/history');
   });
 
   it('renders the analyst request link and shared read-only lifecycle context', () => {
@@ -391,6 +462,7 @@ describe('analyst assessment editor contract', () => {
     for (const label of selectRiskLabels) {
       const field = screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
       if (field instanceof HTMLInputElement && field.type === 'checkbox') fireEvent.click(field);
+      else if (label === 'Recommended treatment') fireEvent.click(screen.getByRole('radio', { name: 'Recommend accepting' }));
       else if (pickerChoices[label]) {
         // The system and asset fields are record pickers (D-28): choose another record on the request.
         expect(field).toHaveAttribute('role', 'combobox');
@@ -406,9 +478,8 @@ describe('analyst assessment editor contract', () => {
     await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledTimes(1));
     const update = actionMocks.updateRiskAction.mock.calls[0]?.[0];
     expect(update).toMatchObject({ assessmentId: 'assessment/id', riskId: 'risk-1' });
-    expect(Object.keys(update.values).sort()).toEqual([...riskWritableFields].filter((field) => field !== 'riskOwner' && field !== 'treatmentOwner').sort());
-    // D-32: the exemption review date is a date like every other, saved as that calendar date at 00:00 UTC.
-    expect(update.values.exemptionReviewDate).toBe('2026-11-11T00:00:00.000Z');
+    expect(Object.keys(update.values).sort()).toEqual([...riskLabelFields].filter((field) => field !== 'riskOwner' && field !== 'treatmentOwner').sort());
+    expect(update.values.treatmentAction).toBe('Accept');
 
     view.unmount();
     render(<RiskEditor assessmentId="assessment/id" mode="create" options={editorProps} searchOwners={searchOwners} />);
@@ -427,8 +498,8 @@ describe('analyst assessment editor contract', () => {
       if (pickerChoices[label]) continue;
       const field = screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
       if (field instanceof HTMLInputElement && field.type === 'checkbox') expect(field.checked).toBe(Boolean(persisted.isExempted));
-      else if (label === 'Exemption review date') expect(field).toHaveValue('2026-10-15');
-      else expect(field).toHaveValue(String(persisted[riskWritableFields[riskLabels.indexOf(label)]!] ?? ''));
+      else if (label === 'Recommended treatment') expect(screen.getByRole('radio', { name: 'Recommend treating' })).toBeChecked();
+      else expect(field).toHaveValue(String(persisted[riskLabelFields[riskLabels.indexOf(label)]!] ?? ''));
     }
     expect(screen.getAllByText(`Selected owner: ${analyst.displayName}`)).toHaveLength(2);
     expect(screen.getByText('Selected system: Customer portal')).toBeInTheDocument();
@@ -506,32 +577,10 @@ describe('analyst assessment editor contract', () => {
 
     vi.useRealTimers();
     await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { informationSystemImpacted: 'system-26' } }));
+    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { informationSystemImpacted: 'system-26' }, bases: { informationSystemImpacted: 'system-1' } }));
   });
 
-  it('keeps a searched system’s name after adding a Risk refreshes the editor (D-30)', async () => {
-    vi.useFakeTimers();
-    searchSystems.mockResolvedValue({ ok: true, data: [{ documentId: 'system-26', name: 'Picker proof 26' }] });
-    const createdRisk = { ...risk, documentId: 'risk-created', riskNumber: 'RSK-0043', informationSystemImpacted: 'system-26' };
-    actionMocks.createRiskAction.mockResolvedValue({ ok: true, data: createdRisk });
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, risks: [createdRisk] } });
-    render(<AssessmentEditor {...editorProps} risks={[]} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add Risk' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Information system impacted' }), { target: { value: 'Picker' } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    fireEvent.click(screen.getByRole('option', { name: 'Picker proof 26' }));
-    vi.useRealTimers();
-    await userEvent.click(screen.getByRole('button', { name: 'Add risk' }));
-
-    await waitFor(() => expect(actionMocks.createRiskAction).toHaveBeenCalledWith(expect.objectContaining({ values: expect.objectContaining({ informationSystemImpacted: 'system-26' }) })));
-    const card = await waitFor(() => {
-      const element = document.getElementById('risk-risk-created');
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    expect(within(card).getByText('Selected system: Picker proof 26')).toBeInTheDocument();
-  });
+  /* 18-17 (W-4): 'keeps a searched system’s name after adding a Risk refreshes the editor (D-30)' retired: the Overview's Add Risk left with the cards; a new risk is a new row of Risks. Covered by this file › 'analyst assessment editor contract' › 'chooses a system found by typing and saves only that change (D-28)', and cell-editors.test.tsx › 'Risk Type, the impacted system and the impacted asset open the record picker, committing the name and the id'. */
 
   it('wires both owner pickers to the injected action and retains persisted labels outside search results', async () => {
     vi.useFakeTimers();
@@ -542,7 +591,7 @@ describe('analyst assessment editor contract', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Risk owner' }), { target: { value: 'Bob' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(searchOwners).toHaveBeenCalledWith({ search: 'Bob' });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Treatment owner' }), { target: { value: 'Bob' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Suggested treatment owner (optional)' }), { target: { value: 'Bob' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(searchOwners).toHaveBeenCalledTimes(2);
 
@@ -564,80 +613,41 @@ describe('analyst assessment editor contract', () => {
     expect(screen.getByText('Selected owner: Zoe Owner')).toBeInTheDocument();
     vi.useRealTimers();
     await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { riskOwner: searchedOwner.documentId } }));
+    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { riskOwner: searchedOwner.documentId }, bases: { riskOwner: 'bob-id' } }));
   });
 
-  it('retains a searched owner label after creating a Risk refreshes and remounts its editor', async () => {
-    vi.useFakeTimers();
-    const searchedOwner = { documentId: 'searched-owner-id', displayName: 'Zoe Owner' };
-    const createdRisk = { ...risk, documentId: 'risk-created', riskOwner: searchedOwner.documentId };
-    searchOwners.mockResolvedValue({ ok: true, data: [searchedOwner] });
-    actionMocks.createRiskAction.mockResolvedValue({ ok: true, data: createdRisk });
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, ownerLabels: [analyst, searchedOwner], risks: [createdRisk] } });
-    render(<AssessmentEditor {...editorProps} risks={[]} />);
+  /* 18-17 (W-4): 'retains a searched owner label after creating a Risk refreshes and remounts its editor' retired: the Overview's Add Risk left with the cards. Covered by this file › 'analyst assessment editor contract' › 'retains a searched owner outside initial options and submits its documentId', and cell-editors.test.tsx › 'a person comes from the hardened search and shows by name'. */
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Risk' }));
-    const picker = screen.getByRole('combobox', { name: 'Risk owner' });
-    fireEvent.change(picker, { target: { value: 'Zoe' } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    await act(async () => {});
-    fireEvent.click(screen.getByRole('option', { name: 'Zoe Owner' }));
-    fireEvent.change(screen.getByLabelText('Risk statement'), { target: { value: 'New contextual Risk' } });
-    vi.useRealTimers();
-    await userEvent.click(screen.getByRole('button', { name: 'Add risk' }));
 
-    await waitFor(() => expect(actionMocks.createRiskAction).toHaveBeenCalledWith(expect.objectContaining({ assessmentId: 'assessment/id', values: expect.objectContaining({ riskOwner: searchedOwner.documentId }) })));
-    expect(await screen.findByText('Selected risk owner: Zoe Owner')).toBeInTheDocument();
-  });
 
-  it('enters the exemption review date as a date like every other, with no UTC hint (D-32, UI-SPEC §13.3)', () => {
-    render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={{ ...risk, exemptionReviewDate: '2026-11-11T00:00:00.000Z' }} searchOwners={searchOwners} />);
-    const field = screen.getByLabelText('Exemption review date');
-    expect(field).toHaveAttribute('type', 'date');
-    expect(field).toHaveValue('2026-11-11');
-    expect(field).not.toHaveAccessibleDescription();
-    expect(screen.queryByText(/UTC format/)).not.toBeInTheDocument();
-    // The old hint spelled out an ISO timestamp pattern; nothing on the form asks for a time any more.
-    expect(document.body.textContent).not.toMatch(/HH:mm/);
-  });
 
-  it('keeps an untouched legacy exemption review date exactly as it was (D-32)', async () => {
-    render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={{ ...risk, exemptionReviewDate: '2026-10-15T13:45:00Z' }} searchOwners={searchOwners} />);
+
+
+  /* 17.1-14 (17.1-UI-SPEC §2.6; D-44; UI-D17): the exemption is the executive's, written only at release. */
+  it('offers no exemption field on an unreleased assessment and sends none with a save', async () => {
+    render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={{ ...risk, isExempted: null, exemptionReviewDate: '2026-10-15T13:45:00Z' }} searchOwners={searchOwners} />);
+    expect(screen.queryByLabelText('Exempted')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Exemption review date')).not.toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText('Risk statement'));
     await userEvent.type(screen.getByLabelText('Risk statement'), 'Updated risk statement');
     await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { riskStatement: 'Updated risk statement' } }));
+    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { riskStatement: 'Updated risk statement' }, bases: { riskStatement: 'Attackers may compromise the portal.' } }));
   });
 
-  it('saves a chosen exemption review date at 00:00 UTC and a cleared one as no date (D-32)', async () => {
-    render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={{ ...risk, exemptionReviewDate: '2026-10-15T13:45:00Z' }} searchOwners={searchOwners} />);
-    fireEvent.change(screen.getByLabelText('Exemption review date'), { target: { value: '2026-11-11' } });
+  /* 17.1-14 (17.1-UI-SPEC §2.6, "Voice"; D-20, D-66; Pitfall 17): the analyst recommends a treatment and never decides. */
+  it('words the treatment as the analyst’s recommendation', async () => {
+    render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={risk} searchOwners={searchOwners} />);
+    const group = screen.getByRole('radiogroup', { name: 'Recommended treatment' });
+    expect(within(group).getByRole('radio', { name: 'Recommend treating' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'Recommend accepting' })).not.toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Advice to the risk owner' })).toHaveAccessibleDescription('For treating, what to do. For accepting, why the risk can be retained. The risk owner sees this with your recommendation.');
+    expect(screen.getByRole('combobox', { name: 'Suggested treatment owner (optional)' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Suggested resolve date (optional)')).toHaveAttribute('type', 'date');
+    expect(screen.getByText('Target date', { selector: 'span' })).toHaveTextContent(/^Target date$/);
+    for (const old of ['Treatment action', 'Treatment plan', 'Treatment owner', 'Treatment resolve date']) expect(screen.queryByLabelText(old)).not.toBeInTheDocument();
+    await userEvent.click(within(group).getByRole('radio', { name: 'Recommend accepting' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenLastCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { exemptionReviewDate: '2026-11-11T00:00:00.000Z' } }));
-
-    fireEvent.change(screen.getByLabelText('Exemption review date'), { target: { value: '' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenLastCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { exemptionReviewDate: null } }));
-  });
-
-  it('adds a Risk with its exemption review date at 00:00 UTC (D-32)', async () => {
-    render(<RiskEditor assessmentId="assessment/id" mode="create" options={editorProps} searchOwners={searchOwners} />);
-    fireEvent.change(screen.getByLabelText('Risk statement'), { target: { value: 'New contextual Risk' } });
-    fireEvent.change(screen.getByLabelText('Exemption review date'), { target: { value: '2027-02-28' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Add risk' }));
-    await waitFor(() => expect(actionMocks.createRiskAction).toHaveBeenCalledWith(expect.objectContaining({
-      values: expect.objectContaining({ riskStatement: 'New contextual Risk', exemptionReviewDate: '2027-02-28T00:00:00.000Z' }),
-    })));
-  });
-
-  it('does not coerce an unspecified exemption while saving another Risk field', async () => {
-    const exemptedUnknown = { ...risk, isExempted: null };
-    render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={exemptedUnknown} searchOwners={searchOwners} />);
-    expect(screen.getByLabelText('Exempted')).toHaveValue('');
-    await userEvent.clear(screen.getByLabelText('Risk statement'));
-    await userEvent.type(screen.getByLabelText('Risk statement'), 'Updated risk statement');
-    await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { riskStatement: 'Updated risk statement' } }));
+    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { treatmentAction: 'Accept' }, bases: { treatmentAction: 'Treat' } }));
   });
 
   it('exposes exactly the contextual ControlImplementation fields and add/update/remove actions', async () => {
@@ -699,6 +709,8 @@ describe('analyst assessment editor contract', () => {
       assessmentId: 'assessment/id',
       riskId: 'risk-1',
       values: { riskStatement: 'Updated risk statement' },
+      // 18-15 (D-14): every save sends the value each changed field was edited from.
+      bases: { riskStatement: 'Attackers may compromise the portal.' },
     });
 
     riskView.unmount();
@@ -720,26 +732,7 @@ describe('analyst assessment editor contract', () => {
     });
   });
 
-  it('offers the Risk Type’s applicable controls first in a searchable Control picker, never a native select (D-28, D-31)', async () => {
-    render(<AssessmentEditor {...editorProps} />);
-    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
-    expect(within(region).queryByText('Reusable control')).not.toBeInTheDocument();
-    expect(region.querySelector('select[name="control"]')).toBeNull();
-
-    await userEvent.click(within(region).getByRole('button', { name: 'Add mitigation control' }));
-    const pickers = within(region).getAllByRole('combobox', { name: 'Control' });
-    const created = pickers.at(-1)!;
-    // UI-SPEC §13.1: the new form opens with focus in its Control input.
-    await waitFor(() => expect(created).toHaveFocus());
-    expect(created).toHaveAccessibleDescription('Search by control number, name or framework. Controls that apply to the Risk Type come first.');
-
-    fireEvent.click(created);
-    const group = screen.getByRole('group', { name: 'Applicable to Internet Exposure' });
-    expect(within(group).getAllByRole('option').map((option) => option.getAttribute('aria-label'))).toEqual([
-      'AC-1 · Access control',
-      'APP-11 · Security of personal information',
-    ]);
-  });
+  /* 18-17 (W-4): 'offers the Risk Type’s applicable controls first in a searchable Control picker, never a native select (D-28, D-31)' moved to risk-sheet-cards.test.tsx › 'the Risk form and mitigation controls on the sheet (moved from the Overview, 18-17 W-4)' › 'offers the Risk Type’s applicable controls first in a searchable Control picker, never a native select (D-28, D-31)'. */
 
   it('shows the required control message under the picker, named by the input (UI-SPEC §13.1)', async () => {
     actionMocks.createControlImplementationAction.mockResolvedValueOnce({
@@ -763,16 +756,7 @@ describe('analyst assessment editor contract', () => {
     expect(screen.getByRole('alertdialog')).toHaveTextContent('This removes the control from this Risk. The control stays in the library.');
   });
 
-  it('hands the page’s control search to each Control picker', async () => {
-    vi.useFakeTimers();
-    const search = vi.fn(async () => ({ ok: true as const, data: [{ documentId: 'control-9', name: '5.1 · ISO/IEC 27001' }] }));
-    render(<AssessmentEditor {...editorProps} searchControls={search} />);
-    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
-    fireEvent.change(within(region).getByRole('combobox', { name: 'Control' }), { target: { value: '5.1' } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    expect(search).toHaveBeenCalledWith({ search: '5.1' });
-    expect(screen.getByRole('option', { name: '5.1 · ISO/IEC 27001' })).toBeInTheDocument();
-  });
+  /* 18-17 (W-4): 'hands the page’s control search to each Control picker' moved to risk-sheet-cards.test.tsx › 'the Risk form and mitigation controls on the sheet (moved from the Overview, 18-17 W-4)' › 'hands the page’s control search to each Control picker'. */
 
   it('reads an existing mitigation control’s choice from its served summary, or Control not found, never an id (D-30, D-36)', () => {
     const view = render(<ControlImplementationEditor assessmentId="assessment/id" implementation={implementation} mode="edit" options={controlEditorOptions} riskId="risk-1" />);
@@ -784,35 +768,9 @@ describe('analyst assessment editor contract', () => {
     expect(document.body.textContent).not.toContain('control-gone');
   });
 
-  it('shows a released Risk through the shared read-only component with h3 groups (D-34, UI-SPEC §15.2)', () => {
-    // No control library is loaded: the label comes from the served control summary (D-36).
-    render(<AssessmentEditor {...editorProps} assessment={releasedAssessment} riskListItems={[riskListItem]} />);
+  /* 18-17 (W-4): 'shows a released Risk through the shared read-only component with h3 groups (D-34, UI-SPEC §15.2)' moved to risk-sheet-cards.test.tsx › 'a released Risk on the sheet (moved from the Overview, 18-17 W-4)' › 'shows a released Risk through the shared read-only component with h3 groups (D-34, UI-SPEC §15.2)'. */
 
-    for (const group of ['Ratings', 'Ownership and treatment', 'Mitigation control implementations']) {
-      expect(screen.getByRole('heading', { level: 3, name: group })).toBeInTheDocument();
-    }
-    expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
-    expect(definitionValue('Information system impacted')).toHaveTextContent(/^Customer portal$/);
-    expect(definitionValue('Risk owner')).toHaveTextContent(/^Bob Doe$/);
-    expect(definitionValue('Treatment status').querySelector('[data-slot="badge"]')).toHaveTextContent('In Progress');
-    expect(definitionValue('Target date')).toHaveTextContent(/^30 October 2026$/);
-    expect(definitionValue('Control')).toHaveTextContent(/^AC-1 · Access control$/);
-    expect(screen.queryByText('Reusable control')).not.toBeInTheDocument();
-    for (const internalId of ['control-1', 'system-1', 'asset-1', 'bob-id']) {
-      expect(document.body.textContent).not.toContain(internalId);
-    }
-  });
-
-  it('names a released Risk’s owners, system and asset from the loaded labels when no list item is served', () => {
-    render(<AssessmentEditor {...editorProps} assessment={releasedAssessment} />);
-
-    expect(definitionValue('Information system impacted')).toHaveTextContent(/^Customer portal$/);
-    expect(definitionValue('Information asset impacted')).toHaveTextContent(/^Customer data$/);
-    expect(definitionValue('Risk owner')).toHaveTextContent(/^Bob Doe$/);
-    expect(definitionValue('Treatment owner')).toHaveTextContent(/^Bob Doe$/);
-    expect(definitionValue('Control')).toHaveTextContent(/^AC-1 · Access control$/);
-    expect(document.body.textContent).not.toContain('bob-id');
-  });
+  /* 18-17 (W-4): 'names a released Risk’s owners, system and asset from the loaded labels when no list item is served' moved to risk-sheet-cards.test.tsx › 'a released Risk on the sheet (moved from the Overview, 18-17 W-4)' › 'names a released Risk’s owners, system and asset from the loaded labels when no list item is served'. */
 
   it('offers mutation only to an unreleased draft or in-review assessment, from the shared zod-free predicate', () => {
     expect(canMutateAssessment(assessment)).toBe(true);
@@ -821,7 +779,7 @@ describe('analyst assessment editor contract', () => {
     expect(canMutateAssessment({ ...assessment, assessmentStatus: 'closed' })).toBe(false);
     expect(canMutateAssessment({ ...assessment, approvalDate: '2026-08-30T02:00:00.000Z' })).toBe(false);
 
-    const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/page.tsx'), 'utf8');
+    const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx'), 'utf8');
     expect(route).toContain('canMutateAssessment');
     expect(route).toContain('listAssessmentRisks');
     expect(route).toContain('riskListItems=');
@@ -850,9 +808,10 @@ describe('analyst assessment editor contract', () => {
     await act(async () => { render(<Suspense fallback={<AssessmentEditorSkeleton />}><DeferredView promise={result.promise}>{(props) => <AssessmentEditor {...props} />}</DeferredView></Suspense>); });
     expect(screen.getByRole('status', { name: 'Loading risk assessment editor' })).toBeInTheDocument();
 
-    const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/page.tsx'), 'utf8');
+    const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx'), 'utf8');
     expect(route).toContain('<Suspense fallback={<AssessmentEditorSkeleton />}>');
-    expect(route).toContain('getAnalystAssessment');
+    // 18-17: the record's one cached analyst read (readAnalystAssessmentRecord = cache(getAnalystAssessment)).
+    expect(route).toContain('readAnalystAssessmentRecord');
     expect(route).toContain('searchActiveUsersAction');
     expect(route).toContain('searchOwners={searchActiveUsersAction}');
     expect(route).toContain('searchControls={searchControlsAction}');
@@ -862,7 +821,7 @@ describe('analyst assessment editor contract', () => {
   });
 
   it('reads the request and the served Risk list for the system and asset pickers, never an inventory page (D-28, D-30)', () => {
-    const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/page.tsx'), 'utf8');
+    const route = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx'), 'utf8');
     expect(route).not.toMatch(/listInformationSystems|listInformationAssets/);
     expect(route).toContain('getRequest(');
     expect(route).toContain('listAssessmentRisks(');
@@ -917,15 +876,7 @@ describe('the control owner and save confirmations (D-28, D-33, UI-SPEC §13.2 a
     }));
   });
 
-  it('hands the page’s owner search to every Control owner picker, never a list of names already on the Risk', async () => {
-    render(<AssessmentEditor {...editorProps} />);
-    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
-    const owner = within(region).getByRole('combobox', { name: 'Control owner' });
-    expect(owner.tagName).toBe('INPUT');
-    await searchAfterPause(owner, 'Zo');
-    expect(screen.getByRole('option', { name: 'Zoe Owner' })).toBeInTheDocument();
-    expect(searchOwners).toHaveBeenCalledWith({ search: 'Zo' });
-  });
+  /* 18-17 (W-4): 'hands the page’s owner search to every Control owner picker, never a list of names already on the Risk' moved to risk-sheet-cards.test.tsx › 'the Risk form and mitigation controls on the sheet (moved from the Overview, 18-17 W-4)' › 'hands the page’s owner search to every Control owner picker, never a list of names already on the Risk'. */
 
   it('confirms a saved Risk beside Save risk with the local time, and clears it on the next change', async () => {
     render(inSydney(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={risk} searchOwners={searchOwners} />));
@@ -1041,50 +992,10 @@ describe('the control owner and save confirmations (D-28, D-33, UI-SPEC §13.2 a
     await waitFor(() => expect(within(actionRow(save)).getByRole('status')).toHaveTextContent(/^Assessment details saved at 11:00 am$/));
   });
 
-  it('confirms an added Risk on its new card and returns focus to Add Risk (UI-SPEC §13.4)', async () => {
-    const createdRisk = { ...risk, documentId: 'risk-created', riskNumber: 'RSK-0043' };
-    actionMocks.createRiskAction.mockResolvedValue({ ok: true, data: createdRisk });
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, risks: [risk, createdRisk] } });
-    render(inSydney(<AssessmentEditor {...editorProps} />));
+  /* 18-17 (W-4): 'confirms an added Risk on its new card and returns focus to Add Risk (UI-SPEC §13.4)' retired: the Overview's Add Risk left with the cards. Covered by risk-table-domain.test.ts › 'rows: Add row, Duplicate and Remove new row (§3.7; D-16)' › 'saves a new row’s typed cells as its create, never as an update', and risk-table-saving.test.tsx › 'the save’s Undo saves the inverse, and newer saves conflict rather than being overwritten (§3.4; D-15)' › 'a save that created two risks says they stay if the save is undone'. */
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add Risk' }));
-    const create = screen.getByRole('button', { name: 'Add risk' });
-    fireEvent.change(within(create.closest('form')!).getByLabelText('Risk statement'), { target: { value: 'New contextual Risk' } });
-    await userEvent.click(create);
+  /* 18-17 (W-4): 'confirms an added mitigation control on its form and returns focus to that Risk’s Add mitigation control' moved to risk-sheet-cards.test.tsx › 'the Risk form and mitigation controls on the sheet (moved from the Overview, 18-17 W-4)' › 'confirms an added mitigation control on its form and returns focus to that Risk’s Add mitigation control'. */
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add Risk' })).toHaveFocus());
-    const card = await waitFor(() => {
-      const element = document.getElementById('risk-risk-created');
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent(/^Risk added at 11:00 am$/));
-    // The Risk that was already there shows no confirmation in its own save status (WR-405).
-    const existingSave = within(document.getElementById('risk-risk-1')!).getByRole('button', { name: 'Save risk' });
-    expect(within(actionRow(existingSave)).getByRole('status')).toBeEmptyDOMElement();
-  });
-
-  it('confirms an added mitigation control on its form and returns focus to that Risk’s Add mitigation control', async () => {
-    const created: ControlImplementation = { ...implementation, documentId: 'implementation-2', control: 'control-2', controlSummary: applicableApp11 };
-    actionMocks.createControlImplementationAction.mockResolvedValue({ ok: true, data: created });
-    render(inSydney(<AssessmentEditor {...editorProps} />));
-    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
-
-    await userEvent.click(within(region).getByRole('button', { name: 'Add mitigation control' }));
-    fireEvent.click(within(region).getAllByRole('combobox', { name: 'Control' }).at(-1)!);
-    fireEvent.click(screen.getByRole('option', { name: 'APP-11 · Security of personal information' }));
-    await userEvent.click(within(region).getByRole('button', { name: 'Add mitigation control' }));
-
-    // The create form gives way to the new control's own edit form before focus is checked: the create form's
-    // submit button shares the add control's name.
-    await waitFor(() => expect(within(region).getAllByRole('button', { name: 'Save mitigation control' })).toHaveLength(2));
-    expect(within(region).getByRole('button', { name: 'Add mitigation control' })).toHaveFocus();
-    const createdForm = within(region).getByText('Selected control: APP-11 · Security of personal information').closest('form')!;
-    expect(within(createdForm).getByRole('button', { name: 'Save mitigation control' })).toBeInTheDocument();
-    await waitFor(() => expect(within(createdForm).getByRole('status')).toHaveTextContent(/^Mitigation control added at 11:00 am$/));
-    const existingForm = within(region).getByText('Selected control: AC-1 · Access control').closest('form')!;
-    expect(within(existingForm).getByRole('status')).toBeEmptyDOMElement();
-  });
 });
 
 describe('readiness-gated release', () => {
@@ -1092,141 +1003,7 @@ describe('readiness-gated release', () => {
     vi.clearAllMocks();
   });
 
-  /** A Risk with nothing recorded yet, so its readiness rows are outstanding. */
-  const incompleteRisk = {
-    ...risk,
-    riskStatement: null,
-    inherentLikelihood: null,
-    highestInherentConsequence: null,
-    inherentRating: null,
-    residualLikelihood: null,
-    highestResidualConsequence: null,
-    residualRating: null,
-    riskOwner: null,
-    treatmentAction: null,
-    targetDate: null,
-  };
-  const mixedRequirements = [
-    { scope: 'assessment' as const, key: 'reviewedBy', label: 'Reviewer', state: 'outstanding' as const },
-    { scope: 'assessment' as const, key: 'summary', label: 'Summary', state: 'met' as const },
-    { scope: 'risk' as const, key: 'riskStatement', label: 'Risk statement', state: 'outstanding' as const, riskNumber: 'RSK-0042', destination: 'risk-risk-1' },
-    { scope: 'risk' as const, key: 'riskOwner', label: 'Risk owner', state: 'met' as const, riskNumber: 'RSK-0042', destination: 'risk-risk-1' },
-    { scope: 'risk' as const, key: 'targetDate', label: 'Target date', state: 'outstanding' as const, riskNumber: 'RSK-0042', destination: 'risk-risk-1' },
-  ];
-  const renderMixed = () => render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, releaseReadiness: { ready: false, requirements: mixedRequirements } }} controlImplementations={{ 'risk-1': [] }} risks={[incompleteRisk]} />);
-  const readinessCard = () => screen.getByRole('heading', { level: 2, name: 'Release readiness' }).closest<HTMLElement>('[data-slot="card"]')!;
-  const controlName = (control: HTMLElement) => control.getAttribute('aria-label') ?? control.textContent ?? '';
-
-  it('lists outstanding assessment items first, then one row per Risk saying what is missing (D-35, UI-SPEC §14.1)', () => {
-    renderMixed();
-
-    expect(within(readinessCard()).getByText('Every requirement must be met before release. We check them all again when you release.')).toBeInTheDocument();
-    expect(screen.getByText('2 of 5 release requirements met')).toBeInTheDocument();
-    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
-    expect(within(outstanding).getAllByRole('link').map(controlName)).toEqual(['Reviewer', 'RSK-0042: 2 outstanding']);
-    expect(within(outstanding).getByRole('link', { name: 'Reviewer' })).toHaveAttribute('href', '#assessment-details');
-    expect(within(outstanding).getAllByText('Outstanding')).toHaveLength(1);
-
-    const riskRow = within(outstanding).getByRole('link', { name: 'RSK-0042: 2 outstanding' });
-    expect(riskRow).toHaveAttribute('href', '#risk-risk-1');
-    expect(riskRow).toHaveTextContent('2 outstanding');
-    expect(riskRow).toHaveAccessibleDescription('Missing: Risk statement and Target date');
-    expect(within(outstanding).getByText('Missing: Risk statement and Target date')).toBeInTheDocument();
-    // One row per Risk, never one per requirement.
-    expect(within(outstanding).queryByText(/Risk RSK-0042 — /)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Release assessment' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /approve|submit for approval/i })).not.toBeInTheDocument();
-  });
-
-  /*
-   * Label in Name (WCAG 2.5.3; 10-23 walkthrough fix 8, found by the open-picker axe scan): the row's visible
-   * words are the words of its name, `{risk number}: {n} outstanding`. The number and the count were adjacent
-   * elements with no space between them, so the visible text ran together as `RSK-00422 outstanding`.
-   */
-  it('keeps a Risk row’s visible words the words of its name (Label in Name)', () => {
-    renderMixed();
-
-    const riskRow = within(screen.getByRole('list', { name: 'Release requirements' })).getByRole('link', { name: 'RSK-0042: 2 outstanding' });
-    expect(riskRow.textContent).toBe('RSK-0042 2 outstanding');
-  });
-
-  it('shows met items only when the analyst asks, and hides them again (D-35)', async () => {
-    const user = userEvent.setup();
-    renderMixed();
-
-    expect(screen.queryByRole('list', { name: 'Met release requirements' })).not.toBeInTheDocument();
-    const toggle = screen.getByRole('button', { name: 'Show met requirements (2)' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(toggle).toHaveAttribute('data-print', 'hidden');
-    const controlled = document.getElementById(toggle.getAttribute('aria-controls')!);
-    expect(controlled).toBeInTheDocument();
-
-    await user.click(toggle);
-    const met = screen.getByRole('list', { name: 'Met release requirements' });
-    expect(met).toBe(controlled);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(toggle).toHaveAccessibleName('Hide met requirements');
-    expect(within(met).getByRole('link', { name: 'Summary' })).toHaveAttribute('href', '#assessment-details');
-    expect(within(met).getByText('Met')).toBeInTheDocument();
-    expect(within(met).getByRole('link', { name: 'RSK-0042: 1 met' })).toHaveAttribute('href', '#risk-risk-1');
-
-    await user.click(toggle);
-    expect(screen.queryByRole('list', { name: 'Met release requirements' })).not.toBeInTheDocument();
-    expect(toggle).toHaveAccessibleName('Show met requirements (2)');
-  });
-
-  it('drops the outstanding list when all are met, and the met toggle when nothing is met', () => {
-    const view = render(<AssessmentEditor {...editorProps} />);
-    expect(screen.getByText('All release requirements are met')).toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Release requirements' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show met requirements (2)' })).toBeInTheDocument();
-    view.unmount();
-
-    const allOutstanding = mixedRequirements.map((item) => ({ ...item, state: 'outstanding' as const }));
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, releaseReadiness: { ready: false, requirements: allOutstanding } }} risks={[incompleteRisk]} />);
-    expect(screen.getByText('0 of 5 release requirements met')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /met requirements/ })).not.toBeInTheDocument();
-  });
-
-  it('makes every readiness destination focusable, so following a link moves focus there (UI-D27)', () => {
-    const requirements = [
-      ...mixedRequirements,
-      { scope: 'assessment' as const, key: 'risks', label: 'At least one Risk', state: 'outstanding' as const },
-    ];
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, releaseReadiness: { ready: false, requirements } }} controlImplementations={{ 'risk-1': [] }} risks={[incompleteRisk]} />);
-
-    const hrefs = within(screen.getByRole('list', { name: 'Release requirements' })).getAllByRole('link').map((link) => link.getAttribute('href')!);
-    expect(new Set(hrefs)).toEqual(new Set(['#assessment-details', '#identified-risks', '#risk-risk-1']));
-    for (const href of hrefs) {
-      const destination = document.getElementById(decodeURIComponent(href.slice(1)))!;
-      expect(destination, href).toHaveAttribute('tabindex', '-1');
-      destination.focus();
-      expect(destination, href).toHaveFocus();
-    }
-  });
-
-  it('names no readiness control with save, add, edit, remove or release but Release assessment (UI-D19)', async () => {
-    const user = userEvent.setup();
-    renderMixed();
-    await user.click(screen.getByRole('button', { name: 'Show met requirements (2)' }));
-
-    const card = readinessCard();
-    const names = [...within(card).getAllByRole('button'), ...within(card).getAllByRole('link')].map(controlName);
-    expect(names.length).toBeGreaterThan(4);
-    expect(names.filter((name) => /save|add|edit|remove|release/i.test(name))).toEqual(['Release assessment']);
-  });
-
-  it('keeps a ten-Risk all-outstanding assessment to fifteen readiness links (UAT-011)', () => {
-    const tenRisks = Array.from({ length: 10 }, (_, index) => ['riskStatement', 'riskOwner', 'targetDate', 'treatmentAction'].map((key) => ({
-      scope: 'risk' as const, key, label: key, state: 'outstanding' as const, riskNumber: `RSK-00${index + 10}`, destination: `risk-r${index}`,
-    }))).flat();
-    const fiveItems = ['summary', 'overallRating', 'overallControlEffectiveness', 'reviewedBy', 'risks']
-      .map((key) => ({ scope: 'assessment' as const, key, label: key, state: 'outstanding' as const }));
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, releaseReadiness: { ready: false, requirements: [...fiveItems, ...tenRisks] } }} />);
-
-    expect(within(screen.getByRole('list', { name: 'Release requirements' })).getAllByRole('link')).toHaveLength(15);
-  });
-
+  /* 17.1-14: the release readiness card and its interim release control are retired; the round panel replaces them (§5.1). */
   /*
    * Walk D13(a) (12-UI-SPEC §10.2): Strapi still projects release readiness for a record that can no longer change, with
    * its assessment status outstanding because it is no longer in review. A released or closed record presents no
@@ -1253,36 +1030,28 @@ describe('readiness-gated release', () => {
     }
   });
 
-  it('offers release only for the in-review analyst presentation', () => {
-    const view = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, assessmentStatus: 'draft' }} />);
+  /* Phase 17.1 (17.1-UI-SPEC §2.1; D-05, D-62, D-65): the Review and submit panel replaces release readiness while no round is open. */
+  it('shows the Review and submit panel, loaded on demand, in place of release readiness while no acceptance round is open', async () => {
+    const noRound: AnalystAssessmentDetail = {
+      ...assessment,
+      acceptanceRound: analystAcceptanceFacts.acceptanceRound,
+      releaseForResponse: { viewerMayAct: true, assignedAnalyst: analyst },
+      releaseForResponseReadiness: { ready: true, undecidedFromEarlierRounds: 0, requirements: [{ key: 'activeRisk', label: 'At least one Risk', state: 'met', destination: 'identified-risks' }] },
+      actions: [{ action: 'mark-reviewed', allowed: true, reason: null }],
+    };
+    render(<AssessmentEditor {...editorProps} assessment={noRound} />);
+    const panel = await screen.findByRole('heading', { level: 2, name: 'Review and submit' });
+    const card = await screen.findByRole('heading', { level: 2, name: 'Release for response' });
+    expect(card.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Release readiness' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Release assessment' })).not.toBeInTheDocument();
-    view.unmount();
-    render(<AssessmentEditor {...editorProps} />);
-    expect(screen.getByRole('button', { name: 'Release assessment' })).toBeEnabled();
   });
 
-  it('states the withdrawn review in words for a drafted assessment that still has a reviewer', () => {
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, assessmentStatus: 'draft', reviewedBy: analyst }} />);
-
-    const notice = screen.getByText('Completed review withdrawn').closest('[data-slot="alert"]');
-    expect(notice).toBeInTheDocument();
-    expect(notice).toHaveTextContent(/superseded the review completed by Bob Doe/);
-    expect(notice).toHaveTextContent(/returned to drafted/);
-    expect(notice).toHaveTextContent(/Save the assessment again to record a fresh review/);
-    // Meaning is carried by text and an icon, never by colour alone.
-    expect(notice?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    // No affordance may release or re-review without a real save.
-    expect(screen.queryByRole('button', { name: 'Release assessment' })).not.toBeInTheDocument();
-    // Phase 16's `Withdraw risk {n}` withdraws a Risk, not the review, so only a control naming the review counts here.
-    expect(screen.queryByRole('button', { name: /re-?review|record review|withdraw (the )?(completed )?review/i })).not.toBeInTheDocument();
-  });
-
-  it('shows no withdrawn-review notice for a drafted assessment that was never reviewed', () => {
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, assessmentStatus: 'draft', reviewedBy: null }} />);
-
+  it('retires the superseded-review notice: the panel says where the review stands (D-05)', () => {
+    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, assessmentStatus: 'draft', reviewedBy: analyst, acceptanceRound: analystAcceptanceFacts.acceptanceRound }} />);
     expect(screen.queryByText('Completed review withdrawn')).not.toBeInTheDocument();
     expect(screen.queryByText(/superseded/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Release assessment' })).not.toBeInTheDocument();
   });
 
   it('preserves metadata values and field errors after a rejected save', async () => {
@@ -1298,56 +1067,6 @@ describe('readiness-gated release', () => {
 
     expect(await screen.findByText('Summary needs more detail.')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /Summary/ })).toHaveValue('Retained analyst draft');
-  });
-
-  it('uses refreshed server readiness after mutations for both completion and regression', async () => {
-    const user = userEvent.setup();
-    actionMocks.saveAssessmentAction.mockResolvedValue({ ok: true, data: assessment });
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValueOnce({ ok: true, data: { ...assessment, releaseReadiness: { ready: false, requirements: [{ scope: 'risk', key: 'controlImplementations', label: 'At least one mitigation control', state: 'outstanding', riskNumber: 'RSK-0042', destination: 'risk-risk-1' }] } } });
-    render(<AssessmentEditor {...editorProps} />);
-    await user.clear(screen.getByLabelText('Summary'));
-    await user.type(screen.getByLabelText('Summary'), 'Changed on the server');
-    await user.click(screen.getByRole('button', { name: 'Save assessment' }));
-    expect(await screen.findByRole('link', { name: 'RSK-0042: 1 outstanding' })).toHaveAccessibleDescription('Missing: At least one mitigation control');
-    expect(screen.getByRole('button', { name: 'Release assessment' })).toBeDisabled();
-
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValueOnce({ ok: true, data: assessment });
-    await user.clear(screen.getByLabelText('Summary'));
-    await user.type(screen.getByLabelText('Summary'), 'Now complete on the server');
-    await user.click(screen.getByRole('button', { name: 'Save assessment' }));
-    await waitFor(() => expect(screen.getByText('All release requirements are met')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Release assessment' })).toBeEnabled();
-    expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledTimes(2);
-  });
-
-  it('locks duplicate confirmation, retains normalized failure, and permits a focused retry', async () => {
-    const pending = deferred<never>();
-    actionMocks.releaseAssessmentAction.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ok: false, formError: 'This assessment changed or is not ready for release. Reload and try again.' });
-    render(<AssessmentEditor {...editorProps} />);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Release assessment' }));
-    const confirm = screen.getByRole('button', { name: 'Confirm release' });
-    fireEvent.click(confirm);
-    fireEvent.click(confirm);
-    expect(actionMocks.releaseAssessmentAction).toHaveBeenCalledTimes(1);
-    expect(confirm).toBeDisabled();
-
-    await act(async () => pending.resolve(undefined as never));
-    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('not ready for release');
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Confirm release' })).toHaveFocus();
-  });
-
-  it('says plainly what release means before the analyst confirms it (D-38, UI-SPEC §17.1)', async () => {
-    render(<AssessmentEditor {...editorProps} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Release assessment' }));
-
-    const dialog = screen.getByRole('alertdialog', { name: 'Release this risk assessment?' });
-    expect(dialog).toHaveTextContent('Release can’t be undone. The Requestor will receive this assessment read-only, and no one can change it afterwards.');
-    expect(dialog).not.toHaveTextContent(/mutation control|irreversible/i);
-    expect(within(dialog).getByRole('button', { name: 'Confirm release' })).toBeInTheDocument();
   });
 
   it('describes the released, closed and otherwise read-only assessment without internal terms (D-38)', () => {
@@ -1367,37 +1086,14 @@ describe('readiness-gated release', () => {
     expect(document.body).not.toHaveTextContent(/release fact|mutation control|Strapi/i);
   });
 
-  it('describes the assessment details and Identified Risks sections in plain words (D-38, UI-SPEC §17.1)', () => {
+  /* 18-17 (W-4): Identified Risks left the Overview (D-06); the Risks section's own words are risks-summary.test.tsx's. */
+  it('describes the assessment details section in plain words (D-38, UI-SPEC §17.1)', () => {
     render(<AssessmentEditor {...editorProps} />);
 
     expect(screen.getByRole('region', { name: 'Assessment details' })).toHaveAccessibleDescription('Record the assessment’s summary, overall rating and recommendations.');
-    expect(screen.getByRole('region', { name: 'Identified Risks' })).toHaveAccessibleDescription('Risks identified in this assessment, with their ratings, treatment and mitigation controls.');
     expect(document.body).not.toHaveTextContent(/contextual|non-editable|server-owned|release facts/i);
   });
 
-  it('announces successful release and removes every mutation affordance', async () => {
-    actionMocks.releaseAssessmentAction.mockResolvedValue({
-      ok: true,
-      data: { ...assessment, assessmentStatus: 'approved', assessmentDate: '2026-08-30T02:00:00.000Z', approvalDate: '2026-08-30T02:00:00.000Z', approvedBy: analyst },
-    });
-    render(<AssessmentEditor {...editorProps} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Release assessment' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
-
-    await waitFor(() => expect(actionMocks.releaseAssessmentAction).toHaveBeenCalledTimes(1));
-    // Phase 17.1 (17.1-10; D-41, D-42): the round and the newest decision the page shows, as the analyst saw them.
-    expect(actionMocks.releaseAssessmentAction).toHaveBeenCalledWith({ assessmentId: assessment.documentId, roundNumber: 1, lastDecisionId: 'decision-42' });
-    expect(await screen.findByText('Assessment released')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /save|add|remove|release/i })).not.toBeInTheDocument();
-  });
-
-  it('sends nothing to release without an open acceptance round, and says the assessment is not ready (17.1-10)', async () => {
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, acceptanceRound: analystAcceptanceFacts.acceptanceRound }} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Release assessment' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
-    expect(await screen.findByText('This assessment changed or is not ready for release. Reload and try again.')).toBeInTheDocument();
-    expect(actionMocks.releaseAssessmentAction).not.toHaveBeenCalled();
-  });
 });
 
 /*
@@ -1406,8 +1102,6 @@ describe('readiness-gated release', () => {
  * value is a change and is sent. A failed refresh after a save leaves no stale baseline and hides no new Risk.
  */
 describe('each save compares with the latest saved values (CR-201)', () => {
-  /** The Risk update as Strapi serves it: the Risk summary, not the whole Risk (riskSchema). */
-  const servedRiskSummary = { documentId: 'risk-1', riskNumber: 'RSK-0042', riskStatement: risk.riskStatement, inherentRating: risk.inherentRating, residualRating: risk.residualRating };
   const refreshFailed = { ok: false, formError: 'The assessment service is unavailable. Please try again later.' };
 
   beforeEach(() => {
@@ -1416,55 +1110,9 @@ describe('each save compares with the latest saved values (CR-201)', () => {
     actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, risks: [risk] } });
   });
 
-  it('sends a mitigation control status set back to its page-load value (Planned, Implemented, Planned)', async () => {
-    let stored: ControlImplementation = { ...implementation, controlStatus: 'Planned' };
-    actionMocks.updateControlImplementationAction.mockImplementation(async ({ values }: { values: Partial<ControlImplementation> }) => {
-      stored = { ...stored, ...values };
-      return { ok: true, data: stored };
-    });
-    render(<AssessmentEditor {...editorProps} controlImplementations={{ 'risk-1': [stored] }} />);
-    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
-    const save = within(region).getByRole('button', { name: 'Save mitigation control' });
-    const form = save.closest('form')!;
+  /* 18-17 (W-4): 'sends a mitigation control status set back to its page-load value (Planned, Implemented, Planned)' moved to risk-sheet-cards.test.tsx › 'each save on the sheet compares with the latest saved values (CR-201; moved from the Overview, 18-17 W-4)' › 'sends a mitigation control status set back to its page-load value (Planned, Implemented, Planned)'. */
 
-    await userEvent.selectOptions(within(form).getByLabelText('Control status'), 'Implemented');
-    await userEvent.click(save);
-    await waitFor(() => expect(within(form).getByRole('status')).toHaveTextContent(/^Mitigation control saved at/));
-    expect(actionMocks.updateControlImplementationAction).toHaveBeenLastCalledWith({ assessmentId: 'assessment/id', implementationId: 'implementation-1', values: { controlStatus: 'Implemented' } });
-
-    await userEvent.selectOptions(within(form).getByLabelText('Control status'), 'Planned');
-    await userEvent.click(save);
-    await waitFor(() => expect(actionMocks.updateControlImplementationAction).toHaveBeenCalledTimes(2));
-    expect(actionMocks.updateControlImplementationAction).toHaveBeenLastCalledWith({ assessmentId: 'assessment/id', implementationId: 'implementation-1', values: { controlStatus: 'Planned' } });
-    await waitFor(() => expect(within(form).getByRole('status')).toHaveTextContent(/^Mitigation control saved at/));
-    expect(stored.controlStatus).toBe('Planned');
-
-    // The unchanged-save rule still holds, against the value just saved.
-    await userEvent.click(save);
-    await waitFor(() => expect(within(form).getByRole('status')).toHaveTextContent(/^No changes to save\.$/));
-    expect(actionMocks.updateControlImplementationAction).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends a Risk field set back to its page-load value when the refresh after the first save fails', async () => {
-    actionMocks.updateRiskAction.mockResolvedValue({ ok: true, data: servedRiskSummary });
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue(refreshFailed);
-    render(<AssessmentEditor {...editorProps} />);
-    const card = document.getElementById('risk-risk-1')!;
-    const comments = within(card).getByLabelText('Comments');
-    const save = within(card).getByRole('button', { name: 'Save risk' });
-
-    await userEvent.type(comments, ' Again.');
-    await userEvent.click(save);
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledTimes(1));
-    expect(actionMocks.updateRiskAction).toHaveBeenLastCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { comments: 'Reviewed with the owner. Again.' } });
-    await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalled());
-
-    await userEvent.clear(comments);
-    await userEvent.type(comments, 'Reviewed with the owner.');
-    await userEvent.click(save);
-    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledTimes(2));
-    expect(actionMocks.updateRiskAction).toHaveBeenLastCalledWith({ assessmentId: 'assessment/id', riskId: 'risk-1', values: { comments: 'Reviewed with the owner.' } });
-  });
+  /* 18-17 (W-4): 'sends a Risk field set back to its page-load value when the refresh after the first save fails' moved to risk-sheet-cards.test.tsx › 'each save on the sheet compares with the latest saved values (CR-201; moved from the Overview, 18-17 W-4)' › 'sends a Risk field set back to its page-load value when the refresh after the first save fails'. */
 
   it('sends assessment details set back to their page-load value when the refresh after the first save fails', async () => {
     actionMocks.saveAssessmentAction.mockImplementation(async ({ values }: { values: { summary?: string } }) => ({ ok: true, data: { ...assessment, summary: values.summary ?? assessment.summary } }));
@@ -1485,46 +1133,8 @@ describe('each save compares with the latest saved values (CR-201)', () => {
     expect(actionMocks.saveAssessmentAction.mock.lastCall?.[0]).toMatchObject({ values: { summary: 'Customer portal assessment.' } });
   });
 
-  it('shows a newly added Risk when the refresh after the create fails', async () => {
-    actionMocks.createRiskAction.mockResolvedValue({ ok: true, data: { documentId: 'risk-created', riskNumber: 'RSK-0043', riskStatement: 'New contextual Risk', inherentRating: null, residualRating: null } });
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue(refreshFailed);
-    render(<AssessmentEditor {...editorProps} />);
+  /* 18-17 (W-4): 'shows a newly added Risk when the refresh after the create fails' retired: the Overview's Add Risk left with the cards. Covered by risk-table-domain.test.ts › 'rows: Add row, Duplicate and Remove new row (§3.7; D-16)' › 'saves a new row’s typed cells as its create, never as an update', and risk-table-saving.test.tsx › 'a save that created two risks says they stay if the save is undone'. */
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add Risk' }));
-    const create = screen.getByRole('button', { name: 'Add risk' });
-    fireEvent.change(within(create.closest('form')!).getByLabelText('Risk statement'), { target: { value: 'New contextual Risk' } });
-    await userEvent.click(create);
-
-    const card = await waitFor(() => {
-      const element = document.getElementById('risk-risk-created');
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    expect(within(card).getByText('RSK-0043')).toBeInTheDocument();
-  });
-
-  it('names a control re-pointed in this session in the read-only view after release', async () => {
-    const repointed: ControlImplementation = { ...implementation, control: 'control-2', controlSummary: applicableApp11 };
-    actionMocks.updateControlImplementationAction.mockResolvedValue({ ok: true, data: repointed });
-    actionMocks.releaseAssessmentAction.mockResolvedValue({
-      ok: true,
-      data: { ...assessment, assessmentStatus: 'approved', assessmentDate: '2026-08-30T02:00:00.000Z', approvalDate: '2026-08-30T02:00:00.000Z', approvedBy: analyst },
-    });
-    render(<AssessmentEditor {...editorProps} />);
-    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
-
-    fireEvent.click(within(region).getByRole('combobox', { name: 'Control' }));
-    fireEvent.click(screen.getByRole('option', { name: 'APP-11 · Security of personal information' }));
-    await userEvent.click(within(region).getByRole('button', { name: 'Save mitigation control' }));
-    await waitFor(() => expect(actionMocks.updateControlImplementationAction).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalled());
-
-    await userEvent.click(screen.getByRole('button', { name: 'Release assessment' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
-    expect(await screen.findByText('Assessment released')).toBeInTheDocument();
-    expect(screen.getByText('APP-11 · Security of personal information')).toBeInTheDocument();
-    expect(screen.queryByText('AC-1 · Access control')).not.toBeInTheDocument();
-  });
 });
 
 /* IN-206: the analyst's read-only details format the next review date as the Requestor's released view does (D-34). */
@@ -1627,10 +1237,10 @@ describe('proposal review in the Risk form', () => {
     render(<RiskEditor assessmentId="assessment/id" mode="edit" onDecision={async () => {}} options={editorProps} risk={noted} searchOwners={searchOwners} />);
     expect(screen.getByRole('combobox', { name: 'Risk type' })).toHaveAccessibleDescription('AI proposed The AI found no Risk Type that fits this Risk. Choose one, or confirm to leave it unset.');
     expect(screen.getByRole('combobox', { name: 'Data classification' })).toHaveAccessibleDescription('AI proposed Taken from Customer data.');
-    expect(screen.getByRole('combobox', { name: 'Treatment action' })).toHaveAccessibleDescription('AI proposed Proposed because the residual rating is Moderate. The treatment plan holds the AI’s reason.');
+    expect(screen.getByRole('radiogroup', { name: 'Recommended treatment' })).toHaveAccessibleDescription('AI proposed Proposed because the residual rating is Moderate. The treatment plan holds the AI’s reason.');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Treatment action' }));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Treatment action' })).toHaveAccessibleDescription('Confirmed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Recommended treatment' }));
+    await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Recommended treatment' })).toHaveAccessibleDescription('Confirmed'));
     expect(screen.queryByText(/^Proposed because the residual rating/)).not.toBeInTheDocument();
   });
 
@@ -1648,7 +1258,7 @@ describe('proposal review in the Risk form', () => {
       aiProvenance: { runId: 'run-1', proposalKey: 'proposal-1', uncitedClaims: [], suggestions: [], adjustments: ['accept-without-rationale'], outstanding: 2, fields: proposed('treatmentAction', 'treatmentPlan') },
     };
     render(<RiskEditor assessmentId="assessment/id" mode="edit" onDecision={async () => {}} options={editorProps} risk={treated} searchOwners={searchOwners} />);
-    expect(screen.getByRole('combobox', { name: 'Treatment action' })).toHaveAccessibleDescription(`AI proposed ${noReason}`);
+    expect(screen.getByRole('radiogroup', { name: 'Recommended treatment' })).toHaveAccessibleDescription(`AI proposed ${noReason}`);
     expect(screen.getByText(noReason)).toBeVisible();
   });
 
@@ -1677,30 +1287,8 @@ describe('proposal review in the Risk form', () => {
     await act(async () => answer.resolve({ ok: true, data: { applied: 1, unchanged: 0 } }));
   });
 
-  /* WR-303: Refresh page re-reads the assessment in place, so an unsaved edit in another Risk survives the toast action. */
-  it('keeps an unsaved edit in another Risk when Refresh page answers a refused decision', async () => {
-    const first = reviewRisk('risk-1', 'RSK-0042', 'issueStatement', 'riskStatement');
-    const second = reviewRisk('risk-2', 'RSK-0043', 'issueStatement', 'riskStatement');
-    actionMocks.refreshAnalystAssessmentAction.mockClear().mockResolvedValue({ ok: true, data: { ...assessment, risks: [{ ...first }, { ...second }] } });
-    decisionMock.mockResolvedValueOnce({ ok: false, status: 409, reason: 'AI_PROPOSAL_ALREADY_DECIDED', kind: 'blocked', formError: 'This proposal is no longer open. Refresh the page to see where it stands.' });
-    const refused = vi.spyOn(toast, 'error').mockImplementation(() => 'refused');
-    try {
-      render(<AssessmentEditor {...editorProps} controlImplementations={{}} risks={[first, second]} />);
-      fireEvent.change(screen.getAllByRole('textbox', { name: 'Risk statement' })[1], { target: { value: 'An unsaved revision of the second Risk.' } });
-      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm Issue statement' })[0]);
-      await waitFor(() => expect(refused).toHaveBeenCalledWith('Proposal not confirmed', expect.anything()));
-      const refresh = (refused.mock.calls[0][1] as { action?: { label: string; onClick: (event: never) => void } } | undefined)?.action;
-      expect(refresh?.label).toBe('Refresh page');
-      expect(actionMocks.refreshAnalystAssessmentAction).not.toHaveBeenCalled();
-      act(() => refresh?.onClick({} as never));
-      await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id' }));
-      await act(async () => {});
-      expect(screen.getAllByRole('textbox', { name: 'Risk statement' })[1]).toHaveValue('An unsaved revision of the second Risk.');
-      expect(screen.getAllByRole('button', { name: 'Confirm Issue statement' })).toHaveLength(2);
-    } finally {
-      refused.mockRestore();
-    }
-  });
+  /* 18-17 (W-4): 'keeps an unsaved edit in another Risk when Refresh page answers a refused decision' retired: one risk's form is on the Overview no longer; another risk's unsaved edits are the table's change set. Covered by risk-table-views.test.tsx › 'keeps an unsaved edit and the bar when the page is read again with new rows (TE-04)' (18-REVIEW TE-04), with risk-table-domain.test.ts › 'kept changes: session storage and the leave warning (§1.1, §3.1; D-12)' › 'keeps the change set for this person and assessment, and restores it with the rows that still exist' for a full reload, and risk-detail-sheet.test.tsx › 'reads the risk again when the page is refreshed with a new assessment read'. */
+
 });
 
 /*
@@ -1741,21 +1329,7 @@ describe('the review state after a save or a decision, when the read that follow
     success.mockRestore();
   });
 
-  it('marks a saved AI-proposed Risk field Edited, with no Confirm, and says the assessment was not refreshed', async () => {
-    actionMocks.updateRiskAction.mockResolvedValueOnce({ ok: true, data: { documentId: 'risk-1', riskNumber: 'RSK-0042', riskStatement: risk.riskStatement, inherentRating: risk.inherentRating, residualRating: risk.residualRating } });
-    render(<AssessmentEditor {...editorProps} controlImplementations={{}} risks={[proposedRisk]} />);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Treatment plan' }), { target: { value: 'Rotate the signing keys every quarter.' } });
-    expect(screen.getByRole('textbox', { name: 'Treatment plan' })).toHaveAccessibleDescription('Edited, not saved');
-    await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id' }));
-    await act(async () => {});
-
-    expect(screen.getByRole('textbox', { name: 'Treatment plan' })).toHaveAccessibleDescription('Edited');
-    expect(screen.queryByRole('button', { name: 'Confirm Treatment plan' })).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'AI review for RSK-0042' })).toHaveTextContent('1 AI-proposed field to review');
-    expect(screen.getByRole('button', { name: 'Confirm remaining (1) on RSK-0042' })).toBeInTheDocument();
-    expect(warning).toHaveBeenCalledWith(...notRefreshed);
-  });
+  /* 18-17 (W-4): 'marks a saved AI-proposed Risk field Edited, with no Confirm, and says the assessment was not refreshed' moved to risk-sheet-cards.test.tsx › 'the review state on the sheet after a save or a decision (WR-302; moved from the Overview, 18-17 W-4)' › 'marks a saved AI-proposed Risk field Edited, with no Confirm, and says the assessment was not refreshed'. */
 
   it('marks a saved AI-proposed assessment detail Edited, with no Confirm, when the read after the save fails', async () => {
     const details = { ...assessment, aiProvenance: { runId: 'run-1', adjustments: [], outstanding: 2, fields: facts('summary', 'overallRiskRationale') } };
@@ -1773,44 +1347,24 @@ describe('the review state after a save or a decision, when the read that follow
     expect(warning).toHaveBeenCalledWith(...notRefreshed);
   });
 
-  it('keeps a confirmed field Confirmed, with no Confirm, once the decision is recorded and the read after it fails', async () => {
-    decisionMock.mockResolvedValueOnce({ ok: true, data: { applied: 1, unchanged: 0 } });
-    render(<AssessmentEditor {...editorProps} controlImplementations={{}} risks={[proposedRisk]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Issue statement' }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith('Issue statement confirmed on RSK-0042.', expect.anything()));
-    await act(async () => {});
+  /* 18-17 (W-4): 'keeps a confirmed field Confirmed, with no Confirm, once the decision is recorded and the read after it fails' moved to risk-sheet-cards.test.tsx › 'the review state on the sheet after a save or a decision (WR-302; moved from the Overview, 18-17 W-4)' › 'keeps a confirmed field Confirmed, with no Confirm, once the decision is recorded and the read after it fails'. */
 
-    expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id' });
-    expect(screen.getByRole('textbox', { name: 'Issue statement' })).toHaveAccessibleDescription('Confirmed');
-    expect(screen.queryByRole('button', { name: 'Confirm Issue statement' })).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'AI review for RSK-0042' })).toHaveTextContent('1 AI-proposed field to review');
-    expect(warning).toHaveBeenCalledWith(...notRefreshed);
-  });
+  /* 18-17 (W-4): 'keeps a dismissed suggestion dismissed once the dismissal is recorded and the read after it fails' moved to risk-sheet-cards.test.tsx › 'the review state on the sheet after a save or a decision (WR-302; moved from the Overview, 18-17 W-4)' › 'keeps a dismissed suggestion dismissed once the dismissal is recorded and the read after it fails'. */
 
-  it('keeps a dismissed suggestion dismissed once the dismissal is recorded and the read after it fails', async () => {
-    decisionMock.mockResolvedValueOnce({ ok: true, data: { applied: 1, unchanged: 0 } });
-    render(<AssessmentEditor {...editorProps} controlImplementations={{}} risks={[proposedRisk]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss suggestion: UATA-001 · File integrity verification' }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith('Suggestion dismissed: UATA-001 · File integrity verification.', expect.anything()));
-    await act(async () => {});
-
-    expect(screen.queryByRole('button', { name: 'Add as planned control: UATA-001 · File integrity verification' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show dismissed suggestions (1)' })).toBeInTheDocument();
-    expect(warning).toHaveBeenCalledWith(...notRefreshed);
-  });
-
+  /* 18-17 (W-4): driven by an Assessment details decision, the Overview's own AI review, since its risks' forms left it. */
   it('reads the assessment again from Try again, and shows what that read returns', async () => {
     decisionMock.mockResolvedValueOnce({ ok: true, data: { applied: 1, unchanged: 0 } });
-    render(<AssessmentEditor {...editorProps} controlImplementations={{}} risks={[proposedRisk]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Issue statement' }));
+    const details = { ...assessment, aiProvenance: { runId: 'run-1', adjustments: [], outstanding: 1, fields: facts('summary') } };
+    render(<AssessmentEditor {...editorProps} assessment={details} risks={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Summary' }));
     await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
-    const served = { ...proposedRisk, aiProvenance: { ...proposedRisk.aiProvenance, outstanding: 0, fields: proposedRisk.aiProvenance.fields.map((fact) => ({ ...fact, state: 'accepted' as const })) } };
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValueOnce({ ok: true, data: { ...assessment, risks: [served] } });
+    const served = { ...details, aiProvenance: { ...details.aiProvenance, outstanding: 0, fields: details.aiProvenance.fields.map((fact) => ({ ...fact, state: 'accepted' as const })) } };
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValueOnce({ ok: true, data: served });
     const tryAgain = (warning.mock.calls[0][1] as { action?: { label: string; onClick: (event: never) => void } } | undefined)?.action;
     await act(async () => { tryAgain?.onClick({} as never); });
 
     expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(screen.getByRole('group', { name: 'AI review for RSK-0042' })).toHaveTextContent('All AI proposals reviewed'));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'AI review for the assessment details' })).toHaveTextContent('All AI proposals reviewed'));
     expect(warning).toHaveBeenCalledTimes(1);
   });
 });
@@ -1837,40 +1391,7 @@ describe('the AI review UI in the assessment editor (WR-404)', () => {
     decisionMock.mockReset();
   });
 
-  /*
-   * WR-305, walk D5 (12-UI-SPEC §3.3): the badge's name is extended by visually hidden text after its label, not by an
-   * `aria-label` on a generic span, which assistive technology ignores; and one field is one field.
-   */
-  it('extends the Risk card’s AI proposed badge with its count in visually hidden text, in the singular for one field', async () => {
-    const oneProposed = { ...risk, documentId: 'risk-2', riskNumber: 'RSK-0043', aiProvenance: { ...reviewedRisk.aiProvenance, proposalKey: 'proposal-risk-2', suggestions: [], outstanding: 1, fields: [fact('issueStatement'), fact('riskCause', 'edited')] } };
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: false, formError: 'The assessment service is unavailable. Please try again later.' });
-    decisionMock.mockResolvedValueOnce({ ok: true, data: { applied: 1, unchanged: 0 } });
-    const warning = vi.spyOn(toast, 'warning').mockImplementation(() => 'refresh-failed');
-    const success = vi.spyOn(toast, 'success').mockImplementation(() => 'decided');
-    try {
-      render(<AssessmentEditor {...editorProps} controlImplementations={{}} risks={[reviewedRisk, oneProposed]} />);
-      const badgeCount = (riskId: string) => {
-        const header = document.getElementById(`risk-${riskId}`)!.querySelector<HTMLElement>('[data-slot="card-header"]')!;
-        const badge = within(header).getByText('AI proposed');
-        expect(badge).toHaveAttribute('data-slot', 'badge');
-        const group = badge.parentElement!;
-        expect(group).not.toHaveAttribute('aria-label');
-        expect(within(group).getByText(/^: \d+ fields? to review$/)).toHaveClass('sr-only');
-        return group.textContent;
-      };
-      expect(badgeCount('risk-1')).toBe('AI proposed: 2 fields to review');
-      expect(badgeCount('risk-2')).toBe('AI proposed: 1 field to review');
-
-      // A recorded Confirm counts at once, and stays counted when the read after it fails (WR-302).
-      fireEvent.click(within(document.getElementById('risk-risk-1')!).getByRole('button', { name: 'Confirm Issue statement' }));
-      await waitFor(() => expect(success).toHaveBeenCalled());
-      await act(async () => {});
-      expect(badgeCount('risk-1')).toBe('AI proposed: 1 field to review');
-    } finally {
-      warning.mockRestore();
-      success.mockRestore();
-    }
-  });
+  /* 18-17 (W-4): 'extends the Risk card’s AI proposed badge with its count in visually hidden text, in the singular for one field' moved to risk-sheet-cards.test.tsx › 'the AI review UI on the sheet (WR-404; moved from the Overview, 18-17 W-4)' › 'extends the Risk card’s AI proposed badge with its count in visually hidden text, in the singular for one field'. */
 
   it('marks the AI-written assessment details, names each marker in its field’s description, and shows their review bar', () => {
     render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, aiProvenance: detailFacts }} risks={[]} />);
@@ -1889,7 +1410,7 @@ describe('the AI review UI in the assessment editor (WR-404)', () => {
   });
 
   it('shows no marker, review bar, source, claim or suggestion once the assessment is released (12-UI-SPEC §10.2)', () => {
-    render(<AssessmentEditor {...editorProps} assessment={{ ...releasedAssessment, aiProvenance: detailFacts }} controlImplementations={{ 'risk-1': [implementation] }} riskListItems={[riskListItem]} risks={[reviewedRisk]} />);
+    render(<AssessmentEditor {...editorProps} assessment={{ ...releasedAssessment, aiProvenance: detailFacts }} riskListItems={[riskListItem]} risks={[reviewedRisk]} />);
     expect(screen.getByText('Assessment released')).toBeInTheDocument();
     expect(screen.queryByText('AI proposed')).not.toBeInTheDocument();
     expect(screen.queryByText(/Confirm remaining/)).not.toBeInTheDocument();
@@ -1925,18 +1446,13 @@ describe('risk curation and AI proposals in the assessment editor (16-14)', () =
     ...overrides,
   });
   const curatedEditor = (extra: Partial<Parameters<typeof AssessmentEditor>[0]> = {}) => (
-    <AssessmentEditor {...editorProps} controlImplementations={{}} ownerKey="owner-a" proposals={proposalsRead()} risks={[risk, secondRisk, withdrawnRisk]} {...extra} />
+    <AssessmentEditor {...editorProps} ownerKey="owner-a" proposals={proposalsRead()} risks={[risk, secondRisk, withdrawnRisk]} {...extra} />
   );
-  const rewriteJob = (riskId: string, status: RiskProposalJob['status'], jobId = 'job-1'): RiskProposalJob => ({
-    jobId, operation: 'risk-rewrite', assessmentId: 'assessment/id', riskId, status, attempt: 1, queuedAt: '2026-10-15T01:00:00.000Z',
-    startedAt: null, completedAt: null, runId: null, failureCode: null, failureMessage: null, initiatedBy: analyst, initiatedByViewer: true, canRetry: false,
-  });
   const noChangeRun: RiskAiRunFacts = {
     runId: 'run-w', operation: 'risk-rewrite', initiatedBy: analyst, startedAt: '2026-10-15T01:00:00.000Z', completedAt: '2026-10-15T01:01:00.000Z',
     providerName: null, providerVersion: null, instruction: null, focus: null, riskId: 'risk-1', outcome: 'no-change', counts: { items: 0, open: 0 }, adjustments: [],
   };
   const card = (riskId: string) => document.getElementById(`risk-${riskId}`)!;
-  const shownCards = () => [...document.querySelectorAll<HTMLElement>('[data-risk-list]:not([hidden]) [data-risk-card]')];
 
   /*
    * A card's AI rewrite section and the Risk history sheet are code-split (D-48), and a first load transforms the module:
@@ -1957,73 +1473,37 @@ describe('risk curation and AI proposals in the assessment editor (16-14)', () =
     window.sessionStorage.clear();
   });
 
-  it('places AI proposals before Identified Risks and splits the Risks with the Show filter, kept in the address', async () => {
-    render(curatedEditor());
+  /* 18-17 Task 2 (18-UI-SPEC §1.2; D-06): the Overview's Risks section is the page's; the risk cards and Show leave the Overview. */
+  it('renders the Risks section the page gives it in item 5’s place, after AI proposals, with no Identified Risks, card or Show (18-17)', () => {
+    render(curatedEditor({ risksSummary: <section aria-label="Risks" data-testid="risks-summary-slot" /> }));
 
-    const proposalsHeading = screen.getByRole('heading', { level: 2, name: 'AI proposals' });
-    const risksHeading = screen.getByRole('heading', { level: 2, name: 'Identified Risks' });
-    expect(proposalsHeading.compareDocumentPosition(risksHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.getElementById('ai-proposals')).toHaveAttribute('tabindex', '-1');
-
-    const show = screen.getByRole('radiogroup', { name: 'Show' });
-    const active = within(show).getByRole('radio', { name: 'Active (2)' });
-    const withdrawn = within(show).getByRole('radio', { name: 'Withdrawn (1)' });
-    expect(active).toBeChecked();
-    expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-1', 'risk-risk-2']);
-    expect(screen.getByRole('button', { name: 'Add Risk' })).toBeInTheDocument();
-
-    await userEvent.click(withdrawn);
-    expect(withdrawn).toBeChecked();
-    expect(window.location.search).toBe('?risks=withdrawn');
-    // Through the router, with no scroll, so its tree follows the address and a later refresh keeps the page in place.
-    expect(routerReplace).toHaveBeenLastCalledWith('/app/review/assessments/assessment%2Fid?risks=withdrawn', { scroll: false });
-    // Choosing an option moves no focus (§6.3): it stays on the option chosen.
-    expect(withdrawn).toHaveFocus();
-    expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-3']);
-    expect(card('risk-3')).toHaveAttribute('data-withdrawn');
-    expect(within(card('risk-3')).getByText('Reason: “Duplicate of RSK-0042”')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Identified Risks' })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-risk-card]')).toBeNull();
+    expect(document.querySelector('[data-risk-list]')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Show' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add Risk' })).not.toBeInTheDocument();
-
-    await userEvent.click(within(show).getByRole('radio', { name: 'Active (2)' }));
-    expect(window.location.search).toBe('');
-    expect(routerReplace).toHaveBeenLastCalledWith('/app/review/assessments/assessment%2Fid', { scroll: false });
-    expect(shownCards()).toHaveLength(2);
+    const proposalsHeading = screen.getByRole('heading', { level: 2, name: 'AI proposals' });
+    const slot = screen.getByTestId('risks-summary-slot');
+    expect(proposalsHeading.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById('ai-proposals')).toHaveAttribute('tabindex', '-1');
   });
 
-  it('keeps unsaved Risk and new-Risk input across a Show change (FE3-01)', async () => {
-    render(curatedEditor());
-    const statement = within(card('risk-1')).getByRole('textbox', { name: 'Risk statement' });
-    fireEvent.change(statement, { target: { value: 'An unsaved statement' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Add Risk' }));
-    const create = screen.getByRole('button', { name: 'Add risk' }).closest('form')!;
-    fireEvent.change(within(create).getByLabelText('Risk statement'), { target: { value: 'A new risk in progress' } });
+  /* 18-17 (W-4): 'places AI proposals before Identified Risks and splits the Risks with the Show filter, kept in the address' retired: the order is now the Risks section's: this file › 'risk curation and AI proposals in the assessment editor (16-14)' › 'renders the Risks section the page gives it in item 5’s place, after AI proposals, with no Identified Risks, card or Show (18-17)'. Show and its address are the table's: risk-table-views.test.tsx › 'Show, withdrawn rows and the grid’s empty states (§7.3, §13; X-27)' › 'Show reads Active ({n}) and Withdrawn ({w}), and withdrawn rows never appear under Active', and risk-table-view.test.ts › 'round-trips the search, show, view and a two-key sort with every filter at once'. */
 
-    const show = screen.getByRole('radiogroup', { name: 'Show' });
-    await userEvent.click(within(show).getByRole('radio', { name: 'Withdrawn (1)' }));
-    expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-3']);
-    expect(screen.queryByRole('button', { name: 'Add risk' })).not.toBeInTheDocument();
-    await userEvent.click(within(show).getByRole('radio', { name: 'Active (2)' }));
+  /* 18-17 (W-4): 'keeps unsaved Risk and new-Risk input across a Show change (FE3-01)' retired: Show is the table's. Covered by risk-table-views.test.tsx › 'keeps an unsaved edit, its mark and the bar across Withdrawn and back to Active (TE-04)' (18-REVIEW TE-04), risk-table-views.test.tsx › 'Show reads Active ({n}) and Withdrawn ({w}), and withdrawn rows never appear under Active', and risk-table-domain.test.ts › 'kept changes: session storage and the leave warning (§1.1, §3.1; D-12)' › 'keeps the change set for this person and assessment, and restores it with the rows that still exist'. */
 
-    expect(within(card('risk-1')).getByRole('textbox', { name: 'Risk statement' })).toHaveValue('An unsaved statement');
-    const reopened = screen.getByRole('button', { name: 'Add risk' }).closest('form')!;
-    expect(within(reopened).getByLabelText('Risk statement')).toHaveValue('A new risk in progress');
-  });
-
-  it('keeps the lists and their unsaved input when a later read of the page fails, offering Try again (Note 1)', async () => {
+  it('keeps the editor and its unsaved input when a later read of the page fails, offering Try again (Note 1)', async () => {
     const warning = vi.spyOn(toast, 'warning').mockImplementation(() => 'not-refreshed');
     try {
+      // 18-17 (W-4): the Overview's own form holds the unsaved input; the risks and Show are the Risks route's.
       const { rerender } = render(curatedEditor());
-      fireEvent.change(within(card('risk-1')).getByRole('textbox', { name: 'Risk statement' }), { target: { value: 'An unsaved statement' } });
-      await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: 'Withdrawn (1)' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Summary' }), { target: { value: 'An unsaved summary' } });
 
-      // The page's read for the new address fails.
+      // The page's next read fails.
       rerender(<AssessmentEditor state="error" />);
 
       expect(screen.queryByText('We couldn’t load this assessment')).not.toBeInTheDocument();
-      expect(screen.getByRole('radio', { name: 'Withdrawn (1)' })).toBeChecked();
-      expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-3']);
-      // The Active list is hidden while Withdrawn is chosen, and keeps its form.
-      expect(within(card('risk-1')).getByRole('textbox', { name: 'Risk statement', hidden: true })).toHaveValue('An unsaved statement');
+      expect(screen.getByRole('textbox', { name: 'Summary' })).toHaveValue('An unsaved summary');
       await waitFor(() => expect(warning).toHaveBeenCalledWith('Assessment not refreshed', expect.objectContaining({
         description: 'We couldn’t load this assessment’s latest review state and release readiness, so the page may be out of date. Try again.',
         action: expect.objectContaining({ label: 'Try again' }),
@@ -2040,260 +1520,49 @@ describe('risk curation and AI proposals in the assessment editor (16-14)', () =
     }
   });
 
-  it('chooses the list a Risk card link names, then lands on the card (FE3-06)', async () => {
-    const requirements = [{ scope: 'risk' as const, key: 'riskStatement', label: 'Risk statement', state: 'outstanding' as const, riskNumber: 'RSK-0042', destination: 'risk-risk-1' }];
-    render(curatedEditor({ assessment: { ...assessment, releaseReadiness: { ready: false, requirements } }, riskFilter: 'withdrawn' }));
-    expect(screen.getByRole('radio', { name: 'Withdrawn (1)' })).toBeChecked();
+  /* 18-17 (W-4): 'chooses the list a Risk card link names, then lands on the card (FE3-06)' retired: a readiness row now opens Risks with its cell (release-readiness-summary.test.ts, readinessHref). */
 
-    await userEvent.click(screen.getByRole('link', { name: 'RSK-0042: 1 outstanding' }));
+  /* 18-17 (W-4): 'closes the history sheet and lands on AI proposals when Show in AI proposals is followed (FE3-07)' retired: a risk's History opens from its sheet in Risks, which passes no AI proposals link (recorded for the pilot). The history sheet's own link: risk-history-sheet.test.tsx › 'offers Close history, and Show in AI proposals for an added proposal while it is listed'. */
 
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Active (2)' })).toBeChecked());
-    expect(routerReplace).toHaveBeenLastCalledWith(expect.not.stringContaining('risks=withdrawn'), { scroll: false });
-    await waitFor(() => expect(card('risk-1')).toHaveFocus());
-  });
+  /* 18-17 (W-4): 'closes the history sheet of a released Risk the same way (FE3-07)' retired: as the case above: risk-history-sheet.test.tsx › 'offers Close history, and Show in AI proposals for an added proposal while it is listed'. */
 
-  it('closes the history sheet and lands on AI proposals when Show in AI proposals is followed (FE3-07)', async () => {
-    const added = {
-      id: 'event-5', kind: 'created' as const, occurredAt: '2026-10-14T03:00:00.000Z', actor: analyst, sourceKind: 'ai-run' as const,
-      aiRunId: null, proposalItem: 's-1', reason: null, undo: false, changes: { schemaVersion: 1 as const, fields: [] },
-    };
-    curationActions.readRiskHistoryAction.mockResolvedValue({ ok: true, data: { events: [added], pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, recordedFrom: '2026-10-01T00:00:00.000Z' } });
-    render(curatedEditor());
-    await userEvent.click(within(card('risk-1')).getByRole('button', { name: 'History of RSK-0042' }));
-    const sheet = await screen.findByRole('dialog', { name: 'History of RSK-0042' });
+  /* 18-17 (W-4): 'offers no Confirm for a residual change that would leave a High rating under an AI-confirmed Accept (FE4-07)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'offers no Confirm for a residual change that would leave a High rating under an AI-confirmed Accept (FE4-07)'. */
 
-    await userEvent.click(await within(sheet).findByRole('link', { name: 'Show in AI proposals' }));
+  /* 18-17 (W-4): 'ids each Risk card by its documentId and links to it encoded, as the hash landing decodes it (FE3-12)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'ids each Risk card by its documentId and links to it encoded, as the hash landing decodes it (FE3-12)'. */
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History of RSK-0042' })).not.toBeInTheDocument());
-    await waitFor(() => expect(document.getElementById('ai-proposals')).toHaveFocus());
-  });
+  /* 18-17 (W-4): 'offers no Rewrite this risk while that Risk’s rewrite is queued or running (FE4-04)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'offers no Rewrite this risk while that Risk’s rewrite is queued or running (FE4-04)'. */
 
-  it('closes the history sheet of a released Risk the same way (FE3-07)', async () => {
-    const added = {
-      id: 'event-5', kind: 'created' as const, occurredAt: '2026-10-14T03:00:00.000Z', actor: analyst, sourceKind: 'ai-run' as const,
-      aiRunId: null, proposalItem: 's-1', reason: null, undo: false, changes: { schemaVersion: 1 as const, fields: [] },
-    };
-    curationActions.readRiskHistoryAction.mockResolvedValue({ ok: true, data: { events: [added], pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, recordedFrom: '2026-10-01T00:00:00.000Z' } });
-    render(curatedEditor({ assessment: releasedAssessment, proposals: proposalsRead({ editable: false }), riskListItems: [riskListItem], risks: [risk] }));
-    await userEvent.click(within(card('risk-1')).getByRole('button', { name: 'History of RSK-0042' }));
-    const sheet = await screen.findByRole('dialog', { name: 'History of RSK-0042' });
+  /* 18-17 (W-4): 'offers Rewrite this risk again once that Risk’s rewrite failed (FE4-04)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'offers Rewrite this risk again once that Risk’s rewrite failed (FE4-04)'. */
 
-    await userEvent.click(await within(sheet).findByRole('link', { name: 'Show in AI proposals' }));
+  /* 18-17 (W-4): 'stops following a started rewrite once it completes, and offers Rewrite this risk again (FE4-05)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'stops following a started rewrite once it completes, and offers Rewrite this risk again (FE4-05)'. */
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History of RSK-0042' })).not.toBeInTheDocument());
-    await waitFor(() => expect(document.getElementById('ai-proposals')).toHaveFocus());
-  });
+  /* 18-17 (W-4): 'moves focus to the started rewrite’s status line once the AI is asked (FE4-03)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'moves focus to the started rewrite’s status line once the AI is asked, wide|phone (FE4-03)'. */
 
-  it('offers no Confirm for a residual change that would leave a High rating under an AI-confirmed Accept (FE4-07)', async () => {
-    const accepted = {
-      ...risk,
-      treatmentAction: 'Accept',
-      aiProvenance: { runId: 'run-1', proposalKey: 'proposal-1', uncitedClaims: [], suggestions: [], adjustments: [], outstanding: 0, fields: [{ field: 'treatmentAction', state: 'accepted' as const, by: analyst, at: '2026-10-14T01:00:00.000Z', sources: null }] },
-    } as AnalystRisk;
-    const raised = {
-      runId: 'run-w', itemKey: 'u-residual-rating', kind: 'change' as const, state: 'open' as const, stale: false, riskId: 'risk-1', unitKey: 'u-residual-rating',
-      fields: ['residualLikelihood', 'highestResidualConsequence', 'residualRating'],
-      current: { residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate' },
-      proposed: { residualLikelihood: 'Likely', highestResidualConsequence: 'Major', residualRating: 'High' },
-      similarTo: null, aiAccept: false, acceptBlocked: null, sources: [], uncited: [], suggestedControls: [], decision: null, addedRisk: null, canUndo: false,
-    };
-    render(curatedEditor({ risks: [accepted, secondRisk], proposals: proposalsRead({ openCount: 1, openByRisk: [{ riskId: 'risk-1', count: 1 }], runs: [{ ...noChangeRun, outcome: 'items' as const, counts: { items: 1, open: 1 } }], items: [raised] }) }));
-    expect(await within(card('risk-1')).findAllByRole('button', { name: 'Reject: Residual rating on RSK-0042' })).not.toHaveLength(0);
-    expect(within(card('risk-1')).queryAllByRole('button', { name: 'Confirm: Residual rating on RSK-0042' })).toHaveLength(0);
-  });
+  /* 18-17 (W-4): 'keeps a served rewrite’s no-change outcome after the page reads it again (FE4-05)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'keeps a served rewrite’s no-change outcome after the page reads it again (FE4-05)'. */
 
-  it('ids each Risk card by its documentId and links to it encoded, as the hash landing decodes it (FE3-12)', () => {
-    const slashed = { ...risk, documentId: 'risk/1' } as AnalystRisk;
-    render(curatedEditor({ risks: [slashed, secondRisk, withdrawnRisk], proposals: proposalsRead({ openCount: 1, openByRisk: [{ riskId: 'risk/1', count: 1 }] }) }));
-    const slashedCard = document.getElementById('risk-risk/1');
-    expect(slashedCard).toHaveAttribute('data-risk-card');
-    expect(within(slashedCard!).getByRole('link', { name: '1 AI change to review' })).toHaveAttribute('href', '#risk-risk%2F1-rewrite');
-    expect(document.getElementById('risk-risk-3')).toHaveAttribute('data-withdrawn');
-  });
+  /* 18-17 (W-4): 'opens the list the address names' retired: the Overview lists no risks. Covered by risk-table-views.test.tsx › '?show=withdrawn opens a read-only grid with the Status column, and Reinstate is the only act'; 18-17 Task 3 forwards ?risks=withdrawn there. */
 
-  it('offers no Rewrite this risk while that Risk’s rewrite is queued or running (FE4-04)', () => {
-    curationActions.readRiskProposalJobAction.mockReturnValue(new Promise(() => undefined));
-    render(curatedEditor({ proposals: proposalsRead({ jobs: [rewriteJob('risk-1', 'queued'), rewriteJob('risk-2', 'running', 'job-2')] }) }));
-    expect(within(card('risk-1')).queryByRole('button', { name: 'Rewrite this risk: RSK-0042' })).not.toBeInTheDocument();
-    expect(within(card('risk-2')).queryByRole('button', { name: 'Rewrite this risk: RSK-0043' })).not.toBeInTheDocument();
-  });
+  /* 18-17 (W-4): 'withdraws a Risk from its card: it moves to Withdrawn, the counts follow and the toast offers Undo' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'withdraws a Risk from its card: it moves to Withdrawn, the counts follow and the toast offers Undo'. */
 
-  it('offers Rewrite this risk again once that Risk’s rewrite failed (FE4-04)', () => {
-    render(curatedEditor({ proposals: proposalsRead({ jobs: [{ ...rewriteJob('risk-1', 'failed'), failureCode: 'PROVIDER_ERROR' }] }) }));
-    expect(within(card('risk-1')).getByRole('button', { name: 'Rewrite this risk: RSK-0042' })).toBeInTheDocument();
-    expect(within(card('risk-2')).getByRole('button', { name: 'Rewrite this risk: RSK-0043' })).toBeInTheDocument();
-  });
+  /* 18-17 (W-4): 'returns focus to Withdraw risk when the form a refusal reopened is kept (FE3-03)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'returns focus to Withdraw risk when the form a refusal reopened is kept (FE3-03)'. */
 
-  it('stops following a started rewrite once it completes, and offers Rewrite this risk again (FE4-05)', async () => {
-    const started = rewriteJob('risk-1', 'queued', 'job-w');
-    curationActions.startRiskRewriteAction.mockResolvedValue({ ok: true, data: started });
-    curationActions.readRiskProposalJobAction.mockResolvedValue({ ok: true, data: { ...started, status: 'completed', runId: 'run-w' } });
-    const { rerender } = render(curatedEditor());
-    fireEvent.click(within(card('risk-1')).getByRole('button', { name: 'Rewrite this risk: RSK-0042' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Rewrite RSK-0042' });
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Rewrite risk' }));
-    expect(await within(card('risk-1')).findByText('The AI is rewriting RSK-0042')).toBeInTheDocument();
-    await waitFor(() => expect(curationActions.readRiskProposalJobAction).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  /* 18-17 (W-4): 'reads the Risks again when a mitigation control change is refused because the Risk was withdrawn meanwhile (FE3-05)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'reads the Risks again when a mitigation control change is refused because the Risk was withdrawn meanwhile (FE3-05)'. */
 
-    // The page's next read: the job is done and serves no job for the Risk.
-    rerender(curatedEditor({ proposals: proposalsRead({ runs: [{ ...noChangeRun, outcome: 'items' as const }] }) }));
-    expect(await within(card('risk-1')).findByRole('button', { name: 'Rewrite this risk: RSK-0042' })).toBeInTheDocument();
-    expect(within(card('risk-1')).queryByText('The AI is rewriting RSK-0042')).not.toBeInTheDocument();
-    expect(curationActions.readRiskProposalJobAction).toHaveBeenCalledTimes(1);
-  });
+  /* 18-17 (W-4): 'reads the Risks again when a Risk edit is refused because the Risk was withdrawn meanwhile (FE3-05)' moved to risk-sheet-cards.test.tsx › 'risk curation and AI proposals on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'reads the Risks again when a Risk edit is refused because the Risk was withdrawn meanwhile (FE3-05)'. */
 
-  for (const width of ['wide', 'phone'] as const) {
-    it(`moves focus to the started rewrite’s status line once the AI is asked, ${width} (FE4-03)`, async () => {
-      if (width === 'phone') {
-        vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
-        installTestResizeObserver();
-      }
-      try {
-        const started = rewriteJob('risk-1', 'queued', 'job-w');
-        curationActions.startRiskRewriteAction.mockResolvedValue({ ok: true, data: started });
-        curationActions.readRiskProposalJobAction.mockReturnValue(new Promise(() => undefined));
-        render(curatedEditor());
-        fireEvent.click(within(card('risk-1')).getByRole('button', { name: 'Rewrite this risk: RSK-0042' }));
-        const dialog = await screen.findByRole('dialog', { name: 'Rewrite RSK-0042' });
-        fireEvent.click(await within(dialog).findByRole('button', { name: 'Rewrite risk' }));
-        const status = await within(card('risk-1')).findByText('The AI is rewriting RSK-0042');
-        await waitFor(() => expect(status).toHaveFocus());
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-  }
+  /* 18-17 (W-4): 'reads §6.3’s empty lists: every Risk withdrawn, none withdrawn while editable, and none withdrawn once released' retired: the lists are the table's. Covered by risk-table-views.test.tsx › 'first use reads No risks yet with Add row, and read-only mode offers no action', › 'Withdrawn with none reads No withdrawn risks' and › 'Show reads Active ({n}) and Withdrawn ({w}), and withdrawn rows never appear under Active', and risks-summary.test.tsx › 'shows No risks yet with Open risks when the assessment has no risks'. */
 
-  it('keeps a served rewrite’s no-change outcome after the page reads it again (FE4-05)', async () => {
-    const running = { ...rewriteJob('risk-1', 'running', 'job-w'), initiatedBy: { documentId: 'ada-id', displayName: 'Ada Analyst' }, initiatedByViewer: false };
-    curationActions.readRiskProposalJobAction.mockResolvedValue({ ok: true, data: { ...running, status: 'completed', runId: 'run-w' } });
-    const { rerender } = render(curatedEditor({ proposals: proposalsRead({ jobs: [running] }) }));
-    expect(await within(card('risk-1')).findByText('The AI is rewriting RSK-0042')).toBeInTheDocument();
-    await waitFor(() => expect(curationActions.readRiskProposalJobAction).toHaveBeenCalledTimes(1), { timeout: 5_000 });
-
-    rerender(curatedEditor({ proposals: proposalsRead({ runs: [noChangeRun] }) }));
-    expect(await within(card('risk-1')).findByText('The AI proposed no changes to RSK-0042.')).toBeInTheDocument();
-  });
-
-  it('opens the list the address names', () => {
-    render(curatedEditor({ riskFilter: 'withdrawn' }));
-    expect(screen.getByRole('radio', { name: 'Withdrawn (1)' })).toBeChecked();
-    expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-3']);
-  });
-
-  it('withdraws a Risk from its card: it moves to Withdrawn, the counts follow and the toast offers Undo', async () => {
-    curationActions.withdrawRisksAction.mockResolvedValue({ ok: true, data: { applied: ['risk-2'], unchanged: [] } });
-    const nowWithdrawn = { ...secondRisk, withdrawal: { at: '2026-10-15T01:00:00.000Z', by: analyst, reason: 'Out of scope' } };
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, risks: [risk, nowWithdrawn, withdrawnRisk] } });
-    const success = vi.spyOn(toast, 'success').mockImplementation(() => 'withdrawn');
-    try {
-      render(curatedEditor());
-      await userEvent.click(within(card('risk-2')).getByRole('button', { name: 'Withdraw risk RSK-0043' }));
-      await userEvent.type(within(card('risk-2')).getByRole('textbox', { name: 'Reason for withdrawing' }), 'Out of scope');
-      await userEvent.click(within(card('risk-2')).getByRole('button', { name: 'Withdraw risk' }));
-
-      await waitFor(() => expect(curationActions.withdrawRisksAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', riskIds: ['risk-2'], reason: 'Out of scope' }));
-      await waitFor(() => expect(screen.getByRole('radio', { name: 'Active (1)' })).toBeInTheDocument());
-      expect(screen.getByRole('radio', { name: 'Withdrawn (2)' })).toBeInTheDocument();
-      expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-1']);
-      await waitFor(() => expect(success).toHaveBeenCalledWith('RSK-0043 withdrawn.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) })));
-    } finally {
-      success.mockRestore();
-    }
-  });
-
-  it('returns focus to Withdraw risk when the form a refusal reopened is kept (FE3-03)', async () => {
-    curationActions.withdrawRisksAction.mockResolvedValue({ ok: false, kind: 'blocked', status: 409, reason: 'ASSESSMENT_NOT_MUTABLE', message: 'This assessment can no longer be changed, so the risk wasn’t withdrawn. Refresh the page to see its current state.' });
-    render(curatedEditor());
-    await userEvent.click(within(card('risk-2')).getByRole('button', { name: 'Withdraw risk RSK-0043' }));
-    await userEvent.type(within(card('risk-2')).getByRole('textbox', { name: 'Reason for withdrawing' }), 'Out of scope{Enter}');
-
-    const reopened = await waitFor(() => within(card('risk-2')).getByRole('textbox', { name: 'Reason for withdrawing' }));
-    await waitFor(() => expect(reopened).toHaveFocus());
-    expect(within(card('risk-2')).getByRole('alert')).toHaveTextContent('This assessment can no longer be changed');
-    await userEvent.keyboard('{Escape}');
-
-    expect(within(card('risk-2')).queryByRole('textbox', { name: 'Reason for withdrawing' })).not.toBeInTheDocument();
-    await waitFor(() => expect(within(card('risk-2')).getByRole('button', { name: 'Withdraw risk RSK-0043' })).toHaveFocus());
-  });
-
-  it('reads the Risks again when a mitigation control change is refused because the Risk was withdrawn meanwhile (FE3-05)', async () => {
-    const formError = 'This risk has been withdrawn, so it can’t be changed. Reinstate it to change it.';
-    actionMocks.updateRiskAction.mockResolvedValue({ ok: false, formError, reason: 'RISK_WITHDRAWN' });
-    actionMocks.updateControlImplementationAction.mockResolvedValue({ ok: false, formError, reason: 'RISK_WITHDRAWN' });
-    const elsewhere = { at: '2026-10-15T01:00:00.000Z', by: analyst, reason: 'Withdrawn in another tab' };
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, risks: [{ ...risk, withdrawal: elsewhere }, secondRisk, withdrawnRisk] } });
-    render(curatedEditor({ controlImplementations: { 'risk-1': [implementation] } }));
-
-    const evidence = within(card('risk-1')).getByRole('textbox', { name: 'Evidence' });
-    fireEvent.change(evidence, { target: { value: 'Newer report' } });
-    await userEvent.click(within(card('risk-1')).getByRole('button', { name: 'Save mitigation control' }));
-    await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Withdrawn (2)' })).toBeInTheDocument());
-    expect(screen.getByRole('radio', { name: 'Active (1)' })).toBeInTheDocument();
-  });
-
-  it('reads the Risks again when a Risk edit is refused because the Risk was withdrawn meanwhile (FE3-05)', async () => {
-    const formError = 'This risk has been withdrawn, so it can’t be changed. Reinstate it to change it.';
-    actionMocks.updateRiskAction.mockResolvedValue({ ok: false, formError, reason: 'RISK_WITHDRAWN' });
-    const elsewhere = { at: '2026-10-15T01:00:00.000Z', by: analyst, reason: 'Withdrawn in another tab' };
-    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: { ...assessment, risks: [risk, { ...secondRisk, withdrawal: elsewhere }, withdrawnRisk] } });
-    render(curatedEditor());
-
-    fireEvent.change(within(card('risk-2')).getByRole('textbox', { name: 'Risk statement' }), { target: { value: 'A stale edit' } });
-    await userEvent.click(within(card('risk-2')).getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Withdrawn (2)' })).toBeInTheDocument());
-    expect(shownCards().map((element) => element.id)).toEqual(['risk-risk-1']);
-  });
-
-  it('reads §6.3’s empty lists: every Risk withdrawn, none withdrawn while editable, and none withdrawn once released', () => {
-    const allWithdrawn = render(curatedEditor({ risks: [{ ...risk, withdrawal: withdrawalFacts }] }));
-    expect(screen.getByRole('radio', { name: 'Active (0)' })).toBeChecked();
-    expect(screen.getByText('No active risks')).toBeInTheDocument();
-    expect(screen.getByText('Every risk in this assessment has been withdrawn. Add a risk, ask the AI for more risks, or reinstate one under Withdrawn.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add Risk' })).toBeInTheDocument();
-    allWithdrawn.unmount();
-
-    const noneWithdrawn = render(curatedEditor({ riskFilter: 'withdrawn', risks: [risk] }));
-    expect(screen.getByText('No withdrawn risks')).toBeInTheDocument();
-    expect(screen.getByText('Risks you withdraw are kept here with their reasons, and can be reinstated while the assessment is being edited.')).toBeInTheDocument();
-    noneWithdrawn.unmount();
-
-    render(curatedEditor({ assessment: releasedAssessment, controlImplementations: { 'risk-1': [implementation] }, riskFilter: 'withdrawn', riskListItems: [riskListItem], risks: [risk] }));
-    expect(screen.getByText('No withdrawn risks')).toBeInTheDocument();
-    expect(screen.getByText('No risk was withdrawn from this assessment.')).toBeInTheDocument();
-  });
-
-  it('lists Decisions on AI proposals outstanding with its open count, linked to the section, and no row for a withdrawn Risk', () => {
-    const requirements = [
-      { scope: 'assessment' as const, key: 'aiProposalsDecided', label: 'Decisions on AI proposals', state: 'outstanding' as const, destination: 'ai-proposals' },
-      { scope: 'risk' as const, key: 'riskStatement', label: 'Risk statement', state: 'met' as const, riskNumber: 'RSK-0042', destination: 'risk-risk-1' },
-    ];
-    render(curatedEditor({ assessment: { ...assessment, releaseReadiness: { ready: false, requirements } }, proposals: proposalsRead({ openCount: 2 }) }));
-
-    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
-    const item = within(outstanding).getByRole('link', { name: 'Decisions on AI proposals' });
-    expect(item).toHaveAttribute('href', '#ai-proposals');
-    const row = item.closest('li')!;
-    expect(within(row).getByText('Outstanding')).toBeInTheDocument();
-    expect(within(row).getByText('2 open')).toHaveClass('tabular-nums');
-    expect(screen.queryByRole('link', { name: /RSK-0044/ })).not.toBeInTheDocument();
-  });
-
-  it('links the header’s open AI proposals to the section and adds no form to Identified Risks at rest', () => {
+  it('links the header’s open AI proposals to the section', () => {
     const provenance: AiProvenanceHeaderProps = {
       kind: 'assessment',
       generation: { generatedAt: '2026-10-14T00:00:00.000Z', generatedBy: analyst, providerName: null, providerVersion: null, runId: 'run-1' },
       released: false,
       review: { kind: 'counts', outstanding: 0, firstDestination: null },
     };
-    render(curatedEditor({ controlImplementations: { 'risk-1': [implementation] }, proposals: proposalsRead({ openCount: 2 }), provenance }));
+    render(curatedEditor({ proposals: proposalsRead({ openCount: 2 }), provenance }));
 
     expect(screen.getByRole('link', { name: '2 open AI proposals' })).toHaveAttribute('href', '#ai-proposals');
-    // One form per active Risk and one per mitigation control, as before Phase 16: no withdraw, reinstate, reject or rewrite form.
-    const region = screen.getByRole('region', { name: 'Identified Risks' });
-    expect(region.querySelectorAll('form')).toHaveLength(3);
+    // 18-17 (W-4): the card at rest moved to risk-sheet-cards.test.tsx › 'adds no form to the Risk card at rest (split from: …)'.
   });
 });
 
@@ -2319,7 +1588,7 @@ describe('the overall-rating hint and the locked states (16-14)', () => {
   afterEach(() => window.history.replaceState(null, '', '/'));
 
   it('hints the highest active residual rating under Overall rating, and Use High sets the field without saving', async () => {
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, overallRating: 'Moderate' }} controlImplementations={{}} proposals={proposalsRead} risks={[highRisk, withdrawnCritical]} />);
+    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, overallRating: 'Moderate' }} proposals={proposalsRead} risks={[highRisk, withdrawnCritical]} />);
 
     const details = screen.getByRole('region', { name: 'Assessment details' });
     const overall = within(details).getByRole('combobox', { name: 'Overall rating' });
@@ -2334,11 +1603,11 @@ describe('the overall-rating hint and the locked states (16-14)', () => {
   });
 
   it('shows no hint when the ratings match, when no active Risk is rated, or once released', () => {
-    const matching = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, overallRating: 'High' }} controlImplementations={{}} risks={[highRisk]} />);
+    const matching = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, overallRating: 'High' }} risks={[highRisk]} />);
     expect(screen.queryByText(/^The highest residual rating among the active risks/)).not.toBeInTheDocument();
     matching.unmount();
 
-    const unrated = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, overallRating: 'Moderate' }} controlImplementations={{}} risks={[{ ...risk, residualRating: null }, withdrawnCritical]} />);
+    const unrated = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, overallRating: 'Moderate' }} risks={[{ ...risk, residualRating: null }, withdrawnCritical]} />);
     expect(screen.queryByText(/^The highest residual rating among the active risks/)).not.toBeInTheDocument();
     unrated.unmount();
 
@@ -2347,32 +1616,20 @@ describe('the overall-rating hint and the locked states (16-14)', () => {
     expect(screen.queryByRole('button', { name: /^Use (Low|Moderate|High|Critical)$/ })).not.toBeInTheDocument();
   });
 
-  it('offers no curation, AI or discard control once released, and keeps Show, withdrawn cards and History', async () => {
-    render(<AssessmentEditor {...editorProps} assessment={releasedAssessment} controlImplementations={{ 'risk-1': [implementation] }} proposals={{ ...proposalsRead, editable: false }} riskListItems={[riskListItem]} risks={[risk, withdrawnCritical]} />);
+  /*
+   * 18-17 (W-4): split. The cards' half (History, the withdrawn card, no Reinstate) moved to risk-sheet-cards.test.tsx ›
+   * 'the locked states on the sheet (16-14; moved from the Overview, 18-17 W-4)' › 'offers no curation, AI or discard control
+   * once released, and keeps History and the withdrawn card'; Show is the table's (risk-table-views.test.tsx).
+   */
+  it('offers no curation, AI or discard control once released, and says why', async () => {
+    render(<AssessmentEditor {...editorProps} assessment={releasedAssessment} proposals={{ ...proposalsRead, editable: false }} riskListItems={[riskListItem]} risks={[risk, withdrawnCritical]} />);
 
     for (const name of [/^Withdraw risk/, /^Reinstate risk/, /^Rewrite this risk/, /^Suggest more risks/, /^Confirm/, /^Reject/, /^Discard new risk/, /^Add Risk$/, /^Actions for/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: 'History of RSK-0042' })).toBeInTheDocument();
     expect(screen.getByText('This assessment has been released, so the AI can no longer propose changes and its risks can’t be withdrawn or reinstated.')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('radio', { name: 'Withdrawn (1)' }));
-    const withdrawnCard = document.getElementById('risk-risk-3')!;
-    expect(within(withdrawnCard).getByText('Reason: “Duplicate”')).toBeInTheDocument();
-    expect(within(withdrawnCard).getByRole('button', { name: 'History of RSK-0044' })).toBeInTheDocument();
-    expect(within(withdrawnCard).queryByRole('button', { name: /^Reinstate risk/ })).not.toBeInTheDocument();
   });
 
-  it('gives the requesting analyst the readiness caption with no link and no count', () => {
-    const requirements = [{ scope: 'assessment' as const, key: 'aiProposalsDecided', label: 'Decisions on AI proposals', state: 'outstanding' as const, destination: 'ai-proposals' }];
-    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, releaseReadiness: { ready: false, requirements } }} controlImplementations={{}} proposals={null} risks={[risk]} viewerRaisedRequest />);
-
-    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
-    expect(within(outstanding).queryByRole('link', { name: 'Decisions on AI proposals' })).not.toBeInTheDocument();
-    const row = within(outstanding).getByText('Decisions on AI proposals').closest('li')!;
-    expect(within(row).getByText('This assessment has open AI proposals. Another Security Analyst decides them before release.')).toBeInTheDocument();
-    expect(within(row).queryByText(/\d+ open/)).not.toBeInTheDocument();
-  });
 });
 
 /*
@@ -2409,13 +1666,11 @@ describe('the editing pause while a response round is open (17-15; §5.1)', () =
     actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: pausedAssessment });
   });
 
-  it('renders read-only with the pause line, the round panel first and no Release assessment', () => {
-    render(<AssessmentEditor {...editorProps} assessment={pausedAssessment} controlImplementations={{}} proposals={pausedProposals} riskListItems={[riskListItem]} risks={[risk]} />);
+  it('renders read-only with the round panel, the AI section’s pause line and no Release assessment', () => {
+    render(<AssessmentEditor {...editorProps} assessment={pausedAssessment} proposals={pausedProposals} riskListItems={[riskListItem]} risks={[risk]} />);
 
-    const panelHeading = screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' });
-    const risksHeading = screen.getByRole('heading', { level: 2, name: 'Identified Risks' });
-    expect(panelHeading.compareDocumentPosition(risksHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Editing is paused while round 1 is open. Close the round to edit, decide responses or ask the AI.')).toBeInTheDocument();
+    // 18-17 (W-4): the risk list's pause line left with the list; the record's Risks route shows it in its banner (18-18, 18-UI-SPEC §7.1).
+    expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBeInTheDocument();
     expect(screen.getByText('Round 1 is open for responses, so the AI can’t be asked and proposals can’t be decided until you close it.')).toBeInTheDocument();
     expect(screen.queryByText('This assessment can’t be changed now, so the AI can’t be asked and proposals can’t be decided.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Release assessment' })).not.toBeInTheDocument();
@@ -2426,25 +1681,15 @@ describe('the editing pause while a response round is open (17-15; §5.1)', () =
     expect(screen.queryByRole('heading', { level: 2, name: 'Release for response' })).not.toBeInTheDocument();
   });
 
-  it('keeps release readiness, with its round item outstanding, while the round is open', () => {
-    const requirements = [{ scope: 'assessment' as const, key: 'noResponseRoundOpen', label: 'No response round open', state: 'outstanding' as const, destination: 'response-round' }];
-    render(<AssessmentEditor {...editorProps} assessment={{ ...pausedAssessment, releaseReadiness: { ready: false, requirements } }} controlImplementations={{}} proposals={pausedProposals} riskListItems={[riskListItem]} risks={[risk]} />);
-    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
-    expect(within(outstanding).getByRole('link', { name: 'No response round open' })).toHaveAttribute('href', '#response-round');
-  });
-
   it('offers the release for response card, loaded on demand, while editable with no round open', async () => {
     const readyForResponse = {
       ...assessment,
       releaseForResponse: { viewerMayAct: true, assignedAnalyst: analyst },
       releaseForResponseReadiness: { ready: true, undecidedFromEarlierRounds: 0, requirements: [{ key: 'activeRisk' as const, label: 'At least one Risk', state: 'met' as const, destination: 'identified-risks' }] },
     };
-    render(<AssessmentEditor {...editorProps} assessment={readyForResponse} controlImplementations={{}} proposals={{ ...pausedProposals, editable: true, actions: { suggest: allowed, rewrite: allowed, decide: allowed } }} risks={[risk]} />);
+    render(<AssessmentEditor {...editorProps} assessment={readyForResponse} proposals={{ ...pausedProposals, editable: true, actions: { suggest: allowed, rewrite: allowed, decide: allowed } }} risks={[risk]} />);
     expect(await screen.findByRole('heading', { level: 2, name: 'Release for response' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Release for response' })).toBeInTheDocument();
-    const card = screen.getByRole('heading', { level: 2, name: 'Release for response' });
-    const readiness = screen.getByRole('heading', { level: 2, name: 'Release readiness' });
-    expect(card.compareDocumentPosition(readiness) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -2454,7 +1699,8 @@ describe('the editing pause while a response round is open (17-15; §5.1)', () =
  * ACTOR_IS_RISK_OWNER (17-06). §3.1: release readiness says how many responses await a decision.
  */
 describe('the named-owner line and the responses readiness item (17-15; §5.2, §3.1)', () => {
-  const namedOwnerLine = 'You’re a risk owner on this assessment, so another Security Analyst edits it, sets its risk owners, decides its responses and asks the AI about it. You can still read it, and respond on your risks.';
+  /* 17.1-UI-SPEC §5.4 (17.1-15): 17 §5.2's line with Phase 17.1's wording. */
+  const namedOwnerLine = 'You’re a risk owner on this assessment, so another Security Analyst edits, reviews, submits and releases it. You can still read it, and decide your risks when asked.';
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -2467,7 +1713,7 @@ describe('the named-owner line and the responses readiness item (17-15; §5.2, �
       viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true },
       releaseForResponse: { viewerMayAct: false, assignedAnalyst: { documentId: 'alex-id', displayName: 'Alex Analyst' } },
     };
-    const { container } = render(<AssessmentEditor {...editorProps} assessment={owned} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    const { container } = render(<AssessmentEditor {...editorProps} assessment={owned} riskListItems={[riskListItem]} risks={[risk]} />);
     expect(screen.getAllByText(namedOwnerLine)).toHaveLength(1);
     for (const name of [/^Release assessment$/, /^Release for response$/, /^Add Risk$/, /^Set one owner for every risk$/, /^Set owners by risk$/, /^Withdraw risk/, /^Save/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
@@ -2476,17 +1722,43 @@ describe('the named-owner line and the responses readiness item (17-15; §5.2, �
     expect(container.querySelectorAll('button:disabled, [aria-disabled="true"]')).toHaveLength(0);
   });
 
-  it('captions Responses decided with how many await a decision, linked to the first risk’s responses', () => {
-    const requirements = [
-      { scope: 'assessment' as const, key: 'noResponseRoundOpen', label: 'No response round open', state: 'met' as const, destination: 'response-round' },
-      { scope: 'assessment' as const, key: 'responsesDecided', label: 'Responses decided', state: 'outstanding' as const, destination: 'risk-risk-1-responses' },
-    ];
-    const decided = { ...assessment, releaseReadiness: { ready: false, requirements }, responseRounds: { current: null, latest: null, earlier: [], undecidedCount: 3 } };
-    render(<AssessmentEditor {...editorProps} assessment={decided} controlImplementations={{}} risks={[risk]} />);
-    const outstanding = screen.getByRole('list', { name: 'Release requirements' });
-    expect(within(outstanding).getByRole('link', { name: 'Responses decided' })).toHaveAttribute('href', '#risk-risk-1-responses');
-    expect(within(outstanding).getByText('3 awaiting decision')).toBeInTheDocument();
+  /*
+   * 17.1-UI-SPEC §5.4 (17.1-PLAN-CHECK ruling 35): an analyst named as executive approver reads the line in its
+   * executive-approver form, and gets no edit control Strapi would refuse with ACTOR_IS_EXECUTIVE_APPROVER.
+   */
+  it('shows an analyst named as executive approver §5.4’s line in that form, with no edit control', () => {
+    const approverLine = 'You’re an executive approver on this assessment, so another Security Analyst edits, reviews, submits and releases it. You can still read it, and decide your risks when asked.';
+    const approving: AnalystAssessmentDetail = {
+      ...assessment,
+      viewerParticipation: { parts: ['executive-approver'], ownRiskIds: [], namedOwner: false },
+      releaseForResponse: { viewerMayAct: false, assignedAnalyst: { documentId: 'alex-id', displayName: 'Alex Analyst' } },
+    };
+    const { container } = render(<AssessmentEditor {...editorProps} assessment={approving} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.getAllByText(approverLine)).toHaveLength(1);
+    expect(screen.queryByText(namedOwnerLine)).not.toBeInTheDocument();
+    for (const name of [/^Release assessment$/, /^Release for response$/, /^Add Risk$/, /^Set one owner for every risk$/, /^Set owners by risk$/, /^Withdraw risk/, /^Save/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).not.toBeInTheDocument();
+    expect(container.querySelectorAll('button:disabled, [aria-disabled="true"]')).toHaveLength(0);
   });
+
+  it('reads the risk-owner form for an analyst who is both risk owner and executive approver', () => {
+    const both: AnalystAssessmentDetail = { ...assessment, viewerParticipation: { parts: ['executive-approver', 'risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
+    render(<AssessmentEditor {...editorProps} assessment={both} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.getAllByText(namedOwnerLine)).toHaveLength(1);
+    expect(screen.queryByText(/^You’re an executive approver on this assessment/)).not.toBeInTheDocument();
+  });
+
+  it('gives an analyst who is neither risk owner nor executive approver no line, and keeps the edit controls', () => {
+    const neither: AnalystAssessmentDetail = { ...assessment, viewerParticipation: { parts: [], ownRiskIds: [], namedOwner: false } };
+    render(<AssessmentEditor {...editorProps} assessment={neither} riskListItems={[riskListItem]} risks={[risk]} />);
+    expect(screen.queryByText(/^You’re a risk owner on this assessment/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^You’re an executive approver on this assessment/)).not.toBeInTheDocument();
+    // 18-17 (W-4): the Overview's edit control is the details' Save (its risks are edited in Risks).
+    expect(screen.getByRole('button', { name: 'Save assessment' })).toBeInTheDocument();
+  });
+
 });
 
 /*
@@ -2515,23 +1787,17 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
     actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: assessment });
   });
 
-  it('gives an analyst who takes part their own response panel after the round panel, and Your response on their risk', async () => {
+  it('gives an analyst who takes part their own response panel after the round panel', async () => {
     const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
-    render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
+    render(<AssessmentEditor {...editorProps} assessment={taking} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
     const panel = screen.getByRole('heading', { level: 2, name: 'Round 1: your response' });
     const roundPanel = screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' });
     expect(roundPanel.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(await screen.findByRole('heading', { level: 4, name: 'Your response' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Submit response' })).toBeInTheDocument();
+    // 18-17 (W-4): Your response on their risk moved to risk-sheet-cards.test.tsx › 'gives an analyst who takes part Your response on their risk'.
+    expect(await screen.findByRole('button', { name: 'Submit response' })).toBeInTheDocument();
   });
 
-  it('names the people the analyst-participant’s draft names from MyResponse.people (amendment item 1)', async () => {
-    const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
-    const draft = { schemaVersion: 1 as const, nothingToAdd: false, risks: [{ riskId: 'risk-1', controls: [{ key: 'k1', status: 'Existing' as const, title: 'Quarterly access review', ownerId: 'sam-id', evidence: 'The review log.' }] }] };
-    const named = { ...mine, status: 'draft' as const, savedAt: '2026-11-07T02:00:00.000Z', draft, people: [{ documentId: 'sam-id', displayName: 'Sam Lee' }] };
-    render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={named} riskListItems={[riskListItem]} risks={[risk]} />);
-    expect(await screen.findByText('Selected control owner: Sam Lee')).toBeInTheDocument();
-  });
+  /* 18-17 (W-4): 'names the people the analyst-participant’s draft names from MyResponse.people (amendment item 1)' moved to risk-sheet-cards.test.tsx › 'the analyst who takes part, on the sheet (17-17; §5.3; moved from the Overview, 18-17 W-4)' › 'names the people the analyst-participant’s draft names from MyResponse.people (amendment item 1)'. */
 
   /*
    * UR-18: an analyst who raised the request and owns no risk is known by their Requestor part, as the participant page
@@ -2554,7 +1820,7 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
       { round: { ...roundTwo, openedBy: null, closedBy: null }, responses: [] },
     ] } }) as never);
     const closedMine = { ...mine, round: { number: 2, openedAt: roundTwo.openedAt, closedAt: roundTwo.closedAt }, status: 'not-submitted' as const, permittedRiskIds: [] };
-    render(<AssessmentEditor {...editorProps} assessment={requestorAnalyst} controlImplementations={{}} myResponse={closedMine} riskListItems={[riskListItem]} risks={[risk]} viewer={{ documentId: '', displayName: 'Alex Analyst' }} />);
+    render(<AssessmentEditor {...editorProps} assessment={requestorAnalyst} myResponse={closedMine} riskListItems={[riskListItem]} risks={[risk]} viewer={{ documentId: null, displayName: 'Alex Analyst' }} />);
     const panel = (await screen.findByRole('heading', { level: 2, name: 'Response rounds' })).closest('section') as HTMLElement;
     await waitFor(() => expect(panel).toHaveTextContent(/Round 1 · .+ · Your response: Submitted/));
     expect(panel).toHaveTextContent(/Round 2 · .+ · Your response: Not submitted/);
@@ -2572,7 +1838,7 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
       ],
     };
     const commented = { ...mine, status: 'draft' as const, savedAt: '2026-11-07T02:00:00.000Z', draft: { schemaVersion: 1 as const, nothingToAdd: false, risks: [{ riskId: 'risk-1', controls: [], comment: 'Reviewed.' }] } };
-    render(<AssessmentEditor {...editorProps} assessment={requestorAnalyst} controlImplementations={{}} myResponse={commented} riskListItems={[riskListItem]} risks={[risk]} viewer={{ documentId: '', displayName: 'Alex Analyst' }} />);
+    render(<AssessmentEditor {...editorProps} assessment={requestorAnalyst} myResponse={commented} riskListItems={[riskListItem]} risks={[risk]} viewer={{ documentId: null, displayName: 'Alex Analyst' }} />);
     await user.click(await screen.findByRole('button', { name: 'Submit response' }));
     const dialog = await screen.findByRole('dialog', { name: 'Submit your response to round 1?' });
     expect(dialog).toHaveTextContent('The Security Analyst and the other participants (Alex Analyst) will see it.');
@@ -2582,9 +1848,9 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
   it('keeps one warning for a rounds read that fails on every refresh (UR-20)', async () => {
     const warning = vi.spyOn(toast, 'warning').mockImplementation(() => 'rounds-not-refreshed');
     responseActions.readResponseRoundsAction.mockImplementation(async () => ({ ok: false, kind: 'retryable', message: 'failed' }) as never);
-    const { rerender } = render(<AssessmentEditor {...editorProps} assessment={open} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    const { rerender } = render(<AssessmentEditor {...editorProps} assessment={open} riskListItems={[riskListItem]} risks={[risk]} />);
     await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
-    rerender(<AssessmentEditor {...editorProps} assessment={{ ...open }} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    rerender(<AssessmentEditor {...editorProps} assessment={{ ...open }} riskListItems={[riskListItem]} risks={[risk]} />);
     await waitFor(() => expect(warning).toHaveBeenCalledTimes(2));
     // The second warning takes the first one's id (the id Sonner returned), so Sonner replaces it in place.
     const ids = warning.mock.calls.map(([, options]) => (options as { id?: string | number } | undefined)?.id);
@@ -2596,13 +1862,13 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
   /* UR-21: the response scope is always rendered, so a participation that starts or ends never remounts the editor. */
   it('keeps the editor mounted when the viewer’s participation starts or ends (UR-21)', () => {
     const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
-    const { rerender } = render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
+    const { rerender } = render(<AssessmentEditor {...editorProps} assessment={taking} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
     const roundPanel = screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' });
     expect(screen.getByRole('heading', { level: 2, name: 'Round 1: your response' })).toBeInTheDocument();
-    rerender(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={null} riskListItems={[riskListItem]} risks={[risk]} />);
+    rerender(<AssessmentEditor {...editorProps} assessment={taking} myResponse={null} riskListItems={[riskListItem]} risks={[risk]} />);
     expect(screen.queryByRole('heading', { level: 2, name: 'Round 1: your response' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBe(roundPanel);
-    rerender(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
+    rerender(<AssessmentEditor {...editorProps} assessment={taking} myResponse={mine} riskListItems={[riskListItem]} risks={[risk]} />);
     expect(screen.getByRole('heading', { level: 2, name: 'Round 1: your response' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBe(roundPanel);
   });
@@ -2611,7 +1877,7 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
   it('reads We couldn’t load your response with Try again, which refreshes the page, when the own response could not be read (UL-07)', async () => {
     const user = userEvent.setup();
     const taking: AnalystAssessmentDetail = { ...open, viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } };
-    render(<AssessmentEditor {...editorProps} assessment={taking} controlImplementations={{}} myResponseError riskListItems={[riskListItem]} risks={[risk]} />);
+    render(<AssessmentEditor {...editorProps} assessment={taking} myResponseError riskListItems={[riskListItem]} risks={[risk]} />);
     const panel = screen.getByRole('region', { name: 'Round 1: your response' });
     expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' }).compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const alert = within(panel).getByRole('alert');
@@ -2624,10 +1890,587 @@ describe('the analyst who takes part (17-17; §5.3)', () => {
   });
 
   it('gives an analyst who does not take part no response panel or area', () => {
-    render(<AssessmentEditor {...editorProps} assessment={open} controlImplementations={{}} riskListItems={[riskListItem]} risks={[risk]} />);
+    render(<AssessmentEditor {...editorProps} assessment={open} riskListItems={[riskListItem]} risks={[risk]} />);
     expect(screen.getByRole('heading', { level: 2, name: 'Round 1 is open for responses' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Round 1: your response' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Your response' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit response' })).not.toBeInTheDocument();
   });
 });
+
+/*
+ * Phase 17.1 (17.1-13; 17.1-UI-SPEC §2.2; D-08; X-47): while the review is withdrawn, the Assessment details heading and
+ * each Risk card a later edit changed carry a marker; an added Risk reads Added since review and a withdrawn one
+ * Withdrawn since review on its X-27 card. Markers render only on the analyst page and never for a reverted edit.
+ */
+describe('the X-47 change markers (17.1-13; §2.2)', () => {
+  const addedRisk = { ...risk, documentId: 'risk-2', riskNumber: 'RSK-0043' } as AnalystRisk;
+  const withdrawnRisk = { ...risk, documentId: 'risk-3', riskNumber: 'RSK-0044', withdrawal: { at: '2026-10-14T01:00:00.000Z', by: analyst, reason: 'Duplicate' } } as AnalystRisk;
+  const changedSince = (changed: AnalystAssessmentDetail['review']['changed']): AnalystAssessmentDetail => ({
+    ...assessment,
+    acceptanceRound: analystAcceptanceFacts.acceptanceRound,
+    review: {
+      ...analystAcceptanceFacts.review,
+      state: 'withdrawn',
+      reviewedAt: '2026-10-13T01:00:00.000Z',
+      reviewedBy: analyst,
+      withdrawal: { at: '2026-10-14T01:00:00.000Z', by: analyst, edit: { target: 'assessment', kind: 'fields' } },
+      changed,
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('marks the Assessment details heading', () => {
+    render(<AssessmentEditor {...editorProps} assessment={changedSince({ assessmentChanged: true, changedRiskNumbers: ['RSK-0042'], addedRiskNumbers: ['RSK-0043'], withdrawnRiskNumbers: ['RSK-0044'] })} risks={[risk, addedRisk, withdrawnRisk]} />);
+    const details = screen.getByRole('heading', { level: 2, name: 'Assessment details' }).closest('section') as HTMLElement;
+    expect(within(details).getAllByText('Changed since review')).toHaveLength(1);
+    // 18-17 (W-4): the cards' markers moved to risk-sheet-cards.test.tsx › 'marks the changed and added Risk cards and the withdrawn Risk’s card'.
+  });
+
+  it('shows no marker for an edit since reverted, nor once the review is current', () => {
+    const view = render(<AssessmentEditor {...editorProps} assessment={changedSince({ assessmentChanged: false, changedRiskNumbers: [], addedRiskNumbers: [], withdrawnRiskNumbers: [] })} risks={[risk]} />);
+    const details = screen.getByRole('heading', { level: 2, name: 'Assessment details' }).closest('section') as HTMLElement;
+    expect(within(details).queryByText('Changed since review')).not.toBeInTheDocument();
+    view.unmount();
+    const reviewed = changedSince({ assessmentChanged: true, changedRiskNumbers: ['RSK-0042'], addedRiskNumbers: [], withdrawnRiskNumbers: [] });
+    render(<AssessmentEditor {...editorProps} assessment={{ ...reviewed, review: { ...reviewed.review, state: 'current', withdrawal: null } }} risks={[risk]} />);
+    const current = screen.getByRole('heading', { level: 2, name: 'Assessment details' }).closest('section') as HTMLElement;
+    // 18-17 (W-4): the card's half moved to risk-sheet-cards.test.tsx › 'shows no marker for an edit since reverted, nor once the review is current'.
+    expect(within(current).queryByText('Changed since review')).not.toBeInTheDocument();
+  });
+});
+
+/* Phase 17.1 (17.1-13; 17.1-UI-SPEC §3; D-12): the named colleague's Peer approval section, first after the header. */
+describe('the peer approver’s section on the analyst page (17.1-13; §3)', () => {
+  const riley = { documentId: 'riley-id', displayName: 'Riley Chen' };
+  const askedOfRiley: AnalystAssessmentDetail = {
+    ...assessment,
+    acceptanceRound: analystAcceptanceFacts.acceptanceRound,
+    review: {
+      ...analystAcceptanceFacts.review,
+      state: 'current',
+      reviewedAt: '2026-11-14T01:00:00.000Z',
+      reviewedBy: analyst,
+      peerApproval: { state: 'asked', required: true, reason: { threshold: 'critical', riskNumbers: ['RSK-0042'] }, approver: riley, requestedAt: '2026-11-14T02:00:00.000Z', approvedAt: null, approvedBy: null },
+    },
+    releaseForResponse: { viewerMayAct: false, assignedAnalyst: analyst },
+    actions: [{ action: 'approve-as-peer', allowed: true, reason: null }],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the named colleague Peer approval requested before the details, loaded on demand, and nobody else', async () => {
+    const view = render(<AssessmentEditor {...editorProps} assessment={askedOfRiley} viewer={riley} />);
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Peer approval requested' });
+    expect(heading.compareDocumentPosition(screen.getByRole('heading', { level: 2, name: 'Assessment details' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Approve ASM-0042' })).toBeInTheDocument();
+    view.unmount();
+    // Strapi serves each analyst their own act: anyone but the named colleague is refused NOT_PEER_APPROVER.
+    render(<AssessmentEditor {...editorProps} assessment={{ ...askedOfRiley, actions: [{ action: 'approve-as-peer', allowed: false, reason: 'NOT_PEER_APPROVER' }] }} viewer={analyst} />);
+    await screen.findByRole('heading', { level: 2, name: 'Review and submit' });
+    expect(screen.queryByRole('heading', { level: 2, name: 'Peer approval requested' })).not.toBeInTheDocument();
+  });
+
+  /*
+   * 17.1-18: the named colleague is known from the served approve-as-peer act, which refuses everyone else
+   * NOT_PEER_APPROVER, never by an identity comparison, so the section shows even when no read served the viewer's IdamBox
+   * documentId (code review WD-01).
+   */
+  it('shows the named colleague the section from the served act when the page holds no IdamBox id for them', async () => {
+    render(<AssessmentEditor {...editorProps} assessment={askedOfRiley} viewer={{ documentId: null, displayName: 'Riley Chen' }} />);
+    await screen.findByRole('heading', { level: 2, name: 'Peer approval requested' });
+    expect(screen.getByRole('button', { name: 'Approve ASM-0042' })).toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 17.1 (17.1-14; 17.1-UI-SPEC §5.1, §5.2; D-22, D-23, D-31, D-41, D-42; X-45, X-46): while an acceptance round is
+ * open the editor pauses, the round panel (loaded on demand) takes Review and submit's place, and each Risk card shows
+ * its read-only Decision group. No decision control renders for the analyst (T-17.1-51); Strapi refuses every edit with
+ * ACCEPTANCE_ROUND_OPEN anyway.
+ */
+describe('the paused editor while an acceptance round is open (17.1-14; §5.1, §5.2)', () => {
+  const riley = { documentId: 'riley-id', displayName: 'Riley Chen' };
+  const round1 = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
+  const awaitingRisk = {
+    ...risk,
+    riskOwner: 'riley-id',
+    executiveApprover: null,
+    acceptanceState: 'awaiting-owner' as const,
+    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
+    decisions: [],
+    decisionOutlook: null,
+    viewerActs: [],
+  };
+  const roundOpen = {
+    ...assessment,
+    ownerLabels: [analyst, riley],
+    releaseForResponse: { viewerMayAct: false, assignedAnalyst: analyst },
+    actions: [{ action: 'recall' as const, allowed: true, reason: null }, { action: 'release-and-close' as const, allowed: false, reason: 'RELEASE_NOT_READY' as const }],
+    acceptanceRound: { current: round1, latest: round1, progress: { decided: 0, total: 1 }, waitingOn: [{ person: riley, toDecide: 1, toApprove: 0 }], lastDecisionId: null },
+    releaseReadiness: { ready: false, requirements: [] },
+    risks: [awaitingRisk],
+  } as unknown as AnalystAssessmentDetail;
+  const renderPaused = (overrides: Partial<AnalystAssessmentDetail> = {}) => render(
+    <AssessmentEditor {...editorProps} assessment={{ ...roundOpen, ...overrides }} riskListItems={[riskListItem]} risks={[{ ...risk, riskOwner: 'riley-id' }]} viewer={analyst} />,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: roundOpen });
+  });
+
+  /* 18-17 Task 2 (D-06): the contest points panel stays on the Overview; the cards it pointed into are the sheet's. */
+  it('keeps the contest points panel on the Overview and renders no risk card while the round is open (18-17)', async () => {
+    renderPaused();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Contest points' })).toBeInTheDocument();
+    expect(document.querySelector('[data-risk-card]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Identified Risks' })).not.toBeInTheDocument();
+  });
+
+  it('shows the round panel, loaded on demand, in place of Review and submit, and no interim release control', async () => {
+    renderPaused();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1 is open' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Review and submit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Release readiness' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release assessment' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Recall round 1' })).toBeInTheDocument();
+    /* WA-02: the readiness line is the served releaseReadiness, which the editor hands the panel. */
+    expect(screen.getByText('Release and close once every risk has a valid decision.')).toBeInTheDocument();
+  });
+
+  it('pauses editing with §5.2’s Participants line and keeps no edit control', async () => {
+    renderPaused();
+    await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1 is open' });
+    // 18-17 (W-4): the risk list's pause line left with the list; the record's Risks route shows it in its banner (18-18, 18-UI-SPEC §7.1).
+    expect(screen.getByText('Risk owners and executive approvers can change once round 1 is recalled.')).toBeInTheDocument();
+    for (const name of [/^Add Risk$/, /^Withdraw risk/, /^Save/, /^Set one owner for every risk$/]) {
+      expect(screen.queryByRole('button', { name }), String(name)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).not.toBeInTheDocument();
+  });
+
+  /* 18-17 (W-4): 'shows each Risk’s read-only Decision group, who it waits on, and no decision control for the analyst' moved to risk-sheet-cards.test.tsx › 'the sheet while an acceptance round is open (17.1-14; §5.1, §5.2; moved from the Overview, 18-17 W-4)' › 'shows each Risk’s read-only Decision group, who it waits on, and no decision control for the analyst'. */
+
+  /*
+   * 17.1-15 Task 4 (17.1-UI-SPEC §5.4; D-31; 17.1-PLAN-CHECK iteration 2, decision 11): an analyst named as a risk owner
+   * gets the participant round panel, with the id your-decisions, and the decision area on their risk only.
+   */
+  it('gives an analyst named as a risk owner the your-decisions panel', async () => {
+    const theirs = { ...awaitingRisk, viewerActs: [{ act: 'decide' as const, part: 'risk-owner' as const, allowed: true, pending: true, because: null, previewReviewDate: '2027-11-14', acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null }] };
+    renderPaused({ risks: [theirs], viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true } } as unknown as Partial<AnalystAssessmentDetail>);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1: your decisions' })).toBeInTheDocument();
+    const panel = document.getElementById('your-decisions');
+    expect(panel).not.toBeNull();
+    expect(panel).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByText('You’re a risk owner on this assessment, so another Security Analyst edits, reviews, submits and releases it. You can still read it, and decide your risks when asked.')).toBeInTheDocument();
+    // 18-17 (W-4): the decision area on their risk moved to risk-sheet-cards.test.tsx › 'gives an analyst named as a risk owner the decision area on their risk'.
+  });
+
+  /*
+   * 17.2-13 Task 2 (17.2-PLAN-CHECK ruling 16; 17.1's ruling 35; D-11, D-19): an analyst named risk owner sends back
+   * from the participant round panel with the same control and confirmation, from the analyst detail's served
+   * viewerContestActs; the assigned analyst, whose detail serves null, sees no control and no line.
+   */
+  it('gives an analyst named risk owner Send back and its confirmation in the participant round panel', async () => {
+    const user = userEvent.setup();
+    const contestActions = await import('@/features/contest-points/contest-actions');
+    /* The points panel reads on demand too; the confirmation's read is the one that asks for the viewer's own points. */
+    vi.mocked(contestActions.loadContestPointsAction).mockImplementation(async (input) => ((input as { filter?: { mine?: boolean } }).filter?.mine ? {
+      ok: true,
+      data: {
+        points: [{
+          number: 1, status: 'open', leftAssessment: false, reason: 'The plan names a tool we retired.', raisedBy: { name: 'Bob Doe' }, raiserParts: ['risk-owner'],
+          roundNumber: 1, raisedAt: '2026-11-12T03:00:00.000Z', latestAnswer: null, replyCount: 0, followsUpNumber: null,
+          target: { kind: 'risk-field', field: 'treatmentPlan', key: 'risk:risk-1:treatmentPlan', label: 'R-002 · Treatment plan', riskId: 'risk-1', riskNumber: 'RSK-0042', controlImplementationId: null, controlName: null },
+        }],
+        pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 },
+        counts: { open: 1, answered: 0, closed: 0 },
+      },
+    } : new Promise(() => {})) as never);
+    const theirs = { ...awaitingRisk, viewerActs: [{ act: 'decide' as const, part: 'risk-owner' as const, allowed: true, pending: true, because: null, previewReviewDate: '2027-11-14', acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null }] };
+    renderPaused({
+      risks: [theirs], viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true },
+      viewerContestActs: { raise: { allowed: true }, sendBack: { allowed: true, ownOpenPointCount: 1 } },
+      contestTargetVocabulary: { assessmentFields: [], riskFields: [], controlImplementationCovers: [] },
+    } as unknown as Partial<AnalystAssessmentDetail>);
+    const panel = await screen.findByRole('region', { name: 'Acceptance round 1: your decisions' });
+    await user.click(within(panel).getByRole('button', { name: 'Send back' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Send ASM-0042 back to the Security Analyst?' });
+    /* WC-11: the line's target label sits in a <bdi> after its point number. */
+    expect((await within(dialog).findByText('R-002 · Treatment plan', { selector: 'bdi' })).closest('li')).toHaveTextContent('Point 1 · R-002 · Treatment plan');
+    expect(within(dialog).getByRole('button', { name: 'Send back' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep round open' })).toBeInTheDocument();
+  });
+
+  it('offers the assigned analyst, whose detail serves viewerContestActs: null, no Send back and no line', async () => {
+    const theirs = { ...awaitingRisk, viewerActs: [{ act: 'decide' as const, part: 'risk-owner' as const, allowed: true, pending: true, because: null, previewReviewDate: '2027-11-14', acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null }] };
+    renderPaused({ risks: [theirs], viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true }, viewerContestActs: null, contestTargetVocabulary: null } as unknown as Partial<AnalystAssessmentDetail>);
+    await screen.findByRole('region', { name: 'Acceptance round 1: your decisions' });
+    expect(screen.queryByRole('button', { name: 'Send back' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^To send the assessment back, raise a contest point first/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Risk owners and executive approvers can send the assessment back/)).not.toBeInTheDocument();
+  });
+
+  /* 18-17 (W-4): 'pre-fills an analyst decider’s area from the recommendation’s advice, treatment owner and resolve date' moved to risk-sheet-cards.test.tsx › 'the sheet while an acceptance round is open (17.1-14; §5.1, §5.2; moved from the Overview, 18-17 W-4)' › 'pre-fills an analyst decider’s area from the recommendation’s advice, treatment owner and resolve date'. */
+
+  /* 18-17 (W-4): 'words a risk owner the page cannot name as the risk owner, never by documentId' moved to risk-sheet-cards.test.tsx › 'the sheet while an acceptance round is open (17.1-14; §5.1, §5.2; moved from the Overview, 18-17 W-4)' › 'words a risk owner the page cannot name as the risk owner, never by documentId'. */
+
+  it('gives an analyst named on no risk no your-decisions panel and no decision area', async () => {
+    renderPaused();
+    await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1 is open' });
+    expect(document.getElementById('your-decisions')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Your decision' })).not.toBeInTheDocument();
+  });
+
+  /*
+   * 18-17 (W-4; Task 3, ruling 18): the Overview lists no risks, so the panel's figure opens the Risks route under the
+   * decision column's two awaiting states, the address `?risks=awaiting` forwards to; Show's Awaiting option left with
+   * the list (risk-table-views.test.tsx, Show).
+   */
+  it('opens the risks awaiting a decision on the Risks route from the panel’s figure', async () => {
+    renderPaused();
+    await userEvent.click(await screen.findByRole('button', { name: '1 risk awaits a decision' }));
+    expect(routerPush).toHaveBeenLastCalledWith(risksForwardHref('assessment/id', 'awaiting'));
+    expect(routerPush.mock.lastCall?.[0]).toMatch(/\/risks\?filter=decision%3AoneOf%3Aawaiting-owner%7Cawaiting-executive$/);
+  });
+
+  /* 18-17 (ruling 18): an old card fragment naming one of the record's risks opens that risk's sheet on the Risks route. */
+  it('forwards a card fragment naming one of its risks to the risk’s sheet, and leaves its own fragments alone', async () => {
+    window.history.replaceState(null, '', '/app/review/assessments/assessment%2Fid#risk-risk-1-responses');
+    try {
+      renderPaused();
+      await screen.findByRole('button', { name: '1 risk awaits a decision' });
+      await waitFor(() => expect(routerReplace).toHaveBeenCalledWith('/app/review/assessments/assessment%2Fid/risks?risk=RSK-0042#risk-risk-1-responses'));
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('releases and closes from the panel with the served tokens, then shows the released page with focus on its title', async () => {
+    const decided = {
+      ...roundOpen,
+      actions: [{ action: 'recall' as const, allowed: true, reason: null }, { action: 'release-and-close' as const, allowed: true, reason: null }],
+      acceptanceRound: { current: round1, latest: round1, progress: { decided: 1, total: 1 }, waitingOn: [], lastDecisionId: 'decision-42' },
+      releaseReadiness: { ready: true, requirements: [] },
+    } as AnalystAssessmentDetail;
+    actionMocks.releaseAssessmentAction.mockResolvedValue({
+      ok: true,
+      data: { ...decided, assessmentStatus: 'approved', assessmentDate: '2026-11-12T02:00:00.000Z', approvalDate: '2026-11-12T02:00:00.000Z', approvedBy: analyst },
+    });
+    render(inRecordFrame(<AssessmentEditor {...editorProps} assessment={decided} riskListItems={[riskListItem]} risks={[risk]} viewer={analyst} />, decided));
+    await userEvent.click(await screen.findByRole('button', { name: 'Release and close' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Release and close' }));
+    await waitFor(() => expect(actionMocks.releaseAssessmentAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id', roundNumber: 1, lastDecisionId: 'decision-42', assignedAnalystName: 'Bob Doe' }));
+    expect(await screen.findByText('Assessment released')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    expect(screen.queryByRole('heading', { level: 2, name: /Acceptance round/ })).not.toBeInTheDocument();
+  });
+
+  /* Code review WA-12: the released answer is released by definition, so each risk shows its decision before the refresh lands. */
+  it('shows the released page at once after release and close, before the page’s next read', async () => {
+    const row = {
+      id: 'decision-42', riskId: 'risk-1', riskNumber: 'RSK-0042', roundNumber: 1, act: 'decide', part: 'risk-owner', actor: riley, choice: 'Accept',
+      rationale: 'Within appetite.', comment: null, treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null, reviewDate: '2027-11-11',
+      authority: 'risk-owner', residualRating: 'Moderate', revision: 1, supersedesId: null, approvesId: null, voidsIds: [], voidCause: null,
+      voidRoundNumber: null, recordedAt: '2026-11-11T01:00:00.000Z',
+    };
+    const decided = {
+      ...roundOpen,
+      risks: [{ ...awaitingRisk, acceptanceState: 'decided', decisions: [row] }],
+      actions: [{ action: 'recall' as const, allowed: true, reason: null }, { action: 'release-and-close' as const, allowed: true, reason: null }],
+      acceptanceRound: { current: round1, latest: round1, progress: { decided: 1, total: 1 }, waitingOn: [], lastDecisionId: 'decision-42' },
+      releaseReadiness: { ready: true, requirements: [] },
+    } as unknown as AnalystAssessmentDetail;
+    actionMocks.releaseAssessmentAction.mockResolvedValue({
+      ok: true,
+      data: { ...decided, assessmentStatus: 'approved', assessmentDate: '2026-11-12T02:00:00.000Z', approvalDate: '2026-11-12T02:00:00.000Z', approvedBy: analyst },
+    });
+    render(<AssessmentEditor {...editorProps} assessment={decided} riskListItems={[riskListItem]} risks={[risk]} viewer={analyst} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Release and close' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Release and close' }));
+    expect(await screen.findByText('Assessment released')).toBeInTheDocument();
+    // 18-17 (W-4): the risk's decision group moved to risk-sheet-cards.test.tsx › 'shows a released risk’s decision group from the read’s decision block (split from: …)'.
+  });
+});
+
+/* 17.1-14 Task 2 (17.1-UI-SPEC §2.2, §5.3; D-25, D-40; X-47): after a recall the editor reopens, and between rounds each risk says what a resubmission voids. */
+describe('recall and between rounds (17.1-14; §2.2, §5.3)', () => {
+  const riley = { documentId: 'riley-id', displayName: 'Riley Chen' };
+  const round1 = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
+  const recalled = { ...round1, closedAt: '2026-11-12T01:00:00.000Z', closedBy: analyst, outcome: 'recalled' as const, outcomeReason: 'R-2 needs a new control.' };
+  const acceptanceRisk = (outlook: { stands: boolean; decidedBy: typeof riley; roundNumber: number } | null) => ({
+    ...risk, executiveApprover: null, acceptanceState: null, authority: null, decisions: [], decisionOutlook: outlook, viewerActs: [],
+  });
+  const between = (outlook: { stands: boolean; decidedBy: typeof riley; roundNumber: number } | null) => ({
+    ...assessment,
+    releaseForResponse: { viewerMayAct: false, assignedAnalyst: analyst },
+    acceptanceRound: { current: null, latest: recalled, progress: { decided: 0, total: 0 }, waitingOn: [], lastDecisionId: null },
+    risks: [acceptanceRisk(outlook)],
+  } as unknown as AnalystAssessmentDetail);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: between(null) });
+  });
+
+  /* 18-17 (W-4): 'says on the Risk card that a standing decision stands if the analyst submits again' moved to risk-sheet-cards.test.tsx › 'between rounds on the sheet (17.1-14; §2.2, §5.3; moved from the Overview, 18-17 W-4)' › 'says on the Risk card that a standing decision stands if the analyst submits again'. */
+
+  /* 18-17 (W-4): 'marks a changed Risk Will be decided again' moved to risk-sheet-cards.test.tsx › 'between rounds on the sheet (17.1-14; §2.2, §5.3; moved from the Overview, 18-17 W-4)' › 'marks a changed Risk Will be decided again'. */
+
+  it('moves focus to Review and submit once the recalled page shows it', async () => {
+    acceptanceActions.recallAcceptanceRoundAction.mockResolvedValue({ ok: true, data: recalled });
+    const open = {
+      ...between(null),
+      acceptanceRound: { current: round1, latest: round1, progress: { decided: 0, total: 1 }, waitingOn: [], lastDecisionId: null },
+      actions: [{ action: 'recall' as const, allowed: true, reason: null }],
+    } as AnalystAssessmentDetail;
+    const view = render(<AssessmentEditor {...editorProps} assessment={open} risks={[risk]} viewer={analyst} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Recall round 1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recall acceptance round 1?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Reason (participants will see this)' }), 'R-2 needs a new control.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Recall round 1' }));
+    await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
+    view.rerender(<AssessmentEditor {...editorProps} assessment={between(null)} risks={[risk]} viewer={analyst} />);
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Review and submit' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+});
+
+/*
+ * 17.1-UI-SPEC §2.4 (code review WA-03): after a submission the page refreshes into the round-open state, and focus moves
+ * to the acceptance round panel's h2 once that panel, loaded on demand, renders.
+ */
+describe('focus after Submit (§2.4)', () => {
+  const round1 = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
+  const submittable = {
+    ...assessment,
+    releaseForResponse: { viewerMayAct: false, assignedAnalyst: analyst },
+    review: { ...analystAcceptanceFacts.review, state: 'current', reviewedAt: '2026-11-14T01:00:00.000Z', reviewedBy: analyst },
+    submissionReadiness: { ready: true, requirements: [] },
+    actions: [{ action: 'submit', allowed: true, reason: null }],
+  } as unknown as AnalystAssessmentDetail;
+  const roundOpen = {
+    ...submittable,
+    acceptanceRound: { current: round1, latest: round1, progress: { decided: 0, total: 1 }, waitingOn: [], lastDecisionId: null },
+    releaseReadiness: { ready: false, requirements: [] },
+    actions: [{ action: 'recall', allowed: true, reason: null }],
+  } as unknown as AnalystAssessmentDetail;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: roundOpen });
+  });
+
+  it('moves focus to the acceptance round’s heading once the refreshed page shows the round', async () => {
+    reviewActions.submitFinalAssessmentAction.mockResolvedValue({ ok: true, data: round1 });
+    const view = render(<AssessmentEditor {...editorProps} assessment={submittable} risks={[risk]} viewer={analyst} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit final assessment' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Submit the final assessment for ASM-0042?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Submit final assessment' }));
+    await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
+    view.rerender(<AssessmentEditor {...editorProps} assessment={roundOpen} risks={[risk]} viewer={analyst} />);
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1 is open' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('leaves focus alone when the page shows a round it was not asked to focus', async () => {
+    const view = render(<AssessmentEditor {...editorProps} assessment={submittable} risks={[risk]} viewer={analyst} />);
+    await screen.findByRole('button', { name: 'Submit final assessment' });
+    view.rerender(<AssessmentEditor {...editorProps} assessment={roundOpen} risks={[risk]} viewer={analyst} />);
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1 is open' });
+    expect(heading).not.toHaveFocus();
+  });
+});
+
+/* 17.1-14 Task 4 (17.1-UI-SPEC §2.6, §9, §14, "Voice"; D-20, D-44, D-51, D-66; Pitfall 17; UI-D17). */
+describe('the analyst recommends, and the released overview names the review (17.1-14; §2.6, §9)', () => {
+  const round1 = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
+  const sam = { documentId: 'sam-id', displayName: 'Sam Reyes' };
+  const reviewedAt = '2026-08-29T03:00:00.000Z';
+  const releasedReview = {
+    ...releasedAssessment,
+    review: { ...releasedAssessment.review, state: 'current' as const, reviewedAt, reviewedBy: analyst },
+  } as AnalystAssessmentDetail;
+
+  /* The copy guard (§14; Pitfall 17): `Accept` is the decider's word, never a control on the analyst's editor. */
+  function expectNoVisibleAccept(state: string) {
+    for (const role of ['button', 'radio', 'option', 'checkbox', 'link', 'menuitem', 'tab', 'switch'] as const) {
+      expect(screen.queryAllByRole(role, { name: /^Accept$/ }), `${state}: ${role}`).toHaveLength(0);
+    }
+    expect([...document.querySelectorAll('option')].filter((option) => option.textContent === 'Accept'), `${state}: select option`).toHaveLength(0);
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: assessment });
+  });
+
+  it('renders no visible Accept on the analyst editor in any state', async () => {
+    const editable = render(<AssessmentEditor {...editorProps} />);
+    expectNoVisibleAccept('editable');
+    editable.unmount();
+    const paused = render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, actions: [{ action: 'recall', allowed: true, reason: null }], acceptanceRound: { current: round1, latest: round1, progress: { decided: 0, total: 1 }, waitingOn: [], lastDecisionId: null } }} riskListItems={[riskListItem]} viewer={analyst} />);
+    await screen.findByRole('heading', { level: 2, name: 'Acceptance round 1 is open' });
+    expectNoVisibleAccept('paused');
+    paused.unmount();
+    render(<AssessmentEditor {...editorProps} assessment={releasedReview} riskListItems={[riskListItem]} />);
+    expectNoVisibleAccept('released');
+  });
+
+  /* 18-17 (W-4): 'shows the exemption read-only once the assessment is released' moved to risk-sheet-cards.test.tsx › 'the analyst recommends, on the sheet (17.1-14; §2.6, §9; moved from the Overview, 18-17 W-4)' › 'shows the exemption read-only once the assessment is released'. */
+
+  it('adds Reviewed by and Peer approved by to the released overview', () => {
+    const view = render(<AssessmentEditor {...editorProps} assessment={releasedReview} riskListItems={[riskListItem]} />);
+    expect(definitionValue('Reviewed by')).toHaveTextContent(/^Bob Doe · .+2026$/);
+    expect(definitionValue('Peer approved by')).toHaveTextContent(/^Not needed$/);
+    view.unmount();
+    const approved = {
+      ...releasedReview,
+      review: { ...releasedReview.review, peerApproval: { ...releasedReview.review.peerApproval, state: 'approved' as const, required: true, approver: sam, approvedBy: sam, approvedAt: '2026-08-29T04:00:00.000Z' } },
+    } as AnalystAssessmentDetail;
+    render(<AssessmentEditor {...editorProps} assessment={approved} riskListItems={[riskListItem]} />);
+    expect(definitionValue('Peer approved by')).toHaveTextContent(/^Sam Reyes · .+2026$/);
+  });
+
+  it('keeps the overview facts off an unreleased assessment', () => {
+    render(<AssessmentEditor {...editorProps} assessment={{ ...assessment, actions: [{ action: 'recall', allowed: true, reason: null }], acceptanceRound: { current: round1, latest: round1, progress: { decided: 0, total: 1 }, waitingOn: [], lastDecisionId: null } }} riskListItems={[riskListItem]} viewer={analyst} />);
+    expect(screen.queryByText('Reviewed by')).not.toBeInTheDocument();
+    expect(screen.queryByText('Peer approved by')).not.toBeInTheDocument();
+  });
+});
+
+/* 17.2-PLAN-CHECK ruling 23 and 27 (17.2-11): a returned round is between rounds, as a recalled one is, so X-47 reads the same. */
+describe('acceptanceBetweenRounds', () => {
+  it('reads a recalled or a returned latest round as between rounds, and nothing while a round is open or none closed', async () => {
+    const { acceptanceBetweenRounds } = await import('./assessment-editor');
+    expect(acceptanceBetweenRounds(false, 'recalled')).toBe(true);
+    expect(acceptanceBetweenRounds(false, 'returned')).toBe(true);
+    expect(acceptanceBetweenRounds(true, 'returned')).toBe(false);
+    expect(acceptanceBetweenRounds(false, 'completed')).toBe(false);
+    expect(acceptanceBetweenRounds(false, null)).toBe(false);
+  });
+});
+
+/*
+ * Phase 17.2 (17.2-12; D-16, D-23; 17.2-UI-SPEC §2; F-W6; 17.2-PLAN-CHECK ruling 16): the editor shows the participants'
+ * markers after any X-47 marker, and an analyst who takes part gets Contest from the served viewerContestActs alone.
+ */
+describe('contest markers and the analyst who takes part (17.2-12)', () => {
+  const counted: AnalystAssessmentDetail = {
+    ...assessment,
+    contestPoints: { counts: { open: 2, answered: 1, closed: 0 }, byTarget: [], byRisk: [{ riskId: 'risk-1', open: 2, answered: 1, closed: 0 }] },
+  } as AnalystAssessmentDetail;
+
+  /* 18-17 (W-4): 'shows the risk’s roll-up marker on its card header and no Contest for an analyst who takes no part' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'shows the risk’s roll-up marker on its card header and no Contest for an analyst who takes no part'. */
+
+  /* 18-17 (W-4): 'opens the panel on the risk from its roll-up marker (17.2-13; ruling 32)' retired: the roll-up marker is on the sheet in Risks, whose way back to the Overview's panel is 18-17 Task 3's (its verify names the contest marker's way back). Covered by risk-sheet-cards.test.tsx › 'opens the Overview’s points panel filtered to the risk from the card’s roll-up marker in the sheet (TE-04)' and contest-acts.test.tsx › 'opens the Overview’s points panel with its filter from a marker in the sheet on the Risks route' (18-REVIEW TE-04). */
+
+  /* 18-17 (W-4): 'gives an analyst named risk owner Contest on the risk from the served viewerContestActs' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'gives an analyst named risk owner Contest on the risk from the served viewerContestActs'. */
+
+  /*
+   * 17.2-13 (17.2-PLAN-CHECK ruling 31; the record's amendment of 2026-11-17): the analyst detail serves the raise
+   * vocabulary to an analyst who takes part, so the Assessment details heading offers Contest and the raise form offers
+   * the served fields, never a second derivation; an analyst who takes no part (both null) sees neither.
+   */
+  const servedVocabulary = {
+    assessmentFields: [{ key: 'summary', label: 'Summary', covers: ['summary'] }, { key: 'overallRating', label: 'Overall rating', covers: ['overallRating', 'overallRiskRationale'] }],
+    riskFields: [{ key: 'treatmentPlan', label: 'Treatment plan', covers: ['treatmentPlan'] }],
+    controlImplementationCovers: ['control', 'controlStatus'],
+  };
+  const takingWith = (vocabulary: typeof servedVocabulary | null) => {
+    const openRound = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
+    return {
+      ...counted,
+      stage: 'awaiting-acceptance',
+      acceptanceRound: { current: openRound, latest: openRound, progress: { decided: 0, total: 1 }, waitingOn: [], lastDecisionId: null },
+      viewerParticipation: { parts: ['risk-owner'], ownRiskIds: ['risk-1'], namedOwner: true },
+      viewerContestActs: { raise: { allowed: true }, sendBack: { allowed: false, reason: 'SEND_BACK_NEEDS_OPEN_POINT', ownOpenPointCount: 0 } },
+      contestTargetVocabulary: vocabulary,
+    } as unknown as AnalystAssessmentDetail;
+  };
+
+  it('offers an analyst who takes part Contest on the Assessment details and the served assessment fields in the raise form', async () => {
+    const user = userEvent.setup();
+    render(<AssessmentEditor {...editorProps} assessment={takingWith(servedVocabulary)} risks={[risk]} />);
+    await user.click(screen.getByRole('button', { name: 'Contest the assessment details' }));
+    const form = await screen.findByRole('dialog', { name: 'Raise a contest point' });
+    expect(within(form).getByRole('option', { name: 'Assessment details' })).toBeInTheDocument();
+    expect(within(form).getByRole('radio', { name: 'Summary' })).toBeInTheDocument();
+    expect(within(form).getByRole('radio', { name: 'Overall rating' })).toBeInTheDocument();
+  });
+
+  /* 18-17 (W-4): 'offers the served risk fields when an analyst who takes part contests a risk' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'offers the served risk fields when an analyst who takes part contests a risk'. */
+
+  /* WC-07: a marker beside every field label that maps to a served target, named from the served vocabulary. */
+  const fieldVocabulary = {
+    assessmentFields: [{ key: 'summary', label: 'Summary', covers: ['summary'] }, { key: 'nextReviewDate', label: 'Next review date', covers: ['nextReviewDate'] }],
+    riskFields: [
+      { key: 'informationSystemImpacted', label: 'Information system', covers: ['informationSystemImpacted'] },
+      { key: 'riskOwner', label: 'Risk owner', covers: ['riskOwner'] },
+      { key: 'treatmentPlan', label: 'Treatment plan', covers: ['treatmentPlan'] },
+      { key: 'treatmentOwner', label: 'Treatment owner', covers: ['treatmentOwner'] },
+      { key: 'treatmentResolveDate', label: 'Treatment resolve date', covers: ['treatmentResolveDate'] },
+      { key: 'targetDate', label: 'Target date', covers: ['targetDate'] },
+    ],
+    controlImplementationCovers: ['control', 'controlStatus'],
+  };
+  const one = (key: string) => ({ key, open: 1, answered: 0, closed: 0 });
+  const fieldCounts = {
+    counts: { open: 9, answered: 0, closed: 0 },
+    byTarget: ['risk:risk-1:informationSystemImpacted', 'risk:risk-1:riskOwner', 'risk:risk-1:treatmentPlan', 'risk:risk-1:treatmentOwner', 'risk:risk-1:treatmentResolveDate', 'risk:risk-1:targetDate', 'assessment:summary', 'assessment:nextReviewDate', 'control:implementation-1'].map(one),
+    byRisk: [{ riskId: 'risk-1', open: 7, answered: 0, closed: 0 }],
+  };
+
+  /* 18-17 (W-4): 'marks every served risk field in the Risk form, the owners and dates included, named from the served vocabulary' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'marks every served risk field in the Risk form, the owners and dates included, named from the served vocabulary'. */
+
+  /* 18-17 (W-4): 'names the markers by the editor’s labels for an analyst who takes no part, who is served no vocabulary' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'names the markers by the editor’s labels for an analyst who takes no part, who is served no vocabulary'. */
+
+  /* 18-17 (W-4): 'marks the executive approver on a risk whose served rating needs one, named from the served vocabulary' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'marks the executive approver on a risk whose served rating needs one, named from the served vocabulary'. */
+
+  /* WH-02 with R11: per-field markers on the Assessment details and the control rows; the heading's roll-up is withdrawn. */
+  it('marks the Assessment details fields, with no roll-up on the details heading', () => {
+    const marked = { ...counted, contestPoints: fieldCounts, viewerContestActs: { raise: { allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' }, sendBack: { allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN', ownOpenPointCount: 0 } }, contestTargetVocabulary: fieldVocabulary } as unknown as AnalystAssessmentDetail;
+    render(<AssessmentEditor {...editorProps} assessment={marked} risks={[risk]} />);
+    expect(screen.getByRole('button', { name: '1 contest point on Assessment details · Summary: 1 open, 0 answered' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1 contest point on Assessment details · Next review date: 1 open, 0 answered' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^\d+ contest points? on Assessment details: / })).not.toBeInTheDocument();
+    // 18-17 (W-4): the control row's marker moved to risk-sheet-cards.test.tsx › 'marks the control implementation’s row'.
+  });
+
+  /* 18-17 (W-4): 'marks a control implementation’s row in the read-only editor while a round is open' moved to risk-sheet-cards.test.tsx › 'contest markers on the sheet (17.2-12; moved from the Overview, 18-17 W-4)' › 'marks a control implementation’s row in the read-only editor while a round is open'. */
+
+  /* WH-07 (§3.2 Apply): the editor re-reads the assessment after its raise, and after the raise's Undo. */
+  it('reads the assessment again once the analyst’s raise lands', async () => {
+    const user = userEvent.setup();
+    const { raiseContestPointAction } = await import('@/features/contest-points/contest-actions');
+    vi.mocked(raiseContestPointAction).mockResolvedValue({ ok: true, data: { number: 4, status: 'open', target: { kind: 'risk', field: null, key: 'risk:risk-1', label: 'RSK-0042', riskId: 'risk-1', riskNumber: 'RSK-0042', controlImplementationId: null, controlName: null }, leftAssessment: false, reason: 'No owner.', raisedBy: { name: 'Bob Doe' }, raiserParts: ['risk-owner'], roundNumber: 1, raisedAt: '2026-11-12T03:00:00.000Z', latestAnswer: null, replyCount: 0, followsUpNumber: null, snapshot: null, comparison: null, thread: { entries: [], earlierCount: 0 }, viewerActs: { reply: { allowed: true }, answer: { allowed: false, outcomes: [] }, resolve: { allowed: false }, withdraw: { allowed: true }, undo: { allowed: false } } } } as never);
+    actionMocks.refreshAnalystAssessmentAction.mockResolvedValue({ ok: true, data: takingWith(servedVocabulary) });
+    render(<AssessmentEditor {...editorProps} assessment={takingWith(servedVocabulary)} risks={[risk]} />);
+    // 18-17 (W-4): raised from the Assessment details heading, the Overview's own Contest, since its risks' cards left it.
+    await user.click(screen.getByRole('button', { name: 'Contest the assessment details' }));
+    const form = await screen.findByRole('dialog', { name: 'Raise a contest point' });
+    await user.click(within(form).getByRole('radio', { name: 'Summary' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Reason' }), 'No owner.');
+    await user.click(within(form).getByRole('button', { name: 'Raise contest point' }));
+    await waitFor(() => expect(actionMocks.refreshAnalystAssessmentAction).toHaveBeenCalledWith({ assessmentId: 'assessment/id' }));
+  });
+
+  it('offers no Contest on the Assessment details to an analyst who takes no part', () => {
+    const none = { ...counted, viewerContestActs: null, contestTargetVocabulary: null } as unknown as AnalystAssessmentDetail;
+    render(<AssessmentEditor {...editorProps} assessment={none} risks={[risk]} />);
+    expect(screen.queryByRole('button', { name: 'Contest the assessment details' })).not.toBeInTheDocument();
+    // 18-17 (W-4): the risk's half moved to risk-sheet-cards.test.tsx › 'offers no Contest on the Assessment details to an analyst who takes no part'.
+  });
+});
+
+/*
+ * 18-17 (W-4): 'the analyst’s read-only risk shows the served contest targets (pilot amendment 11; ruling 44; V-01)' moved
+ * whole, its eight cases unchanged in what they assert, to risk-sheet-cards.test.tsx › 'the analyst’s read-only risk on the
+ * sheet shows the served contest targets (pilot amendment 11; ruling 44; V-01; moved from the Overview, 18-17 W-4)'.
+ */

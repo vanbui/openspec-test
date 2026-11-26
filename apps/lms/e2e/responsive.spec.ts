@@ -44,7 +44,8 @@ test.describe('responsive shell', () => {
       await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
       expect(await noOverflow(page), path).toBe(true);
       const clipped = await page.evaluate(() => [...document.querySelectorAll('main h1, main h2, main p, main a, main button')]
-        .filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden').length);
+        // Visually hidden status text (LoadingState's sr-only message) is clipped by design.
+        .filter(element => !element.classList.contains('sr-only') && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden').length);
       expect(clipped, path).toBe(0);
     }
   });

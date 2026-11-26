@@ -6,12 +6,13 @@ import { endSession } from '@/lib/auth/actions';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Separator } from '@/components/ui/separator';
+import { LiveMessage } from '@/features/shell/states';
 
 export function SignOutControl() {
   const [state, action, pending] = useActionState(endSession, {});
   return <form action={action}>
     <Button type="submit" variant="outline" disabled={pending}>{pending ? 'Signing out…' : state.error ? 'Retry sign-out' : 'Sign out'}</Button>
-    {state.error && <p role="alert">We couldn’t finish signing you out. Please try again.</p>}
+    {state.error && <LiveMessage urgent>We couldn’t finish signing you out. Please try again.</LiveMessage>}
   </form>;
 }
 
@@ -32,6 +33,6 @@ function AccountSignOut() {
     <DropdownMenuItem asChild onSelect={event => event.preventDefault()} disabled={pending}>
       <button type="submit" disabled={pending}>{pending ? 'Signing out…' : state.error ? 'Retry sign-out' : 'Sign out'}</button>
     </DropdownMenuItem>
-    {state.error && <p role="alert">We couldn’t finish signing you out. Please try again.</p>}
+    {state.error && <LiveMessage urgent>We couldn’t finish signing you out. Please try again.</LiveMessage>}
   </form>;
 }

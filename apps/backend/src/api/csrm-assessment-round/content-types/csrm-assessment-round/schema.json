@@ -19,6 +19,7 @@
     "closedAt": { "type": "datetime" },
     "closedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
     "outcome": { "type": "string", "maxLength": 32 },
-    "outcomeReason": { "type": "text", "maxLength": 500 }
+    "outcomeReason": { "type": "text", "maxLength": 2000 },
+    "closedByParts": { "type": "json" }
   }
 }

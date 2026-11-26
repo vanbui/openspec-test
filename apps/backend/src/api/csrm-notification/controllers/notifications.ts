@@ -3,7 +3,7 @@ import type { Knex } from "knex";
 import { resolvePeople, type RequestPeopleStrapi } from "../../csrm-assessment-request/services/request-people";
 import { parseNotificationFacts } from "../notification-facts";
 import { isNotificationKind, type NotificationKind } from "../notification-kinds";
-import { withDecisionContext } from "../services/notification-decision-context";
+import { withContestContext, withDecisionContext } from "../services/notification-decision-context";
 import { projectNotification, type NotificationView } from "../services/notification-projection";
 import {
   countNotifications,
@@ -165,8 +165,9 @@ const notificationsController = {
     const page = await listNotificationsPage(strapiInstance().db.connection, scope, request);
     const people = await actorsOf(page.rows);
     const options = { recipientIsHumanAnalyst: recipientIsHumanAnalyst(ctx) };
-    // Phase 17.1 (17.1-UI-SPEC §10): the two acceptance kinds read their decision rows for their wording.
-    const rows = await withDecisionContext(strapiInstance() as never, page.rows);
+    // Phase 17.1 (17.1-UI-SPEC §10): the two acceptance kinds read their decision rows for their wording; Phase 17.2
+    // (17.2-UI-SPEC §10): three contest kinds read their point, entry or round.
+    const rows = await withContestContext(strapiInstance() as never, await withDecisionContext(strapiInstance() as never, page.rows));
     const data = rows
       .map((row) => projectNotification(row, people, options))
       .filter((view): view is NotificationView => view !== null);

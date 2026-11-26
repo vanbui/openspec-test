@@ -14,8 +14,20 @@ export type ExamAdmission = Readonly<{
   studentDocumentId: string; assignmentDocumentId: string; testDocumentId: string; tokenId: number;
 }>;
 const populate = { student: true, onlineTest: { populate: { module: { populate: { lmsClass: true } }, subjectLevel: true } } };
-export function examFailure(status: 400 | 404 | 409 | 503): never {
-  const message = { 400: "Invalid exam request.", 404: "Exam link unavailable.", 409: "The assignment is revoked.", 503: "Exam link service unavailable." }[status];
+export const EXAM_SUBMITTED_MESSAGE = "The student has already submitted this test.";
+export const EXAM_NOT_ONLINE_MESSAGE = "Only online tests can be sent as exam links.";
+export const EXAM_ENDED_MESSAGE = "This test has ended.";
+export const EXAM_HAS_MEDIA_MESSAGE = "This test has images, which exam links cannot show yet.";
+async function testHasMedia(host: Core.Strapi, testId: number): Promise<boolean> {
+  const row = await host.db.query("api::lms-online-test.lms-online-test").findOne({ where: { id: testId }, populate: {
+    passages: { populate: { images: true } }, questions: { populate: { images: true, options: { populate: { image: true } } } } } }) as Row | null;
+  const some = (value: unknown) => Array.isArray(value) && value.length > 0;
+  return ((row?.passages ?? []) as Row[]).some(passage => some(passage.images))
+    || ((row?.questions ?? []) as Row[]).some(question => some(question.images) || ((question.options ?? []) as Row[]).some(option => !!option.image));
+}
+export const EXAM_OPENS_AFTER_EXPIRY_MESSAGE = "This test opens after the link would expire. Send it closer to the start date.";
+export function examFailure(status: 400 | 404 | 409 | 503, explicitMessage?: string): never {
+  const message = explicitMessage ?? { 400: "Invalid exam request.", 404: "Exam link unavailable.", 409: "The assignment is revoked.", 503: "Exam link service unavailable." }[status];
   const name = { 400: "ValidationError", 404: "NotFoundError", 409: "ConflictError", 503: "ServiceUnavailableError" }[status];
   throw Object.assign(new Error(message), { status, name, expose: true });
 }
@@ -38,10 +50,10 @@ export async function lockExamAssignment(host: Core.Strapi, trx: Knex.Transactio
   return row;
 }
 
-function usableAssignment(row: Row, now: Date): { student: Row; test: Row } | null {
+function usableAssignment(row: Row, now: Date, { ignoreStart = false } = {}): { student: Row; test: Row } | null {
   const student = row.student as Row | null, test = row.onlineTest as Row | null;
   if (row.revokedAt || !student?.documentId || !test?.documentId || test.deliveryMode !== "ONLINE"
-    || (test.startDate && Date.parse(String(test.startDate)) > now.getTime())
+    || (!ignoreStart && test.startDate && Date.parse(String(test.startDate)) > now.getTime())
     || (test.endDate && Date.parse(String(test.endDate)) <= now.getTime())) return null;
   const module = test.module as Row | null;
   if (test.testType === "MODULE" && (!module?.documentId || !(module.lmsClass as Row | null)?.documentId || test.subjectLevel)) return null;
@@ -66,12 +78,30 @@ export async function issueExamLink(host: Core.Strapi, assignmentDocumentId: str
     const assignment = await lockExamAssignment(host, trx, assignmentDocumentId);
     if (assignment.revokedAt) return examFailure(409);
     const now = options.now?.() ?? new Date();
-    const linked = usableAssignment(assignment, now);
+    // 08-REVIEW A-WR-04: the admin route is not bound by the public uniform 404, so known refusals say why.
+    // Issue does not wait for the window to open (redemption still checks it), unless the link would expire first.
+    const test = assignment.onlineTest as Row | null;
+    if (test?.documentId) {
+      if (test.deliveryMode !== "ONLINE") return examFailure(409, EXAM_NOT_ONLINE_MESSAGE);
+      if (test.endDate && Date.parse(String(test.endDate)) <= now.getTime()) return examFailure(409, EXAM_ENDED_MESSAGE);
+      if (test.startDate && Date.parse(String(test.startDate)) >= now.getTime() + config.ttlHours * 3600000) {
+        return examFailure(409, EXAM_OPENS_AFTER_EXPIRY_MESSAGE);
+      }
+    }
+    const linked = usableAssignment(assignment, now, { ignoreStart: true });
     if (!linked) return examFailure(404);
-    const unused = await host.db.query(EXAM_TOKEN_UID).findMany({ where: {
-      assignment: { id: assignment.id }, usedAt: { $null: true }, expiresAt: { $gt: now.toISOString() },
+    // 08-REVIEW C-WR-06: exam links cannot deliver private images yet, so a test that needs them is never sent.
+    if (await testHasMedia(host, Number(linked.test.id))) return examFailure(409, EXAM_HAS_MEDIA_MESSAGE);
+    // Amendment 1: a send after submission is refused before any write, so nothing is committed and no mail is sent.
+    const attempt = await host.db.query(ATTEMPT).findOne({ where: {
+      student: { id: linked.student.id }, onlineTest: { id: linked.test.id },
+    } }) as Row | null;
+    if (attempt?.attemptStatus === "SUBMITTED") return examFailure(409, EXAM_SUBMITTED_MESSAGE);
+    // Amendment 1: every live link of the assignment dies, redeemed or not; the new link resumes the same attempt.
+    const live = await host.db.query(EXAM_TOKEN_UID).findMany({ where: {
+      assignment: { id: assignment.id }, expiresAt: { $gt: now.toISOString() },
     } }) as Row[];
-    for (const row of unused) await expireExamToken(host, trx, assignment.id, row.id, now);
+    for (const row of live) await expireExamToken(host, trx, assignment.id, row.id, now);
     const expiresAt = new Date(now.getTime() + config.ttlHours * 3600000).toISOString();
     await runExamWrite({ host, trx, assignmentId: assignment.id, purpose: "token-create" }, {
       documentId: randomBytes(12).toString("hex"), tokenHash: hashExamToken(token), expiresAt, usedAt: null, assignment: assignment.id,
@@ -79,15 +109,18 @@ export async function issueExamLink(host: Core.Strapi, assignmentDocumentId: str
     const sentAt = now.toISOString(), sendCount = Number(assignment.sendCount ?? 0) + 1;
     await runExamWrite({ host, trx, assignmentId: assignment.id, targetId: assignment.id, purpose: "assignment-send" },
       { sentAt, sendCount, lastSentBy: adminId }, data => host.db.query(EXAM_ASSIGNMENT_UID).update({ where: { id: assignment.id }, data }));
-    return { sentAt, sendCount, expiresAt, email: String(linked.student.email ?? "") };
+    // A link sent before the window opens says when it opens; until then the page shows the uniform refusal (P8-11).
+    const start = linked.test.startDate ? Date.parse(String(linked.test.startDate)) : NaN;
+    const opensAt = Number.isFinite(start) && start > now.getTime() ? new Date(start).toISOString() : null;
+    return { sentAt, sendCount, expiresAt, opensAt, email: String(linked.student.email ?? "") };
   });
   const link = `${config.publicUrl}/exam/${token}`;
   const mailer = options.mailer ?? createMailer();
   let delivered = false;
   try {
     delivered = (await mailer.send({ to: issued.email, subject: "Your IdamBox LMS test link",
-      text: `Your test link: ${link}\nExpires: ${issued.expiresAt}`,
-      html: `<p>Your test link: <a href="${link}">Open your test</a></p><p>Expires: ${issued.expiresAt}</p>`,
+      text: `Your test link: ${link}${issued.opensAt ? `\nOpens: ${issued.opensAt}` : ""}\nExpires: ${issued.expiresAt}`,
+      html: `<p>Your test link: <a href="${link}">Open your test</a></p>${issued.opensAt ? `<p>Opens: ${issued.opensAt}</p>` : ""}<p>Expires: ${issued.expiresAt}</p>`,
     }, { application: "lms" })).ok;
   } catch { /* Never propagate a transport exception that may contain the clear link. */ }
   if (!delivered) return examFailure(503);

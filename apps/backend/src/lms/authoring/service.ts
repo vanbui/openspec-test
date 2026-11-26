@@ -6,12 +6,15 @@ import { findDuplicateDocumentIds, findForeignDocumentIds, findMovedQuestionDocu
 import { parseAuthoringTarget, normalizeAuthoringSchedule } from "./target";
 import { lockTestDefinitions } from "../attempts/definition-lock";
 import type { AuthoringTestInput, LoadedTestOutput } from "./types";
+/** One limit for authoring payloads: validation and the route-scoped JSON parser (global::lms-authoring-body). */
+export const AUTHORING_PAYLOAD_LIMIT_BYTES = 4 * 1024 * 1024;
 export const TEST = "api::lms-online-test.lms-online-test";
 const QUESTION = "api::lms-online-test-question.lms-online-test-question";
 const PASSAGE = "api::lms-online-test-passage.lms-online-test-passage";
 const ATTEMPT = "api::lms-online-test-attempt.lms-online-test-attempt";
 const populate = { module: true, subjectLevel: true, passages: { populate: { images: true } },
   questions: { populate: { options: { populate: { image: true } }, images: true, knowledgePoints: true, passage: true } } };
+export const TEST_HAS_ASSIGNMENTS_MESSAGE = "This test has been assigned, so it cannot be deleted. Revoke its assignments to stop every exam link.";
 export function authoringFailure(status: number, message: string): never {
   throw Object.assign(new Error(message), { status, expose: true, name: status === 409 ? "ConflictError" : "ValidationError" });
 }
@@ -24,7 +27,7 @@ export async function loadTest(host: Core.Strapi, documentId: string): Promise<L
 export function validateTree(input: AuthoringTestInput): void {
   validateAuthoringPayload(input);
   if (!Array.isArray(input.questions) || !Array.isArray(input.passages)) authoringFailure(400, "Questions and passages must be arrays.");
-  if (gatherAllQuestions(input).length > 2000 || input.passages.length > 2000 || Buffer.byteLength(JSON.stringify(input)) > 4 * 1024 * 1024) authoringFailure(400, "Authoring payload exceeds the limit.");
+  if (gatherAllQuestions(input).length > 2000 || input.passages.length > 2000 || Buffer.byteLength(JSON.stringify(input)) > AUTHORING_PAYLOAD_LIMIT_BYTES) authoringFailure(400, "Authoring payload exceeds the limit.");
   const identity = (value: unknown) => value === undefined || (typeof value === "string" && /^[a-z0-9]{24}$/.test(value));
   const media = (value: unknown) => Array.isArray(value) && value.every(id => Number.isSafeInteger(id) && id > 0);
   const orders = new Set<number>();
@@ -83,6 +86,9 @@ export async function changeDraft(host: Core.Strapi, id: string, operation: "del
     await lockTestDefinitions(host, trx, [row.id]);
     const stored = await loadTest(host, id);
     if (stored.hasSubmissions) authoringFailure(409, "A test with an attempt cannot change.");
+    // 08-REVIEW B-WR-04: deleting a test must not orphan its assignments and their exam links.
+    if (operation === "delete" && await host.db.query("api::lms-online-test-assignment.lms-online-test-assignment")
+      .count({ where: { onlineTest: { id: row.id } } })) authoringFailure(409, TEST_HAS_ASSIGNMENTS_MESSAGE);
     if (operation === "confirm") {
       validateTree(stored);
       validateOfflineConstraints(stored);

@@ -26,3 +26,12 @@ export function redeemedWindowExpiresAt(originalExpiresAt: Date, now: Date, dura
   }
   return new Date(Math.min(originalExpiresAt.getTime() + window, now.getTime() + window));
 }
+
+export const EXAM_PUBLIC_URL_WARNING = "LMS_PUBLIC_URL is not a valid public origin (an absolute http or https origin with no path, query, fragment or trailing slash); exam-link sends are unavailable until it is corrected.";
+
+/** Names the setting only, never its value (exam-link record). */
+export function examPublicUrlWarning(environment: ExamEnvironment = process.env): string | null {
+  const origin = environment.LMS_PUBLIC_URL;
+  if (!origin) return null;
+  return readExamConfig({ LMS_PUBLIC_URL: origin }).publicUrl === null ? EXAM_PUBLIC_URL_WARNING : null;
+}

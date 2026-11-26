@@ -49,7 +49,7 @@ async function computeReport(request: ReportRequest, today: string): Promise<Com
   const repository = createReportRepository(globalThis.strapi);
   switch (request.key) {
     case "risk-exposure":
-      return { key: request.key, today, ...(await repository.riskExposure()) };
+      return { key: request.key, today, ...(await repository.riskExposure(today)) };
     case "control-effectiveness":
       return { key: request.key, today, ...(await repository.controlEffectiveness()) };
     case "treatment-performance":

@@ -6,7 +6,6 @@ import type {
   AssessmentRiskListItem,
   AssessmentStatus,
   AssessmentUpdateInput,
-  ReleaseReadinessRequirement,
   RiskType,
 } from './assessment-schema';
 import type { RelationPickerGroup, RelationPickerItem } from '@/components/csrm/relation-picker';
@@ -107,16 +106,6 @@ export function deriveAssessmentLifecycle(status: AssessmentStatus): AssessmentL
 export function assessmentRequestHref(actor: 'analyst' | 'requestor', documentId: string): string {
   const prefix = actor === 'analyst' ? '/app/review/requests' : '/app/requests';
   return `${prefix}/${encodeURIComponent(documentId)}`;
-}
-
-/**
- * Where a release readiness requirement is met on the page: its Risk, its served destination, the Identified
- * Risks or the assessment details. The readiness summary builds its own row labels (D-35), so this gives only
- * the link (IN-202).
- */
-export function releaseReadinessHref(requirement: ReleaseReadinessRequirement): string {
-  if (requirement.scope === 'risk') return `#${requirement.destination}`;
-  return requirement.destination ? `#${requirement.destination}` : (requirement.key === 'risks' ? '#identified-risks' : '#assessment-details');
 }
 
 export const assessmentRatingPresentation = {

@@ -177,11 +177,16 @@ export async function examTokenDatabaseWrite(host: Core.Strapi, event: {
 
 /** Ordinary database writes may only restate delivery values, as Document Service writes do. */
 export async function assignmentDeliveryDatabaseWrite(host: Core.Strapi, event: {
-  action: string; model: unknown; params: { where?: Record<string, unknown>; data?: Record<string, unknown> };
+  action: string; model: unknown; params: { where?: Record<string, unknown>; data?: Record<string, unknown> | Record<string, unknown>[] };
 }): Promise<void> {
+  const owned = (row: unknown) => Object.keys(SERVER_OWNED_ASSIGNMENT_FIELDS)
+    .some(field => (row as Record<string, unknown> | null | undefined)?.[field] !== undefined);
+  // createMany passes an array (08-REVIEW A-WR-03); capability writes are never bulk, so any owned field refuses.
+  if (Array.isArray(event.params.data)) return event.params.data.some(owned) ? serverOwned() : undefined;
   const data = event.params.data ?? {};
-  if (!Object.keys(SERVER_OWNED_ASSIGNMENT_FIELDS).some(field => data[field] !== undefined)) return;
-  if (await consumeExamDatabaseWrite(host, event)) return;
+  if (!owned(data)) return;
+  // Not an array here; the event keeps its identity for the capability check.
+  if (await consumeExamDatabaseWrite(host, event as Parameters<typeof consumeExamDatabaseWrite>[1])) return;
   if (!["beforeCreate", "beforeUpdate"].includes(event.action)) return serverOwned();
   const current = event.action === "beforeCreate" ? null : await host.db.query(LMS_ONLINE_TEST_ASSIGNMENT_UID)
     .findMany({ where: event.params.where, limit: 2 }) as LmsRow[];

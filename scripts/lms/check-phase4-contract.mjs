@@ -103,6 +103,27 @@ export const TEST_DETAIL = {
 export const TEST_DETAIL_RESPONSE = { type: 'object', additionalProperties: false, required: ['data'],
   properties: { data: reference('LmsOnlineTestSafe') } };
 
+// lms-enrolment-approval-amendment-2, question 2 (A): the admin approve response gains one optional field.
+export const PASSWORD_SETUP_RECORD = 'docs/contract-gaps/lms-enrolment-approval-amendment-2.md';
+export const PASSWORD_SETUP_SCHEMA = 'LmsAdminApproveEnrolmentResponse';
+export const PASSWORD_SETUP_PROPERTY = { type: 'string', enum: ['sent', 'failed', 'not-configured'],
+  description: "lms-enrolment-approval-amendment-2: what the approval did about the learner's password-setup email; absent on an idempotent replay." };
+export function withPasswordSetup(schema) {
+  return { ...schema, properties: { ...schema.properties, data: { ...schema.properties.data,
+    properties: { ...schema.properties.data.properties, passwordSetup: PASSWORD_SETUP_PROPERTY } } } };
+}
+/** True when the approved addition is active; the field without the approval fails. */
+export function passwordSetupAddition(snapshot) {
+  const present = [snapshot.spec.components.schemas[PASSWORD_SETUP_SCHEMA], snapshot.schemas[PASSWORD_SETUP_SCHEMA]]
+    .some(schema => schema?.properties?.data?.properties && 'passwordSetup' in schema.properties.data.properties);
+  if (!present) return false;
+  const record = snapshot.passwordSetupApproval;
+  const lines = typeof record === 'string' ? record.split('\n').filter(line => line.startsWith('Operator approval:')) : [];
+  need(lines.length === 1 && /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — .*question 2: A\b/.test(lines[0]), 'Password-setup response approval missing or malformed');
+  need(record.includes('`passwordSetup`') && record.includes('`' + PASSWORD_SETUP_SCHEMA + '`'), 'Password-setup response approval contract drift');
+  return true;
+}
+
 export function testDetailAddition(snapshot) {
   const record = snapshot.testDetailApproval;
   need(typeof record === 'string' && record.split('\n').filter(line => line.startsWith('Operator approval:')).length === 1
@@ -257,7 +278,9 @@ export function repositorySnapshot(root = ROOT) {
   return { ledger, examApproval: existsSync(resolve(root, EXAM_RECORD)) ? read(EXAM_RECORD) : null,
     queueApproval: existsSync(resolve(root, QUEUE_RECORD)) ? read(QUEUE_RECORD) : null,
     feedbackApproval: existsSync(resolve(root, FEEDBACK_RECORD)) ? read(FEEDBACK_RECORD) : null, testDetailApproval: existsSync(resolve(root, 'docs/contract-gaps/lms-student-test-detail.md'))
-    ? read('docs/contract-gaps/lms-student-test-detail.md') : null, spec: JSON.parse(read('docs/references/specification.json')),
+    ? read('docs/contract-gaps/lms-student-test-detail.md') : null,
+    passwordSetupApproval: existsSync(resolve(root, PASSWORD_SETUP_RECORD)) ? read(PASSWORD_SETUP_RECORD) : null,
+    spec: JSON.parse(read('docs/references/specification.json')),
     baselineSpec: JSON.parse(baseline('docs/references/specification.json')),
     schemas: declarations(read(SCHEMAS), 'LMS_SCHEMAS'), inputs: declarations(read(SCHEMAS), 'LMS_INPUTS'),
     catalogue: JSON.parse(read(CATALOGUE)), baselineCatalogue: JSON.parse(baseline(CATALOGUE)),
@@ -283,6 +306,8 @@ export function checkContract(snapshot, { complete = false } = {}) {
   const composed = o => queue && o.operationId === QUEUE_ADDITION.operationId ? withQueue(o)
     : feedback && o.operationId === FEEDBACK_ADDITION.operationId ? withFeedback(o) : o;
   const baseSchemas = { ...snapshot.ledger.schemas, [membership.responseSchemaName]: membership.response, ...(detail ? { [detail.response.name]: TEST_DETAIL_RESPONSE } : {}) };
+  const passwordSetup = passwordSetupAddition(snapshot);
+  if (passwordSetup) baseSchemas[PASSWORD_SETUP_SCHEMA] = withPasswordSetup(baseSchemas[PASSWORD_SETUP_SCHEMA]);
   const ledger = { operations: [...snapshot.ledger.operations.map(composed), membershipRow, ...(detail ? [detail] : []), ...exams],
     schemas: { ...(feedback ? withFeedbackSchemas(baseSchemas) : baseSchemas), ...(exams.length ? EXAM_SCHEMAS : {}) } };
   const fn = catalogue.functions.find(f => f.id === membership.functionAPI.functionId);
@@ -315,7 +340,7 @@ export function checkContract(snapshot, { complete = false } = {}) {
   const allIds = Object.values(spec.paths).flatMap(path => Object.values(path).map(operation => operation?.operationId).filter(Boolean));
   need(new Set(allIds).size === allIds.length, 'Duplicate OpenAPI operationId');
   for (const [path, methods] of Object.entries(baselineSpec.paths)) if (LMS_PATH.test(path)) need(same(spec.paths[path], queue && path === QUEUE_ADDITION.specPath ? withQueueSpec(methods) : methods), `Existing operation changed: ${path}`);
-  for (const [name, definition] of Object.entries(baselineSpec.components.schemas)) if (LMS_SCHEMA.test(name)) need(same(spec.components.schemas[name], definition), `Existing schema changed: ${name}`);
+  for (const [name, definition] of Object.entries(baselineSpec.components.schemas)) if (LMS_SCHEMA.test(name)) need(same(spec.components.schemas[name], passwordSetup && name === PASSWORD_SETUP_SCHEMA ? withPasswordSetup(definition) : definition), `Existing schema changed: ${name}`);
   for (const [name, definition] of Object.entries(ledger.schemas)) need(same(spec.components.schemas[name], definition), `Schema/projection drift: ${name}`);
   const expectedInputs = Object.fromEntries(ledger.operations.slice(1).map(o => [o.operationId, { parameters: o.parameters, query: o.query, request: o.request }]));
   need(same(inputs, expectedInputs), 'Input validator drift');

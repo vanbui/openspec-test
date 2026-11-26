@@ -11,8 +11,12 @@ import {
   exportLabel,
   exportTableColumns,
   exportViewColumns,
+  IMPORT_COLUMN_KINDS,
   importColumns,
   parseExportVocabulary,
+  RISK_IMPORT_COLUMN_KINDS,
+  RISK_IMPORT_KINDS,
+  riskImportColumns,
 } from "../src/csrm/exports/export-vocabulary";
 
 /*
@@ -30,6 +34,12 @@ const LIST_VIEWS = [
   "risk-register", "requests", "questionnaires", "alerts", "risk-assessments", "my-requests", "my-questionnaires",
   "my-risk-assessments", "risk-types", "controls", "information-systems", "information-assets",
 ] as const;
+/*
+ * Phase 18 (18-08; F-W5): the risk table's one view (D-24) and the assessment's two risk import kinds (D-23) join the
+ * vocabulary, each pin moved deliberately: 19 D-29 made this vocabulary the interface later phases extend.
+ */
+const RISK_TABLE_VIEWS = ["assessment-risks"] as const;
+const RISK_IMPORTS = ["assessment-risks", "assessment-mitigation-controls"] as const;
 const REFERENCE_VIEWS = { "risk-types": ["applicableControls"], controls: [], "information-systems": ["owner"], "information-assets": [] } as const;
 const FAMILIES = [
   "requestStatus", "questionnaireStatus", "assessmentStatus", "treatmentStatus", "treatmentDueState", "riskStage", "riskState",
@@ -60,7 +70,8 @@ test("a malformed vocabulary is refused at load", () => {
 });
 
 test("the vocabulary defines the 12 list views, each with a visible column first and unique, well-formed keys", () => {
-  assert.deepEqual(Object.keys(EXPORT_VOCABULARY.views).sort(), [...LIST_VIEWS].sort());
+  // Moved by 18-08 (19 D-29; Phase 18 D-24): the 12 list views plus the risk table's current view.
+  assert.deepEqual(Object.keys(EXPORT_VOCABULARY.views).sort(), [...LIST_VIEWS, ...RISK_TABLE_VIEWS].sort());
   for (const key of LIST_VIEWS) {
     const columns = exportViewColumns(key);
     assert.ok(columns.length > 0 && columns[0].visible, `${key} starts with a visible column`);
@@ -111,7 +122,8 @@ test("each import collection mirrors its administration CSV contract field for f
       assert.equal(column.kind === "enum", column.values !== undefined, `${kind}.${column.field} is an enumeration exactly when it has values`);
     }
   }
-  assert.deepEqual(Object.keys(EXPORT_VOCABULARY.imports).sort(), Object.keys(ADMINISTRATION_CSV_CONTRACTS).sort());
+  // Moved by 18-08 (19 D-29; Phase 18 D-23): the four administration collections plus the assessment's two risk tables.
+  assert.deepEqual(Object.keys(EXPORT_VOCABULARY.imports).sort(), [...Object.keys(ADMINISTRATION_CSV_CONTRACTS), ...RISK_IMPORTS].sort());
   assert.equal(importColumns("information-systems").columns.find((column) => column.field === "internetFacing")?.format, "Yes or No");
   assert.equal(importColumns("information-systems").columns.find((column) => column.field === "environment")?.format, "One of: Production, Non-production");
   assert.equal(importColumns("risk-types").columns[0].format, "Text, up to 255 characters");
@@ -145,6 +157,9 @@ test("the released assessment's three tables hold the planned columns", () => {
   assert.deepEqual(exportTableColumns("released-assessment", "risks").columns.map((column) => column.key), [
     "riskNumber", "riskStatement", "inherentRating", "residualRating", "treatmentAction", "treatmentPlan", "riskOwner", "treatmentOwner",
     "targetDate", "treatmentStatus",
+    // Phase 17.1 (17.1-12; D-51): each Risk's released decision, empty for a release before that flow.
+    "decision", "decidedBy", "deciderPart", "decisionAuthority", "decisionApprovedBy", "decisionRationale", "decisionDate", "reviewBy",
+    "timeLimitedException",
   ]);
   assert.deepEqual(exportTableColumns("released-assessment", "mitigation-controls").columns.map((column) => column.label), [
     "Risk", "Control number", "Control", "Status", "Effectiveness",
@@ -173,4 +188,82 @@ test("the fifteen label families map stored values to the screen's words: approv
   assert.deepEqual(Object.keys(EXPORT_VOCABULARY.labels.riskState), [...RISK_REGISTER_STATES]);
   assert.equal(exportLabel("requestStatus", "not-a-status"), "not-a-status", "an unmapped value is written as it is");
   assert.equal(exportLabel("noSuchFamily", "approved"), "approved");
+});
+
+test("the four administration imports keep Phase 19's three column kinds through importColumns; the two risk imports read through riskImportColumns", () => {
+  assert.deepEqual([...IMPORT_COLUMN_KINDS], ["text", "boolean", "enum"]);
+  assert.deepEqual([...RISK_IMPORT_KINDS], [...RISK_IMPORTS]);
+  assert.deepEqual([...RISK_IMPORT_COLUMN_KINDS], ["text", "boolean", "enum", "date", "likelihood", "consequence", "rating", "person", "record", "controls"]);
+  for (const kind of Object.keys(ADMINISTRATION_CSV_CONTRACTS)) {
+    for (const column of importColumns(kind).columns) assert.ok((IMPORT_COLUMN_KINDS as readonly string[]).includes(column.kind), `${kind}.${column.field}`);
+    assert.throws(() => riskImportColumns(kind), /no risk import/);
+  }
+  for (const kind of RISK_IMPORTS) {
+    assert.throws(() => importColumns(kind), /no import/);
+    const spec = riskImportColumns(kind);
+    assert.equal(spec.naturalKey, "riskNumber");
+    assert.equal(spec.exampleKey, "Example (CSRM skips this row)");
+    for (const column of spec.columns) {
+      assert.ok((RISK_IMPORT_COLUMN_KINDS as readonly string[]).includes(column.kind), `${kind}.${column.field}`);
+      assert.ok(column.label.trim().length > 0 && column.format.trim().length > 0, `${kind}.${column.field}`);
+      assert.equal(column.kind === "enum", column.values !== undefined, `${kind}.${column.field} is an enumeration exactly when it has values`);
+      assert.equal(column.kind === "record", typeof column.recordKind === "string", `${kind}.${column.field} names its record kind exactly when it links a record`);
+    }
+  }
+  // A wide kind, an alias or a record kind outside the two risk imports is refused at load (T-18-67).
+  const widened = JSON.parse(JSON.stringify(raw)) as { imports: Record<string, { columns: Array<Record<string, unknown>> }> };
+  widened.imports["risk-types"].columns[0].kind = "date";
+  assert.throws(() => parseExportVocabulary(widened), /invalid/);
+  const aliased = JSON.parse(JSON.stringify(raw)) as { imports: Record<string, { columns: Array<Record<string, unknown>> }> };
+  aliased.imports.controls.columns[0].aliases = ["Number"];
+  assert.throws(() => parseExportVocabulary(aliased), /invalid/);
+});
+
+test("the risk import columns are the Risk form's writable fields after Risk number, with their labels, kinds and aliases", () => {
+  const risks = riskImportColumns("assessment-risks");
+  assert.deepEqual(risks.columns.map((column) => column.field), [
+    "riskNumber", "issueStatement", "riskStatement", "riskCategory", "riskSubCategory", "riskCause", "potentialImpact", "riskType", "riskOwner",
+    "informationSystemImpacted", "informationAssetImpacted", "dataClassification", "inherentLikelihood", "highestInherentConsequence",
+    "inherentRating", "inherentRatingRationale", "inherentRatingOverrideReason", "residualLikelihood", "highestResidualConsequence", "residualRating",
+    "residualRatingRationale", "residualRatingOverrideReason", "controlEffectiveness", "riskVelocity", "identifiedDate", "targetDate", "closureDate",
+    "comments", "riskCommunicationDate", "treatmentAction", "treatmentPlan", "treatmentOwner", "treatmentResolveDate", "treatmentStatus",
+    "executiveApprover",
+  ]);
+  const byField = new Map(risks.columns.map((column) => [column.field, column]));
+  assert.deepEqual(["residualLikelihood", "highestResidualConsequence", "residualRating", "targetDate", "treatmentOwner", "riskType"].map((field) => [byField.get(field)?.label, byField.get(field)?.kind]), [
+    ["Residual likelihood", "likelihood"], ["Highest residual consequence", "consequence"], ["Residual rating", "rating"], ["Target date", "date"],
+    ["Treatment owner", "person"], ["Risk type", "record"],
+  ]);
+  assert.equal(byField.get("riskType")?.recordKind, "risk-type");
+  assert.equal(byField.get("informationSystemImpacted")?.recordKind, "information-system");
+  assert.ok(byField.get("highestResidualConsequence")?.aliases?.includes("Residual consequence"));
+  assert.ok(byField.get("treatmentAction")?.aliases?.includes("Recommended treatment"));
+  assert.equal(byField.get("residualRatingOverrideReason")?.maxLength, 500);
+  assert.deepEqual(risks.readOnlyLabels.slice(0, 7), ["Mitigation controls", "Decision", "Contest points", "Responses awaiting a decision", "AI proposed", "Not on the scale", "Status"]);
+  const controls = riskImportColumns("assessment-mitigation-controls");
+  assert.deepEqual(controls.columns.map((column) => [column.field, column.label, column.kind, column.required]), [
+    ["riskNumber", "Risk number", "text", true], ["controlNumber", "Control number", "text", true], ["controlOwner", "Control owner", "person", false],
+    ["controlStatus", "Control status", "enum", false], ["effectivenessRating", "Effectiveness rating", "enum", false], ["evidence", "Evidence", "text", false],
+    ["implementationDueDate", "Implementation due date", "date", false], ["implementedDate", "Implemented date", "date", false], ["reviewDate", "Review date", "date", false],
+  ]);
+});
+
+test("the risk table's view holds its column keys: every risk detail field, then the computed columns, with labels and cell types", () => {
+  const columns = exportViewColumns("assessment-risks");
+  const keys = columns.map((column) => column.key);
+  assert.equal(keys[0], "riskNumber");
+  for (const key of [
+    "issueStatement", "riskStatement", "riskCategory", "riskSubCategory", "riskCause", "potentialImpact", "riskType", "riskOwner", "informationSystemImpacted",
+    "informationAssetImpacted", "dataClassification", "inherentLikelihood", "highestInherentConsequence", "inherentRating", "inherentRatingRationale",
+    "residualLikelihood", "highestResidualConsequence", "residualRating", "residualRatingRationale", "controlEffectiveness", "riskVelocity", "identifiedDate",
+    "targetDate", "closureDate", "isExempted", "exemptionReviewDate", "escalationDetails", "comments", "riskCommunicationDate", "treatmentAction",
+    "treatmentPlan", "treatmentOwner", "treatmentResolveDate", "treatmentStatus", "inherentRatingOverrideReason", "residualRatingOverrideReason",
+    "executiveApprover", "mitigationControls", "decision", "contestPoints", "responsesAwaitingDecision", "aiValuesToConfirm", "notOnScale", "status",
+  ]) assert.ok(keys.includes(key), key);
+  const typeOf = (key: string) => columns.find((column) => column.key === key)?.type;
+  assert.deepEqual(["targetDate", "residualRating", "residualLikelihood", "decision", "status"].map(typeOf), ["date", "text", "text", "label", "label"]);
+  assert.ok(columns.length <= 60);
+  assert.deepEqual(exportTableColumns("assessment-risks", "mitigation-controls").columns.map((column) => column.label), [
+    "Risk number", "Control number", "Control", "Control status",
+  ]);
 });

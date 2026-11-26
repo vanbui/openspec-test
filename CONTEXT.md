@@ -50,6 +50,18 @@ _Avoid_: Cancel, Withdraw
 The two decisions a risk owner makes on a risk, stored in `treatmentAction` (`CsrmTreatmentAction`: `ACCEPT`, `TREAT`). Accept retains the risk, with a rationale; Treat commits to a treatment plan with a treatment owner and a resolve date (G-14). A value set before the owner decides is the analyst's recommendation, not a decision.
 _Avoid_: Approve, Sign off, Decline (there is no per-risk decline: a disagreement is a contest point)
 
+**Treatment (tracked)**:
+A released, non-withdrawn risk's treatment under a Treat decision, tracked from Not started through In progress to Complete on an evidence statement by its treatment owner, its risk owner and Security Analysts while the risk is open. Before release a treatment is the Security Analyst's recommendation, and an accepted risk has none (G-14, G-16, Phase 20).
+_Avoid_: Action item, Task, Remediation ticket
+
+**Progress note**:
+An append-only, attributed plain-text note on a tracked treatment, written by its treatment owner, its risk owner or a Security Analyst and kept in the risk's history; it is never edited or deleted (Phase 20).
+_Avoid_: Comment, Update, Note (request)
+
+**Overdue (treatment)**:
+The status CSRM writes on a tracked treatment that is not complete once its resolve date (treatmentResolveDate, or targetDate when it has none) has passed. People never set it; it clears only by completion or a recorded date change, which returns the treatment to the progress last set (G-16, Phase 20).
+_Avoid_: Late, Past due (as a status), Expired
+
 **Assigned analyst**:
 The one Security Analyst accountable for an Assessment Request (decision 10, Phase 13): an active human analyst who did not raise the request (G-1), who picked it up from the queue or was assigned by another analyst, with every change recorded. Editing is not exclusive, but from Phase 17.1 only the assigned analyst marks the assessment reviewed, submits it for acceptance, recalls a round, and releases and closes (G-13).
 _Avoid_: Owner (a risk owner decides risks, G-11), Handler
@@ -94,15 +106,47 @@ _Avoid_: Data classification (alone: a single asset's `dataClassification` is on
 A persisted, unreleased `CsrmRisk` that a Security Analyst has taken out of its assessment, recording who, when and why (decision 6, Phase 16). It keeps its number, fields and history, is read-only until a Security Analyst reinstates it with a reason, and counts nowhere: not in release readiness, figures, registers, or any Requestor or participant read. Only Security Analysts see it. No persisted risk is ever deleted.
 _Avoid_: Deleted, Removed, Rejected (a rejected AI proposal is a different fact), Closed (a risk's closure after release is Phase 20's)
 
+**Closed (Risk)**:
+A released risk a Security Analyst has closed with a reason, recording closureDate, who closed it and why. It leaves the open register and the exposure figures, ends tracking, reminders and decision reviews, needs no completed treatment, and can be reopened with a reason (decision 6, Phase 20). It is not the request's Closed status.
+_Avoid_: Resolved, Completed, Withdrawn (a removal before release)
+
+**Decision review**:
+The review of a released, open risk's standing Accept decision or exception on its review date, by whoever holds the authority its current residual rating needs. Confirming renews it for the appetite's interval; not confirming stops it counting as accepted. A Security Analyst never reviews one (decision 8, G-14, Phase 20).
+_Avoid_: Re-acceptance, Re-approval, Recertification
+
+**Derived rating**:
+The rating the organisation's matrix gives a risk's likelihood and consequence.
+_Avoid_: Calculated rating
+
+**Override (rating)**:
+A rating that departs from the derived rating, with a recorded reason.
+_Avoid_: Manual rating
+
+**Saved view**:
+A named set of columns, sort and filters on the risk table, personal or shared with analysts.
+_Avoid_: Filter preset
+
 **Contest point**:
 A participant's recorded challenge to one piece of an assessment under acceptance (an assessment field, a risk or one of its fields, or a control implementation), with a required reason, a reply thread and a status: open, answered, then resolved or withdrawn (G-15). Sending the assessment back with contest points reopens all of it for the Security Analyst. The JDL has no name for it.
 _Avoid_: Comment, Note (a note belongs to a request, COLLAB-01), Dispute, Objection
+
+**Send back**:
+A risk owner's or executive approver's act, with at least one open contest point of their own, that closes the acceptance round as returned so the analyst reworks the assessment.
+_Avoid_: Reject, Decline
+
+**Withdrawn (contest point)**:
+A contest point its raiser no longer pursues; distinct from a withdrawn Risk.
+_Avoid_: Cancelled, Deleted
 
 **Closed (Assessment Request status)**:
 The product label for a `CsrmAssessmentRequest` whose `requestStatus` holds the JDL value `closed` (`CsrmRequestStatus.CLOSED`): every risk of its assessment has a valid decision, and the assigned Security Analyst has released the assessment and closed the request in one step (G-13).
 _Avoid_: Complete, Done, Resolved, Accepted
 
 A request released before this flow keeps `approved`, which reads "Released" from Phase 11 (decision 16). A closed request's assessment stays `approved` and reads "Released"; the assessment's own `closed` status is unused.
+
+**Reminder**:
+A notification CSRM writes, and for due work also emails, when tracked work nears or passes its date or a decision waits: one per person per period, and in email never more than the record's number, the date and a link (decision 18, G-18, Phase 20).
+_Avoid_: Alert (a derived analyst alert), Nudge, Escalation (the overdue notice to the assigned analyst and the risk owner)
 
 ## Deployment
 

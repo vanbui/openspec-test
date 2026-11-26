@@ -1,14 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
-import { completeRiskForRelease, confirmRemainingToastText, expectDecisionRecorded } from '../helpers/assessment-release';
+import { acceptanceRecordsOf, completeRiskForRelease, confirmRemainingToastText, expectDecisionRecorded, releaseThroughAcceptance } from '../helpers/assessment-release';
 import { createSubmittedRequest } from '../helpers/requests';
 import { expectRequestorShell, signIn } from './lib/keycloak';
 import { contextOptions, persona, requiredSecret, resolveTarget, runId } from './lib/targets';
 
 /*
  * Showcase scenario 4 (SCEN-04), as far as merged CSRM workflow goes (03-CONTEXT D-08): Jane requests an assessment
- * and answers the questionnaire, Bob has the AI draft the assessment, confirms each AI proposal, completes the Risks
- * and releases it, and Jane reads it. The AI never releases anything: release stays blocked until a Security Analyst
- * has reviewed every proposal. A risk owner decision is not merged, so it is reported as not covered.
+ * and answers the questionnaire, Bob has the AI draft the assessment, completes the Risks naming Jane the risk owner of
+ * each with his recommendation, confirms each AI proposal, marks the assessment reviewed and submits it for acceptance;
+ * Jane accepts each risk and records her decisions in one confirmation; Bob releases the assessment and closes the
+ * request, and Jane reads it. The AI never releases anything: submission stays blocked until a Security Analyst has
+ * reviewed every proposal, and only the risk owner decides (CSRM Phase 17.1, plan 17.1-18, through the CSRM helpers).
  */
 const target = resolveTarget(process.env);
 const password = requiredSecret(process.env, 'SHOWCASE_PERSONA_PASSWORD');
@@ -42,11 +44,7 @@ async function answerEveryQuestion(page: Page): Promise<void> {
 }
 
 test('Assessment @browser-only: request, questionnaire, AI proposals confirmed by a Security Analyst, release', async ({ browser }) => {
-  test.setTimeout(720_000);
-  const notCovered = 'Risk owner decision: not in merged CSRM workflow. The Security Analyst names each risk owner and treatment.';
-  test.info().annotations.push({ type: 'not covered', description: notCovered });
-  // The list reporter prints a test's output but not its annotations.
-  console.log(`Not covered: ${notCovered}`);
+  test.setTimeout(900_000);
   const id = runId();
   const title = `Customer self-service portal ${id}`;
   const asset = `Self-service knowledge base ${id}`;
@@ -120,7 +118,7 @@ test('Assessment @browser-only: request, questionnaire, AI proposals confirmed b
     await expect(analyst.getByText('Draft', { exact: true }).first()).toBeVisible();
   });
 
-  await test.step(`${bob.displayName} completes the Risks, naming a risk owner and treatment for each`, async () => {
+  await test.step(`${bob.displayName} completes the Risks, naming ${jane.displayName} the risk owner of each with his recommendation`, async () => {
     await analyst.getByRole('combobox', { name: 'Overall control effectiveness' }).selectOption('Partially Effective');
     await analyst.getByRole('button', { name: 'Save assessment' }).click();
     await expect(analyst.getByText(/^Assessment details saved at /)).toBeVisible();
@@ -130,10 +128,12 @@ test('Assessment @browser-only: request, questionnaire, AI proposals confirmed b
     for (let index = 0; index < risks; index += 1) await completeRiskForRelease(analyst, index, 'Accept');
   });
 
-  await test.step('Release waits while any AI proposal is unreviewed', async () => {
+  const outstanding = () => analyst.getByRole('region', { name: 'Review and submit', exact: true }).getByRole('list', { name: /^\d+ of \d+ requirements met$/ });
+  await test.step('Submission waits while any AI proposal is unreviewed', async () => {
     await analyst.reload();
-    await expect(analyst.getByRole('list', { name: 'Release requirements' })).toContainText('Review of AI proposals');
-    await expect(analyst.getByText('All release requirements are met')).toHaveCount(0);
+    await expect(outstanding()).toContainText('Review of AI proposals');
+    await expect(analyst.getByText('Mark it reviewed once the other requirements are met.', { exact: true })).toBeVisible();
+    await expect(analyst.getByRole('button', { name: 'Mark reviewed', exact: true })).toHaveCount(0);
   });
 
   await test.step(`${bob.displayName} confirms each AI proposal`, async () => {
@@ -149,13 +149,12 @@ test('Assessment @browser-only: request, questionnaire, AI proposals confirmed b
     }
     await expect(confirmRemaining).toHaveCount(0);
     await analyst.reload();
-    await expect(analyst.getByText('All release requirements are met')).toBeVisible();
+    await expect(outstanding().getByRole('listitem'), 'every requirement is met but the review').toHaveText(['Marked reviewed']);
   });
 
-  await test.step(`${bob.displayName} releases the assessment`, async () => {
-    await analyst.getByRole('button', { name: 'Release assessment' }).click();
-    await analyst.getByRole('alertdialog', { name: 'Release this risk assessment?' }).getByRole('button', { name: 'Confirm release' }).click();
-    await expect(analyst.getByText('Assessment released', { exact: true })).toBeVisible();
+  await test.step(`${bob.displayName} submits the assessment, ${jane.displayName} decides each risk, and ${bob.displayName} releases it and closes the request`, async () => {
+    const records = await acceptanceRecordsOf(analyst);
+    await releaseThroughAcceptance({ analyst, deciders: [requestor] }, records);
     await expect(analyst.locator('.page-header [data-slot="badge"]')).toHaveText('Released');
   });
 
@@ -165,7 +164,10 @@ test('Assessment @browser-only: request, questionnaire, AI proposals confirmed b
     await expect(released).toHaveCount(1);
     await released.getByRole('link', { name: /ASM-\d{4}-/ }).click();
     await expect(requestor).toHaveURL(/\/app\/assessments\/[^/]+$/);
+    await expect(requestor.getByText('This is the released risk assessment. The request is closed.', { exact: true })).toBeVisible();
     await expect(requestor.getByRole('button', { name: /save|release/i })).toHaveCount(0);
+    await requestor.goto(`/app/requests/${encodeURIComponent(requestId)}`);
+    await expect(requestor.getByRole('main').locator('[data-slot="badge"]').filter({ hasText: /^Closed$/ }).first(), 'the request reads Closed').toBeVisible();
   });
 
   await requestor.context().close();

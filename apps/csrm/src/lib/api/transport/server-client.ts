@@ -44,9 +44,92 @@ export type TransportError = {
   cellLimit?: number;
   /** What a refused import file held, beside an IMPORT_ reason only, closed and bounded, its strings cleaned of controls. */
   found?: ImportRefusalFound;
+  /**
+   * Phase 17.1 (17.1-14; 17.1-UI-SPEC §12 V5): the active risks a 409 RELEASE_NOT_READY names (details.risks), each with
+   * its number and who its decision waits on, by display name, only when the list is the contract's closed and bounded one.
+   */
+  waitingRisks?: readonly ReleaseWaitingRisk[];
+  /**
+   * Phase 17.2 (17.2-UI-SPEC §12 W4): the open contest points a 409 RELEASE_NOT_READY names (details.contestPoints), by
+   * number as served, only when the list is the contract's closed and bounded one.
+   */
+  contestPoints?: readonly number[];
+  /**
+   * Phase 17.1 (17.1-14; 17.1-UI-SPEC §12 V2): beside a 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE only, the Risk it names
+   * (details.riskId, a bounded id) and why the person can't approve it (details.eligibility, from the contract's closed list).
+   */
+  refusedRiskId?: string;
+  eligibility?: ExecutiveApproverEligibility;
+  /**
+   * Phase 17.1 (17.1-15; 17.1-UI-SPEC §12 V4; new decision 23): beside a decision batch's per-item 409, the Risk it names
+   * is `refusedRiskId` (details.riskId, a bounded id), and beside DECISION_NOT_AVAILABLE only, why (details.because, from
+   * the contract's closed list).
+   */
+  decisionBecause?: DecisionBecause;
+  /**
+   * Phase 17.2 (17.2-UI-SPEC pilot amendment 5; 17.2-PLAN-CHECK ruling 24): beside a 409 CONTEST_POINT_LIMIT only, which
+   * bound refused the act (details.limit), from the contract's closed list.
+   */
+  contestLimit?: ContestPointLimit;
+  /**
+   * Phase 18 (18-11; RiskChangesConflictErrorResponse): beside a 409 RISK_CHANGES_CONFLICT only, every stale cell of the
+   * refused save (details.conflicts), only when the list is the contract's closed and bounded one.
+   */
+  conflicts?: readonly ServedCellConflict[];
+  /**
+   * Phase 18 (18-11; RiskChangesInvalidErrorResponse): beside a 400 RISK_CHANGES_INVALID only, every invalid cell of the
+   * refused save (details.cells) with its closed reason, only when the list is the contract's closed and bounded one.
+   */
+  cells?: readonly ServedCellError[];
+  /**
+   * Phase 18 (18-19; RiskImportDriftedErrorResponse): beside a 409 RISK_IMPORT_DRIFTED only, the drifted risks' numbers
+   * (details.driftedRiskNumbers), only when the list is the contract's closed and bounded one; X3 counts them.
+   */
+  driftedRiskNumbers?: readonly string[];
   kind?: 'response-contract-mismatch';
   operation?: string;
 };
+/** A base or a stored value as the contract compares it: a string, a number, a boolean or null. */
+export type ServedCellValue = string | number | boolean | null;
+/** RiskCellConflict: one stale cell, its base and the value stored now, with who last changed it and when. */
+export type ServedCellConflict = {
+  readonly riskId: string;
+  readonly field: string;
+  readonly base: ServedCellValue;
+  readonly current: ServedCellValue;
+  readonly changedBy: { readonly documentId: string; readonly displayName: string } | null;
+  readonly changedAt: string | null;
+};
+/** RiskCellReason: why one cell of a change set is invalid (closed list). */
+export type ServedCellReason =
+  | 'SCALE_VALUE_INVALID' | 'RATING_SCALE_VALUES_REQUIRED' | 'RATING_OVERRIDE_REASON_REQUIRED' | 'DATE_INVALID' | 'VALUE_REQUIRED'
+  | 'VALUE_TOO_LONG' | 'VALUE_NOT_ALLOWED' | 'RECORD_NOT_FOUND' | 'OWNER_NOT_ELIGIBLE' | 'OWNER_IS_ASSIGNED_ANALYST'
+  | 'EXECUTIVE_APPROVER_NOT_ELIGIBLE' | 'EXECUTIVE_APPROVER_NOT_NEEDED' | 'DECISION_FIELD_NOT_WRITABLE' | 'CONTROL_ALREADY_ON_RISK';
+const CELL_REASONS: ReadonlySet<string> = new Set<ServedCellReason>([
+  'SCALE_VALUE_INVALID', 'RATING_SCALE_VALUES_REQUIRED', 'RATING_OVERRIDE_REASON_REQUIRED', 'DATE_INVALID', 'VALUE_REQUIRED',
+  'VALUE_TOO_LONG', 'VALUE_NOT_ALLOWED', 'RECORD_NOT_FOUND', 'OWNER_NOT_ELIGIBLE', 'OWNER_IS_ASSIGNED_ANALYST',
+  'EXECUTIVE_APPROVER_NOT_ELIGIBLE', 'EXECUTIVE_APPROVER_NOT_NEEDED', 'DECISION_FIELD_NOT_WRITABLE', 'CONTROL_ALREADY_ON_RISK',
+]);
+/** One invalid cell: its existing risk or its new row (a create's key), its field and its closed reason. */
+export type ServedCellError = { readonly riskId?: string; readonly newRowKey?: string; readonly field: string; readonly reason: ServedCellReason };
+
+/** ContestPointLimitErrorResponse's limit: which contest point bound refused the act. */
+export type ContestPointLimit = 'per-person' | 'per-round' | 'replies';
+const CONTEST_POINT_LIMITS: ReadonlySet<string> = new Set(['per-person', 'per-round', 'replies']);
+/** ExecutiveApproverRefusalErrorResponse's eligibility: why a person can't be a risk's executive approver. */
+export type ExecutiveApproverEligibility = 'is-risk-owner' | 'is-assigned-analyst' | 'is-reviewer' | 'is-peer-approver' | 'inactive' | 'service-identity' | 'not-found';
+const ELIGIBILITY: ReadonlySet<string> = new Set(['is-risk-owner', 'is-assigned-analyst', 'is-reviewer', 'is-peer-approver', 'inactive', 'service-identity', 'not-found']);
+
+/** RiskDecisionRefusalErrorResponse's because: why a decision can't be taken now. */
+export type DecisionBecause = 'owner-has-not-decided' | 'executive-has-decided' | 'owner-proposal-missing' | 'not-this-rating' | 'revision-limit';
+const DECISION_BECAUSE: ReadonlySet<string> = new Set(['owner-has-not-decided', 'executive-has-decided', 'owner-proposal-missing', 'not-this-rating', 'revision-limit']);
+/** RiskDecisionRefusalErrorResponse's reasons: each per-item refusal of a decision batch names its Risk. */
+const DECISION_ITEM_REASONS: ReadonlySet<string> = new Set([
+  'ACCEPTANCE_ROUND_NOT_OPEN', 'ACCEPTANCE_ROUND_CHANGED', 'RISK_WITHDRAWN', 'DECISION_NOT_AVAILABLE', 'DECISION_CHANGED', 'ACCEPT_NOT_AVAILABLE', 'OWNER_NOT_ELIGIBLE',
+]);
+
+/** One risk a RELEASE_NOT_READY refusal names (ReleaseNotReadyErrorResponse details.risks). */
+export type ReleaseWaitingRisk = { readonly riskId: string; readonly riskNumber: string; readonly waitingOn: readonly string[] };
 export type TransportResult<T> = { data: T; error: null } | { data: null; error: TransportError };
 
 const configurationErrorMessage = 'CSRM API configuration is invalid.';
@@ -145,6 +228,17 @@ export function normalizeTransportError(error: unknown, status?: number): Transp
   const column = reason === 'EXPORT_CELL_TOO_LONG' ? servedColumnKey(details?.column) : undefined;
   const cellLimit = reason === 'EXPORT_CELL_TOO_LONG' ? servedCount(details?.cellLimit) : undefined;
   const found = reason?.startsWith('IMPORT_') ? servedFound(details?.found, reason === 'IMPORT_CSV_MALFORMED') : undefined;
+  const waitingRisks = reason === 'RELEASE_NOT_READY' ? servedWaitingRisks(details?.risks) : undefined;
+  const contestPoints = reason === 'RELEASE_NOT_READY' ? servedContestPoints(details?.contestPoints) : undefined;
+  const approverRefusal = reason === 'EXECUTIVE_APPROVER_NOT_ELIGIBLE';
+  const namesRisk = approverRefusal || (reason !== undefined && DECISION_ITEM_REASONS.has(reason));
+  const refusedRiskId = namesRisk && isBoundedText(details?.riskId) ? details.riskId : undefined;
+  const decisionBecause = reason === 'DECISION_NOT_AVAILABLE' && typeof details?.because === 'string' && DECISION_BECAUSE.has(details.because) ? details.because as DecisionBecause : undefined;
+  const eligibility = approverRefusal && typeof details?.eligibility === 'string' && ELIGIBILITY.has(details.eligibility) ? details.eligibility as ExecutiveApproverEligibility : undefined;
+  const conflicts = reason === 'RISK_CHANGES_CONFLICT' && status === 409 ? servedCellConflicts(details?.conflicts) : undefined;
+  const cells = reason === 'RISK_CHANGES_INVALID' && status === 400 ? servedCellErrors(details?.cells) : undefined;
+  const driftedRiskNumbers = reason === 'RISK_IMPORT_DRIFTED' && status === 409 ? servedDriftedRiskNumbers(details?.driftedRiskNumbers) : undefined;
+  const contestLimit = reason === 'CONTEST_POINT_LIMIT' && typeof details?.limit === 'string' && CONTEST_POINT_LIMITS.has(details.limit) ? details.limit as ContestPointLimit : undefined;
   return {
     data: null,
     error: {
@@ -157,8 +251,23 @@ export function normalizeTransportError(error: unknown, status?: number): Transp
       ...(column !== undefined ? { column } : {}),
       ...(cellLimit !== undefined ? { cellLimit } : {}),
       ...(found ? { found } : {}),
+      ...(waitingRisks ? { waitingRisks } : {}),
+      ...(contestPoints ? { contestPoints } : {}),
+      ...(refusedRiskId ? { refusedRiskId } : {}),
+      ...(eligibility ? { eligibility } : {}),
+      ...(decisionBecause ? { decisionBecause } : {}),
+      ...(contestLimit ? { contestLimit } : {}),
+      ...(conflicts ? { conflicts } : {}),
+      ...(cells ? { cells } : {}),
+      ...(driftedRiskNumbers ? { driftedRiskNumbers } : {}),
     },
   };
+}
+
+/** RiskImportDriftedErrorResponse's list: 1 to 1,000 risk numbers of at most 255 characters each, else nothing. */
+function servedDriftedRiskNumbers(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 1_000) return undefined;
+  return value.every((entry) => typeof entry === 'string' && entry.length <= 255) ? [...value] as string[] : undefined;
 }
 
 /** The contract's pattern for an export column key: a closed vocabulary key, never a value. */
@@ -223,6 +332,100 @@ function servedFound(value: unknown, keepsLine: boolean): ImportRefusalFound | u
     ...(keepsLine && value.line !== undefined ? { line: value.line } : {}),
   };
   return Object.keys(found).length > 0 ? found : undefined;
+}
+
+const WAITING_RISKS_MAX = 1_000;
+const WAITING_TEXT_MAX = 255;
+
+const isBoundedText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= WAITING_TEXT_MAX;
+
+/*
+ * The risks a RELEASE_NOT_READY refusal names, only as the contract publishes them (at most 1,000, each a risk id, a risk
+ * number and up to two display names), with their strings cleaned of controls, so the round panel can name them as text.
+ */
+function servedWaitingRisks(value: unknown): readonly ReleaseWaitingRisk[] | undefined {
+  if (!Array.isArray(value) || value.length > WAITING_RISKS_MAX) return undefined;
+  const risks: ReleaseWaitingRisk[] = [];
+  for (const item of value) {
+    if (!isPlainObject(item) || Object.keys(item).some((key) => key !== 'riskId' && key !== 'riskNumber' && key !== 'waitingOn')) return undefined;
+    const { riskId, riskNumber, waitingOn } = item;
+    if (!isBoundedText(riskId) || !isBoundedText(riskNumber) || !Array.isArray(waitingOn) || waitingOn.length > 2 || !waitingOn.every(isBoundedText)) return undefined;
+    risks.push({ riskId, riskNumber: riskNumber.replace(unsafeCharacters, ''), waitingOn: cleaned(waitingOn) });
+  }
+  return risks;
+}
+
+const CONTEST_POINTS_MAX = 2_000;
+
+/*
+ * The open contest points a RELEASE_NOT_READY refusal names, only as the contract publishes them (at most 2,000 objects
+ * whose only key is `number`, a positive safe integer, each once), by number in the served order; anything else drops
+ * the whole list, as servedWaitingRisks does.
+ */
+function servedContestPoints(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value) || value.length > CONTEST_POINTS_MAX) return undefined;
+  const numbers: number[] = [];
+  const seen = new Set<number>();
+  for (const item of value) {
+    if (!isPlainObject(item) || Object.keys(item).some((key) => key !== 'number')) return undefined;
+    const { number } = item;
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || seen.has(number)) return undefined;
+    seen.add(number);
+    numbers.push(number);
+  }
+  return numbers;
+}
+
+const CELL_LIST_MAX = 5_000;
+const CELL_ID_MAX = 64;
+const isCellId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= CELL_ID_MAX;
+const isCellValue = (value: unknown): value is ServedCellValue => value === null || ['string', 'number', 'boolean'].includes(typeof value);
+const hasOnlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
+
+/*
+ * The stale cells a RISK_CHANGES_CONFLICT refusal names, only as the contract publishes them (1 to 5,000 closed objects:
+ * a risk id and a field of 1 to 64 characters, two primitive values, and an author and instant both present, each a
+ * bounded person or null); anything else drops the whole list. The author's name is cleaned of controls, as text.
+ */
+function servedCellConflicts(value: unknown): readonly ServedCellConflict[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > CELL_LIST_MAX) return undefined;
+  const conflicts: ServedCellConflict[] = [];
+  for (const item of value) {
+    if (!isPlainObject(item)) return undefined;
+    const keys = ['riskId', 'field', 'base', 'current', 'changedBy', 'changedAt'];
+    if (!hasOnlyKeys(item, keys) || !keys.every((key) => key in item)) return undefined;
+    const { riskId, field, base, current, changedBy, changedAt } = item;
+    if (!isCellId(riskId) || !isCellId(field) || !isCellValue(base) || !isCellValue(current)) return undefined;
+    if (changedAt !== null && (typeof changedAt !== 'string' || Number.isNaN(Date.parse(changedAt)))) return undefined;
+    let author: ServedCellConflict['changedBy'] = null;
+    if (changedBy !== null) {
+      if (!isPlainObject(changedBy) || !hasOnlyKeys(changedBy, ['documentId', 'displayName'])) return undefined;
+      const { documentId, displayName } = changedBy;
+      if (!isCellId(documentId) || typeof displayName !== 'string' || displayName.length > WAITING_TEXT_MAX) return undefined;
+      author = { documentId, displayName: displayName.replace(unsafeCharacters, '') };
+    }
+    conflicts.push({ riskId, field, base, current, changedBy: author, changedAt });
+  }
+  return conflicts;
+}
+
+/*
+ * The invalid cells a RISK_CHANGES_INVALID refusal names, only as the contract publishes them (1 to 5,000 closed objects,
+ * each naming exactly one of a risk id and a new row's key, a field, and a reason from the closed RiskCellReason list);
+ * anything else drops the whole list.
+ */
+function servedCellErrors(value: unknown): readonly ServedCellError[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > CELL_LIST_MAX) return undefined;
+  const cells: ServedCellError[] = [];
+  for (const item of value) {
+    if (!isPlainObject(item) || !hasOnlyKeys(item, ['riskId', 'newRowKey', 'field', 'reason'])) return undefined;
+    const { riskId, newRowKey, field, reason } = item;
+    if ((riskId === undefined) === (newRowKey === undefined)) return undefined;
+    if ((riskId !== undefined && !isCellId(riskId)) || (newRowKey !== undefined && !isCellId(newRowKey))) return undefined;
+    if (!isCellId(field) || typeof reason !== 'string' || !CELL_REASONS.has(reason)) return undefined;
+    cells.push({ ...(riskId !== undefined ? { riskId: riskId as string } : { newRowKey: newRowKey as string }), field, reason: reason as ServedCellReason });
+  }
+  return cells;
 }
 
 function servedDetails(body: unknown): Record<string, unknown> | undefined {

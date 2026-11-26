@@ -15,7 +15,7 @@ import { signInAs, type SignInRole } from './helpers/navigation';
 import { expectSettled } from './helpers/settle';
 
 /*
- * The production-build performance baseline (plan 08-13, D-24). For each of the ten key routes, five
+ * The production-build performance baseline (plan 08-13, D-24). For each of the 13 key routes, five
  * samples, each in a fresh browser context at 1440×900, measure against the seeded E2E database:
  * - the first-load JavaScript and CSS: every `/_next/static/` script and stylesheet the browser
  *   downloads that the route's own document references (its HTML tags and the chunks its inline RSC
@@ -60,6 +60,10 @@ type KeyRoute =
   | '/app/requests/{documentId}'
   | '/app/questionnaires/{documentId}'
   | '/app/review/assessments/{documentId}'
+  | '/app/review/assessments/{documentId}/risks'
+  | '/app/review/assessments/{documentId}/risks/import'
+  | '/app/assessments/{documentId}'
+  | '/app/assessments/{documentId}/history'
   | '/app/risks'
   | '/app/risks/{documentId}'
   | '/app/reports/risk-exposure'
@@ -83,8 +87,8 @@ type KeyRouteEntry = {
   actor: SignInRole;
   title: string;
   heading: string;
-  /** A record route's URL, read from the seeded link on its list. */
-  resolve?: { list: string; link: (page: Page) => Locator };
+  /** A record route's URL, read from the seeded link on its list, with `suffix` appended for a route beneath the record's. */
+  resolve?: { list: string; link: (page: Page) => Locator; suffix?: string };
   /** Content only the populated page renders. */
   populated: (page: Page) => Locator;
 };
@@ -108,7 +112,7 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
   },
   {
     route: '/app/questionnaires/{documentId}', actor: 'Requestor', title: 'Questionnaire | IdamBox CSRM', heading: 'Customer portal questionnaire draft',
-    resolve: { list: '/app/questionnaires', link: (page) => main(page).getByRole('link', { name: 'Customer portal questionnaire draft', exact: true }) },
+    resolve: { list: `/app/questionnaires?q=${encodeURIComponent('Customer portal questionnaire draft')}`, link: (page) => main(page).getByRole('link', { name: 'Customer portal questionnaire draft', exact: true }) },
     /*
      * Either state of Jane's questionnaire, rendered by the same client modules. Alone, this file finds
      * it a draft being answered. In the full suite it runs last in the desktop project (its worker-scoped
@@ -124,9 +128,49 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
     populated: (page) => page.getByRole('region', { name: 'Needs action', exact: true }).locator('[data-slot="kpi-tile"]'),
   },
   {
-    route: '/app/review/assessments/{documentId}', actor: 'Security Analyst', title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review',
+    route: '/app/review/assessments/{documentId}', actor: 'Security Analyst', title: 'ASM-E2E-NAV-OWNER-001 overview | IdamBox CSRM', heading: 'Risk assessment review',
     resolve: { list: '/app/review/assessments?q=ASM-E2E-NAV-OWNER-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-NAV-OWNER-001', exact: true }) },
     populated: (page) => page.locator('section[aria-labelledby="assessment-lifecycle-heading"]'),
+  },
+  {
+    /*
+     * Phase 18 (18-05; 18-PLAN-CHECK ruling 17; F-W15, F-W17): the analyst's Risks route at the default budget, with no
+     * override; a breach stops for a D-24 triage. It resolves from the same seeded analyst link with 17.2-14's `suffix`.
+     * ASM-E2E-NAV-OWNER-001 is a legacy approved assessment, so the grid reads in its read-only mode; when the seed holds
+     * no active risk the route renders the grid's first-use state, from the same client modules, so the figure is the same.
+     */
+    route: '/app/review/assessments/{documentId}/risks', actor: 'Security Analyst', title: 'ASM-E2E-NAV-OWNER-001 risks | IdamBox CSRM', heading: 'Risk assessment review',
+    resolve: { list: '/app/review/assessments?q=ASM-E2E-NAV-OWNER-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-NAV-OWNER-001', exact: true }), suffix: '/risks' },
+    populated: (page) => page.getByRole('grid').or(main(page).getByRole('heading', { name: 'No risks yet', exact: true })),
+  },
+  {
+    /*
+     * Phase 18 (18-19; ruling 17; form 14; T-18-87): the risk import route at the default budget, with no override; a
+     * breach stops for a D-24 triage. It resolves with 17.2-14's `suffix` from the seeded in-review ASM-E2E-P7-MUTABLE-001,
+     * which the seeded analyst may edit, so the flow renders: a record that shows the refusal has no `Table` group and
+     * fails here rather than measuring the wrong page.
+     */
+    route: '/app/review/assessments/{documentId}/risks/import', actor: 'Security Analyst', title: 'ASM-E2E-P7-MUTABLE-001 import | IdamBox CSRM', heading: 'Risk assessment review',
+    resolve: { list: '/app/review/assessments?q=ASM-E2E-P7-MUTABLE-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-P7-MUTABLE-001', exact: true }), suffix: '/risks/import' },
+    populated: (page) => main(page).getByRole('radiogroup', { name: 'Table' }),
+  },
+  {
+    // Phase 17.2 (17.2-PLAN-CHECK ruling 6): the participant page at the default budget, measured before its contest points panel.
+    route: '/app/assessments/{documentId}', actor: 'Requestor', title: 'Risk Assessment | IdamBox CSRM', heading: 'Risk assessment',
+    resolve: { list: '/app/assessments?q=ASM-E2E-NAV-OWNER-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-NAV-OWNER-001', exact: true }) },
+    populated: (page) => page.getByRole('region', { name: 'Request summary' }),
+  },
+  {
+    /*
+     * Phase 17.2 (17.2-14; 17.2-PLAN-CHECK ruling 6; form 14): Jane's history of the same assessment at the default budget,
+     * with no override. 17.2's code review (TE-10; ruling 41's R14): this entry measures the history's first-use state.
+     * The seeded ASM-E2E-NAV-OWNER-001 is a legacy approved assessment with no round of either kind, so the page serves
+     * `No history yet`, and the route is budgeted at that render. The populated history (rounds and their events) is
+     * rendered and scanned in contest-points.spec.ts's CP9, and its byte measurement goes to Phase 18's re-check (R13, R14).
+     */
+    route: '/app/assessments/{documentId}/history', actor: 'Requestor', title: 'History | IdamBox CSRM', heading: 'History',
+    resolve: { list: '/app/assessments?q=ASM-E2E-NAV-OWNER-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-NAV-OWNER-001', exact: true }), suffix: '/history' },
+    populated: (page) => main(page).getByRole('heading', { name: 'No history yet', exact: true }),
   },
   {
     route: '/app/risks', actor: 'Security Analyst', title: 'Risk register | IdamBox CSRM', heading: 'Risk register',
@@ -209,7 +253,7 @@ async function resolveRouteUrl(browser: Browser, entry: KeyRouteEntry): Promise<
     await expect(link, `PERFORMANCE_ROUTE_UNRESOLVED:${entry.route}`).toBeVisible();
     const href = await link.getAttribute('href');
     if (!href || !/^\/app\/[^?#]+$/.test(href)) throw new Error(`PERFORMANCE_ROUTE_UNRESOLVED:${entry.route}`);
-    return href;
+    return `${href}${entry.resolve.suffix ?? ''}`;
   } finally {
     await context.close();
   }

@@ -73,7 +73,7 @@ import { AlertList } from '@/features/alerts/alert-list';
 import { alertFilterChips } from '@/features/alerts/alert-list-chips';
 import { AssessmentList, AssessmentRequestList } from '@/features/assessments/assessment-list';
 import { assessmentCollectionFilterChips, myRiskAssessmentFilterChips, reviewQueueFilterChips } from '@/features/assessments/assessment-list-chips';
-import { ReleasedAssessmentList } from '@/features/assessments/released-assessment';
+import { ReleasedAssessmentList } from '@/features/assessments/released-assessment-list';
 import { QuestionnaireList } from '@/features/questionnaires/questionnaire-list';
 import { questionnaireFilterChips } from '@/features/questionnaires/questionnaire-list-chips';
 import { QuestionnaireReviewList } from '@/features/questionnaires/questionnaire-review-list';
@@ -171,11 +171,13 @@ const cases: ListCase[] = [
     read: mocks.listAnalystAssessments,
     data: { records: [], pagination },
     render: (searchParams) => AssessmentListContent({ searchParams }),
-    searchParams: { overallRating: 'High', status: 'approved' },
+    // 17.1-16 (UI-D14): peer=me, which the analyst Home's Peer approvals for you opens, is the list's and the file's; 17.2-14
+    // (ruling 21): so are assigned=me and contestPoints=open, which Assessments with open contest points opens.
+    searchParams: { assigned: 'me', contestPoints: 'open', peer: 'me' },
     expected: {
-      query: { q: '', status: 'approved', overallRating: 'High', sort: 'generatedDate:desc' },
+      query: { q: '', assigned: 'me', contestPoints: 'open', peer: 'me', sort: 'generatedDate:desc' },
       searchActive: false,
-      chips: [{ label: 'Status', value: 'Released' }, { label: 'Overall rating', value: 'High' }],
+      chips: [{ label: 'Assigned to', value: 'Me' }, { label: 'Contest points', value: 'Open' }, { label: 'Peer approval', value: 'Asked of you' }],
     },
     gated: true,
   },
@@ -241,7 +243,7 @@ const cases: ListCase[] = [
     data: { records: [], pagination },
     render: (searchParams) => AssessmentsPage({ searchParams }),
     searchParams: { q: 'portal', awaiting: 'me' },
-    expected: { query: { q: 'portal', sort: 'generatedDate:desc', awaiting: 'me' }, search: 'portal', searchActive: true, chips: [{ label: 'Response', value: 'Awaiting your response' }] },
+    expected: { query: { q: 'portal', sort: 'generatedDate:desc', awaiting: 'me' }, search: 'portal', searchActive: true, chips: [{ label: 'Waiting for you', value: 'Awaiting your response' }, { label: 'Waiting for you', value: 'Awaiting your decision' }] },
     gated: false,
   },
 ];
@@ -374,8 +376,8 @@ describe('the header Export on every list (19-11)', () => {
     },
     {
       name: 'Risk assessments',
-      list: () => <AssessmentList assessments={[]} query={{ q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', sort: 'generatedDate:desc', page: 1, pageSize: 25 }} />,
-      chips: () => assessmentCollectionFilterChips({ q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30' }),
+      list: () => <AssessmentList assessments={[]} query={{ q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', assigned: 'me', contestPoints: 'open', peer: 'me', sort: 'generatedDate:desc', page: 1, pageSize: 25 }} />,
+      chips: () => assessmentCollectionFilterChips({ q: 'portal', status: 'approved', overallRating: 'High', approvedFrom: '2026-01-01', approvedTo: '2026-06-30', assigned: 'me', contestPoints: 'open', peer: 'me' }),
     },
     {
       name: 'My risk assessments',

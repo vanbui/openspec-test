@@ -40,7 +40,9 @@ export type ClassSummary = z.infer<typeof classSummarySchema>;
 
 export const modulesQuerySchema = classesQuerySchema.extend({ classId: documentIdSchema.optional() });
 export const classResponseSchema = z.strictObject({ data: classSummarySchema });
-const resourceSummaries = z.array(z.object({ documentId: documentIdSchema.optional(), title: z.string().optional() })).max(100).optional();
+// The contract (LmsModuleSafe) bounds no resource list, so neither may the client: a module with more than 100 tests
+// would otherwise fail the whole class page (found by the 09-03 baseline on real Strapi). The module list stays paginated.
+const resourceSummaries = z.array(z.object({ documentId: documentIdSchema.optional(), title: z.string().optional() })).optional();
 export const moduleSummarySchema = z.strictObject({
   documentId: documentIdSchema.optional(), title: z.string().optional(), description: z.string().optional(),
   moduleType: z.enum(['LESSON', 'TEST']).optional(), assessmentType: z.enum(['PRACTICE', 'TERM', 'MOCK']).optional(),

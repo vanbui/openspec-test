@@ -1,3 +1,5 @@
+import { englishList as listed, formatCount } from '@/lib/copy/english';
+
 import type { ResponseItem, ResponseItemDecision, RiskResponseEntry } from './response-domain';
 
 /*
@@ -5,8 +7,6 @@ import type { ResponseItem, ResponseItemDecision, RiskResponseEntry } from './re
  * once here. Zod-free and client-safe: only the on-demand `Responses` items and the decision form load it, so the
  * editor's first load does not carry it (D-72). Nothing here is authorisation: Strapi decides every act (17-13).
  */
-
-const formatCount = (count: number): string => count.toLocaleString('en-AU');
 
 /* The calendar date as the released Risk reads one (released-risk-details.ts's formatter): `15 December 2026`. */
 const calendarDate = new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeZone: 'UTC' });
@@ -70,11 +70,6 @@ const changedFieldNames: Readonly<Record<ResponseItemDecision['changed'][number]
   dueDate: 'due date',
   evidence: 'evidence',
 };
-
-/** An English list: `A`, `A and B`, `A, B and C`. */
-function listed(items: readonly string[]): string {
-  return items.length <= 1 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
 
 /** §8.2's second line of an added control the analyst changed: `Changed: {fields}. Reason: “{reason}”`. */
 export function changedLine(decision: ResponseItemDecision): string | null {

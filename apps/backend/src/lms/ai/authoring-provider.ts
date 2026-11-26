@@ -7,7 +7,8 @@ export async function docxSuggestions(settings: DocxConfigResult, questions: rea
   if (settings.status === "unavailable") return null;
   const config = settings.config;
   if (config.provider === "deterministic") return { suggestions: [] };
-  const userPrompt = JSON.stringify(questions);
+  // Only order and body leave the system (P8-17): options, answer keys, points and explanations never do.
+  const userPrompt = JSON.stringify(questions.map(({ order, body }) => ({ order, body })));
   if (Buffer.byteLength(userPrompt, "utf8") > 64000) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);

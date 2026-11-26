@@ -52,6 +52,7 @@ const knownWrappingListBoundaries: Record<string, string> = {
   'requests/[documentId]': 'the record skeleton around its edit form',
   'review/assessments': 'not yet moved into a route group',
   'review/assessments/[documentId]': 'the record skeleton around its report',
+  'review/assessments/[documentId]/(record)/risks': 'the risk table skeleton, a server module, around the import route',
   'review/questionnaires': 'not yet moved into a route group',
   'review/requests': 'not yet moved into a route group',
 };

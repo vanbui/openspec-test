@@ -15,6 +15,13 @@ const EVENT = "api::lms-event-log.lms-event-log";
 const ACTION = "admin::lms.enrolment.approve";
 const approval = () => require(path.join(repositoryDir, "apps/backend/dist/src/lms/enrolment/approve.js")) as typeof import("../src/lms/enrolment/approve");
 
+/** Amendment 1: a transition reports passwordSetup; a replay of the same approval does not. */
+const withoutSetup = <T extends object>(result: { data: T }) => {
+  const { passwordSetup: _ignored, ...data } = result.data as T & { passwordSetup?: unknown };
+  return { data };
+};
+const assertApprovalShape = (result: { data: object }) => validateLmsValue(LMS_SCHEMAS.LmsAdminApproveEnrolmentResponse, withoutSetup(result));
+
 async function adminSession(strapi: Core.Strapi, permitted: boolean) {
   const name = permitted ? "approver" : "observer";
   const role = await strapi.db.query("admin::role").create({ data: { name: `LMS ${name}`, code: `lms-${name}` } });
@@ -30,6 +37,7 @@ async function adminSession(strapi: Core.Strapi, permitted: boolean) {
 
 test("register declares the exact admin action and bootstrap mounts its separately authenticated route", async () => {
   const seen: string[] = [];
+  const groups: unknown[] = [];
   let mounted: unknown;
   const host = {
     service: (name: string) => {
@@ -39,14 +47,19 @@ test("register declares the exact admin action and bootstrap mounts its separate
         seen.push("action");
       } } };
     },
-    server: { routes: (routes: unknown) => { seen.push("route"); mounted = routes; } },
+    server: { routes: (routes: unknown) => { seen.push("route"); mounted = routes; groups.push(routes); } },
   } as unknown as Core.Strapi;
-  startLmsEnrolmentApprovalAction(host);
-  await registerLmsEnrolmentApprovalRoute(host);
+  const previous = process.env.IDAMBOX_APP_LMS_ENABLED;
+  process.env.IDAMBOX_APP_LMS_ENABLED = "false";
+  try {
+    startLmsEnrolmentApprovalAction(host);
+    await registerLmsEnrolmentApprovalRoute(host);
+  } finally { if (previous === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = previous; }
   assert.deepEqual(seen, ["action", "route"]);
   const route = mounted as { type: string; prefix: string; routes: { method: string; path: string; handler: unknown; config: unknown }[] };
   assert.equal(route.type, "admin");
   assert.equal(route.prefix, "/lms");
+  // With LMS off only the approve route is mounted; the password-setup resend joins it when LMS is on (amendment 1).
   assert.equal(route.routes.length, 1);
   assert.equal(route.routes[0].method, "POST");
   assert.equal(route.routes[0].path, "/enrolments/:enrolmentId/approve");
@@ -57,6 +70,16 @@ test("register declares the exact admin action and bootstrap mounts its separate
   });
   const handler = route.routes[0].handler as (context: unknown) => Promise<void>;
   await assert.rejects(handler({ state: { user: { id: 1 } } }), { status: 401 });
+  groups.length = 0;
+  process.env.IDAMBOX_APP_LMS_ENABLED = "true";
+  try {
+    startLmsEnrolmentApprovalAction(host);
+    await registerLmsEnrolmentApprovalRoute(host);
+  } finally { if (previous === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = previous; }
+  const enabled = (groups as (typeof route)[]).flatMap(group => { assert.equal(group.type, "admin"); assert.equal(group.prefix, "/lms"); return group.routes; });
+  assert.deepEqual(enabled.map(item => `${item.method} ${item.path}`), ["POST /enrolments/:enrolmentId/approve", "POST /enrolments/:enrolmentId/password-setup"]);
+  assert.deepEqual(enabled[1].config, enabled[0].config);
+  await assert.rejects((enabled[1].handler as (context: unknown) => Promise<void>)({ state: { user: { id: 1 } }, params: {}, request: {} }), { status: 401 });
 });
 
 test("a stored approval grant survives the admin boot-time cleanup of unknown permissions", async () => {
@@ -105,8 +128,11 @@ test("permitted admin approves a pending lead atomically and repeats the linked 
       const response = await send();
       assert.equal(response.status, 200, await response.clone().text());
       const body = await response.json() as { data: { documentId: string; enrolmentStatus: string; provisionedUser: { documentId: string } } };
+      assertApprovalShape(body);
+      // Provisioning is off in this runtime, so no password-setup email is sent (amendments 1 and 2).
       validateLmsValue(LMS_SCHEMAS.LmsAdminApproveEnrolmentResponse, body);
-      assert.deepEqual(Object.keys(body.data).sort(), ["documentId", "enrolmentStatus", "provisionedUser"]);
+      assert.deepEqual(Object.keys(body.data).sort(), ["documentId", "enrolmentStatus", "passwordSetup", "provisionedUser"]);
+      assert.equal((body.data as { passwordSetup?: string }).passwordSetup, "not-configured");
       assert.equal(body.data.documentId, lead.documentId);
       assert.equal(body.data.enrolmentStatus, "APPROVED");
       assert.deepEqual(Object.keys(body.data.provisionedUser), ["documentId"]);
@@ -127,7 +153,7 @@ test("permitted admin approves a pending lead atomically and repeats the linked 
       assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid as never).count({}))), before.map(n => n + 1));
       const repeat = await send();
       assert.equal(repeat.status, 200);
-      assert.deepEqual(await repeat.json(), body);
+      assert.deepEqual(await repeat.json(), withoutSetup(body));
       assert.equal(calls, 1);
       assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid as never).count({}))), before.map(n => n + 1));
     } finally { restore(); }
@@ -171,14 +197,14 @@ bothEngines("approval local transaction and private transition", async (dialect,
         return next();
       });
       const result = await approval().approveEnrolment(strapi, admin.id, { ...input, params: { enrolmentId: fresh.documentId } });
-      assert.deepEqual(writes, [{ username: "ada-local@example.test", email: "ada-local@example.test",
+      assert.deepEqual(writes, [{ username: "ada-local@example.test", email: "ada-local@example.test", firstName: "Ada", lastName: "Lovelace",
         displayName: "Ada Lovelace", accountStatus: "active", protected: false }]);
       const user = await strapi.documents(USER).findOne({ documentId: result.data.provisionedUser.documentId, populate: { roles: true, identitySource: true } });
       assert.deepEqual(user?.roles, []);
       assert.equal(user?.identitySource, null);
       assert.equal(user?.externalSubject, null);
       assert.equal(user?.grantsGeneration, 0);
-      assert.deepEqual(await approval().approveEnrolment(strapi, admin.id, { ...input, params: { enrolmentId: fresh.documentId } }), result);
+      assert.deepEqual(await approval().approveEnrolment(strapi, admin.id, { ...input, params: { enrolmentId: fresh.documentId } }), withoutSetup(result));
       assert.equal(writes.length, 1);
     });
     let calls = 0;
@@ -219,7 +245,7 @@ bothEngines("approval local transaction and private transition", async (dialect,
       });
       await t.test("success creates one linked user, ENROL profile and audit; repeat has no side effects", async () => {
         const result = await approval().approveEnrolment(strapi, admin.id, input);
-        validateLmsValue(LMS_SCHEMAS.LmsAdminApproveEnrolmentResponse, result);
+        assertApprovalShape(result);
         assert.equal(result.data.enrolmentStatus, "APPROVED");
         assert.equal(await strapi.db.query(USER).count({}), 2);
         assert.equal(await strapi.db.query(PROFILE).count({ where: { enrolmentSource: "ENROL" } }), 2);
@@ -228,7 +254,7 @@ bothEngines("approval local transaction and private transition", async (dialect,
         assert.equal(persisted.enrolmentStatus, "APPROVED");
         assert.equal(persisted.provisionedUser.documentId, result.data.provisionedUser.documentId);
         const before = await snapshot();
-        assert.deepEqual(await approval().approveEnrolment(strapi, admin.id, input), result);
+        assert.deepEqual(await approval().approveEnrolment(strapi, admin.id, input), withoutSetup(result));
         assert.equal(calls, 2);
         assert.deepEqual(await snapshot(), before);
       });
@@ -421,7 +447,7 @@ bothEngines("approval create-only remote identity", async (dialect, t) => {
       assert.equal(user?.externalSubject, "subject-1");
       assert.equal(user?.password, null);
       assert.deepEqual(user?.roles, []);
-      assert.deepEqual(await approve(pending.documentId), result);
+      assert.deepEqual(await approve(pending.documentId), withoutSetup(result));
       assert.equal(creates, 1);
       assert.equal(await strapi.documents(PROFILE).count({}), 1);
     });
@@ -475,8 +501,9 @@ bothEngines("approval create-only remote identity", async (dialect, t) => {
       const calls = creates;
       const before = await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid).count({})));
       const results = await Promise.all([approve(pending.documentId), approve(pending.documentId)]);
-      assert.deepEqual(results[0], results[1]);
-      assert.deepEqual(await approve(pending.documentId), results[0]);
+      assert.deepEqual(withoutSetup(results[0]), withoutSetup(results[1]));
+      assert.equal(results.filter(result => "passwordSetup" in result.data).length, 1, "only the transition reports the email");
+      assert.deepEqual(await approve(pending.documentId), withoutSetup(results[0]));
       assert.equal(creates, calls + 1);
       assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid).count({}))), before.map(count => count + 1));
     });
@@ -524,9 +551,163 @@ bothEngines("approval production identity boundary", async (dialect, t) => {
       const pending = await lead("local-concurrent");
       const before = await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid).count({})));
       const results = await Promise.all([approve(pending.documentId), approve(pending.documentId)]);
-      assert.deepEqual(results[0], results[1]);
-      assert.deepEqual(await approve(pending.documentId), results[0]);
+      assert.deepEqual(withoutSetup(results[0]), withoutSetup(results[1]));
+      assert.equal(results.filter(result => "passwordSetup" in result.data).length, 1, "only the transition reports the email");
+      assert.deepEqual(await approve(pending.documentId), withoutSetup(results[0]));
       assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid).count({}))), before.map(count => count + 1));
     });
   } finally { await runtime.close(); }
+});
+
+// lms-enrolment-approval-amendment-1, section 2: Keycloak's password-setup email after commit, its outcome, and resend.
+bothEngines("approval password-setup email", async (dialect, t) => {
+  const runtime = await bootLmsEndpointRuntime("approval_setup", { IDAMBOX_SEED_CSRM: "false", LMS_PUBLIC_URL: "http://localhost:3001" }, { dialect });
+  const { strapi } = runtime;
+  const compiled = <T>(name: string): T => require(path.join(repositoryDir, "apps/backend/dist/src", name));
+  const setup = compiled<typeof import("../src/lms/enrolment/password-setup")>("lms/enrolment/password-setup");
+  const keycloak = { IDAMBOX_KEYCLOAK_PROVISIONING: "true", KEYCLOAK_BASE_URL: "https://keycloak.example.test", KEYCLOAK_REALM: "idambox",
+    KEYCLOAK_ADMIN_CLIENT_ID: "fake-client", KEYCLOAK_ADMIN_CLIENT_SECRET: "fake-secret" };
+  const trap = globalThis.fetch;
+  const emails: { url: URL; body: unknown; inTransaction: boolean; status: string | undefined }[] = [];
+  let creates = 0, emailStatus = 204;
+  const logs: string[] = [];
+  const levels = ["info", "warn", "error"] as const;
+  const originals = levels.map(level => strapi.log[level]);
+  for (const level of levels) {
+    const original = strapi.log[level].bind(strapi.log) as (...args: unknown[]) => unknown;
+    strapi.log[level] = ((...args: unknown[]) => { logs.push(JSON.stringify(args)); return original(...args); }) as typeof strapi.log[typeof level];
+  }
+  let now = Date.parse("2026-11-18T10:00:00Z");
+  try {
+    Object.assign(process.env, keycloak);
+    setup.setPasswordSetupClockForTests(() => now);
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.origin !== "https://keycloak.example.test") return trap(input, init);
+      if (url.pathname.endsWith("/protocol/openid-connect/token")) return Response.json({ access_token: "fake-token", expires_in: 300 });
+      if (init?.method === "POST" && url.pathname === "/admin/realms/idambox/users") {
+        creates++;
+        return new Response(null, { status: 201, headers: { location: `https://keycloak.example.test/users/setup-subject-${creates}` } });
+      }
+      if (init?.method === "PUT" && url.pathname.endsWith("/execute-actions-email")) {
+        const subject = decodeURIComponent(url.pathname.split("/").at(-2)!);
+        const user = await strapi.db.query(USER).findOne({ where: { externalSubject: subject } }) as { id: number } | null;
+        const lead = user ? await strapi.db.query(LEAD).findOne({ where: { provisionedUser: { id: user.id } } }) as { enrolmentStatus?: string } | null : null;
+        emails.push({ url, body: JSON.parse(String(init.body)), inTransaction: strapi.db.inTransaction(), status: lead?.enrolmentStatus });
+        return new Response(null, { status: emailStatus });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const { registerIdamboxUserProvisioning } = compiled<typeof import("../src/keycloak/register-idambox-user-provisioning")>("keycloak/register-idambox-user-provisioning");
+    assert.equal(registerIdamboxUserProvisioning(strapi, keycloak), true);
+    const admin = await strapi.db.query("admin::user").create({ data: { firstname: "Setup", lastname: "Operator", email: "setup-operator@example.test", isActive: true } });
+    const lead = async (name: string, status: "PENDING" = "PENDING") => strapi.documents(LEAD).create({ data: {
+      firstName: "Setup", lastName: name, contactEmail: `${name.toLowerCase()}@example.test`, enrolmentStatus: status } });
+    const approve = (id: string) => approval().approveEnrolment(strapi, admin.id, { params: { enrolmentId: id }, body: { data: {} } });
+    let sentLead = "";
+    // The approval's outcome is read from its single log line (the response shape is unchanged; amendment 2).
+    const outcomes = () => logs.filter(line => line.includes("lms.enrolment.password_setup_email"))
+      .map(line => JSON.parse(JSON.parse(line)[0]) as { enrolmentDocumentId: string; outcome: string; trigger: string });
+    const outcomeOf = (id: string) => outcomes().filter(entry => entry.enrolmentDocumentId === id).map(entry => entry.outcome);
+
+    await t.test("approval sends one execute-actions request after commit with the record's query", async () => {
+      const pending = await lead("Sent");
+      sentLead = pending.documentId;
+      const result = await approve(pending.documentId);
+      assert.equal(result.data.passwordSetup, "sent");
+      validateLmsValue(LMS_SCHEMAS.LmsAdminApproveEnrolmentResponse, result);
+      assert.deepEqual(outcomeOf(pending.documentId), ["sent"]);
+      assert.equal(emails.length, 1);
+      const [email] = emails;
+      assert.equal(email.url.pathname, "/admin/realms/idambox/users/setup-subject-1/execute-actions-email");
+      assert.deepEqual([...email.url.searchParams], [["client_id", "idambox-lms"], ["redirect_uri", "http://localhost:3001/sign-in"], ["lifespan", "259200"]]);
+      assert.deepEqual(email.body, ["UPDATE_PASSWORD"]);
+      assert.equal(email.inTransaction, false);
+      assert.equal(email.status, "APPROVED");
+      const replay = await approve(pending.documentId);
+      assert.equal("passwordSetup" in replay.data, false);
+      assert.deepEqual(replay, withoutSetup(result));
+      assert.deepEqual(outcomeOf(pending.documentId), ["sent"]);
+      assert.equal(emails.length, 1);
+    });
+    await t.test("a failed email leaves the approval committed and reports failed", async () => {
+      emailStatus = 500;
+      const pending = await lead("Failed");
+      const result = await approve(pending.documentId);
+      emailStatus = 204;
+      assert.equal(result.data.passwordSetup, "failed");
+      assert.deepEqual(outcomeOf(pending.documentId), ["failed"]);
+      const stored = await strapi.db.query(LEAD).findOne({ where: { documentId: pending.documentId }, populate: ["provisionedUser"] }) as { enrolmentStatus: string; provisionedUser: { documentId: string } };
+      assert.equal(stored.enrolmentStatus, "APPROVED");
+      assert.ok(await strapi.db.query(PROFILE).findOne({ where: { idamboxUser: { documentId: stored.provisionedUser.documentId } } }));
+      assert.equal(logs.some(line => line.includes("LMS_ENROLMENT_RECONCILIATION_REQUIRED")), false);
+    });
+    await t.test("provisioning off reports not-configured and sends nothing", async () => {
+      process.env.IDAMBOX_KEYCLOAK_PROVISIONING = "false";
+      const before = emails.length;
+      const pending = await lead("Unconfigured");
+      let result: Awaited<ReturnType<typeof approve>>;
+      try { result = await approve(pending.documentId); }
+      finally { process.env.IDAMBOX_KEYCLOAK_PROVISIONING = "true"; }
+      assert.equal(result.data.passwordSetup, "not-configured");
+      assert.deepEqual(outcomeOf(pending.documentId), ["not-configured"]);
+      assert.equal(emails.length, before);
+    });
+    await t.test("refusals, a rolled-back approval and LMS off send nothing", async () => {
+      const before = emails.length;
+      await assert.rejects(approve("z".repeat(24)), { status: 404 });
+      const rejected = await lead("Rejected");
+      const meta = strapi.db.metadata.get(LEAD);
+      // A legacy-state fixture below the ordinary write guard, as in the refusal tests above.
+      await strapi.db.getConnection(meta.tableName).where({ [(meta.attributes.documentId as { columnName: string }).columnName]: rejected.documentId }).update({ [(meta.attributes.enrolmentStatus as { columnName: string }).columnName]: "REJECTED" });
+      await assert.rejects(approve(rejected.documentId), { status: 409 });
+      const restore = approval().setEnrolmentProvisionerForTests(strapi, async () => { throw new Error("injected provisioning failure"); });
+      try { await assert.rejects(approve((await lead("Rollback")).documentId)); } finally { restore(); }
+      process.env.IDAMBOX_APP_LMS_ENABLED = "false";
+      try { await assert.rejects(approve((await lead("Disabled")).documentId), { status: 403 }); } finally { process.env.IDAMBOX_APP_LMS_ENABLED = "true"; }
+      assert.equal(emails.length, before);
+    });
+    await t.test("resend: eligibility, the 60-second window and admin authentication", async () => {
+      const approver = await adminSession(strapi, true), observer = await adminSession(strapi, false);
+      const resend = (id: string, bearer: string | null = approver, body: unknown = { data: {} }) => runtime.request(`/lms/enrolments/${id}/password-setup`, { method: "POST",
+        headers: { ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const message = async (response: Response) => ((await response.json()) as { error?: { message?: string } }).error?.message;
+      const before = emails.length;
+      const early = await resend(sentLead);
+      assert.equal(early.status, 409);
+      assert.equal(await message(early), "A password setup email was sent less than a minute ago. Try again shortly.");
+      now += 61_000;
+      const ok = await resend(sentLead);
+      assert.equal(ok.status, 200, await ok.clone().text());
+      assert.deepEqual(await ok.json(), { data: { passwordSetup: "sent" } });
+      assert.equal(emails.length, before + 1);
+      assert.deepEqual([...emails.at(-1)!.url.searchParams].map(([key]) => key), ["client_id", "redirect_uri", "lifespan"]);
+      assert.equal((await resend(sentLead)).status, 409);
+      const pending = await lead("StillPending");
+      const ineligible = await resend(pending.documentId);
+      assert.equal(ineligible.status, 409);
+      assert.equal(await message(ineligible), "A password setup email cannot be sent for this enrolment.");
+      assert.equal((await resend("y".repeat(24))).status, 404);
+      assert.equal((await resend("not-an-id")).status, 400);
+      now += 61_000;
+      assert.equal((await resend(sentLead, approver, { data: { extra: true } })).status, 400);
+      assert.equal((await resend(sentLead, null)).status, 401);
+      assert.equal((await resend(sentLead, observer)).status, 403);
+      process.env.IDAMBOX_APP_LMS_ENABLED = "false";
+      try { assert.equal((await resend(sentLead)).status, 404); } finally { process.env.IDAMBOX_APP_LMS_ENABLED = "true"; }
+      assert.equal(emails.length, before + 1);
+    });
+    await t.test("log lines name only document ids and outcomes", async () => {
+      const setupLines = logs.filter(line => line.includes("lms.enrolment.password_setup_email"));
+      assert.ok(setupLines.length >= 3);
+      for (const line of logs) for (const secret of ["@example.test", "fake-token", "fake-secret", "setup-subject-"]) {
+        if (line.includes("lms.enrolment.password_setup_email")) assert.equal(line.includes(secret), false, `${secret} in ${line}`);
+      }
+    });
+  } finally {
+    setup.setPasswordSetupClockForTests(null);
+    globalThis.fetch = trap;
+    levels.forEach((level, index) => { strapi.log[level] = originals[index] as never; });
+    await runtime.close();
+  }
 });

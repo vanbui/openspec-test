@@ -73,11 +73,40 @@ type Result = { ok: true; data: RiskCurationResult } | ({ ok: false } & RiskCura
 
 const SHOW_CONTROL = '[data-risk-show]';
 
-/* §6.1: a card that comes back is landed on from its start, so its number and actions show, and gets focus. */
-const focusCard = (riskId: string) => requestAnimationFrame(() => {
-  const card = document.getElementById(riskCardId(riskId));
-  if (card) landOn(card);
-});
+/* How long a restored card holds its focus against re-renders and hand-backs, unless the person acts first. */
+const RESTORED_FOCUS_SETTLE_MS = 4_000;
+
+/*
+ * §6.1: a card that comes back is landed on from its start, so its number and actions show, and gets focus. In the
+ * detail sheet the card can render again as the served read lands (a withdrawn risk's card and an active risk's are
+ * different elements), and a toast's list hands focus back when it empties (18-16). Until the person next presses a key
+ * or the pointer, focus taken from the card that way returns to the card now carrying its id.
+ */
+export function landOnRestoredCard(riskId: string): void {
+  requestAnimationFrame(() => {
+    const id = riskCardId(riskId);
+    const card = document.getElementById(id);
+    if (!card) return;
+    landOn(card);
+    const keep = () => {
+      const current = document.getElementById(id);
+      if (current && !current.contains(document.activeElement)) landOn(current);
+    };
+    const observer = new MutationObserver(keep);
+    const stop = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener('focusin', keep, true);
+      document.removeEventListener('keydown', stop, true);
+      document.removeEventListener('pointerdown', stop, true);
+    };
+    const timer = setTimeout(stop, RESTORED_FOCUS_SETTLE_MS);
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('focusin', keep, true);
+    document.addEventListener('keydown', stop, true);
+    document.addEventListener('pointerdown', stop, true);
+  });
+}
 
 /* §6.1: the next card in the same list, else the previous one, else the `Show` control; read while the card is listed. */
 function defaultFocusAfter(risk: WithdrawalCandidate): () => void {
@@ -140,7 +169,7 @@ export function useRiskWithdrawal<T extends WithdrawalCandidate>({ assessmentId,
     const { riskNumber } = risk;
     if (kind === 'undo-withdrawal' || kind === 'undo-reinstatement') {
       successToast(undoneToast({ undone: kind === 'undo-withdrawal' ? 'withdrawal' : 'reinstatement', riskNumber }));
-      focusCard(risk.documentId);
+      landOnRestoredCard(risk.documentId);
       return;
     }
     /*

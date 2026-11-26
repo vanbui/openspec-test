@@ -30,6 +30,8 @@ type Documents = { findOne: (input: Json) => Promise<Json | null> };
 const PARTICIPANT_DETAIL_KEYS = [
   // Phase 17.1 (17.1-09; D-47 as amended): the acceptance round summary, the review disclosure and the pending acts.
   "acceptanceRound", "review", "viewerPendingActCount",
+  // Phase 17.2 (17.2-07; D-04, D-16): the raise form's vocabulary, the contest counts, the latest closed round and the acts.
+  "contestTargetVocabulary", "contestPoints", "latestRoundOutcome", "viewerContestActs",
   "actor", "aiAssisted", "approvalDate", "approvedBy", "assessmentDate", "assessmentNumber", "assessmentRequest",
   "assessmentStatus", "assignedAnalystName", "documentId", "generatedDate", "nextReviewDate", "overallControlEffectiveness",
   "overallRating", "overallRiskRationale", "ownRiskIds", "parts", "recommendationsSummary", "releasedAt", "releasedByName",
@@ -252,6 +254,8 @@ const PARTICIPANT_RISK_KEYS = [
   "informationSystemImpacted", "inherentLikelihood", "inherentRating", "inherentRatingRationale", "issueStatement",
   "potentialImpact", "residualLikelihood", "residualRating", "residualRatingRationale", "riskCause", "riskNumber", "riskOwner",
   "riskStatement", "targetDate", "treatmentAction", "treatmentOwner", "treatmentPlan", "treatmentStatus",
+  // Phase 18 (18-06; D-22; the Phase 18 amendment to phase-17-participant-read.md): why a rating departs from the matrix.
+  "inherentRatingOverrideReason", "residualRatingOverrideReason",
 ] as const;
 
 async function readJson(h: AuthorizationHttpHarness, identity: string, path: string): Promise<{ status: number; body: { data: unknown; error?: { message: string } } }> {
@@ -400,6 +404,8 @@ const MY_RISK_ASSESSMENT_KEYS = [
   "approvalDate", "assessmentNumber", "assessmentStatus", "awaitingYourResponse", "documentId", "generatedBy", "generatedDate",
   "highestResidualRating", "overallRating", "ownRiskCount", "parts", "pendingApproveCount", "pendingDecideCount", "requestTitle",
   "riskCount", "roundNumber", "roundOpenedAt", "stage", "summary", "yourResponseDraft",
+  // Phase 17.2 (17.2-07; D-16; ruling 7): the point counts, the open round, the re-decides and the approver's risks.
+  "acceptanceRound", "executiveApproverRiskCount", "openContestPointCount", "pendingRedecideCount", "viewerAnsweredPointCount",
 ] as const;
 
 type ListPage = { status: number; rows: Json[]; total: number | null; body: unknown };

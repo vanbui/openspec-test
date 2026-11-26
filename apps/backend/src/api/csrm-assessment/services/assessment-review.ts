@@ -52,7 +52,7 @@ import {
   type ReviewLogEntry,
   type ReviewState,
 } from "../../../csrm/acceptance/review-currency";
-import { reviewFingerprints } from "../../../csrm/decision-fingerprint";
+import { reviewFingerprints, reviewFingerprintsMatching } from "../../../csrm/decision-fingerprint";
 import { normalizeDateTime } from "../../../csrm/insights/utc-date";
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
 import { peerApprovalRequirement, type PeerApprovalRequirement } from "../../../csrm/review-policy";
@@ -132,7 +132,7 @@ function instant(value: unknown): string | null {
  * ------------------------------------------------------------------------------------------------------------------- */
 
 /** One outstanding readiness requirement, as AcceptanceReadinessOutstandingItem publishes it. */
-export type AcceptanceReadinessItem = { scope: "assessment" | "risk"; key: string; riskNumber?: string };
+export type AcceptanceReadinessItem = { scope: "assessment" | "risk"; key: string; riskNumber?: string; contestPoints?: Array<{ number: number; targetLabel: string }> };
 
 /**
  * REVIEW_NOT_READY (and, from 17.1-07, SUBMISSION_NOT_READY) with the requirements still outstanding, each named once,
@@ -403,6 +403,9 @@ export async function loadReviewContext(strapi: DocumentReader, assessmentDocume
       residualLikelihood: risk.residualLikelihood,
       highestResidualConsequence: risk.highestResidualConsequence,
       residualRating: risk.residualRating,
+      // Phase 18 (D-21, D-22): the reasons ratingsFollowScale reads beside the ratings.
+      inherentRatingOverrideReason: risk.inherentRatingOverrideReason,
+      residualRatingOverrideReason: risk.residualRatingOverrideReason,
       riskOwnerEligible: owner !== null && isEligiblePerson(owner),
       treatmentAction: risk.treatmentAction,
       treatmentPlan: risk.treatmentPlan,
@@ -416,6 +419,12 @@ export async function loadReviewContext(strapi: DocumentReader, assessmentDocume
     };
   });
   const responses = await loadResponseDecisionFacts(strapi, assessmentDocumentId);
+  /*
+   * Phase 17.2 (D-12): every contest point of the assessment, every round's, read in the caller's transaction. Read at
+   * call time: the contest service imports the acceptance and workflow modules, which import this one.
+   */
+  const { loadContestPointsForAssessment, readinessContestPointsOf } = await import("../../csrm-contest-point/services/contest-points");
+  const openContestPoints = readinessContestPointsOf(await loadContestPointsForAssessment(strapi as never, assessmentDocumentId));
   const submission: SubmissionReadinessFacts = {
     assigneeId,
     assessmentEditable: isMutableAssessment(assessment),
@@ -432,6 +441,7 @@ export async function loadReviewContext(strapi: DocumentReader, assessmentDocume
     reviewState,
     peerApprovalState: peerState,
     risks: riskFacts,
+    openContestPoints,
   };
 
   const personIds = [reviewedById, relationId(assessment.reviewWithdrawnBy), peerApproverId, peerApprovedById].filter(isId);
@@ -634,7 +644,8 @@ export function projectReviewState(context: ReviewContext): AssessmentReviewStat
       ? { at: withdrawnAt, by: person(relationId(assessment.reviewWithdrawnBy)), edit: log.readable ? latestWithdrawalEdit(log) : null }
       : null,
     changed: log.readable
-      ? changedSections({ latestReviewed: latest?.sections ?? null, current: reviewFingerprints({ assessment, risks }) })
+      // Phase 18 (F-W9): each section under the version it was stored at, so a pre-Phase-18 review reads as it did.
+      ? changedSections({ latestReviewed: latest?.sections ?? null, current: reviewFingerprintsMatching(latest?.sections ?? null, { assessment, risks }) })
       : null,
     peerApproval: {
       state: context.peerState,
@@ -809,6 +820,8 @@ export async function withAssignedAnalystAct<T>(strapi: AssessmentReviewStrapi, 
       });
     }
     return withMutableAssessmentMutation({
+      // 18-REVIEW BB-03: the request lock is taken above, before the assessment queue.
+      requestLock: "held",
       strapi,
       assessmentDocumentId: input.assessmentDocumentId,
       analystDocumentId: input.caller.documentId,
@@ -835,7 +848,8 @@ export function outstandingItems(readiness: ReturnType<typeof projectSubmissionR
     seen.add(key);
     items.push(requirement.scope === "risk" && requirement.riskNumber !== undefined
       ? { scope: "risk", key: requirement.key, riskNumber: requirement.riskNumber }
-      : { scope: requirement.scope, key: requirement.key });
+      // Phase 17.2 (D-12): the contest item names its open points, as the readiness projection lists them.
+      : { scope: requirement.scope, key: requirement.key, ...(requirement.contestPoints ? { contestPoints: requirement.contestPoints.map((point) => ({ ...point })) } : {}) });
   }
   return items;
 }
@@ -846,7 +860,8 @@ export function outstandingItems(readiness: ReturnType<typeof projectSubmissionR
 
 /**
  * "Mark reviewed" (POST /api/v1/risk_assessments/{assessmentId}/review): the assigned analyst records the review, with
- * the review-scope fingerprints in a `reviewed` entry, and changes no status. Refusals in order: 400 for a body, 404,
+ * the review-scope fingerprints in a `reviewed` entry, and changes no status; on a review already current it writes
+ * nothing (code review BW-04). Refusals in order: 400 for a body, 404,
  * OWN_REQUEST, REQUEST_UNASSIGNED, NOT_ASSIGNED_ANALYST, the guard's (ASSESSMENT_NOT_MUTABLE, RESPONSE_ROUND_OPEN,
  * ACTOR_IS_RISK_OWNER), REVIEW_NOT_READY with the outstanding items, HISTORY_UNAVAILABLE.
  */
@@ -866,11 +881,19 @@ export async function markReviewed(input: {
       const context = await loadReviewContext(strapi, assessmentDocumentId);
       const readiness = projectSubmissionReadiness(context.submission, { forReview: true });
       if (!readiness.ready) reviewNotReady(outstandingItems(readiness));
-      const at = (input.now ?? (() => new Date()))().toISOString();
       const risks = activeRisks(Array.isArray(context.assessment.risks) ? context.assessment.risks : []).filter(isRecord);
-      const reviewLog = appendReviewLogEntry(context.assessment.reviewLog, {
-        action: "reviewed", by: caller.documentId, at, sections: reviewFingerprints({ assessment: context.assessment, risks }),
-      });
+      const sections = reviewFingerprints({ assessment: context.assessment, risks });
+      // Code review BW-04: a review that is already current, recorded by the caller with the very fingerprints the
+      // content has now, has nothing new to record. A repeat from a stale tab or a double submit writes nothing and
+      // answers the review block as it stands: a fresh reviewedAt would silently discard the standing ask and any
+      // approval of that review.
+      const latest = context.log.readable ? latestReviewedEntry(context.log) : null;
+      if (context.reviewState === "current" && latest !== null && latest.by === caller.documentId
+        && JSON.stringify(latest.sections) === JSON.stringify(sections)) {
+        return loadReviewState(strapi, assessmentDocumentId);
+      }
+      const at = (input.now ?? (() => new Date()))().toISOString();
+      const reviewLog = appendReviewLogEntry(context.assessment.reviewLog, { action: "reviewed", by: caller.documentId, at, sections });
       await documents(strapi, ASSESSMENT_UID).update({
         documentId: assessmentDocumentId,
         data: { reviewedBy: caller.documentId, reviewedAt: at, reviewWithdrawnAt: null, reviewWithdrawnBy: null, reviewLog },

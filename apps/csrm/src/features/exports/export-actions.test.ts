@@ -317,6 +317,27 @@ describe('the list export actions', () => {
     expect(mocks.exportMyRiskAssessments).not.toHaveBeenCalled();
   });
 
+  /* 17.2-PLAN-CHECK ruling 21: the analyst list's assigned and contest points filters are closed export keys beside peer. */
+  it('exportRiskAssessmentsAction sends the list’s assigned, contest points and peer filters to the service', async () => {
+    mocks.readViewerTimeZone.mockResolvedValueOnce('Australia/Sydney');
+    await expect(actions.exportRiskAssessmentsAction({ query: { q: '', assigned: 'me', contestPoints: 'open', peer: 'me', sort: 'generatedDate:desc' }, format: 'csv' }))
+      .resolves.toEqual({ ok: true, fileName: 'list-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 2 });
+    expect(mocks.exportRiskAssessments).toHaveBeenCalledWith({
+      query: expect.objectContaining({ q: '', assigned: 'me', contestPoints: 'open', peer: 'me', sort: 'generatedDate:desc' }),
+      format: 'csv',
+      timeZone: 'Australia/Sydney',
+    });
+  });
+
+  it.each([
+    ['another assigned value', { assigned: 'you' }],
+    ['another contest points value', { contestPoints: 'closed' }],
+    ['another peer value', { peer: 'them' }],
+  ])('exportRiskAssessmentsAction refuses %s with the 400 copy without calling the service', async (_case, filter) => {
+    await expect(actions.exportRiskAssessmentsAction({ query: { sort: 'generatedDate:desc', ...filter }, format: 'csv' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportRiskAssessments).not.toHaveBeenCalled();
+  });
+
   it('words a 403 from any list export with family S1', async () => {
     mocks.exportAlerts.mockResolvedValueOnce({ data: null, error: { message: 'x', status: 403 } });
 

@@ -1,0 +1,40 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_saved_views",
+  "info": {
+    "singularName": "csrm-saved-view",
+    "pluralName": "csrm-saved-views",
+    "displayName": "CSRM Saved View",
+    "description": "One analyst's named arrangement of a CSRM table (Phase 18, docs/contract-gaps/phase-18-saved-views.md): its view key, name, visibility and definition, owned by the analyst who created it. Written only by the saved-view operations, never by a core route."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
+    "viewKey": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 80
+    },
+    "visibility": {
+      "type": "string",
+      "required": true,
+      "maxLength": 16
+    },
+    "definition": {
+      "type": "json",
+      "required": true
+    }
+  }
+}

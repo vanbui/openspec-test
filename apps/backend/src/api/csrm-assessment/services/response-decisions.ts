@@ -566,6 +566,8 @@ export async function decideResponseItems(input: {
   if (input.decisions.length < 1 || input.decisions.length > RESPONSE_DECISION_BATCH_MAX) invalid();
   const requestDocumentId = await assessmentRequestId(input.strapi, input.assessmentDocumentId);
   const outcome = await withRequestLock(input.strapi, requestDocumentId, () => withMutableAssessmentMutation({
+    // 18-REVIEW BB-03: the request lock is taken above, before the assessment queue.
+    requestLock: "held",
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.actor.documentId,

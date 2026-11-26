@@ -1,13 +1,13 @@
 'use client';
 
 import { Paperclip, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type DragEvent } from 'react';
 
+import { ThreadComposer } from '@/components/csrm/thread';
 import { useUnloadWarning } from '@/components/csrm/use-unload-warning';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { ATTACHMENT_ACCEPT, chosenFileType, composerChips, type QueueRow } from '@/features/attachments/attachments-domain';
 import { chipIconButtonClassName, FileChip } from '@/features/attachments/file-chip';
 import { carriesFiles, usePageFileDropGuard } from '@/features/attachments/file-field';
@@ -67,11 +67,6 @@ export type NoteComposerProps = {
 
 const composerId = 'note-composer';
 
-/** Apple devices show ⌘; every other platform shows Ctrl (X-7). Both shortcuts work everywhere. */
-function shortcutModifier(userAgent: string): '⌘' | 'Ctrl' {
-  return /Mac|iPhone|iPad|iPod/i.test(userAgent) ? '⌘' : 'Ctrl';
-}
-
 export function NoteComposer({ attach = null, canMarkAiInputs = false, draftOwnerKey = null, hint, onSubmit, requestId }: NoteComposerProps) {
   const [text, setText] = useState('');
   /* §8.3: the caption under a draft restored from the session store, until the note is added or the field emptied. */
@@ -88,8 +83,6 @@ export function NoteComposer({ attach = null, canMarkAiInputs = false, draftOwne
   const field = useRef<HTMLTextAreaElement>(null);
   /* Set when a failed post puts its text back, so the cursor goes to the end once the text is rendered. */
   const restored = useRef(false);
-  /* Decided in the browser after mount, so the server and the first client render agree (X-7). */
-  const [modifier, setModifier] = useState<'⌘' | 'Ctrl' | null>(null);
 
   /* §4.1: the files to add with this note, kept for the tab per person and request (scope `composer`). */
   const takesFiles = attach !== null && draftOwnerKey !== null && requestId !== undefined;
@@ -98,10 +91,6 @@ export function NoteComposer({ attach = null, canMarkAiInputs = false, draftOwne
   const fileInput = useRef<HTMLInputElement>(null);
   const region = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    setModifier(shortcutModifier(window.navigator.userAgent));
-  }, []);
 
   /* §9.3: text kept earlier in this session for this person and request comes back on return. */
   useEffect(() => {
@@ -251,13 +240,6 @@ export function NoteComposer({ attach = null, canMarkAiInputs = false, draftOwne
     }
   }
 
-  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void post(event.currentTarget.value);
-    }
-  }
-
   /* §4.3: one caption covers kept text and kept files alike. */
   const restoredShown = restoredDraft || chips.some((chip) => chip.restored);
   const handedOff = chips.some((chip) => chip.handedOff);
@@ -269,52 +251,21 @@ export function NoteComposer({ attach = null, canMarkAiInputs = false, draftOwne
     failure ? `${composerId}-error` : null,
   ].filter(Boolean).join(' ');
 
+  /* 17.2-11 (D-25): X-16's composer, shared with the contest point thread (components/csrm/thread.tsx). */
   return (
-    <div
-      className={cn('grid gap-2 rounded-lg outline-offset-4 transition-colors duration-(--duration-micro) ease-standard', dragging && 'bg-surface-hover outline-2 outline-foreground')}
-      data-drag-active={takesFiles ? (dragging ? 'true' : 'false') : undefined}
-      data-file-drop={takesFiles ? '' : undefined}
-      data-print="hidden"
-      onDragEnter={over}
-      onDragLeave={left}
-      onDragOver={over}
-      onDrop={dropped}
-      ref={region}
-    >
-      <Label className="text-sm font-medium text-foreground" htmlFor={composerId}>{notesCopy.composerLabel}</Label>
-      <Textarea
-        aria-describedby={describedBy}
-        aria-invalid={failure ? true : undefined}
-        aria-keyshortcuts="Control+Enter Meta+Enter"
-        className="min-h-[calc(3lh+1rem+2px)] max-h-[calc(12lh+1rem+2px)] overflow-y-auto"
-        id={composerId}
-        onChange={(event) => edit(event.target.value)}
-        onKeyDown={keyDown}
-        ref={field}
-        rows={3}
-        value={text}
-      />
-      {handedOff ? <p className="text-xs text-foreground-secondary" id={`${composerId}-handed-off`}>{noteFilesCopy.handedOff}</p> : null}
-      {chips.length > 0 ? (
-        /* §4.1 (X-21): chips wrap in rows from 768px and stack at full width below. */
-        <ul aria-label={noteFilesCopy.chipsName} className="grid gap-2 md:flex md:flex-wrap">
-          {chips.map((chip) => (
-            <li className="grid min-w-0 gap-1" key={chip.key}>
-              <FileChip name={chip.file.name} size={chip.file.size} type={chosenFileType(chip.file.name)}>
-                <Button aria-label={noteFilesCopy.removeChip(chip.file.name)} className={chipIconButtonClassName} onClick={() => dispatchChips({ type: 'remove', key: chip.key })} size="icon-xs" type="button" variant="ghost">
-                  <X aria-hidden="true" />
-                </Button>
-              </FileChip>
-              {chip.stage === 'refused' ? <p className="text-xs text-foreground [overflow-wrap:anywhere]">{noteFilesCopy.notAdded} {chip.message}</p> : null}
-            </li>
-          ))}
-        </ul>
+    <ThreadComposer
+      actionLabel={notesCopy.addNote}
+      actionsStart={takesFiles ? (
+        <>
+          {/* §4.1 (UI-D8): `Attach files` before `Add note`; the hidden input is reached only through it (2.1.1). */}
+          <Button className="max-md:min-h-11 max-md:w-full md:me-auto" onClick={() => fileInput.current?.click()} size="sm" type="button" variant="outline">
+            <Paperclip aria-hidden="true" />
+            {noteFilesCopy.attachFiles}
+          </Button>
+          <input accept={ATTACHMENT_ACCEPT} aria-hidden="true" className="sr-only" id={`${composerId}-files`} multiple onChange={chosen} ref={fileInput} tabIndex={-1} type="file" />
+        </>
       ) : null}
-      <p className="text-xs text-foreground-secondary" id={`${composerId}-hint`}>{hint}</p>
-      {chips.length > 0 ? <p className="text-xs text-foreground-secondary" id={`${composerId}-files-hint`}>{noteFilesCopy.hint}</p> : null}
-      {restoredShown ? <p className="text-xs text-foreground-secondary" id={`${composerId}-restored`}>{notesCopy.restored}</p> : null}
-      {failure ? <p className="text-xs text-destructive" id={`${composerId}-error`} role="alert">{failure.message}</p> : null}
-      {canMarkAiInputs ? (
+      afterError={canMarkAiInputs ? (
         /* §8.3 (X-18): the analyst's choice when the note is created, off by default; §4 Forms: hint under the label. */
         <div className="flex items-start gap-2 max-md:min-h-11">
           <Checkbox
@@ -330,31 +281,54 @@ export function NoteComposer({ attach = null, canMarkAiInputs = false, draftOwne
           </div>
         </div>
       ) : null}
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-end">
-        {takesFiles ? (
-          <>
-            {/* §4.1 (UI-D8): `Attach files` before `Add note`; the hidden input is reached only through it (2.1.1). */}
-            <Button className="max-md:min-h-11 max-md:w-full md:me-auto" onClick={() => fileInput.current?.click()} size="sm" type="button" variant="outline">
-              <Paperclip aria-hidden="true" />
-              {noteFilesCopy.attachFiles}
-            </Button>
-            <input accept={ATTACHMENT_ACCEPT} aria-hidden="true" className="sr-only" id={`${composerId}-files`} multiple onChange={chosen} ref={fileInput} tabIndex={-1} type="file" />
-          </>
-        ) : null}
-        {failure?.retryable ? (
-          <Button className="max-md:min-h-11 max-md:w-full" onClick={() => void post(text)} type="button" variant="outline">{notesCopy.tryAgain}</Button>
-        ) : null}
-        <Button className="max-md:min-h-11 max-md:w-full" onClick={() => void post(text)} type="button">{notesCopy.addNote}</Button>
-        {/* X-7: the keys after the action, from 768px only, once the platform is known. */}
-        {modifier ? (
-          <span aria-hidden="true" className="hidden md:inline-flex">
-            <span className="shortcut-hint">
-              <kbd className="shortcut-key micro-label">{modifier}</kbd>
-              <kbd className="shortcut-key micro-label">Enter</kbd>
-            </span>
-          </span>
-        ) : null}
-      </div>
-    </div>
+      afterField={(
+        <>
+          {handedOff ? <p className="text-xs text-foreground-secondary" id={`${composerId}-handed-off`}>{noteFilesCopy.handedOff}</p> : null}
+          {chips.length > 0 ? (
+            /* §4.1 (X-21): chips wrap in rows from 768px and stack at full width below. */
+            <ul aria-label={noteFilesCopy.chipsName} className="grid gap-2 md:flex md:flex-wrap">
+              {chips.map((chip) => (
+                <li className="grid min-w-0 gap-1" key={chip.key}>
+                  <FileChip name={chip.file.name} size={chip.file.size} type={chosenFileType(chip.file.name)}>
+                    <Button aria-label={noteFilesCopy.removeChip(chip.file.name)} className={chipIconButtonClassName} onClick={() => dispatchChips({ type: 'remove', key: chip.key })} size="icon-xs" type="button" variant="ghost">
+                      <X aria-hidden="true" />
+                    </Button>
+                  </FileChip>
+                  {chip.stage === 'refused' ? <p className="text-xs text-foreground [overflow-wrap:anywhere]">{noteFilesCopy.notAdded} {chip.message}</p> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      )}
+      afterHint={(
+        <>
+          {chips.length > 0 ? <p className="text-xs text-foreground-secondary" id={`${composerId}-files-hint`}>{noteFilesCopy.hint}</p> : null}
+          {restoredShown ? <p className="text-xs text-foreground-secondary" id={`${composerId}-restored`}>{notesCopy.restored}</p> : null}
+        </>
+      )}
+      describedBy={describedBy}
+      error={failure?.message ?? null}
+      fieldRef={field}
+      hint={hint}
+      id={composerId}
+      label={notesCopy.composerLabel}
+      onChange={edit}
+      onSubmit={(value) => void post(value)}
+      secondaryAction={failure?.retryable ? (
+        <Button className="max-md:min-h-11 max-md:w-full" onClick={() => void post(text)} type="button" variant="outline">{notesCopy.tryAgain}</Button>
+      ) : null}
+      value={text}
+      wrapperProps={{
+        className: cn('rounded-lg outline-offset-4 transition-colors duration-(--duration-micro) ease-standard', dragging && 'bg-surface-hover outline-2 outline-foreground'),
+        'data-drag-active': takesFiles ? (dragging ? 'true' : 'false') : undefined,
+        'data-file-drop': takesFiles ? '' : undefined,
+        onDragEnter: over,
+        onDragLeave: left,
+        onDragOver: over,
+        onDrop: dropped,
+        ref: region,
+      } as ComponentProps<'div'>}
+    />
   );
 }

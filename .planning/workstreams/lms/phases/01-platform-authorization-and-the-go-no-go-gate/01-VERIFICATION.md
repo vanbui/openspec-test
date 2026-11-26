@@ -11,6 +11,10 @@ initial_check:
 uat_outstanding:
   automated: 12
   manual: 7
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-11-19
+  status: human_needed
 ---
 
 # Phase 1: Platform authorization and the go/no-go gate — Verification Report

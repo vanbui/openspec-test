@@ -316,6 +316,27 @@ const SEED_REQUEST_DETAILS = {
     regulatoryRequirements:
       "Internal Remote Access Standard. Essential Eight (multi-factor authentication, patch applications). Security of Critical Infrastructure Act risk management program obligations for systems reachable from the corporate network.",
   },
+  "RAR-E2E-NAV-PERF-001": {
+    description: narrative({
+      plan:
+        "We plan to replace the paper visitor book at the head office reception with a tablet sign-in kiosk that prints a visitor badge and notifies the host by email.",
+      why:
+        "Reception cannot tell who is on site during an evacuation, because the paper book is often incomplete and illegible. Hosts are not told when their visitor arrives, so visitors wait unescorted in the lobby.",
+      how:
+        "A software-as-a-service visitor management product runs on two reception tablets. Visitors enter their name, company and host, accept the site rules and have their photo taken; the product prints a badge and emails the host. Records are kept for 90 days for the evacuation roll and then deleted.",
+      assessment:
+        "The kiosk collects visitors' names and photographs and holds them with a supplier, and the tablets sit on the corporate network in a public area.",
+      knownGaps:
+        "We have not chosen the supplier yet. We do not know whether the tablets can be placed on the guest network instead of the corporate network.",
+    }),
+    assessmentType: "BAU",
+    division: "Corporate Services",
+    businessUnit: "Facilities",
+    businessPurpose: "knowing who is on site and telling hosts when their visitors arrive",
+    thirdPartyInvolvement: true,
+    thirdPartyDetails: "A visitor management software-as-a-service supplier that would hold visitor names and photographs",
+    regulatoryRequirements: "Privacy Act 1988 (Australian Privacy Principles 5 and 11). Internal Physical Security Standard.",
+  },
   "RAR-DEV-RISK-001": {
     description: narrative({
       plan:

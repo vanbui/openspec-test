@@ -4,7 +4,7 @@ import { documentIdSchema, paginationSchema } from '@/features/classes/classes-s
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
 import { responseFailure, type Result } from '@/features/shell/result';
 import { getShellAccess } from '@/features/access/access-service';
-import { studentCapabilityEligible } from '@/features/access/route-registry';
+import { isTutorWithoutEnrolment, studentCapabilityEligible } from '@/features/access/route-registry';
 import { privateFileIdentity, type PrivateIdentity } from './private-file-service';
 const fileSchema = z.strictObject({ documentId: documentIdSchema, name: z.string().optional(), mime: z.string().optional(), size: z.number().nonnegative().optional(), downloadUrl: z.string().optional() }).transform(({ downloadUrl: _url, ...file }) => file);
 export const materialSchema = z.strictObject({ documentId: documentIdSchema, title: z.string().optional(), description: z.string().optional(), pdf: fileSchema.optional() });
@@ -16,6 +16,11 @@ async function materialIdentity() {
   const shell = await getShellAccess();
   if (shell.status !== 'available' || !studentCapabilityEligible(shell.access, shell.membership, { menuPath: 'Classes:Materials', operation: 'GET:/api/v1/lms/materials' })) return undefined;
   return privateFileIdentity();
+}
+/** Material pages are Student views; a Tutor without enrolment is sent back to the class page instead of a refusal. */
+export async function materialAudience(): Promise<'tutor' | 'student'> {
+  const shell = await getShellAccess();
+  return shell.status === 'available' && isTutorWithoutEnrolment(shell.access, shell.membership) ? 'tutor' : 'student';
 }
 export function createMaterialService(options: LmsServerClientOptions, identity: () => Promise<PrivateIdentity | undefined> = materialIdentity) {
   return {

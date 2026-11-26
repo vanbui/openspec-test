@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { assertSettings, parseEnv, renderDemoEnv, renderEnv } from '../../../docker/showcase/lib.mjs';
-import { aiParameters, deployScript, imageRef, planSecrets, showcaseScript } from '../lib.mjs';
+import { aiParameters, deployScript, imageRef, planSecrets, pushEnvironment, showcaseScript } from '../lib.mjs';
 
 const read = (file) => readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
 const tfNames = (await readdir(new URL('../../../infra/demo', import.meta.url))).filter(name => name.endsWith('.tf'));
@@ -130,6 +130,16 @@ test('secrets fill only what SSM lacks, and the gate password and hash travel to
   assert.throws(() => aiParameters({ model: 'm', key: '[200~sk-proj-abcdefghijklmnopqrstuvwxyz' }), /characters an API key does not/);
   assert.equal(aiParameters({ model: 'm', key: 'sk-proj-abc_DEF-123.ghijklmnopqrst' }).length, 7);
   assert.throws(() => aiParameters({ model: 'm', key: 'k', baseUrl: 'http://x' }), /https/);
+});
+
+test('pushes use the temporary config and reach the daemon the current context names', () => {
+  const desktop = 'unix:///Users/someone/.docker/run/docker.sock';
+  const pushEnv = pushEnvironment({ PATH: '/bin', DOCKER_CONTEXT: 'desktop-linux' }, { dockerConfig: '/tmp/cfg', endpoint: desktop });
+  assert.deepEqual(pushEnv, { PATH: '/bin', DOCKER_CONFIG: '/tmp/cfg', DOCKER_HOST: desktop });
+  // A DOCKER_HOST the caller set wins over the context, as Docker itself does.
+  assert.equal(pushEnvironment({ DOCKER_HOST: 'tcp://builder:2376' }, { dockerConfig: '/tmp/cfg', endpoint: desktop }).DOCKER_HOST, 'tcp://builder:2376');
+  // No endpoint leaves Docker's own default.
+  assert.equal('DOCKER_HOST' in pushEnvironment({}, { dockerConfig: '/tmp/cfg', endpoint: '' }), false);
 });
 
 test('the deployment script unpacks a release once and runs only a full SHA', () => {

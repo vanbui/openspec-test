@@ -7,6 +7,7 @@
   "attributes": {
     "name": { "type": "string", "required": true },
     "code": { "type": "string", "maxLength": 32 },
-    "learnerProfiles": { "type": "relation", "relation": "oneToMany", "target": "api::lms-learner-profile.lms-learner-profile", "mappedBy": "campus" }
+    "learnerProfiles": { "type": "relation", "relation": "oneToMany", "target": "api::lms-learner-profile.lms-learner-profile", "mappedBy": "campus" },
+    "classes": { "type": "relation", "relation": "oneToMany", "target": "api::lms-class.lms-class", "mappedBy": "campus" }
   }
 }

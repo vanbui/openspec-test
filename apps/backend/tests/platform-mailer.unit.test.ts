@@ -52,8 +52,13 @@ test("missing or invalid configuration never reaches a transport or reports succ
     assert.doesNotMatch(JSON.stringify(result), /fixture|private-value|@|Bcc/);
   }
   assert.equal(calls, 0);
-  assert.deepEqual(await createMailer({ environment: real }).send(message),
-    { ok: false, provider: "resend", errorName: "MAIL_NOT_CONFIGURED" });
+  // A complete Resend configuration now composes the Resend transport (08-13); prove it with an HTTP double only.
+  let posts = 0;
+  const http = async () => { posts++; return { status: 200, body: { getReader: () => { let sent = false; return {
+    async read() { if (sent) return { done: true }; sent = true; return { done: false, value: new TextEncoder().encode('{"id":"fixture"}') }; },
+    async cancel() {}, releaseLock() {} }; } } }; };
+  assert.deepEqual(await createMailer({ environment: real, http }).send(message), { ok: true, provider: "resend", statusCode: 200 });
+  assert.equal(posts, 1);
   assert.deepEqual(await createMailer({ environment }).send(message), { ok: true, provider: "stub" });
   assert.deepEqual(await createMailer({ environment, transport }).send(message),
     { ok: false, provider: "stub", errorName: "MAIL_NOT_CONFIGURED" });

@@ -38,13 +38,16 @@ export type AiRunSheetKind = AiProvenanceHeaderProps['kind'] | 'questionnaire-pr
 
 type ProvenanceCount = { runId: string; outstanding: number } | null | undefined;
 
-/** The analyst editor's header props, or null when the assessment was not generated with AI. */
-export function assessmentProvenanceHeaderProps(detail: {
+/**
+ * The analyst editor's header props, or null when the assessment was not generated with AI. `riskHref` is where a risk's
+ * fields to review open: its detail sheet (riskSheetHref, 18-17 ruling 18), passed in so this module stays apart from it.
+ */
+export function assessmentProvenanceHeaderProps<R extends { documentId: string; aiProvenance: ProvenanceCount }>(detail: {
   assessmentStatus: string;
   generation: AiGenerationFactsView | null;
   aiProvenance: ProvenanceCount;
-  risks: readonly { documentId: string; aiProvenance: ProvenanceCount }[];
-}): AiProvenanceHeaderProps | null {
+  risks: readonly R[];
+}, riskHref: (risk: R) => string): AiProvenanceHeaderProps | null {
   if (!detail.generation) return null;
   const released = detail.assessmentStatus === 'approved' || detail.assessmentStatus === 'closed';
   const base = { kind: 'assessment' as const, generation: detail.generation, released };
@@ -60,7 +63,7 @@ export function assessmentProvenanceHeaderProps(detail: {
   const detailsOutstanding = detail.aiProvenance?.outstanding ?? 0;
   const firstRisk = detail.risks.find((risk) => (risk.aiProvenance?.outstanding ?? 0) > 0);
   const outstanding = detailsOutstanding + detail.risks.reduce((sum, risk) => sum + (risk.aiProvenance?.outstanding ?? 0), 0);
-  const firstDestination = detailsOutstanding > 0 ? '#assessment-details' : firstRisk ? `#risk-${encodeURIComponent(firstRisk.documentId)}` : null;
+  const firstDestination = detailsOutstanding > 0 ? '#assessment-details' : firstRisk ? riskHref(firstRisk) : null;
   return { ...tracked, review: { kind: 'counts', outstanding, firstDestination } };
 }
 

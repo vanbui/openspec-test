@@ -210,6 +210,19 @@ export function imageRef(registry, repository, sha) {
 }
 
 /**
+ * The environment for the ECR login and pushes: a temporary Docker config, and the daemon the builds used. Docker keeps
+ * the current context in the config it reads, so the temporary one alone falls back to /var/run/docker.sock, which
+ * Docker Desktop on macOS does not create. The endpoint comes from `docker context inspect` with the user's own config;
+ * a DOCKER_HOST already set is kept, since it wins over any context.
+ */
+export function pushEnvironment(env, { dockerConfig, endpoint }) {
+  const pushEnv = { ...env, DOCKER_CONFIG: dockerConfig };
+  delete pushEnv.DOCKER_CONTEXT;
+  if (!env.DOCKER_HOST && endpoint) pushEnv.DOCKER_HOST = endpoint;
+  return pushEnv;
+}
+
+/**
  * The script Run Command runs as root on the instance for a deployment: Node for the scripts, the release unpacked
  * once into its own directory, `current` pointed at it, then the instance side of the deployment.
  */

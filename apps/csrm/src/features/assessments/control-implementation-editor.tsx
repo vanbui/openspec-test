@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertCircleIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 
 import { ConfirmDialog } from '@/components/csrm/confirm-dialog';
@@ -60,6 +60,8 @@ export type ControlImplementationEditorProps = {
   focusControlOnOpen?: boolean;
   /** When this control was just added, so its new form confirms `Mitigation control added at {time}` (UI-SPEC §13.4). */
   addedAt?: string;
+  /** Phase 17.2 (WH-02; 17.2-UI-SPEC §2): the control implementation's contest marker, after its Control label. */
+  contestMarker?: ReactNode;
 };
 
 const emptyValues: ControlImplementationUpdateInput = {
@@ -102,7 +104,7 @@ function normalizeEmptyValues(values: ControlImplementationUpdateInput): Control
   return Object.fromEntries(controlImplementationWritableFields.map((field) => [field, values[field] === '' ? null : values[field]])) as ControlImplementationUpdateInput;
 }
 
-export function ControlImplementationEditor({ addedAt, assessmentId, focusControlOnOpen = false, implementation, mode, onCreated, onRemoved, onRiskWithdrawn, onUpdated, options, riskId }: ControlImplementationEditorProps) {
+export function ControlImplementationEditor({ addedAt, assessmentId, contestMarker = null, focusControlOnOpen = false, implementation, mode, onCreated, onRemoved, onRiskWithdrawn, onUpdated, options, riskId }: ControlImplementationEditorProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [selectedControl, setSelectedControl] = useState<RelationPickerItem | null>(() => initialControl(implementation));
@@ -197,6 +199,7 @@ export function ControlImplementationEditor({ addedAt, assessmentId, focusContro
             inputRef={controlInput}
             invalid={Boolean(form.formState.errors.control)}
             label="Control"
+            labelSuffix={contestMarker}
             noMatchText="No matching controls. Try a control number, name or framework."
             noun="control"
             onValueChange={chooseControl}

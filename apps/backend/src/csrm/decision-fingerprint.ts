@@ -21,8 +21,16 @@ import { isActiveRisk } from "./active-risk";
  * pure and imports nothing from Strapi.
  */
 
-export const DECISION_FINGERPRINT_VERSION = 1;
-export const REVIEW_FINGERPRINT_VERSION = 1;
+/*
+ * Phase 18 (18-PLAN-CHECK ruling 7; F-W9; the Phase 18 amendments to phase-17.1-acceptance-rounds-and-decisions.md and
+ * phase-17.1-review-and-peer-approval.md): version 2 of each scope adds both rating override reasons, which the
+ * participant projection now discloses. Version 1 stays computable, so a stored version-1 decision or review compares
+ * under its own version and the version change voids nothing on its own (17.1 D-37).
+ */
+export const DECISION_FINGERPRINT_VERSION = 2;
+export const REVIEW_FINGERPRINT_VERSION = 2;
+
+const OVERRIDE_REASON_FIELDS = Object.freeze(["inherentRatingOverrideReason", "residualRatingOverrideReason"] as const);
 
 export const DECISION_SCOPE_V1 = Object.freeze({
   risk: Object.freeze([
@@ -56,6 +64,25 @@ export const REVIEW_SCOPE_V1 = Object.freeze({
     "reviewDate",
   ] as const),
 });
+
+/** Decision scope v2: v1's risk list with both override reasons (sorted), and v1's control-implementation list. */
+export const DECISION_SCOPE_V2 = Object.freeze({
+  risk: Object.freeze([...DECISION_SCOPE_V1.risk, ...OVERRIDE_REASON_FIELDS].sort()),
+  controlImplementation: DECISION_SCOPE_V1.controlImplementation,
+});
+
+/** Review scope v2: v1 with both override reasons in its risk list (sorted). */
+export const REVIEW_SCOPE_V2 = Object.freeze({
+  assessment: REVIEW_SCOPE_V1.assessment,
+  risk: Object.freeze([...REVIEW_SCOPE_V1.risk, ...OVERRIDE_REASON_FIELDS].sort()),
+  controlImplementation: REVIEW_SCOPE_V1.controlImplementation,
+});
+
+type Scope = Readonly<{ risk: readonly string[]; controlImplementation: readonly string[] }>;
+type ReviewScope = Scope & Readonly<{ assessment: readonly string[] }>;
+
+const DECISION_SCOPES: Readonly<Record<number, Scope>> = Object.freeze({ 1: DECISION_SCOPE_V1, 2: DECISION_SCOPE_V2 });
+const REVIEW_SCOPES: Readonly<Record<number, ReviewScope>> = Object.freeze({ 1: REVIEW_SCOPE_V1, 2: REVIEW_SCOPE_V2 });
 
 /* The relation fields of either scope: each reads as its documentId, populated or not. */
 const RELATION_FIELDS: ReadonlySet<string> = new Set([
@@ -141,8 +168,10 @@ function hashOf(value: unknown): string {
   return `sha256:${createHash("sha256").update(canonicalJson(value), "utf8").digest("hex")}`;
 }
 
-function requireVersion(version: number, current: number): void {
-  if (version !== current) throw new RangeError(`Fingerprint version ${String(version)} is not supported.`);
+function requireScope<T>(scopes: Readonly<Record<number, T>>, version: number): T {
+  const scope = Object.prototype.hasOwnProperty.call(scopes, version) ? scopes[version] : undefined;
+  if (scope === undefined) throw new RangeError(`Fingerprint version ${String(version)} is not supported.`);
+  return scope;
 }
 
 /**
@@ -150,16 +179,31 @@ function requireVersion(version: number, current: number): void {
  * so Phase 17.2's before-and-after view diffs it against the risk's current snapshot.
  */
 export function decisionSnapshot(risk: RecordValue, version: number = DECISION_FINGERPRINT_VERSION): RecordValue {
-  requireVersion(version, DECISION_FINGERPRINT_VERSION);
+  const scope = requireScope(DECISION_SCOPES, version);
   return canonical({
-    ...pick(risk, DECISION_SCOPE_V1.risk),
-    controlImplementations: implementationsOf(risk, DECISION_SCOPE_V1.controlImplementation),
+    ...pick(risk, scope.risk),
+    controlImplementations: implementationsOf(risk, scope.controlImplementation),
   }) as RecordValue;
 }
 
-/** The risk's decision fingerprint under `version` (only version 1 exists). */
+/** The risk's decision fingerprint under `version` (1 or 2; any other throws RangeError). */
 export function decisionFingerprint(risk: RecordValue, version: number = DECISION_FINGERPRINT_VERSION): string {
   return hashOf(decisionSnapshot(risk, version));
+}
+
+/**
+ * The risk's current decision fingerprint under each act's own version, "" for a version this code cannot compute (so
+ * it never matches). The one closure the acceptance rules compare a standing act with (code review BW-07).
+ */
+export function currentDecisionFingerprintOf(risk: RecordValue): (version: number) => string {
+  return (version: number) => {
+    try {
+      return decisionFingerprint(risk, version);
+    } catch (error) {
+      if (error instanceof RangeError) return "";
+      throw error;
+    }
+  };
 }
 
 export type RiskReviewFingerprint = { riskId: string; riskNumber: string; fingerprint: string };
@@ -169,14 +213,42 @@ export type ReviewFingerprints = { assessment: string; risks: RiskReviewFingerpr
  * The review-scope fingerprints a `reviewed` log entry stores (D-08): the assessment's own fields, and each active risk
  * with its control implementations, in the risks' order. Withdrawn risks are left out.
  */
-export function reviewFingerprints(input: { assessment: RecordValue; risks: readonly RecordValue[] }): ReviewFingerprints {
+export function reviewFingerprints(
+  input: { assessment: RecordValue; risks: readonly RecordValue[] },
+  version: number = REVIEW_FINGERPRINT_VERSION,
+): ReviewFingerprints {
+  const scope = requireScope(REVIEW_SCOPES, version);
   const risks = input.risks.filter((risk) => isActiveRisk(risk)).map((risk) => {
     if (typeof risk.documentId !== "string" || typeof risk.riskNumber !== "string") throw new RangeError("The risk identity is invalid.");
     const fingerprint = hashOf({
-      ...pick(risk, REVIEW_SCOPE_V1.risk),
-      controlImplementations: implementationsOf(risk, REVIEW_SCOPE_V1.controlImplementation),
+      ...pick(risk, scope.risk),
+      controlImplementations: implementationsOf(risk, scope.controlImplementation),
     });
     return { riskId: risk.documentId, riskNumber: risk.riskNumber, fingerprint };
   });
-  return { assessment: hashOf(pick(input.assessment, REVIEW_SCOPE_V1.assessment)), risks };
+  return { assessment: hashOf(pick(input.assessment, scope.assessment)), risks };
+}
+
+/**
+ * Phase 18 (F-W9; ruling 11): the current review fingerprints to compare with a stored `reviewed` entry, whose sections
+ * carry no version. Per section, the version-1 fingerprint when it equals the stored one, else the current version's:
+ * a review taken before Phase 18 reads unchanged for an untouched risk, and after a version-2 review a reason-only edit
+ * reads changed. With no stored entry it is the current version's.
+ */
+export function reviewFingerprintsMatching(
+  stored: ReviewFingerprints | null,
+  input: { assessment: RecordValue; risks: readonly RecordValue[] },
+): ReviewFingerprints {
+  const current = reviewFingerprints(input);
+  if (stored === null) return current;
+  const v1 = reviewFingerprints(input, 1);
+  const storedById = new Map(stored.risks.map((risk) => [risk.riskId, risk.fingerprint]));
+  const v1ById = new Map(v1.risks.map((risk) => [risk.riskId, risk.fingerprint]));
+  return {
+    assessment: v1.assessment === stored.assessment ? v1.assessment : current.assessment,
+    risks: current.risks.map((risk) => {
+      const old = v1ById.get(risk.riskId);
+      return old !== undefined && old === storedById.get(risk.riskId) ? { ...risk, fingerprint: old } : risk;
+    }),
+  };
 }

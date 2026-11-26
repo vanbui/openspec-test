@@ -4,7 +4,7 @@
  * notification and builds its destination; the web shows the sentence as given and never composes wording.
  */
 
-/** What happened (D-11; Phase 17 D-57; Phase 17.1 D-54): the contract's closed NotificationKind. */
+/** What happened (D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17): the contract's closed NotificationKind. */
 export const NOTIFICATION_KINDS = [
   'request-assigned',
   'questionnaire-released',
@@ -20,6 +20,10 @@ export const NOTIFICATION_KINDS = [
   'acceptance-round-recalled',
   'peer-approval-requested',
   'peer-approval-given',
+  'contest-point-raised',
+  'contest-point-answered',
+  'contest-point-replied',
+  'assessment-returned',
 ] as const;
 
 /** The list's two views (D-03). */
@@ -76,16 +80,19 @@ const ID = '[A-Za-z0-9]{1,255}';
 const REQUEST_PAGE = new RegExp(`^/app/(?:review/)?requests/${ID}(?:#note-${ID})?$`);
 const QUESTIONNAIRE_PAGE = new RegExp(`^/app/(?:review/)?questionnaires/${ID}$`);
 /*
- * Phase 17 (17-UI-SPEC §12; decision 10) and Phase 17.1 (17.1-UI-SPEC §10; decision 11; B2): an assessment page of either
- * part, at one closed anchor at most: the response, the participants, the caller's decisions, the acceptance round, the
- * peer approval, or review and submit.
+ * Phase 17 (17-UI-SPEC §12; decision 10), Phase 17.1 (17.1-UI-SPEC §10; decision 11; B2) and Phase 17.2 (17.2-UI-SPEC
+ * §10; D-18): an assessment page of either part, at one closed anchor at most: the response, the participants, the
+ * caller's decisions, the acceptance round, the peer approval, review and submit, or a contest point by its number, a
+ * whole number from 1 with no leading zero and at most nine digits.
  */
-const ASSESSMENT_PAGE = new RegExp(`^/app/(?:review/)?assessments/${ID}(?:#(?:your-response|participants|your-decisions|acceptance-round|peer-approval|review-and-submit))?$`);
+const ASSESSMENT_PAGE = new RegExp(
+  `^/app/(?:review/)?assessments/${ID}(?:#(?:your-response|participants|your-decisions|acceptance-round|peer-approval|review-and-submit|point-[1-9][0-9]{0,8}))?$`,
+);
 
 /**
  * Whether `value` is an in-app page a notification may open (D-17): a request, questionnaire or assessment page of
  * either part, a note anchor on a request page, and on an assessment page exactly one of `#your-response`,
- * `#participants`, `#your-decisions`, `#acceptance-round`, `#peer-approval` or `#review-and-submit`.
+ * `#participants`, `#your-decisions`, `#acceptance-round`, `#peer-approval`, `#review-and-submit` or `#point-{k}`.
  * Anything else (an outside, protocol-relative or script link, an unknown path, any other anchor on an assessment page,
  * an empty anchor, two anchors, an anchor elsewhere) is refused, so a server fault can never produce an outside link
  * (T-19.1-15; T-17-33).

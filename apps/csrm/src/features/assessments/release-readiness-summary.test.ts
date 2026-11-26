@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { ReleaseReadinessRequirement } from './assessment-schema';
-import { missingCaption, RESPONSES_DECIDED_KEY, summarizeReleaseReadiness } from './release-readiness-summary';
+import { missingCaption, readinessHref, RESPONSES_DECIDED_KEY, summarizeReleaseReadiness, type ReadinessLinks } from './release-readiness-summary';
 
 /** The fourteen Risk-level requirements, in the order the server lists them for each Risk. */
 const riskRequirementLabels = [
@@ -36,6 +36,18 @@ function riskRequirements(riskNumber: string, destination: string, outstandingKe
 
 const allRiskKeys = riskRequirementLabels.map(([key]) => key);
 
+/*
+ * 18-17 (18-UI-SPEC §1.2; D-06; UI-D16): a readiness row that names a risk opens Risks with that cell active, or the
+ * risk's sheet; a row naming a set opens Risks filtered to it; no row links to an Overview card (`#risk-`).
+ */
+const RISKS = '/app/review/assessments/asm-1/risks';
+const blankRisk = (documentId: string, riskNumber: string) => ({ documentId, riskNumber, withdrawal: null });
+const links: ReadinessLinks = {
+  assessmentId: 'asm-1',
+  scale: null,
+  risks: [blankRisk('a', 'RSK-0001'), blankRisk('b', 'RSK-0002'), blankRisk('c', 'RSK-0003'), blankRisk('z', 'RSK-0009'), blankRisk('first', 'RSK-0001'), blankRisk('second', 'RSK-0001')],
+};
+
 /** Five assessment items, three before the Risks and two after, so served order is observable. */
 const requirements: ReleaseReadinessRequirement[] = [
   { scope: 'assessment', key: 'summary', label: 'Summary', state: 'met' },
@@ -50,17 +62,17 @@ const requirements: ReleaseReadinessRequirement[] = [
 
 describe('summarizeReleaseReadiness (D-35, UI-SPEC §14.1)', () => {
   it('counts the served requirements and keeps the served ready flag', () => {
-    const summary = summarizeReleaseReadiness({ ready: false, requirements });
+    const summary = summarizeReleaseReadiness({ ready: false, requirements }, links);
 
     expect(summary.total).toBe(47);
     // 2 assessment items, 14 + 12 Risk items.
     expect(summary.met).toBe(28);
     expect(summary.ready).toBe(false);
-    expect(summarizeReleaseReadiness({ ready: true, requirements: riskRequirements('RSK-0002', 'risk-b', []) }).ready).toBe(true);
+    expect(summarizeReleaseReadiness({ ready: true, requirements: riskRequirements('RSK-0002', 'risk-b', []) }, links).ready).toBe(true);
   });
 
   it('lists the outstanding assessment items in served order with their destinations', () => {
-    const summary = summarizeReleaseReadiness({ ready: false, requirements });
+    const summary = summarizeReleaseReadiness({ ready: false, requirements }, links);
 
     expect(summary.outstandingAssessment).toEqual([
       { key: 'overallRating', label: 'Overall rating', href: '#assessment-details' },
@@ -69,25 +81,25 @@ describe('summarizeReleaseReadiness (D-35, UI-SPEC §14.1)', () => {
     ]);
     expect(summary.metAssessment).toEqual([
       { key: 'summary', label: 'Summary', href: '#assessment-details' },
-      { key: 'risks', label: 'At least one Risk', href: '#identified-risks' },
+      { key: 'risks', label: 'At least one Risk', href: RISKS },
     ]);
   });
 
   it('gives one outstanding row per Risk that has outstanding items, in Risk order, with what is missing', () => {
-    const summary = summarizeReleaseReadiness({ ready: false, requirements });
+    const summary = summarizeReleaseReadiness({ ready: false, requirements }, links);
 
     expect(summary.outstandingRisks).toEqual([
-      { riskNumber: 'RSK-0001', href: '#risk-a', outstanding: 14, missing: riskRequirementLabels.map(([, label]) => label), waitingOn: [] },
-      { riskNumber: 'RSK-0003', href: '#risk-c', outstanding: 2, missing: ['Risk owner', 'Target date'], waitingOn: [] },
+      { riskNumber: 'RSK-0001', href: `${RISKS}?cell=RSK-0001.riskStatement`, outstanding: 14, missing: riskRequirementLabels.map(([, label]) => label), waitingOn: [] },
+      { riskNumber: 'RSK-0003', href: `${RISKS}?cell=RSK-0003.riskOwner`, outstanding: 2, missing: ['Risk owner', 'Target date'], waitingOn: [] },
     ]);
   });
 
   it('gives one met row per Risk that has met items, in the same Risk order', () => {
-    const summary = summarizeReleaseReadiness({ ready: false, requirements });
+    const summary = summarizeReleaseReadiness({ ready: false, requirements }, links);
 
     expect(summary.metRisks).toEqual([
-      { riskNumber: 'RSK-0002', href: '#risk-b', met: 14 },
-      { riskNumber: 'RSK-0003', href: '#risk-c', met: 12 },
+      { riskNumber: 'RSK-0002', href: `${RISKS}?risk=RSK-0002`, met: 14 },
+      { riskNumber: 'RSK-0003', href: `${RISKS}?cell=RSK-0003.riskOwner`, met: 12 },
     ]);
   });
 
@@ -98,7 +110,7 @@ describe('summarizeReleaseReadiness (D-35, UI-SPEC §14.1)', () => {
       { scope: 'risk', key: 'targetDate', label: 'Target date', state: 'outstanding', riskNumber: 'RSK-0009', destination: 'risk-z' },
     ];
 
-    const summary = summarizeReleaseReadiness({ ready: false, requirements: interleaved });
+    const summary = summarizeReleaseReadiness({ ready: false, requirements: interleaved }, links);
 
     expect(summary.outstandingRisks.map((row) => row.riskNumber)).toEqual(['RSK-0009', 'RSK-0001']);
   });
@@ -108,7 +120,7 @@ describe('summarizeReleaseReadiness (D-35, UI-SPEC §14.1)', () => {
     const fiveItems: ReleaseReadinessRequirement[] = ['summary', 'overallRating', 'overallControlEffectiveness', 'reviewedBy', 'risks']
       .map((key) => ({ scope: 'assessment', key, label: key, state: 'outstanding' }));
 
-    const summary = summarizeReleaseReadiness({ ready: false, requirements: [...fiveItems, ...tenRisks] });
+    const summary = summarizeReleaseReadiness({ ready: false, requirements: [...fiveItems, ...tenRisks] }, links);
 
     expect(summary.total).toBe(145);
     expect(summary.outstandingAssessment.length + summary.outstandingRisks.length).toBe(15);
@@ -129,9 +141,9 @@ describe('release-and-close readiness', () => {
         { scope: 'risk', key: 'decision', label: 'Valid decision', state: 'outstanding', riskNumber: 'RSK-0001', destination: 'risk-a', waitingOn: ['Risk Owner'] },
         { scope: 'risk', key: 'decision', label: 'Valid decision', state: 'met', riskNumber: 'RSK-0002', destination: 'risk-b' },
       ],
-    });
+    }, links);
     expect(summary.metAssessment.map((item) => item.key)).toEqual(['acceptanceRoundOpen', RESPONSES_DECIDED_KEY]);
-    expect(summary.outstandingRisks).toEqual([{ riskNumber: 'RSK-0001', href: '#risk-a', outstanding: 1, missing: ['Valid decision'], waitingOn: ['Risk Owner'] }]);
+    expect(summary.outstandingRisks).toEqual([{ riskNumber: 'RSK-0001', href: `${RISKS}?risk=RSK-0001`, outstanding: 1, missing: ['Valid decision'], waitingOn: ['Risk Owner'] }]);
   });
 });
 
@@ -143,13 +155,61 @@ describe('Risks that share a number', () => {
         ...riskRequirements('RSK-0001', 'risk-first', ['riskStatement']),
         ...riskRequirements('RSK-0001', 'risk-second', ['riskType', 'riskOwner']),
       ],
-    });
+    }, links);
 
     expect(summary.outstandingRisks).toEqual([
-      { riskNumber: 'RSK-0001', href: '#risk-first', outstanding: 1, missing: ['Risk statement'], waitingOn: [] },
-      { riskNumber: 'RSK-0001', href: '#risk-second', outstanding: 2, missing: ['Risk type', 'Risk owner'], waitingOn: [] },
+      { riskNumber: 'RSK-0001', href: `${RISKS}?cell=RSK-0001.riskStatement`, outstanding: 1, missing: ['Risk statement'], waitingOn: [] },
+      { riskNumber: 'RSK-0001', href: `${RISKS}?cell=RSK-0001.riskType`, outstanding: 2, missing: ['Risk type', 'Risk owner'], waitingOn: [] },
     ]);
-    expect(summary.metRisks.map((row) => row.href)).toEqual(['#risk-first', '#risk-second']);
+    expect(summary.metRisks.map((row) => row.href)).toEqual([`${RISKS}?cell=RSK-0001.riskStatement`, `${RISKS}?cell=RSK-0001.riskType`]);
+  });
+});
+
+describe('readinessHref (18-17; 18-UI-SPEC §1.2)', () => {
+  const risk = (key: string, extra: Partial<ReleaseReadinessRequirement> = {}): ReleaseReadinessRequirement => ({ scope: 'risk', key, label: key, state: 'outstanding', riskNumber: 'RSK-0042', destination: 'risk-r1', ...extra } as ReleaseReadinessRequirement);
+  const scale = {
+    likelihoods: [{ label: 'Rare', score: 1 }, { label: 'Likely', score: 4 }],
+    consequences: [{ label: 'Minor', score: 2 }, { label: 'Major', score: 4 }],
+    bands: [{ rating: 'Low', minScore: 1, maxScore: 8 }, { rating: 'High', minScore: 9, maxScore: 16 }],
+  };
+  const r1 = { documentId: 'r1', riskNumber: 'RSK-0042', withdrawal: null, inherentLikelihood: 'Likely', highestInherentConsequence: null, inherentRating: null, residualLikelihood: 'Sometimes', highestResidualConsequence: 'Major', residualRating: 'High' };
+  const at = { assessmentId: 'a1', risks: [r1], scale: null } as unknown as ReadinessLinks;
+
+  it('maps a risk row to the first outstanding field\u2019s cell, a rating to its first empty input', () => {
+    expect(readinessHref(risk('riskStatement'), at)).toBe('/app/review/assessments/a1/risks?cell=RSK-0042.riskStatement');
+    expect(readinessHref(risk('riskOwner'), at)).toBe('/app/review/assessments/a1/risks?cell=RSK-0042.riskOwner');
+    expect(readinessHref(risk('inherentRating'), at)).toBe('/app/review/assessments/a1/risks?cell=RSK-0042.highestInherentConsequence');
+    expect(readinessHref(risk('controlImplementations'), at)).toBe('/app/review/assessments/a1/risks?cell=RSK-0042.mitigationControls');
+  });
+
+  it('maps ratingsFollowScale to the first cell off the scale (firstScaleCell)', () => {
+    const scaled = { ...at, scale } as unknown as ReadinessLinks;
+    expect(readinessHref(risk('ratingsFollowScale'), scaled)).toBe('/app/review/assessments/a1/risks?cell=RSK-0042.residualLikelihood');
+  });
+
+  it('opens the sheet for a row that names no column, and for a risk the read does not hold', () => {
+    expect(readinessHref(risk('executiveApprover'), at)).toBe('/app/review/assessments/a1/risks?risk=RSK-0042');
+    expect(readinessHref(risk('decision'), at)).toBe('/app/review/assessments/a1/risks?risk=RSK-0042');
+    expect(readinessHref(risk('riskStatement', { destination: 'risk-elsewhere' }), at)).toBe('/app/review/assessments/a1/risks?risk=RSK-0042');
+  });
+
+  it('opens the sheet on the responses part for a row served risk-{id}-responses', () => {
+    const responses = { scope: 'assessment', key: RESPONSES_DECIDED_KEY, label: 'Responses decided', state: 'outstanding', destination: 'risk-r1-responses' } as ReleaseReadinessRequirement;
+    expect(readinessHref(responses, at)).toBe('/app/review/assessments/a1/risks?risk=RSK-0042#risk-r1-responses');
+  });
+
+  it('opens Risks for the risks row, filtered for the AI-values row, and keeps every other assessment row on the Overview', () => {
+    const item = (key: string, destination?: string) => ({ scope: 'assessment', key, label: key, state: 'outstanding', ...(destination ? { destination } : {}) }) as ReleaseReadinessRequirement;
+    expect(readinessHref(item('risks', 'identified-risks'), at)).toBe('/app/review/assessments/a1/risks');
+    expect(readinessHref(item('aiProposalsReviewed', 'risk-r1'), at)).toBe('/app/review/assessments/a1/risks?filter=aiValuesToConfirm%3Apresent');
+    expect(readinessHref(item('aiProposalsReviewed', 'assessment-details'), at)).toBe('#assessment-details');
+    expect(readinessHref(item('aiProposalsDecided', 'ai-proposals'), at)).toBe('#ai-proposals');
+    expect(readinessHref(item('summary'), at)).toBe('#assessment-details');
+  });
+
+  it('never yields an Overview card fragment', () => {
+    const summary = summarizeReleaseReadiness({ ready: false, requirements }, links);
+    for (const row of [...summary.outstandingAssessment, ...summary.metAssessment, ...summary.outstandingRisks, ...summary.metRisks]) expect(row.href ?? '').not.toContain('#risk-');
   });
 });
 

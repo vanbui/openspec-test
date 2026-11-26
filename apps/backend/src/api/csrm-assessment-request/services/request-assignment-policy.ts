@@ -40,12 +40,13 @@ function isReleasedStatus(requestStatus: string): boolean {
  *
  * Phase 17 (G-11, D-18; docs/contract-gaps/phase-13-request-assignment.md, its Phase 17 amendment): and who is not a
  * named risk owner of the request's assessment, the current owner of one of its non-withdrawn Risks. The caller reads
- * that set (request-assignment.ts, namedOwnerDocumentIdsOf; the round operations from the assessment they hold under
+ * that set (request-assignment.ts, requestAssessmentOwnership; the round operations from the assessment they hold under
  * the lock) and must pass it as `namedOwnerDocumentIds` (17-REVIEW BA-04): a call without it fails closed.
  *
  * Phase 17.1 (G-11, D-18, D-56; 17.1-05): and who is not a named executive approver of one of those Risks either. The
  * caller passes the named participants, the owners and the executive approvers together (namedParticipantDocumentIds),
- * in the same `namedOwnerDocumentIds` input, so a caller that reads only the owners still fails nobody open.
+ * in the same `namedOwnerDocumentIds` input. A caller that passes only the owners fails open: a named executive
+ * approver would pass (code review BA-04). Every caller passes namedParticipantDocumentIds.
  */
 export function isEligibleAssignee(
   user: EligibilityUser | null | undefined,

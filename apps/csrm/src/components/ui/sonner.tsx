@@ -7,6 +7,8 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react"
+import * as React from "react"
+import { createPortal } from "react-dom"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 import { OPEN_BOTTOM_SHEET_HEIGHT } from "@/components/ui/bottom-sheet-room"
@@ -47,8 +49,36 @@ const toastClassNames = {
  */
 const aboveOpenBottomSheet = (gutter: string) => `calc(var(${OPEN_BOTTOM_SHEET_HEIGHT}, 0px) + var(${gutter}))`
 
+/*
+ * X-14 over a modal layer (18-16): a modal sheet keeps pointer, focus and assistive technology inside itself, so a toast
+ * left outside it could be neither pressed, reached by Alt+T or Tab, nor heard. A modal that opts in names an element
+ * inside it (`toastHostRef`), and the one Toaster renders there while it is open; Sonner replays the toasts still up.
+ */
+let toastHost: HTMLElement | null = null
+const toastHostListeners = new Set<() => void>()
+function setToastHost(host: HTMLElement | null) {
+  toastHost = host
+  toastHostListeners.forEach((listener) => listener())
+}
+function subscribeToastHost(listener: () => void) {
+  toastHostListeners.add(listener)
+  return () => {
+    toastHostListeners.delete(listener)
+  }
+}
+
+/** A ref for the element inside an open modal layer where toasts render while it is mounted. */
+export function toastHostRef(host: HTMLElement | null): (() => void) | undefined {
+  if (!host) return undefined
+  setToastHost(host)
+  return () => {
+    if (toastHost === host) setToastHost(null)
+  }
+}
+
 const Toaster = ({ ...props }: ToasterProps) => {
-  return (
+  const host = React.useSyncExternalStore(subscribeToastHost, () => toastHost, () => null)
+  const toaster = (
     <Sonner
       theme="light"
       className="toaster group"
@@ -82,6 +112,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       {...props}
     />
   )
+  return host ? createPortal(toaster, host) : toaster
 }
 
 export { Toaster }

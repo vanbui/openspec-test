@@ -9,7 +9,7 @@ test('own history defaults to unfiltered history, with exact scores, missing lab
   await signIn(page, 'student-one', '/progress');
   await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
   await expect(trendTable(page)).toContainText('75%'); await expect(trendTable(page)).toContainText('0%'); await expect(trendTable(page)).toContainText('No evidence');
-  await expect(masteryTable(page)).toContainText('Knowledge point name unavailable (row 1)');
+  await expect(masteryTable(page)).toContainText('Knowledge point 1');
   await expect(masteryTable(page)).toContainText('75%'); await expect(masteryTable(page)).toContainText('No answer evidence yet');
   await expect(page.getByRole('paragraph').filter({ hasText: '3 correct of 4 answers' })).toBeVisible();
   expect(progressRequests()).toHaveLength(3); expect(progressRequests().every(request => !request.path.includes('?') && request.method === 'GET' && request.bearer && !request.bridge && request.actor === 'student-one')).toBe(true);
@@ -30,7 +30,7 @@ test('applied and cleared filters declare inclusive UTC boundaries and replace c
   await page.getByLabel('Subject', { exact: true }).selectOption(practiceSubjectA); await page.getByLabel('Level', { exact: true }).selectOption(progressLevel);
   await page.getByLabel('From (UTC)').fill('2026-11-01'); await page.getByLabel('To (UTC)').fill('2026-11-12'); await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/subjectId=/); await expect(trendTable(page)).toContainText('75%');
-  await expect(page.getByText('Dates include the whole UTC day:', { exact: false })).toContainText('23:59:59.999');
+  await expect(page.getByText('From and To each include the whole day, in UTC.')).toBeVisible();
   expect(progressRequests().filter(request => request.path.includes('?')).every(request => {
     const query = new URL(request.path, 'http://fixture.invalid').searchParams;
     return query.get('subjectId') === practiceSubjectA && query.get('levelId') === progressLevel && query.get('from') === '2026-11-01T00:00:00.000Z' && query.get('to') === '2026-11-12T23:59:59.999Z';
@@ -60,7 +60,7 @@ test('revoked membership refuses a retry and removes successful sibling sections
 for (const scenario of ['empty', 'malformed', 'refused', 'metadata-failure'] as const) {
   test(`${scenario} stays distinct from zero and never leaks a foreign aggregate`, async ({ page }) => {
     progressState.scenario = scenario; await signIn(page, 'student-one', '/progress');
-    if (scenario === 'empty') { await expect(page.getByText('Your progress starts with your first recorded answer.', { exact: true })).toBeVisible(); await expect(page.getByText('No knowledge point evidence yet.', { exact: true })).toBeVisible(); }
+    if (scenario === 'empty') { await expect(page.getByText('Your progress starts with your first recorded answer.', { exact: true })).toBeVisible(); await expect(page.getByRole('table')).toHaveCount(0); await expect(page.getByText('No knowledge point evidence yet.', { exact: true })).toHaveCount(0); }
     else if (scenario === 'metadata-failure') { await expect(page.getByLabel('Subject', { exact: true })).toBeDisabled(); await expect(trendTable(page)).toContainText('75%'); }
     else { await expect(page.getByRole('heading', { name: 'Progress unavailable' })).toBeVisible(); await expect(page.getByRole('table')).toHaveCount(0); }
     expect(await page.content()).not.toContain('foreign aggregate secret');

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   listMyRiskAssessments: vi.fn(),
   countMyRiskAssessments: vi.fn(),
   getMyAssessmentRatingSummary: vi.fn(),
+  listAcceptanceRounds: vi.fn(),
   listAssessmentRequests: vi.fn(),
   listAnalystAssessments: vi.fn(),
   getAnalystDashboard: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('@/features/assessments/assessment-service', () => ({
   listAssessmentRequests: mocks.listAssessmentRequests,
   listAnalystAssessments: mocks.listAnalystAssessments,
 }));
+vi.mock('@/features/acceptance/acceptance-service', () => ({ listAcceptanceRounds: mocks.listAcceptanceRounds }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
 vi.mock('@/lib/testing/e2e-ui-state', () => ({
   E2eUiStateBoundary: ({ children, state }: { children: ReactNode; state: string }) => <section data-ui-state={state}>{children}</section>,
@@ -168,6 +170,8 @@ function releasedAssessment(overrides: Partial<ReleasedAssessmentSummary> = {}):
     yourResponseDraft: false,
     pendingDecideCount: 0,
     pendingApproveCount: 0,
+    openContestPointCount: 0,
+    viewerAnsweredPointCount: 0,
     ...overrides,
   };
 }
@@ -821,5 +825,161 @@ describe('Requestor Home: guarded fixtures', () => {
     expect(document.querySelector(`[data-ui-state="${state}"]`)).not.toBeNull();
     expectState();
     expect(screen.queryByRole('link', { name: 'Payroll cloud migration' })).toBeNull();
+  });
+});
+
+/*
+ * Plan 17.1-16 (D-50; 17.1-UI-SPEC §11.2; SC4): Needs your action lists each assessment whose open acceptance round waits
+ * on the viewer, beside the awaited responses, from the same awaiting=me read (filters[awaiting]=any). Line 1 opens the
+ * viewer's decisions in one step; line 2 is the round and when the analyst submitted it, from the acceptance read; line 3
+ * says what waits, from the served counts.
+ */
+describe('Requestor Home: decisions waiting for the viewer in Needs your action (17.1-16)', () => {
+  /* A participation whose open acceptance round waits on the viewer, as the full My list serves it. */
+  function awaitedDecision(overrides: Partial<ReleasedAssessmentSummary> = {}): ReleasedAssessmentSummary {
+    return releasedAssessment({
+      documentId: 'asm-decide',
+      assessmentNumber: 'ASM-2026-000501',
+      assessmentStatus: 'in-review',
+      approvalDate: null,
+      requestTitle: 'Vendor portal acceptance',
+      stage: 'awaiting-acceptance',
+      parts: ['risk-owner'],
+      ownRiskCount: 2,
+      roundNumber: 1,
+      awaitingYourResponse: false,
+      roundOpenedAt: null,
+      yourResponseDraft: false,
+      pendingDecideCount: 2,
+      pendingApproveCount: 0,
+      openContestPointCount: 0,
+      viewerAnsweredPointCount: 0,
+      // 17.2-14 (ruling 7): the served open round, submitted at 20:00 UTC on 31 October, 1 November in Sydney (X-3).
+      acceptanceRound: { number: 1, submittedAt: '2026-10-31T20:00:00.000Z' },
+      ...overrides,
+    });
+  }
+
+  /* The acceptance read: its open round, submitted at 20:00 UTC on 31 October, which is 1 November in Sydney (X-3). */
+  function withOpenRound(number = 1, openedAt = '2026-10-31T20:00:00.000Z') {
+    mocks.listAcceptanceRounds.mockImplementation(async () => ({
+      data: { rounds: [{ number, openedAt, openedBy: null, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null }], decisions: [] },
+      error: null,
+    }));
+  }
+
+  function lines(item: HTMLElement): (string | null)[] {
+    return [...item.querySelectorAll('p')].map((line) => line.textContent);
+  }
+
+  it('shows the number and title opening #your-decisions, the round and its submission date, and Decide 2 risks.', async () => {
+    withHolders(page([]));
+    withAwaited([awaitedDecision()]);
+    withOpenRound();
+
+    await renderHome();
+
+    const [item] = within(section('Needs your action')).getAllByRole('listitem');
+    expect(within(item).getByRole('link', { name: 'ASM-2026-000501 · Vendor portal acceptance' })).toHaveAttribute('href', '/app/assessments/asm-decide#your-decisions');
+    expect(lines(item)).toEqual(['Acceptance round 1 · Submitted 1 Nov 2026', 'Decide 2 risks.']);
+    expect(item.querySelector('time')).not.toBeNull();
+    expect(within(item).getAllByRole('link')).toHaveLength(1);
+    // 17.2-14 (ruling 7): line 2 is the served acceptanceRound; Home makes no per-item round read.
+    expect(mocks.listAcceptanceRounds).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ pendingDecideCount: 1, pendingApproveCount: 0 }, 'Decide 1 risk.'],
+    [{ pendingDecideCount: 0, pendingApproveCount: 1 }, 'Approve 1 decision.'],
+    [{ pendingDecideCount: 0, pendingApproveCount: 3 }, 'Approve 3 decisions.'],
+    /* Code review WL-01, WD-05: both acts are one sentence, as Strapi's next action words them (§11.2, §11.4). */
+    [{ pendingDecideCount: 1, pendingApproveCount: 1 }, 'Decide 1 risk and approve 1 decision.'],
+    [{ pendingDecideCount: 2, pendingApproveCount: 2 }, 'Decide 2 risks and approve 2 decisions.'],
+    [{ pendingDecideCount: 1, pendingApproveCount: 3 }, 'Decide 1 risk and approve 3 decisions.'],
+  ] as const)('words line 3 from the served counts %o as "%s"', async (counts, line) => {
+    withHolders(page([]));
+    withAwaited([awaitedDecision({ ...counts, parts: counts.pendingApproveCount ? ['executive-approver'] : ['risk-owner'], acceptanceRound: { number: 2, submittedAt: '2026-10-31T20:00:00.000Z' } })]);
+
+    await renderHome();
+
+    const [item] = within(section('Needs your action')).getAllByRole('listitem');
+    expect(lines(item)).toEqual(['Acceptance round 2 · Submitted 1 Nov 2026', line]);
+  });
+
+  it('lists awaited responses and decisions together, oldest first, before the requests', async () => {
+    withHolders(page([myRequest()]));
+    // The response's round opened on 5 November in Sydney; the decision's round was submitted on 1 November.
+    withAwaited([awaitedResponse(), awaitedDecision()]);
+    withOpenRound();
+
+    await renderHome();
+
+    const items = within(section('Needs your action')).getAllByRole('listitem');
+    expect(items.map((item) => within(item).getAllByRole('link')[0].textContent)).toEqual([
+      'ASM-2026-000501 · Vendor portal acceptance',
+      'ASM-2026-000401 · Payments gateway risk review',
+      'Payroll cloud migration',
+    ]);
+    // 17.2-14 (ruling 7): neither reads a round: the decision's is served on the list item, as the response's is.
+    expect(mocks.listAcceptanceRounds).not.toHaveBeenCalled();
+  });
+
+  it('keeps the item and its next step when the served acceptanceRound is absent or null, and leaves line 2 out', async () => {
+    withHolders(page([]));
+    withAwaited([awaitedDecision({ acceptanceRound: null })]);
+    mocks.listAcceptanceRounds.mockResolvedValue(failed);
+
+    await renderHome();
+
+    const [item] = within(section('Needs your action')).getAllByRole('listitem');
+    expect(within(item).getByRole('link', { name: 'ASM-2026-000501 · Vendor portal acceptance' })).toHaveAttribute('href', '/app/assessments/asm-decide#your-decisions');
+    expect(lines(item)).toEqual(['Decide 2 risks.']);
+  });
+
+  /* 17.1-UI-SPEC §11.2 :464 (ruling 7): every pending decide act a re-decide reads Decide {k} {risk|risks} again. */
+  it.each([
+    [{ pendingDecideCount: 2, pendingRedecideCount: 2, pendingApproveCount: 0 }, 'Decide 2 risks again.'],
+    [{ pendingDecideCount: 1, pendingRedecideCount: 1, pendingApproveCount: 0 }, 'Decide 1 risk again.'],
+    [{ pendingDecideCount: 2, pendingRedecideCount: 1, pendingApproveCount: 0 }, 'Decide 2 risks.'],
+    [{ pendingDecideCount: 2, pendingRedecideCount: 2, pendingApproveCount: 1 }, 'Decide 2 risks and approve 1 decision.'],
+    [{ pendingDecideCount: 0, pendingRedecideCount: 0, pendingApproveCount: 1 }, 'Approve 1 decision.'],
+  ] as const)('words line 3 from %o as "%s"', async (counts, line) => {
+    withHolders(page([]));
+    withAwaited([awaitedDecision({ ...counts, acceptanceRound: { number: 2, submittedAt: '2026-10-31T20:00:00.000Z' } })]);
+
+    await renderHome();
+
+    const [item] = within(section('Needs your action')).getAllByRole('listitem');
+    expect(lines(item)).toEqual(['Acceptance round 2 · Submitted 1 Nov 2026', line]);
+  });
+
+  /* 17.2-PLAN-CHECK ruling 23: a returned round is closed, so nothing waits on the viewer and Home lists no decision. */
+  it('lists no decision for an assessment whose round was sent back', async () => {
+    withHolders(page([]), page([]));
+    withAwaited([awaitedDecision({ stage: 'with-security-analyst', acceptanceRound: null, pendingDecideCount: 0, pendingRedecideCount: 0, pendingApproveCount: 0, openContestPointCount: 1 })], 1, 1);
+
+    await renderHome();
+
+    expect(within(section('Needs your action')).queryByRole('link', { name: /Vendor portal acceptance/ })).toBeNull();
+  });
+
+  it('counts decisions in the footer’s View all in My risk assessments, whose list holds them (X-10)', async () => {
+    withHolders(page([]));
+    withAwaited([awaitedDecision(), awaitedResponse()], 2);
+    withOpenRound();
+
+    await renderHome();
+
+    expect(within(section('Needs your action')).getByRole('link', { name: 'View all 2 in My risk assessments' })).toHaveAttribute('href', '/app/assessments?awaiting=me');
+  });
+
+  it('shows the cleared state when nothing waits for the viewer', async () => {
+    withHolders(page([]), page([]));
+    withAwaited([], 0, 1);
+
+    await renderHome();
+
+    expect(within(section('Needs your action')).getByRole('heading', { name: 'No work waiting for you' })).toBeInTheDocument();
+    expect(mocks.listAcceptanceRounds).not.toHaveBeenCalled();
   });
 });

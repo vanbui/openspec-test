@@ -1,5 +1,6 @@
 import type { AnalystResponseStage } from '@/features/assessments/assessment-server-schema';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
+import { englishList, formatCount } from '@/lib/copy/english';
 
 /*
  * The response stage's plain facts and sentences for the analyst's editor (17-UI-SPEC §2 to §5; D-09 to D-18, D-69,
@@ -181,8 +182,6 @@ export const RESPONSE_MESSAGE_MAX_LENGTH = 2_000;
 /** §3.2's over-limit field error, which U2's 400 row repeats. */
 export const MESSAGE_TOO_LONG = 'Keep the message to 2,000 characters or fewer.';
 
-const formatCount = (count: number): string => count.toLocaleString('en-AU');
-
 /** `{n} {singular|plural}` with the count in the en-AU form (UI-D22: written-out plurals). */
 export function countOf(count: number, singular: string, plural: string): string {
   return `${formatCount(count)} ${count === 1 ? singular : plural}`;
@@ -261,11 +260,8 @@ export function assignedAnalystLine(name: string | null, act: 'release' | 'close
     : `${name}, the assigned Security Analyst, releases this assessment for response.`;
 }
 
-/** An English list: `A`, `A and B`, `A, B and C`. */
-export function englishList(items: readonly string[]): string {
-  if (items.length <= 1) return items[0] ?? '';
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
+/** The shared English list (WD-11), re-exported for the response stage's readers. */
+export { englishList };
 
 /** The outstanding readiness labels, each named once, in the served order (U2's `{outstanding labels}`). */
 export function outstandingLabels(readiness: Pick<ReleaseForResponseReadiness, 'requirements'>): string[] {
@@ -301,9 +297,6 @@ export const RISK_OWNERS_NOT_SET = 'Risk owners not set';
 /** §2.2's Undo confirmation. */
 export const RISK_OWNERS_RESTORED = 'Risk owners restored.';
 
-/** §5.2's line for an analyst who is a named risk owner, which replaces every withheld control. */
-export const NAMED_OWNER_LINE = 'You’re a risk owner on this assessment, so another Security Analyst edits it, sets its risk owners, decides its responses and asks the AI about it. You can still read it, and respond on your risks.';
-
 /** X-40's caption for the request's assigned Security Analyst in an owner field (§11; D-20). */
 export const ASSIGNED_ANALYST_NOT_ELIGIBLE = 'Assigned Security Analyst - can’t own a risk';
 
@@ -336,9 +329,13 @@ export function nominationPausedLine(roundNumber: number): string {
   return `Risk owners can change once round ${formatCount(roundNumber)} is closed.`;
 }
 
-/** A person's part on the request, as §2.1's table and cards read it ("Parts"). */
+/** A person's part on the request, as §2.1's table and cards read it ("Parts"); Phase 17.1 adds `Executive approver` (17.1 "Voice"). */
 export function partLabel(parts: readonly string[]): string {
-  return [parts.includes('requestor') ? 'Requestor' : null, parts.includes('risk-owner') ? 'Risk owner' : null].filter((part) => part !== null).join(' · ');
+  return [
+    parts.includes('requestor') ? 'Requestor' : null,
+    parts.includes('risk-owner') ? 'Risk owner' : null,
+    parts.includes('executive-approver') ? 'Executive approver' : null,
+  ].filter((part) => part !== null).join(' · ');
 }
 
 /** §2.1's card line: `{k} risks owned`. */
@@ -385,7 +382,12 @@ export function participantRows(
   const rows: ParticipantRow[] = [];
   for (const person of participants) {
     const owned = counts.get(person.documentId) ?? 0;
-    const parts = [...(person.parts.includes('requestor') ? ['requestor' as const] : []), ...(owned > 0 ? ['risk-owner' as const] : [])];
+    /* Code review WL-04: the served Executive approver part is the approver naming's, never the owners'; it stays. */
+    const parts = [
+      ...(person.parts.includes('requestor') ? ['requestor' as const] : []),
+      ...(owned > 0 ? ['risk-owner' as const] : []),
+      ...(person.parts.includes('executive-approver') ? ['executive-approver' as const] : []),
+    ];
     if (parts.length === 0) continue;
     rows.push({ ...person, parts, ownedRiskCount: owned, pending: changedOwners.has(person.documentId) });
   }

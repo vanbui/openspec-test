@@ -59,8 +59,9 @@ vi.mock('@/features/request-notes/notes-section', () => ({ NotesSection: () => n
 
 import { AiInputsChangedBlock, aiInputsChangedCaption, aiInputsChangedHeading, aiInputsChangedItem, aiInputsChangedSlot } from './ai-inputs-changed';
 import QuestionnaireReviewPage from '../../../app/(app)/app/review/questionnaires/[documentId]/page';
-import { AssessmentEditorContent } from '../../../app/(app)/app/review/assessments/[documentId]/page';
+import { AssessmentEditorContent } from '../../../app/(app)/app/review/assessments/[documentId]/(record)/page';
 import { AssessmentRequestDetailContent } from '../../../app/(app)/app/review/requests/[documentId]/page';
+import { analystAcceptanceFacts } from '@/test/analyst-acceptance-fixtures';
 
 const janesNote = { documentId: 'note-7', part: 'requestor', sequence: 1, postedAt: '2026-10-05T03:47:00.000Z', change: 'marked' } as const;
 const signal: AiInputsChanged = { count: 1, notes: [janesNote], files: [] };
@@ -194,7 +195,7 @@ describe('AiInputsChangedBlock (13-UI-SPEC §10.2, X-18)', () => {
     expect(source).toContain('The AI hasn’t seen these changes.');
     for (const caption of ['Included since', 'Excluded since', 'Removed since']) expect(source).toContain(caption);
     expect(importersOf('ai-inputs-changed')).toEqual([
-      'app/(app)/app/review/assessments/[documentId]/page.tsx',
+      'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx',
       'app/(app)/app/review/questionnaires/[documentId]/page.tsx',
       'app/(app)/app/review/requests/[documentId]/page.tsx',
     ]);
@@ -291,8 +292,13 @@ describe('the assessment page renders the signal on the server and hands it to t
     assessmentStatus: 'in-review',
     assessmentRequest: { documentId: 'request-1', requestNumber: 'RAR-0001', title: 'Portal review', requestStatus: 'under-review', assignment: null, notes: null },
     risks: [],
+    // The analyst detail always serves the people it names (18-17: the page builds the Risks section's names from them).
+    ownerLabels: [],
+    participants: [],
     generation: generation(aiInputsChanged),
     aiProvenance: null,
+    // Phase 17.1: the analyst detail always serves its review facts and allowed actions, which the page reads (WD-01).
+    ...analystAcceptanceFacts,
   });
 
   beforeEach(() => {

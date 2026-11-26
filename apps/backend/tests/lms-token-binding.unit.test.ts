@@ -68,7 +68,9 @@ for (const [clientId, application, port] of [
     assert.equal(client.authorizationServicesEnabled, false);
     assert.ok(client.defaultClientScopes.includes("basic"), "access tokens need sub");
     const origin = `http://localhost:${port}`;
-    assert.deepEqual(client.redirectUris, [`${origin}/api/auth/callback/keycloak`]);
+    // lms-enrolment-approval-amendment-2 (question 1, A): the LMS client also allows the password-setup return to /sign-in.
+    assert.deepEqual(client.redirectUris, clientId === "idambox-lms"
+      ? [`${origin}/api/auth/callback/keycloak`, `${origin}/sign-in`] : [`${origin}/api/auth/callback/keycloak`]);
     assert.deepEqual(client.webOrigins, [origin]);
     assert.equal(client.attributes["post.logout.redirect.uris"], origin);
     assert.equal(client.attributes["pkce.code.challenge.method"], "S256");

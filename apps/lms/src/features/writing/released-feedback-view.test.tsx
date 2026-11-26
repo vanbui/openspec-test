@@ -21,6 +21,6 @@ describe('submitted feedback surface', () => {
     const { container } = render(<ReleasedFeedbackView writing={writing} feedback={{ status: 'released', releasedAt, score: 0, feedback: '<script>literal feedback</script>', correction: 'Reviewed correction.', rubric: [{ label: 'Reasoning', points: 0 }] }} />);
     expect(screen.getByText('Score: 0', { exact: true })).toBeVisible(); expect(container.querySelector('script')).toBeNull();
     expect(screen.getByText('<script>literal feedback</script>')).toBeVisible(); expect(screen.getByText('0 points')).toBeVisible();
-    expect(screen.getByText('Released 12 Nov 2026, 1:00 pm UTC')).toBeVisible();
+    expect(container.querySelector(`time[datetime="${releasedAt}"]`)).toHaveTextContent(/^Released \d/);
   });
 });

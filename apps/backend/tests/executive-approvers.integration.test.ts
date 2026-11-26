@@ -3,6 +3,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 
 import { parseRiskHistoryChanges } from "../src/csrm/risk-history-changes";
+import { withAssessmentMovedUnderTheLock } from "./helpers/assessment-move";
 import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -460,6 +461,45 @@ test("a second human analyst on the request may name executive approvers; Jane, 
   assert.deepEqual(second, { applied: [{ riskId: riskIds[0], previousApproverId: null, approverId: h.users.owner }], unchanged: [] });
 });
 
+/*
+ * Phase 17.1 code review BA-01: naming is human-only on every path, not only on the batch. The service identity holds
+ * the risk update and the risk create (its v1 edits), so the field is refused, not the route: any `executiveApprover`
+ * in the body, `null` included, is 403 in the batch's own sentence, and nothing is written. Its other edits still pass.
+ */
+test("the service identity is refused executive approver naming on the risk update and the risk create, null included, in the batch's sentence, and nothing changes; its other risk edits still pass (BA-01; D-15, D-59)", async () => {
+  const h = await harnessPromise;
+  const { assessmentId, riskId } = await fixture(h);
+  const named = await fixture(h, { risk: { executiveApprover: h.users.executiveApprover } });
+  const sentence = "CSRM executive approver naming requires a human Security Analyst.";
+  for (const identity of [h.identities.serviceAnalystAgent, h.identities.analystAgent]) {
+    const acts: Array<[string, string, string, () => Promise<Reply>]> = [
+      ["UPDATE_NAMES", assessmentId, riskId, () => send(h, identity, "PATCH", riskPath(riskId), { executiveApprover: h.users.owner })],
+      ["UPDATE_NAMES_WITH_AN_EDIT", assessmentId, riskId, () => send(h, identity, "PATCH", riskPath(riskId), { riskStatement: "The agent rewrites the risk.", executiveApprover: h.users.owner })],
+      ["UPDATE_CLEARS", named.assessmentId, named.riskId, () => send(h, identity, "PATCH", riskPath(named.riskId), { executiveApprover: null })],
+      ["CREATE_NAMES", assessmentId, riskId, () => send(h, identity, "POST", createPath(assessmentId), { riskStatement: "A High risk the agent adds", ...HIGH_RESIDUAL, executiveApprover: h.users.owner })],
+      ["CREATE_NULL", assessmentId, riskId, () => send(h, identity, "POST", createPath(assessmentId), { riskStatement: "A High risk the agent adds", ...HIGH_RESIDUAL, executiveApprover: null })],
+    ];
+    for (const [label, targetAssessment, targetRisk, act] of acts) {
+      const before = [await persistence(h, targetAssessment), await riskCount(h, targetAssessment), await approverOf(h, targetRisk)];
+      const reply = await act();
+      assert.equal(reply.status, 403, `${identity} ${label}: ${reply.status} ${reply.text}`);
+      // The birthright-only "agent" is refused by grant at the policy; the service identity holds the grant, so the field's own refusal answers it.
+      if (identity === h.identities.serviceAnalystAgent) assert.equal((JSON.parse(reply.text) as { error?: { message?: unknown } }).error?.message, sentence, `${identity} ${label}_SENTENCE`);
+      assert.deepEqual([await persistence(h, targetAssessment), await riskCount(h, targetAssessment), await approverOf(h, targetRisk)], before, `${identity} ${label}_WROTE`);
+    }
+  }
+  assert.equal(await approverOf(h, riskId), null, "THE_AGENT_NAMED_AN_APPROVER");
+  assert.equal(await approverOf(h, named.riskId), h.users.executiveApprover, "THE_AGENT_CLEARED_THE_APPROVER");
+  // The field is refused, not the route: the agent's other edits on the risk update and the risk create still pass.
+  assert.equal((await send(h, h.identities.serviceAnalystAgent, "PATCH", riskPath(riskId), { riskStatement: "The agent rewrites the risk." })).status, 200, "AGENT_UPDATE_WITHOUT_THE_FIELD");
+  assert.equal((await send(h, h.identities.serviceAnalystAgent, "POST", createPath(assessmentId), { riskStatement: "A risk the agent adds" })).status, 201, "AGENT_CREATE_WITHOUT_THE_FIELD");
+  // A human Security Analyst still names on both paths.
+  assert.equal((await send(h, h.identities.analyst, "PATCH", riskPath(riskId), { executiveApprover: h.users.owner })).status, 200, "HUMAN_UPDATE_NAMES");
+  assert.equal(await approverOf(h, riskId), h.users.owner, "HUMAN_UPDATE_DID_NOT_NAME");
+  const created = await send(h, h.identities.analyst, "POST", createPath(assessmentId), { riskStatement: "A High risk the analyst adds", ...HIGH_RESIDUAL, executiveApprover: h.users.owner });
+  assert.equal(created.status, 201, `HUMAN_CREATE_NAMES: ${created.text}`);
+});
+
 /* ---------------------------------------------------------------------------------------------------------------------
  * Task 3: G-11 in the guard. A named executive approver is never an analyst on that assessment, and keeps the reads.
  * ------------------------------------------------------------------------------------------------------------------- */
@@ -510,4 +550,40 @@ test("an assigned analyst who is named executive approver of a risk cannot contr
   const before = await persistence(h, assessmentId);
   refused(await send(h, h.identities.analyst, "POST", `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/response_rounds`, {}), 403, "NOT_ASSIGNED_ANALYST", "ROUND_OPEN");
   assert.deepEqual(await persistence(h, assessmentId), before, "ROUND_OPEN_CHANGED_PERSISTENCE");
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Code review TS-02, TS-04: the executive approver batch under the lock and under a forced failure
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+test("the executive approver batch while the assessment moves to another request under the lock is 409 ASSESSMENT_CHANGED with nothing written, and the move rolls back with it (TS-02; Phase 17.1 decision 17)", async () => {
+  const h = await harnessPromise;
+  const { assessmentId, riskIds } = await threeRiskFixture(h);
+  sequence += 1;
+  const elsewhere = await h.createFixtureDocument(REQUEST_UID, {
+    requestNumber: `REQ-EXEC-MOVED-${sequence}`, title: `Executive approver request elsewhere ${sequence}`, requestStatus: "under-review",
+    requestor: h.users.owner, assignedAnalyst: h.users.analyst,
+  });
+  const body = { items: riskIds.map((riskId) => ({ riskId, approverId: h.users.executiveApprover })) };
+  const before = await persistence(h, assessmentId);
+  const moved = await withAssessmentMovedUnderTheLock(h, { assessmentId, toRequestId: elsewhere }, () => send(h, h.identities.analyst, "PUT", batchPath(assessmentId), body));
+  assert.equal(moved.moved, true, "THE_BATCH_WAS_NOT_MOVED");
+  refused(moved.result, 409, "ASSESSMENT_CHANGED", "MOVED");
+  assert.deepEqual(await persistence(h, assessmentId), before, "A_MOVED_BATCH_WROTE");
+  batched(await send(h, h.identities.analyst, "PUT", batchPath(assessmentId), body), "THE_UNMOVED_BATCH");
+});
+
+test("a forced failure at the executive approver batch's second risk leaves every risk, its history and the review as they were, answers the bare 500, and the retry names all three (TS-04; D-15; Pitfall 16)", async () => {
+  const h = await harnessPromise;
+  const { assessmentId, riskIds } = await threeRiskFixture(h);
+  await h.setReviewFactsFixture(assessmentId, { reviewedByDocumentId: h.users.analyst, reviewedAt: REVIEWED_AT });
+  const body = { items: riskIds.map((riskId) => ({ riskId, approverId: h.users.executiveApprover })) };
+  const before = await persistence(h, assessmentId);
+  const failed = await h.withDocumentWriteFailure(RISK_UID, "update", 2, () => send(h, h.identities.analyst, "PUT", batchPath(assessmentId), body));
+  assert.equal(failed.status, 500, `FORCED_FAILURE: ${failed.status} ${failed.text}`);
+  assert.doesNotMatch(failed.text, /infrastructure detail/u, "THE_FAILURE_DETAIL_LEAKED");
+  assert.deepEqual(await persistence(h, assessmentId), before, "A_PARTIAL_BATCH_PERSISTED");
+  for (const riskId of riskIds) assert.equal(await approverOf(h, riskId), null, `A_PARTIAL_NAMING_${riskId}`);
+  const retried = batched(await send(h, h.identities.analyst, "PUT", batchPath(assessmentId), body), "THE_RETRY");
+  assert.equal(retried.applied.length, 3, "THE_RETRY_NAMES_ALL_THREE");
 });

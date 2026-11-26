@@ -6,6 +6,13 @@
  *
  *   { schemaVersion: 1, fields: [{ field, from, to }] (at most 40), control?: { documentId, controlNumber, name } }
  *
+ * Phase 20 (D-19; the Phase 16 record's Phase 20 amendment): a post-release row's envelope also names the part its
+ * person acted in, `actorPart`, and a `release-baseline` row stores its own closed envelope instead,
+ *
+ *   { schemaVersion: 1, baseline: { risk: { [field]: value }, controlImplementations: [{ documentId, …delivery facts }] } }
+ *
+ * built by `buildReleaseBaselineChanges` and read only by `parseReleaseBaseline`.
+ *
  * - `riskChanges` and `controlImplementationChanges` list only the fields whose value differs after the update
  *   path's own normalisation (strings trimmed, an empty string as null, a relation compared by documentId and
  *   recorded as `{ documentId, label }` with the label it had at the time, a date as `YYYY-MM-DD`), so a value sent
@@ -25,18 +32,73 @@ export const RISK_HISTORY_KINDS = Object.freeze([
   "control-implementation-added",
   "control-implementation-updated",
   "control-implementation-removed",
+  /*
+   * Phase 20 (D-19; the Phase 16 record's Phase 20 amendment, "post-release history"): the changes made to a released
+   * risk. `release-baseline` records, once per risk, how it stood at release, before its first post-release change.
+   */
+  "release-baseline",
+  "progress-set",
+  "progress-noted",
+  "treatment-completed",
+  "treatment-reopened",
+  "treatment-changed",
+  "status-derived",
+  "evidence-added",
+  "evidence-removed",
+  "evidence-restored",
+  "residual-reviewed",
+  "risk-closed",
+  "risk-reopened",
+  "decision-reviewed",
 ] as const);
 
 export type RiskHistoryKind = (typeof RISK_HISTORY_KINDS)[number];
 
 /*
+ * Phase 20 (D-19): the kinds a change to a released risk writes, the fourteen above and the existing
+ * `control-implementation-updated` for a control's delivery. Only the fourteen are post-release alone.
+ */
+export const POST_RELEASE_KINDS = Object.freeze([
+  "release-baseline",
+  "progress-set",
+  "progress-noted",
+  "treatment-completed",
+  "treatment-reopened",
+  "treatment-changed",
+  "status-derived",
+  "evidence-added",
+  "evidence-removed",
+  "evidence-restored",
+  "residual-reviewed",
+  "risk-closed",
+  "risk-reopened",
+  "decision-reviewed",
+  "control-implementation-updated",
+] as const satisfies readonly RiskHistoryKind[]);
+
+/** Phase 20 (D-19): the part the person acted in on a post-release row, recorded in its change envelope. */
+export const ACTOR_PARTS = Object.freeze(["treatment-owner", "risk-owner", "executive-approver", "control-owner", "security-analyst"] as const);
+
+export type ActorPart = (typeof ACTOR_PARTS)[number];
+
+/*
  * Where a change comes from (D-19): the analyst, an AI run whose proposal the analyst accepted, and (Phase 17, the
  * Phase 16 record's Phase 17 amendment) the owner nomination batch, with its batch id, and an accepted response item,
  * with the item, and (Phase 17.1, the Phase 16 record's Phase 17.1 amendment) the decision release and close writes into
- * the risk's fields, with no AI run, proposal item or batch id and the releasing analyst as actor. The writer
- * (`recordRiskHistory`) holds each source's own facts.
+ * the risk's fields, with no AI run, proposal item or batch id and the releasing analyst as actor, and (Phase 18, the
+ * Phase 16 record's Phase 18 amendment "table and import sources") a risk table save and an import commit, each one act
+ * whose every row carries its batch id, and the Security Analyst Agent's own edits (ruling 9), fixed when the edit is
+ * written from the resolved caller, never inferred later. The writer (`recordRiskHistory`) holds each source's own facts.
+ * Phase 20 (D-19; the Phase 16 record's Phase 20 amendment) adds `post-release`, a person's act on a released risk, and
+ * `scheduled-run`, the reminder run's own status changes, the one source whose row names no person.
  */
-export const RISK_HISTORY_SOURCES = Object.freeze(["analyst", "ai-run", "nomination", "response", "decision"] as const);
+export const RISK_HISTORY_SOURCES = Object.freeze(["analyst", "ai-run", "nomination", "response", "decision", "table", "import", "analyst-agent", "post-release", "scheduled-run"] as const);
+
+/**
+ * Phase 18 (ruling 8; the Phase 16 record's Phase 18 amendment): the closed value the history read serves in place of a
+ * stored `kind` or `sourceKind` the contract does not hold, so the read never fails and never hides a row. Never written.
+ */
+export const RISK_HISTORY_UNRECOGNISED = "unrecognised";
 
 export type RiskHistorySource = (typeof RISK_HISTORY_SOURCES)[number];
 
@@ -58,6 +120,9 @@ export const RISK_HISTORY_FIELDS = Object.freeze([
   "controlEffectiveness", "riskVelocity", "identifiedDate", "targetDate", "closureDate", "isExempted", "exemptionReviewDate",
   "escalationDetails", "comments", "riskCommunicationDate", "treatmentAction", "treatmentPlan", "treatmentOwner", "treatmentResolveDate",
   "treatmentStatus",
+  // Phase 18 (the Phase 16 amendment, "The override reasons in change lists"): a reason's change, its clearing by a
+  // changed input included, is recorded in the write's own row like any field.
+  "inherentRatingOverrideReason", "residualRatingOverrideReason",
 ] as const);
 
 /** The Risk relations a history row records with the label each has at the time of the change (D-19). */
@@ -99,6 +164,8 @@ export type RiskHistoryChangesV1 = {
   readonly schemaVersion: 1;
   readonly fields: readonly RiskHistoryFieldChange[];
   readonly control?: RiskHistoryControl;
+  /** Phase 20 (D-19): the acting person's part, on a post-release row only. */
+  readonly actorPart?: ActorPart;
 };
 
 export type HistoryChangeOptions = {
@@ -232,10 +299,14 @@ function parseControl(value: unknown): RiskHistoryControl | undefined {
   return Object.freeze({ documentId, controlNumber, name });
 }
 
+function isActorPart(value: unknown): value is ActorPart {
+  return typeof value === "string" && (ACTOR_PARTS as readonly string[]).includes(value);
+}
+
 function parseEnvelope(value: unknown): RiskHistoryChangesV1 | null {
   if (!isRecord(value)) return null;
   const keys = Object.keys(value);
-  if (!keys.every((key) => key === "schemaVersion" || key === "fields" || key === "control")) return null;
+  if (!keys.every((key) => key === "schemaVersion" || key === "fields" || key === "control" || key === "actorPart")) return null;
   if (value.schemaVersion !== RISK_HISTORY_CHANGES_SCHEMA_VERSION) return null;
   const rawFields = value.fields;
   if (!Array.isArray(rawFields) || rawFields.length > RISK_HISTORY_MAX_FIELDS) return null;
@@ -247,15 +318,27 @@ function parseEnvelope(value: unknown): RiskHistoryChangesV1 | null {
     seen.add(change.field);
     fields.push(change);
   }
-  if (!keys.includes("control")) {
-    return Object.freeze({ schemaVersion: RISK_HISTORY_CHANGES_SCHEMA_VERSION, fields: Object.freeze(fields) });
+  const envelope: { schemaVersion: 1; fields: readonly RiskHistoryFieldChange[]; control?: RiskHistoryControl; actorPart?: ActorPart } = {
+    schemaVersion: RISK_HISTORY_CHANGES_SCHEMA_VERSION,
+    fields: Object.freeze(fields),
+  };
+  if (keys.includes("control")) {
+    const control = parseControl(value.control);
+    if (!control) return null;
+    envelope.control = control;
   }
-  const control = parseControl(value.control);
-  if (!control) return null;
-  return Object.freeze({ schemaVersion: RISK_HISTORY_CHANGES_SCHEMA_VERSION, fields: Object.freeze(fields), control });
+  // Phase 20 (D-19): a post-release row's part, one of the closed parts.
+  if (keys.includes("actorPart")) {
+    if (!isActorPart(value.actorPart)) return null;
+    envelope.actorPart = value.actorPart;
+  }
+  return Object.freeze(envelope);
 }
 
-/** The frozen change envelope v1, or null for anything else. It never throws. */
+/**
+ * The frozen change envelope v1, or null for anything else. It never throws. A `release-baseline` row's envelope is
+ * not a field list, so it is null here too: `parseReleaseBaseline` reads it.
+ */
 export function parseRiskHistoryChanges(value: unknown): RiskHistoryChangesV1 | null {
   try {
     return parseEnvelope(value);
@@ -266,15 +349,134 @@ export function parseRiskHistoryChanges(value: unknown): RiskHistoryChangesV1 | 
 
 /**
  * Builds the change envelope v1 a history row stores. It throws on more than `RISK_HISTORY_MAX_FIELDS` fields, a
- * repeated field or any malformed change or control: a writer bug, never a client input.
+ * repeated field, any malformed change or control, or (Phase 20) a part that is not one of `ACTOR_PARTS`: a writer bug,
+ * never a client input. The writer requires the part on a `post-release` row and refuses it on every other source.
  */
 export function buildRiskHistoryChanges(input: {
   fields: readonly RiskHistoryFieldChange[];
   control?: RiskHistoryControl;
+  actorPart?: ActorPart;
 }): RiskHistoryChangesV1 {
   const candidate: RecordValue = { schemaVersion: RISK_HISTORY_CHANGES_SCHEMA_VERSION, fields: input.fields };
   if (input.control !== undefined) candidate.control = input.control;
+  if (input.actorPart !== undefined) candidate.actorPart = input.actorPart;
   const envelope = parseEnvelope(candidate);
   if (!envelope) throw new Error("The Risk history change envelope is invalid.");
+  return envelope;
+}
+
+/* ---- The release baseline (Phase 20 D-06, D-19; research §R9) ---- */
+
+/**
+ * A control implementation's delivery facts the baseline records (the record's envelope), in order. A post-release
+ * control delivery changes only these (D-16).
+ */
+export const RELEASE_BASELINE_CONTROL_FIELDS = Object.freeze(["controlStatus", "implementedDate", "effectivenessRating", "evidence", "reviewDate"] as const);
+
+export type ReleaseBaselineControl = Readonly<{ documentId: string } & Record<(typeof RELEASE_BASELINE_CONTROL_FIELDS)[number], HistoryValue>>;
+
+export type ReleaseBaselineV1 = {
+  readonly schemaVersion: 1;
+  readonly baseline: {
+    /** The risk's tracked fields as they stood at release, by field; a relation as `{ documentId, label }`. */
+    readonly risk: Readonly<Record<string, HistoryValue>>;
+    readonly controlImplementations: readonly ReleaseBaselineControl[];
+  };
+};
+
+/** The most risk fields and control implementations one baseline records: bounds against a malformed row, not limits. */
+const BASELINE_MAX_RISK_FIELDS = 80;
+const BASELINE_MAX_CONTROLS = 500;
+
+function parseBaselineRisk(value: unknown): Readonly<Record<string, HistoryValue>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const keys = Object.keys(value);
+  if (keys.length > BASELINE_MAX_RISK_FIELDS) return undefined;
+  const risk: Record<string, HistoryValue> = {};
+  for (const key of keys) {
+    if (key.length < 1 || key.length > FIELD_NAME_MAX_LENGTH) return undefined;
+    const parsed = parseHistoryValue(value[key]);
+    if (parsed === undefined) return undefined;
+    risk[key] = parsed;
+  }
+  return Object.freeze(risk);
+}
+
+function parseBaselineControl(value: unknown): ReleaseBaselineControl | undefined {
+  if (!isRecord(value)) return undefined;
+  const keys = Object.keys(value);
+  const expected = ["documentId", ...RELEASE_BASELINE_CONTROL_FIELDS];
+  if (keys.length !== expected.length || !expected.every((key) => keys.includes(key))) return undefined;
+  const { documentId } = value;
+  if (typeof documentId !== "string" || documentId.length < 1 || documentId.length > DOCUMENT_ID_MAX_LENGTH) return undefined;
+  const control: Record<string, HistoryValue> = { documentId };
+  for (const field of RELEASE_BASELINE_CONTROL_FIELDS) {
+    const parsed = parseHistoryValue(value[field]);
+    if (parsed === undefined) return undefined;
+    control[field] = parsed;
+  }
+  return Object.freeze(control) as ReleaseBaselineControl;
+}
+
+function parseBaselineEnvelope(value: unknown): ReleaseBaselineV1 | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== 2 || !keys.includes("schemaVersion") || !keys.includes("baseline")) return null;
+  if (value.schemaVersion !== RISK_HISTORY_CHANGES_SCHEMA_VERSION) return null;
+  const { baseline } = value;
+  if (!isRecord(baseline)) return null;
+  const baselineKeys = Object.keys(baseline);
+  if (baselineKeys.length !== 2 || !baselineKeys.includes("risk") || !baselineKeys.includes("controlImplementations")) return null;
+  const risk = parseBaselineRisk(baseline.risk);
+  if (!risk) return null;
+  const rawControls = baseline.controlImplementations;
+  if (!Array.isArray(rawControls) || rawControls.length > BASELINE_MAX_CONTROLS) return null;
+  const controls: ReleaseBaselineControl[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawControls) {
+    const control = parseBaselineControl(raw);
+    if (!control || seen.has(control.documentId)) return null;
+    seen.add(control.documentId);
+    controls.push(control);
+  }
+  return Object.freeze({
+    schemaVersion: RISK_HISTORY_CHANGES_SCHEMA_VERSION,
+    baseline: Object.freeze({ risk, controlImplementations: Object.freeze(controls) }),
+  });
+}
+
+/**
+ * A `release-baseline` row's envelope, `{ schemaVersion: 1, baseline: { risk, controlImplementations } }`, frozen, or
+ * null on any deviation: not an object, another version, a missing or unknown key at any level, an unreadable value, or
+ * a control implementation without its documentId (the 06.8 posture). It never throws.
+ */
+export function parseReleaseBaseline(value: unknown): ReleaseBaselineV1 | null {
+  try {
+    return parseBaselineEnvelope(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds the baseline a risk's first post-release change records: each of `fields` (the tracked field list, data the
+ * caller supplies, 20-05's `RELEASE_TRACKED_RISK_FIELDS`) as the history normalises it, every one present (null when
+ * unset), and each control implementation's delivery facts by its documentId. It throws on a malformed result: a writer
+ * bug, never a client input.
+ */
+export function buildReleaseBaselineChanges(input: {
+  risk: unknown;
+  controlImplementations: readonly unknown[];
+  fields: readonly string[];
+}, options?: HistoryChangeOptions): ReleaseBaselineV1 {
+  const risk: Record<string, HistoryValue> = {};
+  for (const field of input.fields) risk[field] = normaliseHistoryValue(field, fieldOf(input.risk, field), options);
+  const controlImplementations = input.controlImplementations.map((implementation) => {
+    const control: Record<string, HistoryValue> = { documentId: isRecord(implementation) && typeof implementation.documentId === "string" ? implementation.documentId : "" };
+    for (const field of RELEASE_BASELINE_CONTROL_FIELDS) control[field] = normaliseHistoryValue(field, fieldOf(implementation, field), options);
+    return control;
+  });
+  const envelope = parseBaselineEnvelope({ schemaVersion: RISK_HISTORY_CHANGES_SCHEMA_VERSION, baseline: { risk, controlImplementations } });
+  if (!envelope) throw new Error("The Risk history release baseline is invalid.");
   return envelope;
 }

@@ -825,6 +825,7 @@ describe('RiskRegisterTable', () => {
       ['later', 'Due later'],
       ['no-target-date', 'No target date'],
       ['complete-or-closed', 'Complete or closed'],
+      ['not-tracked', 'Not tracked'],
     ]);
     const selects = within(dialog).getAllByRole('combobox').map((element) => element.getAttribute('aria-label'));
     expect(selects.indexOf('Due state')).toBe(selects.indexOf('Treatment action') + 1);

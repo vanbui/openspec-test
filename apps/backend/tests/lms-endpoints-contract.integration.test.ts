@@ -74,6 +74,8 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
         "GET:/lms/online-tests/{testId}/stats",
         "GET:/lms/test-assignments",
         "POST:/lms/enrolments/{enrolmentId}/approve",
+        // lms-enrolment-approval-amendment-1: the password-setup resend (admin only, outside the public contract).
+        "POST:/lms/enrolments/{enrolmentId}/password-setup",
         "POST:/lms/offline-exams/confirm",
         "POST:/lms/offline-exams/recognize",
         "POST:/lms/online-tests",

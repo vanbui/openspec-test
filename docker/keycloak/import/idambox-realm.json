@@ -69,6 +69,23 @@
       ]
     },
     {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e04",
+      "username": "morgan.lee",
+      "email": "morgan.lee@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Morgan",
+      "lastName": "Lee",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "morgan",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e11",
       "username": "lms.student.one",
       "email": "lms.student.one@idambox.com",
@@ -218,7 +235,8 @@
       "serviceAccountsEnabled": false,
       "authorizationServicesEnabled": false,
       "redirectUris": [
-        "http://localhost:3001/api/auth/callback/keycloak"
+        "http://localhost:3001/api/auth/callback/keycloak",
+        "http://localhost:3001/sign-in"
       ],
       "webOrigins": [
         "http://localhost:3001"

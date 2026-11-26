@@ -56,6 +56,8 @@ const rows = [
   ['decisionState', 'decided', 'Decided', 'success', CircleCheckBigIcon],
   ['viewerDecisionState', 'awaiting-your-decision', 'Awaiting your decision', 'info', CircleDotIcon],
   ['viewerDecisionState', 'awaiting-your-approval', 'Awaiting your approval', 'info', StampIcon],
+  // Code review WL-02 (§1's awaiting-executive row): a Critical risk's executive approver decides under Stamp.
+  ['viewerDecisionState', 'awaiting-your-exception-decision', 'Awaiting your decision', 'info', StampIcon],
 ] as const satisfies readonly (readonly [family: ParticipationStatusFamily, value: string, label: string, tone: StatusTone, icon: LucideIcon])[];
 
 function iconMarkup(Icon: LucideIcon) {

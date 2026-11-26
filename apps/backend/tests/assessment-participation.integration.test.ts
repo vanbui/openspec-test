@@ -147,6 +147,75 @@ test("oracle: whereViewerMayReadAssessment selects exactly what participationOf(
   }
 });
 
+/*
+ * Phase 17.1 (D-45; code review TS-09's remaining part; Nyquist validation): the oracle on closed requests. Release and
+ * close leaves the request `closed`, and the legacy rule (the Requestor reads a released assessment before any gate)
+ * must read it as released exactly as the in-memory facts do: a complete release on a closed request is released, and
+ * the request's status alone never is (an approved assessment with no approval date, one with no assessment date, an
+ * in-review one). Each case is its own closed request by Jane, so only the release facts differ.
+ */
+test("oracle on closed requests: the twin and the pure rule read a complete release on a closed request as released and the request's status alone as not, for every viewer (D-45; TS-09)", async () => {
+  const h = await harnessPromise;
+  const { viewers } = await fixtures();
+  const users = { jane: h.users.owner, riskOwner: h.users.riskOwner, bob: h.users.analyst, approver: h.users.executiveApprover };
+  type ClosedCase = "closedReleased" | "closedNoApprovalDate" | "closedNoAssessmentDate" | "closedInReview" | "closedGatedReleased";
+  const release = { assessmentStatus: "approved", approvalDate: RELEASED_AT, assessmentDate: RELEASED_AT, approvedBy: users.bob };
+  const specs: Record<ClosedCase, { assessment: Json; gated: boolean; approver?: boolean }> = {
+    closedReleased: { assessment: release, gated: false },
+    closedNoApprovalDate: { assessment: { assessmentStatus: "approved", assessmentDate: RELEASED_AT, approvedBy: users.bob }, gated: false },
+    closedNoAssessmentDate: { assessment: { assessmentStatus: "approved", approvalDate: RELEASED_AT, approvedBy: users.bob }, gated: false },
+    closedInReview: { assessment: { assessmentStatus: "in-review" }, gated: false },
+    closedGatedReleased: { assessment: release, gated: true, approver: true },
+  };
+  const ids = {} as Record<ClosedCase, string>;
+  let sequence = 0;
+  for (const [name, spec] of Object.entries(specs) as Array<[ClosedCase, (typeof specs)[ClosedCase]]>) {
+    sequence += 1;
+    const number = String(sequence).padStart(2, "0");
+    const request = await h.createFixtureDocument(REQUEST_UID, {
+      requestNumber: `PARTICIPATION-CLOSED-${number}`, title: `Participation oracle ${name}`, requestor: users.jane, requestStatus: "closed",
+    });
+    const assessment = await h.createFixtureDocument(ASSESSMENT_UID, {
+      assessmentNumber: `ASM-2026-PCLS${number}`, assessmentRequest: request, ...spec.assessment,
+      ...(spec.gated ? { sharedWithParticipantsAt: GATE, sharedWithParticipantsBy: users.bob } : {}),
+    });
+    await h.createFixtureDocument(RISK_UID, {
+      riskNumber: `RSK-2026-PCLS${number}0`, riskStatement: `Participation oracle closed risk ${number}`, assessment, riskOwner: users.riskOwner,
+      ...(spec.approver ? { executiveApprover: users.approver } : {}),
+    });
+    ids[name] = assessment;
+  }
+  const facts = await h.withBackendFixture(async (backend: Core.Strapi) => {
+    const loaded = {} as Record<ClosedCase, ParticipationFacts>;
+    for (const [name, documentId] of Object.entries(ids) as Array<[ClosedCase, string]>) {
+      const document = await backend.documents(ASSESSMENT_UID as never).findOne({ documentId, populate: structuredClone(PARTICIPATION_POPULATE) } as never);
+      const read = participationFactsFrom(document, isReleasedAssessment);
+      assert.ok(read, `CLOSED_FACTS_NOT_LOADED_${name}`);
+      loaded[name] = read;
+    }
+    return loaded;
+  });
+  assert.deepEqual((Object.keys(ids) as ClosedCase[]).filter((key) => facts[key].released).sort(), ["closedGatedReleased", "closedReleased"], "CLOSED_RELEASED_FACTS");
+
+  const all = Object.values(ids);
+  const expectedReads: Record<ViewerName, ClosedCase[]> = {
+    jane: ["closedReleased", "closedGatedReleased"],
+    riskOwner: ["closedGatedReleased"],
+    maya: [],
+    bob: [],
+    approver: ["closedGatedReleased"],
+  };
+  for (const [name, viewer] of Object.entries(viewers) as Array<[ViewerName, { documentId: string; rowId: number }]>) {
+    const expected = expectedReads[name].map((key) => ids[key]).sort();
+    const pure = (Object.keys(ids) as ClosedCase[]).filter((key) => participationOf(viewer.documentId, facts[key]).mayReadNow).map((key) => ids[key]).sort();
+    assert.deepEqual(pure, expected, `CLOSED_PURE_NOT_THE_CASES_${name}`);
+    const sql = await selected((query) => whereViewerMayReadAssessment(query, { viewerId: viewer.rowId, assessmentIdColumn: "a.id", released }), all);
+    assert.deepEqual(sql, expected, `CLOSED_SQL_DIFFERS_${name}`);
+    const composed = await selected((query) => whereAssessmentReadable(query, { assessmentAlias: "a", viewerId: viewer.rowId }), all);
+    assert.deepEqual(composed, expected, `CLOSED_READABLE_DIFFERS_${name}`);
+  }
+});
+
 test("oracle: whereViewerParticipates with each part equals the pure parts, and ignores the gate", async () => {
   const { ids, facts, viewers } = await fixtures();
   const all = Object.values(ids);

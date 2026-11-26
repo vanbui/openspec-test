@@ -125,12 +125,61 @@ describe('useHorizontalOverflow', () => {
 
 describe('horizontalScrollRegionProps', () => {
   it('names a focusable region after the table only while it overflows', () => {
-    expect(horizontalScrollRegionProps('Risk Register results', true)).toEqual({
+    expect(horizontalScrollRegionProps('Risk Register results', true)).toMatchObject({
       role: 'region',
       'aria-label': 'Risk Register results, scrolls horizontally',
       tabIndex: 0,
     });
     expect(horizontalScrollRegionProps('Risk Register results', false)).toEqual({});
+  });
+
+  /*
+   * WCAG 2.4.11 (18-16): Chrome scrolls a keyboard-focused region taller than the space below the sticky header into view
+   * with its top under the header. Its start is brought below the header, to the page's scroll-padding-top, as every
+   * other focused control lands; a pointer press, or focus on a control inside it, never moves the page.
+   */
+  describe('a region taller than the space below the sticky header', () => {
+    let scrollBy: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      scrollBy = vi.fn();
+      vi.stubGlobal('scrollBy', scrollBy);
+      document.documentElement.style.setProperty('scroll-padding-top', '64px');
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      document.documentElement.style.removeProperty('scroll-padding-top');
+    });
+
+    function renderRegion(focusVisible: boolean) {
+      render(
+        <div {...horizontalScrollRegionProps('My assessment requests', true)} data-testid="region">
+          <button type="button">Sort by Request ID</button>
+        </div>,
+      );
+      const region = screen.getByTestId('region');
+      vi.spyOn(region, 'getBoundingClientRect').mockReturnValue({ top: 54, bottom: 901, left: 0, right: 1200, width: 1200, height: 847, x: 0, y: 54, toJSON: () => ({}) });
+      const matches = region.matches.bind(region);
+      vi.spyOn(region, 'matches').mockImplementation((selector: string) => (selector === ':focus-visible' ? focusVisible : matches(selector)));
+      const computed = window.getComputedStyle.bind(window);
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element: Element, pseudo?: string | null) => (
+        element === document.documentElement ? ({ scrollPaddingTop: '64px' } as CSSStyleDeclaration) : computed(element, pseudo)
+      ));
+      return region;
+    }
+
+    it('brings its start just below the header when it takes keyboard focus', () => {
+      const region = renderRegion(true);
+      fireEvent.focus(region);
+      expect(scrollBy).toHaveBeenCalledWith({ top: -10, behavior: 'instant' });
+    });
+
+    it('leaves the page where it is on a pointer press, or when a control inside it takes focus', () => {
+      const region = renderRegion(false);
+      fireEvent.focus(region);
+      fireEvent.focus(screen.getByRole('button', { name: 'Sort by Request ID' }));
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
   });
 });
 

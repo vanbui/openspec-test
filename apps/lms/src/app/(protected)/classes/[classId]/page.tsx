@@ -27,7 +27,7 @@ async function Content({ classId, query }: { classId: string; query: RouteQuery 
   if (result.status === 'not-found') notFound();
   if (result.status === 'refused') return <AccessRecovery refused dashboardAllowed={await classesDashboardAllowed()} />;
   if (result.status !== 'available') return <StatePanel message="We couldn’t load your classes. Please try again." retryLabel="Retry classes" retry={retryClass} rateLimited={result.status === 'rate-limited'} retryAt={result.status === 'rate-limited' ? result.retryAt : undefined} />;
-  return <ClassDetailView announcements={<><ClassAnnouncements classId={classId} page={announcementPage} /><ClassMaterials classId={classId} page={typeof materialPage === 'string' ? materialPage : undefined} /></>} model={result.data} pagination={modulesPagination(result, classId)} retry={retryModules} dashboardAllowed={await classesDashboardAllowed()} />;
+  return <ClassDetailView announcements={result.data.studentContent ? <><ClassAnnouncements classId={classId} page={announcementPage} /><ClassMaterials classId={classId} page={typeof materialPage === 'string' ? materialPage : undefined} /></> : undefined} model={result.data} pagination={modulesPagination(result, classId)} retry={retryModules} dashboardAllowed={await classesDashboardAllowed()} />;
 }
 export default async function ClassPage({ params, searchParams }: { params: Promise<{ classId: string }>; searchParams: Promise<RouteQuery> }) {
   const { classId } = await params;

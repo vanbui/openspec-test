@@ -30,6 +30,12 @@ import { responseParserModule as requestNotesResponseParserModule } from './requ
 import { responseParserModule as requestAttachmentsResponseParserModule } from './attachments/attachments-service';
 import { responseParserModule as notificationsResponseParserModule } from './notifications/notifications-service';
 import { responseParserModule as responsesResponseParserModule } from './responses/responses-service';
+import { responseParserModule as reviewResponseParserModule } from './review/review-service';
+import { responseParserModule as acceptanceResponseParserModule } from './acceptance/acceptance-service';
+import { responseParserModule as contestResponseParserModule } from './contest-points/contest-service';
+import { responseParserModule as historyResponseParserModule } from './assessment-history/history-service';
+import { responseParserModule as riskTableResponseParserModule } from './risk-table/risk-table-service';
+import { responseParserModule as savedViewsResponseParserModule } from './saved-views/saved-views-service';
 import { ATTACHMENT_RESPONSE_CONTENT_TYPES, EXPORT_RESPONSE_CONTENT_TYPES } from '../lib/files/file-response';
 
 /**
@@ -73,10 +79,29 @@ const responseParserModuleInventory: readonly ResponseParserModule[] = [
   requestAttachmentsResponseParserModule,
   notificationsResponseParserModule,
   responsesResponseParserModule,
+  reviewResponseParserModule,
+  acceptanceResponseParserModule,
+  contestResponseParserModule,
+  historyResponseParserModule,
   riskServiceResponseParserModule,
   riskSchemaResponseParserModule,
+  riskTableResponseParserModule,
+  savedViewsResponseParserModule,
   ...parserFreeModules,
 ];
+
+/* 17.2-10: the contest operations the web reads, by the label each service registers, with the component each answers. */
+const contestParserComponents: Readonly<Record<string, string>> = {
+  raiseContestPoint: 'ContestPointResponse',
+  listContestPoints: 'ContestPointListResponse',
+  getContestPoint: 'ContestPointResponse',
+  replyToContestPoint: 'ContestEntryResponse',
+  answerContestPoint: 'ContestEntryResponse',
+  resolveContestPoint: 'ContestPointResponse',
+  withdrawContestPoint: 'ContestPointResponse',
+  undoContestPointAct: 'ContestPointResponse',
+  returnAcceptanceRound: 'AcceptanceRoundResponse',
+};
 
 const parsers: readonly ContractResponseParser[] = [
   ...responseParserModuleInventory.flatMap((module) => module.parsers),
@@ -529,6 +554,8 @@ describe('contract-to-client-schema parity', () => {
     // pinning it made the assertion fail when the parser-free declarations moved
     // into their own registry without any boundary changing.
     expect([...responseParserModuleInventory.map((module) => module.modulePath)].sort()).toEqual([
+      'features/acceptance/acceptance-actions.ts',
+      'features/acceptance/acceptance-service.ts',
       'features/access/access-service.ts',
       'features/ai-assistance/ai-assistance-actions.ts',
       'features/ai-assistance/ai-assistance-service.ts',
@@ -536,9 +563,12 @@ describe('contract-to-client-schema parity', () => {
       'features/administration/administration-service.ts',
       'features/alerts/alert-service.ts',
       'features/analyst-dashboard/analyst-dashboard-service.ts',
+      'features/assessment-history/history-service.ts',
       'features/assessments/assessment-actions.ts',
       'features/assessments/assessment-service.ts',
       'features/attachments/attachments-service.ts',
+      'features/contest-points/contest-actions.ts',
+      'features/contest-points/contest-service.ts',
       'features/home/requestor-home-service.ts',
       'features/notifications/notifications-actions.ts',
       'features/notifications/notifications-service.ts',
@@ -553,11 +583,17 @@ describe('contract-to-client-schema parity', () => {
       'features/requests/request-service.ts',
       'features/responses/response-actions.ts',
       'features/responses/responses-service.ts',
+      'features/review/review-actions.ts',
+      'features/review/review-service.ts',
       'features/risk-curation/risk-curation-actions.ts',
       'features/risk-curation/risk-curation-service.ts',
       'features/risks/risk-actions.ts',
       'features/risks/risk-schema.ts',
       'features/risks/risk-service.ts',
+      'features/risk-table/risk-table-actions.ts',
+      'features/risk-table/risk-table-service.ts',
+      'features/saved-views/saved-views-actions.ts',
+      'features/saved-views/saved-views-service.ts',
     ].sort());
     for (const module of responseParserModuleInventory) {
       const declared = module.mode === 'parsers'
@@ -634,10 +670,30 @@ describe('contract-to-client-schema parity', () => {
     expect(() => validateInventory([administrationResponseParserModule])).not.toThrow();
   });
 
-  it('registers all ten export operations in the file-response mode against the two export media types (19-11, D-19)', () => {
+  it('registers the risk import’s preview and commit parsers and its three files against the contract (18-19, D-23, D-24)', () => {
+    const module = riskTableResponseParserModule as ResponseParserModule;
+    expect(module.parsers.map((entry) => [entry.label, entry.component])).toEqual([
+      ['saveRiskChanges', 'RiskChangesResponse'],
+      ['previewRiskImport', 'RiskImportPreviewResponse'],
+      ['commitRiskImport', 'RiskImportCommitResponse'],
+    ]);
+    const fileResponses: readonly ContractFileResponse[] = module.fileResponses ?? [];
+    expect(fileResponses.map((entry) => `${entry.method.toUpperCase()} ${entry.path}`)).toEqual([
+      'GET /v1/risk_assessments/{assessmentId}/risk_imports/{table}/template',
+      'POST /v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report',
+      'POST /v1/risk_assessments/{assessmentId}/risks/export',
+    ]);
+    for (const entry of fileResponses) {
+      expect(entry.contentTypes, entry.label).toEqual(Object.values(EXPORT_RESPONSE_CONTENT_TYPES));
+      expect(() => checkFileResponse(entry), entry.label).not.toThrow();
+    }
+    expect(() => validateInventory([riskTableResponseParserModule])).not.toThrow();
+  });
+
+  it('registers all eleven export operations in the file-response mode against the two export media types (19-11, D-19; 18-19, D-24)', () => {
     const exports = responseParserModuleInventory
       .flatMap((module) => module.fileResponses ?? [])
-      .filter((entry) => !entry.path.includes('/import/') && !['/v1/risk_types/export', '/v1/controls/export', '/v1/information_systems/export', '/v1/information_assets/export'].includes(entry.path))
+      .filter((entry) => !entry.path.includes('/import/') && !entry.path.includes('/risk_imports/') && !['/v1/risk_types/export', '/v1/controls/export', '/v1/information_systems/export', '/v1/information_assets/export'].includes(entry.path))
       .filter((entry) => !(ATTACHMENT_RESPONSE_CONTENT_TYPES as readonly string[]).every((type) => entry.contentTypes.includes(type)));
     expect(exports.map((entry) => `${entry.method.toUpperCase()} ${entry.path}`).sort()).toEqual([
       'GET /v1/alerts/export',
@@ -650,6 +706,7 @@ describe('contract-to-client-schema parity', () => {
       'GET /v1/risk_assessments/{assessmentId}/export',
       'GET /v1/risks/export',
       'POST /v1/reports/{reportKey}/export',
+      'POST /v1/risk_assessments/{assessmentId}/risks/export',
     ]);
     for (const entry of exports) {
       expect(entry.contentTypes, entry.label).toEqual(['text/csv; charset=utf-8', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
@@ -771,6 +828,109 @@ describe('contract-to-client-schema parity', () => {
     const withStatus = (status: unknown) => ({ ...maximal, data: { ...maximal.data, items: [{ ...maximal.data.items[0], citedControls: [{ controlImplementationId: 'ci-1', label: 'CTL-001 · Firewall', status }] }] } });
     for (const status of ['Existing', 'Planned', 'Implemented', 'Retired', null]) expect(entry!.parser.safeParse(withStatus(status)).success, String(status)).toBe(true);
     expect(entry!.parser.safeParse(withStatus('Proposed')).success, 'a status outside the control implementation’s vocabulary').toBe(false);
+  });
+
+  /*
+   * Phase 17.2 (17.2-10; D-02, D-20; F-W6): every contest point and history response the web reads goes through one
+   * closed parser registered here against its component, so a served shape the web would refuse fails this guard.
+   */
+  it('registers the contest point parsers against their components (17.2-10, D-02)', () => {
+    const registered = new Map(contestResponseParserModule.parsers.map((entry) => [entry.label, entry.component]));
+    expect(Object.fromEntries(registered)).toEqual(expect.objectContaining(contestParserComponents));
+    expect(contestResponseParserModule.modulePath).toBe('features/contest-points/contest-service.ts');
+    expect(historyResponseParserModule.parsers.map((entry) => [entry.label, entry.component])).toEqual([['getAssessmentHistory', 'AssessmentHistoryResponse']]);
+    expect(historyResponseParserModule.modulePath).toBe('features/assessment-history/history-service.ts');
+  });
+
+  /*
+   * Phase 18 (18-04; D-05; F-W3): the analyst detail's riskTableMode, the guard's own answer for the reading analyst,
+   * parsed in the server-only analystAssessmentReadSchema: required, closed, with the guard's five reasons in 17.1
+   * D-23's order and the open round's number. The table presents it; it never infers the mode.
+   */
+  it('parses the analyst detail’s riskTableMode, required and closed, against the published RiskTableMode (18-04, D-05)', () => {
+    const mode = specification.components.schemas.RiskTableMode as { required?: string[]; properties?: Record<string, JsonObject>; additionalProperties?: unknown } | undefined;
+    expect(mode, 'RiskTableMode is not published').toBeDefined();
+    expect(mode!.additionalProperties).toBe(false);
+    expect(mode!.required).toEqual(['editable', 'reason', 'roundNumber']);
+    const detail = specification.components.schemas.AnalystAssessmentDetail as { required?: string[]; properties?: Record<string, JsonObject> };
+    expect(detail.properties?.riskTableMode).toEqual({ $ref: '#/components/schemas/RiskTableMode' });
+    expect(detail.required).toContain('riskTableMode');
+    for (const label of ['getParticipantAssessment (analyst actor)']) {
+      const entry = parsers.find((candidate) => candidate.label === label);
+      expect(entry, `${label} is not registered`).toBeDefined();
+      const instance = instanceOf(schemaFor(entry!), 'maximal', entry!.branch) as { data: Record<string, unknown> };
+      // A released instance, so the analyst branch's released-only narrowings hold too (as the withdrawal case below does).
+      const released = { assessmentStatus: 'approved', assessmentDate: '2026-10-15T01:02:03.000Z', approvalDate: '2026-10-15T01:02:03.000Z', approvedBy: { documentId: 'user-bob', displayName: 'Bob Doe' } };
+      const generated: { data: Record<string, unknown> } = { ...instance, data: { ...instance.data, ...released } };
+      const withMode = (riskTableMode: unknown) => ({ ...generated, data: { ...generated.data, riskTableMode } });
+      expect(entry!.parser.safeParse(withMode({ editable: true, reason: null, roundNumber: null })).success, `${label} refuses an editable mode`).toBe(true);
+      for (const [reason, roundNumber] of [['ASSESSMENT_NOT_MUTABLE', null], ['RESPONSE_ROUND_OPEN', 1], ['ACCEPTANCE_ROUND_OPEN', 2], ['ACTOR_IS_RISK_OWNER', null], ['ACTOR_IS_EXECUTIVE_APPROVER', null]] as const) {
+        expect(entry!.parser.safeParse(withMode({ editable: false, reason, roundNumber })).success, `${label} refuses ${reason}`).toBe(true);
+      }
+      const { riskTableMode: _mode, ...withoutMode } = generated.data;
+      expect(entry!.parser.safeParse({ ...generated, data: withoutMode }).success, `${label} accepts a detail without its mode`).toBe(false);
+      expect(entry!.parser.safeParse(withMode({ editable: false, reason: 'RISK_WITHDRAWN', roundNumber: null })).success).toBe(false);
+      expect(entry!.parser.safeParse(withMode({ editable: false, reason: 'RESPONSE_ROUND_OPEN', roundNumber: 0 })).success).toBe(false);
+      expect(entry!.parser.safeParse(withMode({ editable: true, reason: null, roundNumber: null, columns: [] })).success).toBe(false);
+      expect(entry!.parser.safeParse(withMode({ editable: 'yes', reason: null, roundNumber: null })).success).toBe(false);
+    }
+  });
+
+  /*
+   * Phase 18 (18-06 Task 2; D-03 item 7, D-20, D-22, D-27): the analyst detail publishes the scale in use and each
+   * risk's control summary and both override reasons; the participant and released risk items gain the two reasons.
+   * Each is parsed in the server-only schemas, so the client-loaded module gains no runtime code.
+   */
+  it('parses the analyst detail’s riskScale, each risk’s control summary and the override reasons, against the contract (18-06)', () => {
+    const schemas = specification.components.schemas as Record<string, { required?: string[]; properties?: Record<string, JsonObject>; additionalProperties?: unknown } | undefined>;
+    for (const name of ['RiskScale', 'RiskControlSummary']) {
+      expect(schemas[name], `${name} is not published`).toBeDefined();
+      expect(schemas[name]!.additionalProperties).toBe(false);
+    }
+    expect(schemas.RiskScale!.required).toEqual(['schemaVersion', 'likelihoods', 'consequences', 'bands']);
+    expect(schemas.RiskControlSummary!.required).toEqual(['documentId', 'controlNumber', 'title', 'status']);
+    expect(schemas.AnalystAssessmentDetail!.properties?.riskScale).toEqual({ $ref: '#/components/schemas/RiskScale' });
+    expect(schemas.AnalystAssessmentDetail!.required).toContain('riskScale');
+    const reasons = ['inherentRatingOverrideReason', 'residualRatingOverrideReason'];
+    for (const name of ['AnalystRiskDetail', 'AssessmentRiskListItem', 'ParticipantRiskListItem']) {
+      for (const key of reasons) {
+        expect(schemas[name]!.properties?.[key], `${name}.${key}`).toBeDefined();
+        expect(schemas[name]!.required, `${name} requires ${key}`).toContain(key);
+      }
+    }
+    expect(schemas.AnalystRiskDetail!.required).toContain('controlImplementations');
+    expect(Object.keys(analystRiskReadSchema.shape)).toEqual(expect.arrayContaining([...reasons, 'controlImplementations']));
+    const entry = parsers.find((candidate) => candidate.label === 'getParticipantAssessment (analyst actor)');
+    expect(entry, 'the analyst detail is not registered').toBeDefined();
+    const instance = instanceOf(schemaFor(entry!), 'maximal', entry!.branch) as { data: Record<string, unknown> };
+    const released = { assessmentStatus: 'approved', assessmentDate: '2026-10-15T01:02:03.000Z', approvalDate: '2026-10-15T01:02:03.000Z', approvedBy: { documentId: 'user-bob', displayName: 'Bob Doe' } };
+    const generated: { data: Record<string, unknown> } = { ...instance, data: { ...instance.data, ...released } };
+    const parsed = entry!.parser.safeParse(generated);
+    expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues.slice(0, 3))).toBe(true);
+    const { riskScale: _scale, ...withoutScale } = generated.data;
+    expect(entry!.parser.safeParse({ ...generated, data: withoutScale }).success, 'a detail without its scale parses').toBe(false);
+  });
+
+  /*
+   * Phase 18 (18-05): at the 1,000-risk cap Strapi serves ReleaseForResponseReadiness.requirements at its published
+   * maxItems (4,008: one requirement per risk for each of its four checks, and the assessment's own), and the analyst
+   * detail must parse there; the Risks route's measured 1,000-risk fixture read the route's error state until it did.
+   */
+  it('parses the analyst detail’s release-for-response requirements up to the published maxItems and no further (18-05)', () => {
+    const readiness = specification.components.schemas.ReleaseForResponseReadiness as { properties?: Record<string, JsonObject> } | undefined;
+    const maxItems = readiness?.properties?.requirements?.maxItems as number | undefined;
+    expect(maxItems, 'ReleaseForResponseReadiness.requirements declares maxItems').toBe(4_008);
+    const entry = parsers.find((candidate) => candidate.label === 'getParticipantAssessment (analyst actor)');
+    expect(entry).toBeDefined();
+    const instance = instanceOf(schemaFor(entry!), 'maximal', entry!.branch) as { data: Record<string, unknown> };
+    const released = { assessmentStatus: 'approved', assessmentDate: '2026-10-15T01:02:03.000Z', approvalDate: '2026-10-15T01:02:03.000Z', approvedBy: { documentId: 'user-bob', displayName: 'Bob Doe' } };
+    const requirement = { key: 'activeRisk', label: 'At least one Risk', state: 'met', destination: 'identified-risks' };
+    const withRequirements = (count: number) => ({
+      ...instance,
+      data: { ...instance.data, ...released, releaseForResponseReadiness: { ready: false, undecidedFromEarlierRounds: 0, requirements: Array.from({ length: count }, () => requirement) } },
+    });
+    expect(entry!.parser.safeParse(withRequirements(maxItems!)).success, 'the published maximum parses').toBe(true);
+    expect(entry!.parser.safeParse(withRequirements(maxItems! + 1)).success, 'one past the published maximum is refused').toBe(false);
   });
 
   it('rejects missing populated assessment actor summaries', () => {

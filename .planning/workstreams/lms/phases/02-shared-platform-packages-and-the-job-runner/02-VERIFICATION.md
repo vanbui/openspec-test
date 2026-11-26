@@ -12,6 +12,10 @@ initial_check:
 uat_outstanding:
   automated: 14
   manual: 9
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-11-19
+  status: human_needed
 ---
 
 # Phase 2: Shared platform packages and the job runner — Verification Report

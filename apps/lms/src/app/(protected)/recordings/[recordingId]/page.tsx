@@ -5,6 +5,7 @@ import { createPlaybackService } from '@/features/media/playback-service';
 import { playbackContextSchema } from '@/features/media/playback-schema';
 import { VideoViewer } from '@/features/media/video-viewer';
 import { StatePanel } from '@/features/shell/state-panel';
+import { LoadingState } from '@/features/shell/states';
 import type { RouteQuery } from '@/features/classes/classes-service';
 async function Content({ id, query }: { id: string; query: RouteQuery }) {
   async function retry() { 'use server'; return <Content id={id} query={query} />; }
@@ -15,5 +16,5 @@ async function Content({ id, query }: { id: string; query: RouteQuery }) {
   return <VideoViewer initial={result.data} resource="recording" classId={context.success ? context.data.classId : ''} />;
 }
 export default async function Page({ params, searchParams }: { params: Promise<{ recordingId: string }>; searchParams: Promise<RouteQuery> }) {
-  return <Suspense fallback={<p role="status">Loading video…</p>}><Content id={(await params).recordingId} query={await searchParams} /></Suspense>;
+  return <Suspense fallback={<LoadingState label="video" />}><Content id={(await params).recordingId} query={await searchParams} /></Suspense>;
 }

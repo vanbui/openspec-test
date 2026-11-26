@@ -140,3 +140,22 @@ test("the My risk assessments export writes an unreleased row's overall rating a
   }
   assert.equal(extract.overallRating(row("released")), "High", "RELEASED_RATING_WITHHELD");
 });
+
+/*
+ * Phase 17.1 code review BA-03 (17.1-UI-SPEC §11.1; the web's myRiskAssessmentFilterChips): the About sheet names the
+ * awaiting filter as the list's chips do, under `Waiting for you`. Strapi's `any` (the web's awaiting=me, the sidebar's
+ * figure) is two chips, `Awaiting your response` and `Awaiting your decision`; `me` and `decision` are one each.
+ */
+test("the My risk assessments export describes filters[awaiting] as the list's Waiting for you chips (BA-03)", async () => {
+  const view = myRiskAssessmentsExportView(fakeStrapi([]).strapi);
+  const chipsFor = async (awaiting: string) => {
+    const described = await view.describe(view.parseExportQuery({ filters: { awaiting } }, OWNER_STATE));
+    return described.filters.filter((chip) => chip.label === "Waiting for you" || chip.label === "Response");
+  };
+  assert.deepEqual(await chipsFor("any"), [
+    { label: "Waiting for you", value: "Awaiting your response" },
+    { label: "Waiting for you", value: "Awaiting your decision" },
+  ], "THE_SIDEBAR_FIGURE'S_CHIPS");
+  assert.deepEqual(await chipsFor("me"), [{ label: "Waiting for you", value: "Awaiting your response" }], "THE_RESPONSE_CHIP");
+  assert.deepEqual(await chipsFor("decision"), [{ label: "Waiting for you", value: "Awaiting your decision" }], "THE_DECISION_CHIP");
+});

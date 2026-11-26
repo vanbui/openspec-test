@@ -267,7 +267,7 @@ export type ReviewQueueRow = {
 
 export type ReviewQueueGroup = { key: string; caption: string; rows: ReviewQueueRow[] };
 
-function queueRow(key: string, label: string, count: number, href: string, noun: { one: string; other: string }): ReviewQueueRow {
+export function queueRow(key: string, label: string, count: number, href: string, noun: { one: string; other: string }): ReviewQueueRow {
   return { key, label, count, countText: formatCount(count), href, accessibleName: `${label}: ${counted(count, noun.one, noun.other)}` };
 }
 
@@ -275,7 +275,7 @@ const requestNoun = { one: 'Assessment Request', other: 'Assessment Requests' };
 /** The With new notes row names whose requests it counts (UI-SPEC §3). */
 const assignedRequestNoun = { one: 'Assessment Request assigned to you', other: 'Assessment Requests assigned to you' };
 const questionnaireNoun = { one: 'Questionnaire', other: 'Questionnaires' };
-const assessmentNoun = { one: 'Risk Assessment', other: 'Risk Assessments' };
+export const assessmentNoun = { one: 'Risk Assessment', other: 'Risk Assessments' };
 
 /**
  * Each analyst review list's count (UI-SPEC §2.5, widget 1). Every row opens its list with exactly
@@ -291,8 +291,11 @@ const assessmentNoun = { one: 'Risk Assessment', other: 'Risk Assessments' };
  * Phase 13 (D-15, D-13; UI-SPEC §3): `Assigned to you` leads with the viewer's own counts, each opening Assigned
  * to me with the same queue (or its new notes over the open queue); the team's group starts with the requests
  * nobody holds, `Waiting for pick-up`. Every figure is the summary's, computed with its list's own predicate.
+ *
+ * Plan 17.1-16 (UI-D14): the Home may end `Assigned to you` with rows of its own reads (Peer approvals for you), each
+ * the total of the list it opens.
  */
-export function reviewQueueGroups(queue: DashboardReviewQueue): ReviewQueueGroup[] {
+export function reviewQueueGroups(queue: DashboardReviewQueue, assignedRows: readonly ReviewQueueRow[] = []): ReviewQueueGroup[] {
   return [
     {
       key: 'assigned-to-you',
@@ -302,6 +305,7 @@ export function reviewQueueGroups(queue: DashboardReviewQueue): ReviewQueueGroup
         queueRow('with-new-notes', 'With new notes', queue.mine.withUnreadNotes, '/app/review/assigned?notes=unread', assignedRequestNoun),
         queueRow('awaiting-requestor', 'Awaiting the business', queue.mine.awaitingRequestor, '/app/review/assigned?queue=awaiting-requestor', requestNoun),
         queueRow('generation-in-progress', 'Generation in progress', queue.mine.generationInProgress, '/app/review/assigned?queue=generation-in-progress', requestNoun),
+        ...assignedRows,
       ],
     },
     {

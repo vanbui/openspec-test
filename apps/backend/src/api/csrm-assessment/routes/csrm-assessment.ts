@@ -163,6 +163,20 @@ const config: Core.RouterConfig = {
       config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ACCEPTANCE_OPERATIONS.recallAcceptanceRound) },
     },
     {
+      // Phase 17.2 (D-11, D-20; 17.2-05): "Send back", a risk owner's or executive approver's, through the birthright, on the shared bearer.
+      method: "POST",
+      path: "/v1/risk_assessments/:assessmentId/acceptance_rounds/:roundNumber/return",
+      handler: "api::csrm-assessment.csrm-assessment.returnAcceptanceRound",
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ACCEPTANCE_OPERATIONS.returnAcceptanceRound) },
+    },
+    {
+      // Phase 17.2 (D-15, D-19, D-20; 17.2-08): the assessment history, for participants and analysts, on the shared bearer.
+      method: "GET",
+      path: "/v1/risk_assessments/:assessmentId/history",
+      handler: "api::csrm-assessment.csrm-assessment.getHistory",
+      config: { auth: { strategies: ["idambox-keycloak"] }, policies: policies(CSRM_ACCEPTANCE_OPERATIONS.getAssessmentHistory) },
+    },
+    {
       // Phase 17.1 (D-26 to D-36, D-59; 17.1-08): "Record decisions", the named deciders', through the birthright, on the shared bearer.
       method: "POST",
       path: "/v1/risk_assessments/:assessmentId/risk_decisions",

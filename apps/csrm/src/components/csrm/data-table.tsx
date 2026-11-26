@@ -11,7 +11,24 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, ChevronUp, Rows3, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  applyColumnChoice,
+  readStoredColumnChoice,
+  resolveColumnChoice,
+  writeStoredColumnChoice,
+  type OfferedColumn,
+  type StoredColumnChoice,
+} from '@/components/csrm/column-choice-storage';
+import {
+  DataTableSkeleton,
+  layoutClasses,
+  tableHeaderMicroClassName,
+  type DataTableContainerWidth,
+  type DataTableDensity,
+  type DataTableSkeletonColumn,
+} from '@/components/csrm/data-table-skeleton';
 import {
   horizontalOverflowAttributes,
   horizontalScrollRegionFocusClassName,
@@ -19,9 +36,16 @@ import {
   useHorizontalOverflow,
 } from '@/components/csrm/horizontal-scroll-region';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+
+export { DataTableSkeleton, tableHeaderMicroClassName, type DataTableContainerWidth, type DataTableDensity, type DataTableSkeletonColumn };
+
+/*
+ * 18-03 (X-61; F-B20): the column chooser loads on demand, and only for a list that passes `columnChoice`, so a table
+ * without one (the participant page, a request's files) loads none of it.
+ */
+const ColumnChooser = dynamic(() => import('./column-chooser').then((module) => module.ColumnChooser), { ssr: false });
 
 const dataTableFeatures = tableFeatures({
   columnFilteringFeature,
@@ -29,12 +53,8 @@ const dataTableFeatures = tableFeatures({
   rowPaginationFeature,
 });
 
-export type DataTableDensity = 'default' | 'compact';
 export type DataTableState = 'populated' | 'loading' | 'empty' | 'error' | 'permission';
 export type DataTableNumericKind = 'magnitude' | 'identity';
-
-export const tableHeaderMicroClassName =
-  'font-mono text-[length:var(--text-micro-size)] font-normal uppercase tracking-[var(--tracking-micro)] text-muted-foreground';
 
 const sortableHeaderTextTransformClassName = 'uppercase';
 
@@ -68,36 +88,6 @@ export type DataTableColumn<TData extends object> = {
  * value cannot push the columns after it off screen.
  */
 const wrapColumnClassName = 'whitespace-normal wrap-anywhere min-w-56 max-w-md';
-
-/**
- * Container widths from which a list's table is chosen over its cards (`tableFrom`). Each names the width its table
- * needs, so the classes below are written out in full for Tailwind to find.
- */
-export type DataTableContainerWidth = '54rem' | '60rem' | '65rem' | '70rem';
-
-/** Which elements show where: the cards, the table's scroller, the density toggle and the two loading layouts. */
-type LayoutClasses = { cards: string; table: string; toggle: string; loadingCards: string; loadingTable: string };
-
-/* Every list by default: the cards below 768px, the table from 768px (X-21), and the toggle only with the table (O5). */
-const viewportLayout: LayoutClasses = {
-  cards: 'md:hidden', table: 'hidden md:grid', toggle: 'max-md:hidden', loadingCards: 'md:hidden', loadingTable: 'hidden md:block',
-};
-
-/* The cards at every width, for a table that measured wider than its container. */
-const cardsLayout: LayoutClasses = { cards: '', table: 'hidden', toggle: 'hidden', loadingCards: '', loadingTable: 'hidden' };
-
-/* By the list's own width (its section is the `@container`): the table from the width it needs, the cards below it. */
-const containerLayouts: Readonly<Record<DataTableContainerWidth, LayoutClasses>> = {
-  '54rem': { cards: '@min-[54rem]:hidden', table: 'hidden @min-[54rem]:grid', toggle: '@max-[54rem]:hidden', loadingCards: '@min-[54rem]:hidden', loadingTable: 'hidden @min-[54rem]:block' },
-  '60rem': { cards: '@min-[60rem]:hidden', table: 'hidden @min-[60rem]:grid', toggle: '@max-[60rem]:hidden', loadingCards: '@min-[60rem]:hidden', loadingTable: 'hidden @min-[60rem]:block' },
-  '65rem': { cards: '@min-[65rem]:hidden', table: 'hidden @min-[65rem]:grid', toggle: '@max-[65rem]:hidden', loadingCards: '@min-[65rem]:hidden', loadingTable: 'hidden @min-[65rem]:block' },
-  '70rem': { cards: '@min-[70rem]:hidden', table: 'hidden @min-[70rem]:grid', toggle: '@max-[70rem]:hidden', loadingCards: '@min-[70rem]:hidden', loadingTable: 'hidden @min-[70rem]:block' },
-};
-
-function layoutClasses(tableFrom: DataTableContainerWidth | 'never' | undefined): LayoutClasses {
-  if (tableFrom === undefined) return viewportLayout;
-  return tableFrom === 'never' ? cardsLayout : containerLayouts[tableFrom];
-}
 
 /**
  * What a list's row hook may set on a row's `tr` (14-UI-REVIEW UI-04): its classes, and `data-pending` while the row's
@@ -157,15 +147,25 @@ export type DataTableProps<TData extends object> = {
     permission: ReactNode;
   };
   totalCount: number;
+  /**
+   * 18-03 (D-10; 18-UI-SPEC §5.4): the list's column chooser, remembered per browser per list (`listKey`) as density is.
+   * `offered` names every column it offers by its id, the identifier first and fixed, with each one's default. Absent by
+   * default, so a table that does not ask shows every column as before and loads no chooser.
+   */
+  columnChoice?: { listKey: string; offered: readonly OfferedColumn[] };
 };
 
 function densityStorageKey(userId: string) {
   return `csrm:data-table-density:${userId}`;
 }
 
+/* A storage that throws (a privacy mode, a blocked origin) leaves the default density and the table working. */
 function readDensity(userId: string): DataTableDensity {
-  if (typeof window === 'undefined') return 'default';
-  return window.localStorage.getItem(densityStorageKey(userId)) === 'compact' ? 'compact' : 'default';
+  try {
+    return window.localStorage.getItem(densityStorageKey(userId)) === 'compact' ? 'compact' : 'default';
+  } catch {
+    return 'default';
+  }
 }
 
 function columnClasses(numeric: DataTableNumericKind | undefined) {
@@ -181,57 +181,65 @@ function SortIndicator({ direction }: { direction: false | 'asc' | 'desc' }) {
   return <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" data-print="hidden" />;
 }
 
-function TableLoading<TData extends object>({ columns, density, label, layout, pageSize }: {
-  columns: DataTableColumn<TData>[];
-  density: DataTableDensity;
-  label: string;
-  layout: LayoutClasses;
-  pageSize: number;
-}) {
-  const rowClass = density === 'compact' ? 'h-9' : 'h-11';
+/**
+ * The density a table is read at, remembered per browser under the list's key (`csrm:data-table-density:{id}`), and its
+ * toggle. The DataTable and the grid (data-grid.tsx) share it, so both read the same 44px and 36px rows.
+ */
+export function useDataTableDensity(densityUserId: string) {
+  const [density, setDensity] = useState<DataTableDensity>('default');
 
+  useEffect(() => {
+    setDensity(readDensity(densityUserId));
+  }, [densityUserId]);
+
+  const toggleDensity = () => {
+    const nextDensity = density === 'default' ? 'compact' : 'default';
+    try {
+      window.localStorage.setItem(densityStorageKey(densityUserId), nextDensity);
+    } catch {
+      // The density still applies for this visit.
+    }
+    setDensity(nextDensity);
+  };
+
+  return { density, toggleDensity };
+}
+
+/** The density toggle, unchanged: an outline small pill naming the density it switches to. */
+export function DataTableDensityToggle({ className, density, onToggle }: {
+  className?: string;
+  density: DataTableDensity;
+  onToggle: () => void;
+}) {
   return (
-    <div role="status" aria-label={label} aria-live="polite">
-      <span className="sr-only">{label}</span>
-      <div data-slot="data-table-loading-mobile" className={cn('space-y-2', layout.loadingCards)}>
-        {Array.from({ length: pageSize }, (_, rowIndex) => (
-          <div key={rowIndex} className={cn('space-y-2 rounded-lg border border-border bg-surface p-3', rowClass)}>
-            <Skeleton className="h-3 w-2/5" />
-            <Skeleton className="h-4 w-4/5" />
-          </div>
-        ))}
-      </div>
-      <div data-slot="data-table-loading-desktop" className={cn('overflow-hidden rounded-lg border border-border bg-surface [&>[data-slot=table-container]]:overflow-visible', layout.loadingTable)}>
-        <Table aria-label={`${label} layout`} className="text-[length:var(--text-table-size)]">
-          <TableHeader className="border-b border-border bg-surface/95">
-            <TableRow className="hover:bg-transparent">
-              {columns.map((column, columnIndex) => (
-                <TableHead key={`${column.id ?? column.accessorKey}-${columnIndex}`} className={cn('h-10 px-4', tableHeaderMicroClassName)}>
-                  {column.headerHidden ? <span className="sr-only">{column.header}</span> : column.header}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {Array.from({ length: pageSize }, (_, rowIndex) => (
-              <TableRow key={rowIndex} data-testid="data-table-skeleton-row" className={rowClass}>
-                {columns.map((column, columnIndex) => (
-                  <TableCell key={`${column.id ?? column.accessorKey}-${columnIndex}`} className="px-4 py-0">
-                    <Skeleton className="h-3 w-full" />
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+    <Button type="button" variant="outline" size="sm" className={className} data-print="hidden" onClick={onToggle}>
+      <Rows3 aria-hidden="true" />
+      {density === 'default' ? 'Use compact density' : 'Use default density'}
+    </Button>
+  );
+}
+
+/** The phone cards: a list of records, so assistive technology announces the count. */
+export function DataTableMobileCards({ ariaLabel, className, items }: {
+  ariaLabel: string;
+  className?: string;
+  items: readonly { id: string; content: ReactNode }[];
+}) {
+  return (
+    <div data-slot="data-table-mobile" role="list" aria-label={ariaLabel} className={cn('space-y-2', className)}>
+      {items.map((item) => (
+        <div key={item.id} role="listitem" className="rounded-lg border border-border bg-surface p-3">
+          {item.content}
+        </div>
+      ))}
     </div>
   );
 }
 
 export function DataTable<TData extends object>({
   ariaLabel,
-  columns,
+  columnChoice,
+  columns: listColumns,
   data,
   densityUserId,
   filters = [],
@@ -254,16 +262,24 @@ export function DataTable<TData extends object>({
   stateSlots,
   totalCount,
 }: DataTableProps<TData>) {
-  const [density, setDensity] = useState<DataTableDensity>('default');
+  const { density, toggleDensity } = useDataTableDensity(densityUserId);
+  const listKey = columnChoice?.listKey;
+  const [storedChoice, setStoredChoice] = useState<StoredColumnChoice | null>(null);
+  useEffect(() => {
+    setStoredChoice(listKey ? readStoredColumnChoice(listKey) : null);
+  }, [listKey]);
+  const choice = columnChoice ? resolveColumnChoice(columnChoice.offered, storedChoice) : null;
+  const defaultChoice = columnChoice ? resolveColumnChoice(columnChoice.offered, null) : null;
+  const columns = choice ? applyColumnChoice(listColumns, (column) => column.id ?? column.accessorKey, choice) : listColumns;
+  const changeChoice = (next: StoredColumnChoice | null) => {
+    setStoredChoice(next);
+    if (listKey) writeStoredColumnChoice(listKey, next);
+  };
   // The desktop scroller mounts only in the populated state; the observer on its table follows
   // every change of rows, columns or density from there.
   const scrollerRef = useRef<HTMLDivElement>(null);
   const overflow = useHorizontalOverflow(scrollerRef, [state]);
   const sticky = overflow.overflowing;
-
-  useEffect(() => {
-    setDensity(readDensity(densityUserId));
-  }, [densityUserId]);
 
   // Sorting is a caller capability; it must stay in the memo key so a handler supplied after
   // the first render enables sorting rather than being ignored.
@@ -313,16 +329,10 @@ export function DataTable<TData extends object>({
 
   const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
   const rowClass = density === 'compact' ? 'h-9' : 'h-11';
-  const toggleDensity = () => {
-    const nextDensity = density === 'default' ? 'compact' : 'default';
-    window.localStorage.setItem(densityStorageKey(densityUserId), nextDensity);
-    setDensity(nextDensity);
-  };
-
   const layout = layoutClasses(tableFrom);
   const stateContent =
     state === 'loading' ? (
-      <TableLoading columns={columns} density={density} label={loadingLabel} layout={layout} pageSize={pageSize} />
+      <DataTableSkeleton columns={columns} density={density} label={loadingLabel} layout={layout} pageSize={pageSize} />
     ) : state === 'empty' ? (
       stateSlots.empty
     ) : state === 'error' ? (
@@ -361,10 +371,20 @@ export function DataTable<TData extends object>({
         {/* The chip labels and the counts print; the controls around them do not (X-4). */}
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {state === 'loading' || !paginated ? null : <output className="tabular-nums">{new Intl.NumberFormat('en-AU').format(totalCount)} {totalCount === 1 ? 'result' : 'results'}</output>}
-          <Button type="button" variant="outline" size="sm" className={layout.toggle} data-print="hidden" onClick={toggleDensity}>
-            <Rows3 aria-hidden="true" />
-            {density === 'default' ? 'Use compact density' : 'Use default density'}
-          </Button>
+          {columnChoice && choice && defaultChoice ? (
+            <ColumnChooser
+              className={layout.toggle}
+              columns={columnChoice.offered.map((column, index) => ({ id: column.id, header: column.header, fixed: index === 0 }))}
+              defaultVisible={defaultChoice.visible}
+              modified={choice.visible.join() !== defaultChoice.visible.join() || choice.order.join() !== defaultChoice.order.join()}
+              onChange={changeChoice}
+              onReset={() => changeChoice(null)}
+              order={choice.order}
+              resetLabel="Reset to default"
+              visible={choice.visible}
+            />
+          ) : null}
+          <DataTableDensityToggle className={layout.toggle} density={density} onToggle={toggleDensity} />
         </div>
       </div>
 
@@ -373,14 +393,11 @@ export function DataTable<TData extends object>({
         <div data-slot="data-table-state">{stateContent}</div>
       ) : (
         <>
-          {/* Cards are a list of records, so assistive technology announces the count. */}
-          <div data-slot="data-table-mobile" role="list" aria-label={ariaLabel} className={cn('space-y-2', layout.cards)}>
-            {table.getRowModel().rows.map((row) => (
-              <div key={row.id} role="listitem" className="rounded-lg border border-border bg-surface p-3">
-                {renderMobileCard(row.original)}
-              </div>
-            ))}
-          </div>
+          <DataTableMobileCards
+            ariaLabel={ariaLabel}
+            className={layout.cards}
+            items={table.getRowModel().rows.map((row) => ({ id: row.id, content: renderMobileCard(row.original) }))}
+          />
 
           <div
             ref={scrollerRef}
@@ -393,7 +410,8 @@ export function DataTable<TData extends object>({
               // table overflows, so it is the one keyboard users focus and the one sticky cells
               // anchor to. It is a one-cell grid so the end-edge scroll cue can share the table's
               // cell (globals.css).
-              'scroll-pt-10 overflow-auto rounded-lg border border-border bg-surface [&>[data-slot=table-container]]:overflow-visible',
+              // Ruling 12: Tab's focus scroll into a region taller than the window stops below the sticky application header.
+              'scroll-pt-10 scroll-mt-header-h-sm md:scroll-mt-header-h-md overflow-auto rounded-lg border border-border bg-surface [&>[data-slot=table-container]]:overflow-visible',
               layout.table,
               overflow.overflowing && horizontalScrollRegionFocusClassName,
             )}

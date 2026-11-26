@@ -175,3 +175,24 @@ Request/response schemas and source dispositions are the normative row objects i
 | 42 | `GET /api/v1/lms/homework_videos/{videoId}` | `lms/get-homework-video` | function.classes.materials.api.05 / Student,Tutor | student: student-homework-video, tutor: tutor-homework-video | homework-video | 04-05 |
 
 The existing platform row01 retains handler `api::csrm-current-user.access.get`, requested-application app gate and csrm-authorization policy exactly; it is not migrated to the LMS content policy stack. New content handlers are the ledger's selected controller action names, with static feed/count/materialize paths before parameter matchers. Policy materialise reads normalized body.attemptId only after the shared validator unwraps data.attemptId; raw envelopes never become trusted scope input. No descriptor may activate before its named filter/predicate/projector exists and is directly tested.
+
+## Amendment 2026-11-19 (quick task 261119-cxl): Vimeo upload for recordings and homework videos
+
+Requested by the operator in quick task 261119-cxl. The 04-05 Task 2 line "No provider upload/import/admin flow" above stays as the historical record of that plan; its scope is superseded by an admin-only upload flow for LMS Class Recordings and LMS Homework Videos.
+
+Contract: no OpenAPI operation, schema, content-type field, grant, FunctionAPI or catalogue change. Playback (rows 41 and 42) is unchanged: it still serves only a READY record with a `videoProviderId`, after class membership. The upload uses the existing `videoFile`, `videoProviderId`, `videoThumbnailUrl`, `videoDuration`, `uploadDate` and `uploadStatus` attributes; `videoEmbedUrl` is left untouched.
+
+Affected workstreams: **lms**. csrm and iam are NO_CHANGE. The shared-backend touch points are:
+
+- `global::lms-video-upload-body`, a route-scoped middleware that is inert unless LMS is on (it changes only an authenticated `POST /upload` admin Media Library upload with a declared length above the global per-file limit; the global `strapi::body` limits pinned for CSRM ADMIN-04 and IAM are unchanged);
+- the job types `lms/video-upload` and `lms/video-delete` in the shared runner's production registry;
+- `apps/backend/config/lms.ts` (`lms.videoProvider`), the key playback already read.
+
+Decisions:
+
+- **D-01 (flow).** Saving a record with a new video file sets it PENDING and enqueues one `lms/video-upload` job in the save's transaction, deduplicated by content type, documentId and file id; the save makes no Vimeo call. The job uploads, then writes READY (and clears the staging file) or FAILED (keeping the file). Setting a FAILED record back to PENDING and saving retries. A replaced video is deleted only after the new one is READY; deleting a record deletes its video best-effort through `lms/video-delete`, never while another record still references that id.
+- **D-02 (size).** One video of up to 500 MiB per admin Media Library upload, on that route only; the file is read from private storage (local or signed S3 range) as a stream, never as a whole-file buffer.
+- **D-03 (provider client).** No `vimeo` SDK and no new dependency: `fetch` and the tus protocol, resumed from Vimeo's reported offset in attempt-bounded slices. Videos are created with privacy view `disable` (fallback `unlisted`) and embed `private`, because LMS playback uses only the API's MP4 file links and refuses embeds.
+- **D-04 (credentials).** The token comes only from server config (`LMS_VIDEO_PROVIDER_ENABLED`, `LMS_VIMEO_ACCESS_TOKEN`, `LMS_VIMEO_PRIVACY_VIEW`), disabled by default, sent only to `https://api.vimeo.com`, and never logged or stored in a record, job payload or error.
+
+Operator note: `docs/migration/lms/VIDEO-UPLOAD.md`.

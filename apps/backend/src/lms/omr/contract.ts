@@ -189,12 +189,6 @@ export function parseConfirmBody(value: unknown): ConfirmRequest {
   if (!Array.isArray(input.sheets) || input.sheets.length === 0 || input.sheets.length > 10)
     invalid('sheets must contain one to ten sheets.');
   const sheets = input.sheets.map(parseSheet);
-  if (
-    input.targetFingerprint !== undefined &&
-    (typeof input.targetFingerprint !== 'string' || input.targetFingerprint.length > 200)
-  ) {
-    invalid('targetFingerprint must be a string.');
-  }
   return {
     testDocumentId: input.testDocumentId,
     examDate: input.examDate,

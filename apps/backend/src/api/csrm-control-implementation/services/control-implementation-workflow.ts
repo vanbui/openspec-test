@@ -9,7 +9,7 @@ import { parseRiskAiProvenance, restoreSuggestionsOfRemovedImplementation } from
 import { projectControlImplementationControlSummary } from "../../csrm-assessment/services/assessment-scope";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { assertEligiblePersonOwner } from "../../csrm-assessment/services/risk-owner-nomination";
-import { assertRiskActive, historySourceFields, type HistorySource } from "../../csrm-risk/services/risk-workflow";
+import { analystEditSource, assertRiskActive, historySourceFields, type HistorySource } from "../../csrm-risk/services/risk-workflow";
 import { controlImplementationChanges, type RiskHistoryControl } from "../../../csrm/risk-history-changes";
 import { recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
 
@@ -350,6 +350,8 @@ export async function createRiskControlImplementation(input: {
   strapi: ControlImplementationWorkflowStrapi;
   riskDocumentId: string;
   analystDocumentId: string;
+  /** Phase 18 (ruling 9): whether the caller holds the route through the human Security Analyst role, for its history source. */
+  humanAnalyst: boolean;
   body: unknown;
 }): Promise<RecordValue> {
   assertDocumentId(input.riskDocumentId, "CSRM Risk identifier is invalid.");
@@ -367,7 +369,7 @@ export async function createRiskControlImplementation(input: {
       assessmentDocumentId,
       body: input.body,
       actorDocumentId: input.analystDocumentId,
-      source: { kind: "analyst" },
+      source: analystEditSource(input.humanAnalyst),
     }),
   }));
 }
@@ -376,6 +378,8 @@ export async function updateControlImplementation(input: {
   strapi: ControlImplementationWorkflowStrapi;
   implementationDocumentId: string;
   analystDocumentId: string;
+  /** Phase 18 (ruling 9): as the create's. */
+  humanAnalyst: boolean;
   body: unknown;
 }): Promise<RecordValue> {
   assertDocumentId(input.implementationDocumentId, "CSRM ControlImplementation identifier is invalid.");
@@ -395,7 +399,7 @@ export async function updateControlImplementation(input: {
       assessmentDocumentId: candidate.assessmentDocumentId,
       body: input.body,
       actorDocumentId: input.analystDocumentId,
-      source: { kind: "analyst" },
+      source: analystEditSource(input.humanAnalyst),
     }),
   }));
 }
@@ -427,6 +431,8 @@ export async function deleteControlImplementation(input: {
   strapi: ControlImplementationWorkflowStrapi;
   implementationDocumentId: string;
   analystDocumentId: string;
+  /** Phase 18 (ruling 9): as the create's. */
+  humanAnalyst: boolean;
 }): Promise<void> {
   assertDocumentId(input.implementationDocumentId, "CSRM ControlImplementation identifier is invalid.");
   const candidate = await requireImplementation(input.strapi, input.implementationDocumentId);
@@ -443,7 +449,7 @@ export async function deleteControlImplementation(input: {
         riskDocumentId: candidate.riskDocumentId,
         assessmentDocumentId: candidate.assessmentDocumentId,
         actorDocumentId: input.analystDocumentId,
-        source: { kind: "analyst" },
+        source: analystEditSource(input.humanAnalyst),
       });
       await restoreSuggestionsOfRemovedImplementationWithinMutation(input.strapi, {
         implementationDocumentId: input.implementationDocumentId,

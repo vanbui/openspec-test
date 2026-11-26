@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { toast, type Action } from "sonner"
 
 /*
@@ -21,9 +22,10 @@ function inToastRegion(node: EventTarget | null): boolean {
  * inside it, or while the page is hidden, and then resumes with the time it had left (X-14; WCAG 2.2.1). Sonner pauses
  * its own timer on hover and on Alt+T, but not when Tab brings focus into a toast, so this toast keeps no timer of
  * Sonner's (`duration: Infinity`) and closes itself with `toast.dismiss`. Its timer ends when its action runs, or when
- * Sonner dismisses it (Close, a swipe).
+ * Sonner dismisses it (Close, a swipe). A toast may carry a second line (`description`; 18-UI-SPEC §3.4's created-risks line),
+ * or two (pilot amendment 20's created-controls line beside it).
  */
-export function successToast(message: string, { action }: { action?: Action } = {}): string {
+export function successToast(message: string, { action, description }: { action?: Action; description?: ReactNode } = {}): string {
   const id = `csrm-success-toast-${++successToastCount}`
   const listening = new AbortController()
   let hovered = document.querySelector("[data-sonner-toaster]:hover") !== null
@@ -71,6 +73,7 @@ export function successToast(message: string, { action }: { action?: Action } = 
   toast.success(message, {
     id,
     duration: Infinity,
+    ...(description ? { description } : {}),
     action: action && {
       ...action,
       onClick: (event) => {

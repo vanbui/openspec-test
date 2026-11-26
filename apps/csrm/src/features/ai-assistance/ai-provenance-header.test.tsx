@@ -15,6 +15,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 import { SuggestMoreRisksButton } from '@/features/risk-curation/suggest-more-risks-button';
 import { takeRiskSuggestionJob } from '@/features/risk-curation/risk-proposal-job-handoff';
 import { aiInputsChangedSlot, assessmentSignalProps } from './ai-inputs-changed';
+import { riskSheetHref } from '@/features/risk-curation/risk-curation-domain';
+
 import { assessmentProvenanceHeaderProps, questionnaireProvenanceHeaderProps, type AiGenerationFactsView } from './ai-provenance-domain';
 import { AiProvenanceHeader } from './ai-provenance-header';
 
@@ -26,14 +28,18 @@ const generation: AiGenerationFactsView = {
   runId: 'run-1',
 };
 
-function assessment(overrides: Partial<Parameters<typeof assessmentProvenanceHeaderProps>[0]> = {}) {
-  return assessmentProvenanceHeaderProps({
+type ProvenanceRisk = { documentId: string; riskNumber: string; aiProvenance: { runId: string; outstanding: number } | null };
+/* 18-17 (ruling 18): the page passes riskSheetHref, so a risk's fields to review open its sheet on the Risks route. */
+const sheetOf = (risk: ProvenanceRisk) => riskSheetHref({ assessmentId: 'a1', riskNumber: risk.riskNumber, riskId: risk.documentId });
+
+function assessment(overrides: Partial<Parameters<typeof assessmentProvenanceHeaderProps<ProvenanceRisk>>[0]> = {}) {
+  return assessmentProvenanceHeaderProps<ProvenanceRisk>({
     assessmentStatus: 'in-review',
     generation,
     aiProvenance: { runId: 'run-1', outstanding: 3 },
-    risks: [{ documentId: 'risk-1', aiProvenance: { runId: 'run-1', outstanding: 0 } }, { documentId: 'risk 2', aiProvenance: { runId: 'run-1', outstanding: 5 } }],
+    risks: [{ documentId: 'risk-1', riskNumber: 'RSK-1', aiProvenance: { runId: 'run-1', outstanding: 0 } }, { documentId: 'risk 2', riskNumber: 'RSK-2', aiProvenance: { runId: 'run-1', outstanding: 5 } }],
     ...overrides,
-  });
+  }, sheetOf);
 }
 
 describe('AiProvenanceHeader on the analyst editor (12-UI-SPEC §1)', () => {
@@ -51,7 +57,7 @@ describe('AiProvenanceHeader on the analyst editor (12-UI-SPEC §1)', () => {
 
   it('links the first Risk in editor order when only Risks hold proposals, and words one field in the singular', () => {
     const { rerender } = render(<AiProvenanceHeader {...assessment({ aiProvenance: { runId: 'run-1', outstanding: 0 } })!} />);
-    expect(screen.getByRole('link', { name: '5 AI-proposed fields to review' })).toHaveAttribute('href', '#risk-risk%202');
+    expect(screen.getByRole('link', { name: '5 AI-proposed fields to review' })).toHaveAttribute('href', '/app/review/assessments/a1/risks?risk=RSK-2');
     rerender(<AiProvenanceHeader {...assessment({ aiProvenance: { runId: 'run-1', outstanding: 1 }, risks: [] })!} />);
     expect(screen.getByRole('link', { name: '1 AI-proposed field to review' })).toBeInTheDocument();
   });
@@ -64,7 +70,7 @@ describe('AiProvenanceHeader on the analyst editor (12-UI-SPEC §1)', () => {
   });
 
   it('explains an assessment generated before runs were recorded, without a sheet trigger', () => {
-    render(<AiProvenanceHeader {...assessment({ generation: { ...generation, runId: null }, aiProvenance: null, risks: [{ documentId: 'risk-1', aiProvenance: null }] })!} />);
+    render(<AiProvenanceHeader {...assessment({ generation: { ...generation, runId: null }, aiProvenance: null, risks: [{ documentId: 'risk-1', riskNumber: 'RSK-1', aiProvenance: null }] })!} />);
     expect(screen.getByText('This draft was generated before CSRM recorded what the AI used, so its fields aren’t marked.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show what the AI used' })).not.toBeInTheDocument();
   });
@@ -78,9 +84,9 @@ describe('AiProvenanceHeader on the analyst editor (12-UI-SPEC §1)', () => {
     render(<AiProvenanceHeader {...assessment({
       generation: { ...generation, runId: null },
       aiProvenance: null,
-      risks: [{ documentId: 'risk-1', aiProvenance: null }, { documentId: 'risk 2', aiProvenance: { runId: 'run-7', outstanding: 2 } }],
+      risks: [{ documentId: 'risk-1', riskNumber: 'RSK-1', aiProvenance: null }, { documentId: 'risk 2', riskNumber: 'RSK-2', aiProvenance: { runId: 'run-7', outstanding: 2 } }],
     })!} />);
-    expect(screen.getByRole('link', { name: '2 AI-proposed fields to review' })).toHaveAttribute('href', '#risk-risk%202');
+    expect(screen.getByRole('link', { name: '2 AI-proposed fields to review' })).toHaveAttribute('href', '/app/review/assessments/a1/risks?risk=RSK-2');
     expect(screen.queryByText(/generated before CSRM recorded what the AI used/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show what the AI used' })).toHaveAttribute('data-run', 'run-7');
   });

@@ -21,9 +21,15 @@ import { CURATION_REASON_MAX_LENGTH, curationFormId, curationReasonError, type C
  * the form with it (the hook clears it once the act is recorded). While the Risk's own form holds unsaved changes, one
  * line replaces the field, because a withdrawn Risk could not save them (UI-D8). Nothing here is styled destructive:
  * withdrawing is reversible and never a deletion.
+ *
+ * Phase 18 (18-12; 18-UI-SPEC pilot amendment 18, E-9): the risk table's bar opens the same form for the risks selected.
+ * With `count` above one it reads amendment 18's plural words, keyed for the session by the assessment (`riskId`), and
+ * the act is offered once a reason is typed, so no sentence about one risk is shown for several.
  */
 export type WithdrawRiskFormProps = {
   mode: CurationAct;
+  /** How many risks the act covers (the risk table's selection); one unless given. */
+  count?: number;
   riskId: string;
   riskNumber: string;
   /** The Risk's open AI changes that withdrawing closes; null for the requesting analyst, whose view serves no count. */
@@ -48,8 +54,9 @@ const UNSAVED = 'This risk has unsaved changes. Save or discard them before you 
 
 const formatCount = (count: number): string => count.toLocaleString('en-AU');
 
-/* §6.1 and §6.2: the form's words for each act. */
-function formCopy(mode: CurationAct, riskNumber: string, openChanges: number | null) {
+/* §6.1 and §6.2: the form's words for each act; 18-UI-SPEC pilot amendment 18's for several risks. */
+function formCopy(mode: CurationAct, riskNumber: string, openChanges: number | null, count = 1) {
+  if (count > 1) return pluralCopy(mode, count, openChanges);
   if (mode === 'reinstate') {
     return {
       title: `Reinstate ${riskNumber}`,
@@ -75,6 +82,33 @@ function formCopy(mode: CurationAct, riskNumber: string, openChanges: number | n
   };
 }
 
+function pluralCopy(mode: CurationAct, count: number, openChanges: number | null) {
+  const risks = `${formatCount(count)} risks`;
+  if (mode === 'reinstate') {
+    return {
+      title: `Reinstate ${risks}`,
+      description: 'The risks return to this assessment, its counts and release readiness, and can be edited again.',
+      label: 'Reason for reinstating',
+      hint: 'Kept in each risk’s history.',
+      submit: `Reinstate ${risks}`,
+      keep: 'Keep withdrawn',
+      draft: 'risk-reinstate-reason' as SessionDraftKind,
+    };
+  }
+  const closes = openChanges === null
+    ? ' Any open AI changes on them will close without a decision.'
+    : openChanges > 0 ? ` Their ${formatCount(openChanges)} open AI ${openChanges === 1 ? 'change' : 'changes'} will close without a decision.` : '';
+  return {
+    title: `Withdraw ${risks}`,
+    description: `Withdrawn risks leave this assessment, its counts and release readiness. They keep their details and history, and you can reinstate them while the assessment is being edited.${closes}`,
+    label: 'Reason for withdrawing',
+    hint: 'Kept in each risk’s history. The AI reads it, so it doesn’t propose these risks again.',
+    submit: `Withdraw ${risks}`,
+    keep: 'Keep risks',
+    draft: 'risk-withdraw-reason' as SessionDraftKind,
+  };
+}
+
 const phoneQuery = '(max-width: 767px)';
 function subscribeToPhone(onChange: () => void): () => void {
   const query = window.matchMedia?.(phoneQuery);
@@ -96,10 +130,11 @@ function sameControl(opener: HTMLElement): HTMLElement | null {
   return name ? [...document.querySelectorAll<HTMLElement>('button[aria-label]')].find((control) => control.getAttribute('aria-label') === name) ?? null : null;
 }
 
-export function WithdrawRiskForm({ draftOwnerKey, error = null, hasUnsavedChanges = false, initialReason, mode, onKeep, onSubmit, openChanges, returnFocusTo = null, riskId, riskNumber }: WithdrawRiskFormProps) {
+export function WithdrawRiskForm({ count = 1, draftOwnerKey, error = null, hasUnsavedChanges = false, initialReason, mode, onKeep, onSubmit, openChanges, returnFocusTo = null, riskId, riskNumber }: WithdrawRiskFormProps) {
   const phone = useIsPhone();
   const id = useId();
-  const copy = formCopy(mode, riskNumber, openChanges);
+  const copy = formCopy(mode, riskNumber, openChanges, count);
+  const several = count > 1;
   const blocked = mode === 'withdraw' && hasUnsavedChanges;
   const [reason, setReason] = useState(initialReason ?? '');
   const [restored, setRestored] = useState(false);
@@ -159,6 +194,8 @@ export function WithdrawRiskForm({ draftOwnerKey, error = null, hasUnsavedChange
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (blocked) return;
+    // Several risks: the act is offered once a reason is typed, so there is no empty-reason sentence to show.
+    if (several && reason.trim().length === 0) return;
     const problem = curationReasonError(mode, reason);
     setFieldError(problem);
     if (problem) {
@@ -202,7 +239,7 @@ export function WithdrawRiskForm({ draftOwnerKey, error = null, hasUnsavedChange
           </div>
         )}
         <div className={phone ? 'grid gap-2' : 'flex flex-wrap items-center gap-2'}>
-          {blocked ? null : <Button className={actionClass} size="sm" type="submit" variant="outline">{copy.submit}</Button>}
+          {blocked ? null : <Button className={actionClass} disabled={several && reason.trim().length === 0} size="sm" type="submit" variant="outline">{copy.submit}</Button>}
           <Button className={actionClass} onClick={keep} ref={keepButton} size="sm" type="button" variant="ghost">{copy.keep}</Button>
         </div>
       </div>

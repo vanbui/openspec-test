@@ -8,7 +8,6 @@ import {
   exemptionReviewDateFormValue,
   exemptionReviewDateFromForm,
   normalizeAssessmentDetails,
-  releaseReadinessHref,
 } from './assessment-domain';
 import { assessmentUpdateInputSchema } from './assessment-schema';
 
@@ -95,15 +94,15 @@ describe('what a save has to write (D-33, UI-SPEC §13.4)', () => {
   });
 });
 
-/* IN-202: a readiness row links to where its requirement is met; the summary builds its own labels (D-35). */
+/*
+ * IN-202, then 18-17 (18-UI-SPEC §1.2; ruling 18): a readiness row's link is built by the summary's readinessHref, which
+ * opens Risks, a cell or a risk's sheet; the Overview-card fragments this helper built are gone with the cards.
+ */
 describe('where a release readiness requirement links', () => {
-  it('links a Risk requirement to its Risk', () => {
-    expect(releaseReadinessHref({ scope: 'risk', key: 'riskStatement', label: 'Risk statement', state: 'outstanding', riskNumber: 'RSK-0042', destination: 'risk-risk-1' })).toBe('#risk-risk-1');
-  });
-
-  it('links an assessment requirement to its destination, the Identified Risks or the details', () => {
-    expect(releaseReadinessHref({ scope: 'assessment', key: 'summary', label: 'Summary', state: 'outstanding', destination: 'summary-field' })).toBe('#summary-field');
-    expect(releaseReadinessHref({ scope: 'assessment', key: 'risks', label: 'At least one Risk', state: 'outstanding' })).toBe('#identified-risks');
-    expect(releaseReadinessHref({ scope: 'assessment', key: 'summary', label: 'Summary', state: 'outstanding' })).toBe('#assessment-details');
+  it('is no longer built here: releaseReadinessHref leaves the domain for readinessHref', async () => {
+    const domain = await import('./assessment-domain');
+    expect(domain).not.toHaveProperty('releaseReadinessHref');
+    const summary = await import('./release-readiness-summary');
+    expect(summary.readinessHref).toBeTypeOf('function');
   });
 });

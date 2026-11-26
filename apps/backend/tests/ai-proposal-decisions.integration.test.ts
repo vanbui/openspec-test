@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
-import { startAuthorizationHttpHarness, fieldCompletenessOf } from "./helpers/strapi-http-harness";
+import { aiValuesAwaitingReview } from "../src/api/csrm-assessment/services/assessment-workflow";
+import { servedSubmissionReadiness, startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
@@ -138,8 +139,8 @@ async function makeReleaseReady({ harness, assessmentId, riskIds, path }: Draft)
     assert.equal(review.status, 200, await review.clone().text());
   }
   await markReviewed(harness, assessmentId);
-  // Phase 17.1 (17.1-10): "release-ready" is field completeness, the rule the request lifecycle and the queue read.
-  assert.equal((await fieldCompletenessOf(harness, assessmentId)).ready, true, "THE_DRAFT_IS_NOT_RELEASE_READY");
+  // Code review TS-03: "release-ready" is the served submission readiness's content requirements, all met.
+  assert.deepEqual((await servedSubmissionReadiness(harness, assessmentId)).outstandingContent, [], "THE_DRAFT_IS_NOT_RELEASE_READY");
 }
 
 test("mounted proposal decisions confirm a field, preserve provenance, and repeat without writes", async () => {
@@ -620,7 +621,7 @@ test("dismissing a suggestion and restoring the dismissal never record or withdr
   const reconfirmed = await harness.request({ path, identity: harness.identities.analyst, init: confirmAccept });
   assert.equal(reconfirmed.status, 200, await reconfirmed.clone().text());
   await markReviewed(harness, assessmentId);
-  assert.equal((await fieldCompletenessOf(harness, assessmentId)).ready, true);
+  assert.deepEqual((await servedSubmissionReadiness(harness, assessmentId)).outstandingContent, [], "THE_RECONFIRMED_DRAFT_IS_NOT_READY");
   const inReview = await reviewState();
   assert.equal(inReview.status, "in-review");
   for (const action of ["dismiss", "restore"]) {
@@ -792,9 +793,10 @@ test("an automation identity's edit keeps an AI field proposed, and only a human
   const storedOf = async (target: Target) => (target === "assessment" ? await harness.getAssessment(assessmentId) : await harness.getRisk(target)) as Row;
   const factOf = async (target: Target, field: string) =>
     ((await storedOf(target)).aiProvenance as { fields: Record<string, { state: string; by?: string; at?: string }> }).fields[field];
-  // Phase 17.1 (17.1-10): the review of AI proposals of one record, by the field-completeness check's own rule.
+  // Code review TS-03: the review of AI proposals of one record, by the production per-record rule
+  // (aiValuesAwaitingReview, which submission readiness reads for the assessment and each active risk).
   const aiReview = async (target: Target) =>
-    ((await fieldCompletenessOf(harness, assessmentId)).isMissing("aiProposalsReviewed", target === "assessment" ? undefined : target) ? "outstanding" : "met");
+    (aiValuesAwaitingReview(await storedOf(target), target === "assessment" ? "assessment" : "risk") ? "outstanding" : "met");
   const expectEdit = async (identity: string, by: string, target: Target, field: string, value: string, state: "proposed" | "edited", name: string) => {
     const response = await edit(identity, target, { [field]: value });
     assert.equal(response.status, 200, `${name}: ${await response.clone().text()}`);

@@ -87,7 +87,18 @@ export type CsrmFixtureUid =
   | "api::csrm-response-item.csrm-response-item"
   /* Phase 17.1 (D-01, docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): a decision row, set directly to
    * prove the storage and the decision rules before the operations exist. */
-  | "api::csrm-risk-decision.csrm-risk-decision";
+  | "api::csrm-risk-decision.csrm-risk-decision"
+  /* Phase 17.2 (D-01, docs/contract-gaps/phase-17.2-contest-points.md): a contest point and its entries, set directly to
+   * prove the storage, the cascade and the contest rules before the operations exist, and to clean up after them. */
+  | "api::csrm-contest-point.csrm-contest-point"
+  | "api::csrm-contest-point.csrm-contest-entry"
+  /* Phase 18 (D-01, docs/contract-gaps/phase-18-saved-views.md): a saved view, set directly to prove the storage and
+   * its bounds before the saved-view operations exist (18-10). */
+  | "api::csrm-saved-view.csrm-saved-view"
+  /* Phase 20 (D-01, docs/contract-gaps/phase-20-treatment-tracking.md and phase-20-reminders-and-email.md): an evidence
+   * file and a reminder delivery, set directly to prove the storage and the claim before their writers exist. */
+  | "api::csrm-treatment-evidence.csrm-treatment-evidence"
+  | "api::csrm-reminder-delivery.csrm-reminder-delivery";
 export type QuestionnaireLifecycleAnswerState = "none" | "draft" | "submitted";
 /** The analyst questionnaire mutations a test can run inside another mutation's transaction window, as the analyst. */
 export type InterleavedQuestionnaireWorkflows = {
@@ -3239,35 +3250,49 @@ export async function releaseThroughAcceptance(harness: AuthorizationHttpHarness
   return acceptanceOk(harness, input.analyst, "POST", `${base}/release`, tokens, 200, "RELEASE_AND_CLOSE");
 }
 
-/** What fieldCompletenessOf answers: the check's result, and whether one requirement is missing, by key and record. */
-export type FieldCompleteness = { ready: boolean; missing: readonly string[]; isMissing: (key: string, riskDocumentId?: string) => boolean };
+/** One served readiness requirement (AcceptanceReadinessRequirement), as the analyst detail answers it. */
+export type ServedReadinessRow = { scope: string; key: string; label: string; state: string; destination?: string; riskNumber?: string };
+
+/** What servedSubmissionReadiness answers: the served projection, its outstanding requirements and one row by key. */
+export type ServedSubmissionReadiness = {
+  ready: boolean;
+  requirements: readonly ServedReadinessRow[];
+  /** `scope:key`, and `:riskNumber` on a risk's, of every outstanding requirement, in served order. */
+  outstanding: readonly string[];
+  /**
+   * The outstanding content requirements: `outstanding` without who holds the request, whether it can change now, an
+   * open acceptance round, a running AI request, the review and the peer approval (the acts' facts, not the content's).
+   */
+  outstandingContent: readonly string[];
+  /** The served requirement by key: the assessment's, or with `riskDocumentId` that risk's (its card's destination). */
+  row: (key: string, riskDocumentId?: string) => ServedReadinessRow | undefined;
+};
+
+const NOT_CONTENT = new Set(["assignedAnalyst", "assessmentEditable", "noAcceptanceRoundOpen", "noAiJobRunning", "reviewCurrent", "peerApproval"]);
 
 /**
- * Phase 17.1 (17.1-10): the field-completeness check (validateReleaseReadiness) over the assessment as the server loads
- * it, with the facts v1's release checklist passed (the open risk AI proposals and the response round facts). v1's
- * checklist retired with v1 release (record 3, "Readiness"): the analyst detail's releaseReadiness is release-and-close
- * readiness, and its per-field requirements are submission readiness's. Tests that pin a field requirement of a record
- * read it here, by its key and, for a risk's, the risk's documentId (the check's `risks[index]` over the active risks).
+ * Phase 17.1 code review TS-03: submission readiness as the server serves it on the analyst detail
+ * (projectSubmissionReadiness over loadSubmissionFacts, the rule "Submit final assessment" re-evaluates in its
+ * transaction and Mark reviewed applies without its two review keys). v1's field-completeness check
+ * (validateReleaseReadiness) retired with v1 release (record 3, "Readiness"); no production path calls it, so tests
+ * that pin a readiness rule read it here.
  */
-export async function fieldCompletenessOf(harness: AuthorizationHttpHarness, assessmentDocumentId: string): Promise<FieldCompleteness> {
-  return harness.withBackendFixture(async (backend) => {
-    const workflow = await import("../../src/api/csrm-assessment/services/assessment-workflow");
-    const proposals = await import("../../src/csrm/ai/risk-proposals/risk-proposals-read");
-    const rounds = await import("../../src/api/csrm-assessment/services/response-rounds");
-    const assessment = await (backend.documents as unknown as (uid: string) => { findOne: (query: Record<string, unknown>) => Promise<Record<string, unknown> | null> })(
-      "api::csrm-assessment.csrm-assessment").findOne({ documentId: assessmentDocumentId, populate: workflow.assessmentReleasePopulate });
-    assert.ok(assessment, "FIELD_COMPLETENESS_ASSESSMENT_MISSING");
-    const result = workflow.validateReleaseReadiness(assessment, {
-      openAiProposals: (await proposals.openRiskProposalSummary(backend as never, assessmentDocumentId)).openCount,
-      responseRounds: await workflow.releaseReadinessRoundFacts(backend, assessmentDocumentId, await rounds.loadOpenResponseRound(backend as never, assessmentDocumentId)),
-    });
-    const active = (Array.isArray(assessment.risks) ? assessment.risks as Array<Record<string, unknown>> : [])
-      .filter((risk) => risk.withdrawnAt === null || risk.withdrawnAt === undefined)
-      .map((risk) => String(risk.documentId));
-    return {
-      ready: result.ready,
-      missing: result.missing,
-      isMissing: (key: string, riskDocumentId?: string) => result.missing.includes(riskDocumentId === undefined ? key : `risks[${active.indexOf(riskDocumentId)}].${key}`),
-    };
-  });
+export async function servedSubmissionReadiness(harness: AuthorizationHttpHarness, assessmentDocumentId: string, identity: string = harness.identities.analyst): Promise<ServedSubmissionReadiness> {
+  const response = await harness.request({ path: `/api/v1/risk_assessments/${encodeURIComponent(assessmentDocumentId)}`, identity });
+  const text = await response.text();
+  assert.equal(response.status, 200, `SERVED_READINESS_DETAIL: ${response.status} ${text.slice(0, 600)}`);
+  const readiness = (JSON.parse(text) as { data?: { submissionReadiness?: { ready?: unknown; requirements?: unknown } } }).data?.submissionReadiness;
+  assert.ok(readiness && typeof readiness.ready === "boolean" && Array.isArray(readiness.requirements), "SERVED_READINESS_MISSING");
+  const requirements = readiness.requirements as ServedReadinessRow[];
+  const name = (row: ServedReadinessRow) => (row.scope === "risk" ? `risk:${row.key}:${row.riskNumber ?? ""}` : `${row.scope}:${row.key}`);
+  const outstanding = requirements.filter((row) => row.state === "outstanding");
+  return {
+    ready: readiness.ready,
+    requirements,
+    outstanding: outstanding.map(name),
+    outstandingContent: outstanding.filter((row) => !(row.scope === "assessment" && NOT_CONTENT.has(row.key))).map(name),
+    row: (key, riskDocumentId) => requirements.find((row) => (riskDocumentId === undefined
+      ? row.scope === "assessment" && row.key === key
+      : row.scope === "risk" && row.key === key && row.destination === `risk-${encodeURIComponent(riskDocumentId)}`)),
+  };
 }

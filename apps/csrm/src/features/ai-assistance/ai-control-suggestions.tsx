@@ -45,8 +45,18 @@ export function AiControlSuggestions({ assessmentId, onControlsChanged, onReview
       (next ?? heading.current)?.focus();
     });
   }
+  /*
+   * §6.2: focus lands on the restored row's first action. In the detail sheet a read still on its way can show the
+   * suggestion decided for a moment, so the row may come back only with the next read (18-16); it takes focus when it
+   * renders then, unless focus has moved on to another control since.
+   */
+  const pendingRestore = useRef<{ key: string; from: Element | null } | null>(null);
   function focusRestored(key: string) {
-    requestAnimationFrame(() => firstActions.current.get(key)?.focus());
+    requestAnimationFrame(() => {
+      const element = firstActions.current.get(key);
+      if (element?.isConnected) element.focus();
+      else pendingRestore.current = { key, from: document.activeElement };
+    });
   }
 
   const decisions = useSuggestionDecisions({ assessmentId, riskId, riskNumber, suggestions, label: suggestionLabel, onControlsChanged, onUpdated, onReviewed, focusAfter, focusRestored });
@@ -80,8 +90,16 @@ export function AiControlSuggestions({ assessmentId, onControlsChanged, onReview
               onAdd={() => decisions.add(item)}
               onDismiss={() => decisions.dismiss(item)}
               registerFirst={(element) => {
-                if (element) firstActions.current.set(item.key, element);
-                else firstActions.current.delete(item.key);
+                if (!element) {
+                  firstActions.current.delete(item.key);
+                  return;
+                }
+                firstActions.current.set(item.key, element);
+                const pending = pendingRestore.current;
+                if (pending?.key !== item.key) return;
+                pendingRestore.current = null;
+                const active = document.activeElement;
+                if (active === pending.from || active === null || active === document.body || !pending.from?.isConnected) element.focus();
               }}
             />
           ))}

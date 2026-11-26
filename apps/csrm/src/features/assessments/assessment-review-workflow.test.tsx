@@ -66,6 +66,7 @@ const assessment: AssessmentSummary = {
   highestResidualRating: 'Moderate',
   stage: 'not-shared',
   readyToReleaseAndClose: false,
+  openContestPointCount: 0,
 };
 
 function deferred<T>() {

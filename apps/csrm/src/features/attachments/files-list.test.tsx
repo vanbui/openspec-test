@@ -1,7 +1,7 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ExternalToast } from 'sonner';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RequestAttachment } from './attachments-schema';
 
@@ -60,6 +60,17 @@ function tableRow(name: string): HTMLElement {
   const table = screen.getByRole('table', { name: 'Files' });
   return within(table).getAllByRole('row').find((row) => within(row).queryByText(name) !== null)!;
 }
+
+/*
+ * 18-PLAN-CHECK ruling E-1 (T-a): the Files table loads on demand, so the first render shows its loading state until the
+ * DataTable module has loaded (files-list-on-demand.test.tsx proves that). Load it once here, so each case below starts
+ * from the loaded table as a person sees it once the page has settled.
+ */
+beforeAll(async () => {
+  list();
+  await screen.findByRole('table', { name: 'Files' });
+  cleanup();
+});
 
 afterEach(() => {
   vi.clearAllMocks();

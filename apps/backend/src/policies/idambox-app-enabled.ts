@@ -1,5 +1,5 @@
 import { requestedAccessApplication, type AccessQueryContext } from "../api/csrm-current-user/routes/access";
-import { EXAM_OPERATIONS } from "./lms-exam-token";
+import { examOperation } from "./lms-exam-token";
 import { examFailure } from "../lms/exam/token-service";
 import { isApplicationEnabled, isKnownApplication, REQUESTED_APPLICATION } from '../platform/application-config';
 
@@ -32,7 +32,7 @@ export default (policyContext: PolicyContext, config: PolicyConfig) => {
     return true;
   }
   const request = policyContext.request as { method?: string; path?: string } | undefined;
-  if (application === "lms" && EXAM_OPERATIONS[`${request?.method}:${request?.path}`]) return examFailure(404);
+  if (application === "lms" && examOperation(request?.method, request?.path)) return examFailure(404);
 
   if (requested) {
     throw Object.assign(new Error("CSRM FunctionAPI access is denied."), { status: 403, name: "ForbiddenError", expose: true });

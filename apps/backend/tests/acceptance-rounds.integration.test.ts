@@ -6,7 +6,9 @@ import test, { after } from "node:test";
 import { DECISION_SCOPE_POPULATE } from "../src/api/csrm-assessment/services/acceptance-rounds";
 import { decisionFingerprint, decisionSnapshot } from "../src/csrm/decision-fingerprint";
 import csrmAuthorization from "../src/policies/csrm-authorization";
-import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { withAssessmentMovedUnderTheLock } from "./helpers/assessment-move";
+import { citedTestBody } from "./helpers/matrix-provenance";
+import { releaseThroughAcceptance, servedSubmissionReadiness, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 17.1 acceptance rounds on a mounted Strapi (D-19 to D-25, D-33, D-38, D-54, D-55; ASSESS-24 criteria 1 to 5;
@@ -125,6 +127,31 @@ async function readyFixture(h: Harness, options: { request?: Json; assessment?: 
   return { requestId, assessmentId, riskIds, riskNumbers };
 }
 
+/*
+ * 18-REVIEW BS-02, its downstream readers (E-12 decision 3): every rule reads a stored rating through readScaleValue
+ * (scaleLabel), so a legacy case variant of a rating on the scale reads the same at submission readiness, at the submit
+ * act, in each decider's acts, in the decisions and at release and close; none of them fails closed with a 500.
+ */
+test("18-REVIEW BS-02: a stored case variant of a rating on the scale passes submission, the submit act, the decisions and release and close alike, never a 500", async () => {
+  const h = await harnessPromise;
+  const fixture = await readyFixture(h, { risks: [
+    { residualRating: "moderate", inherentRating: "high" },
+    { residualLikelihood: "Likely", highestResidualConsequence: "Major", residualRating: "high", executiveApprover: h.users.executiveApprover },
+  ] });
+  const readiness = await servedSubmissionReadiness(h, fixture.assessmentId);
+  assert.deepEqual(readiness.outstandingContent, [], `A_CASE_VARIANT_IS_OUTSTANDING ${JSON.stringify(readiness.outstanding)}`);
+  const released = await releaseThroughAcceptance(h, {
+    assessmentDocumentId: fixture.assessmentId,
+    analyst: h.identities.analyst,
+    deciders: [
+      { identity: h.identities.riskOwner, documentId: h.users.riskOwner },
+      { identity: h.identities.owner, documentId: h.users.owner },
+      { identity: h.identities.executiveApprover, documentId: h.users.executiveApprover },
+    ],
+  });
+  assert.equal(released.assessmentStatus, "approved", "THE_CASE_VARIANT_ASSESSMENT_WAS_NOT_RELEASED");
+});
+
 /* The assessment's acceptance rounds, oldest first, as stored. */
 async function acceptanceRoundsOf(h: Harness, assessmentId: string): Promise<Json[]> {
   return h.withBackendFixture(async (backend) => documents(backend, ROUND_UID).findMany({
@@ -205,7 +232,9 @@ test("Bob, the assigned analyst, submits a ready assessment with a message: roun
   const reply = await submit(h, h.identities.analyst, fixture.assessmentId, { message: "  Please decide by Friday.  " });
   assert.equal(reply.status, 201, `SUBMIT: ${reply.status} ${reply.text}`);
   const round = reply.data as Json;
-  assert.deepEqual(Object.keys(round).sort(), ["closedAt", "closedBy", "message", "number", "openedAt", "openedBy", "outcome", "outcomeReason"], "ROUND_KEYS");
+  // 17.2-05 (D-11, D-13): every round carries the sender's parts, null for a round not returned.
+  assert.deepEqual(Object.keys(round).sort(), ["closedAt", "closedBy", "closedByParts", "message", "number", "openedAt", "openedBy", "outcome", "outcomeReason"], "ROUND_KEYS");
+  assert.equal(round.closedByParts, null, "OPEN_ROUND_PARTS");
   assert.equal(round.number, 1);
   assert.deepEqual(round.openedBy, { documentId: h.users.analyst, displayName: "Bob Doe" });
   assert.equal(round.message, "Please decide by Friday.", "THE_MESSAGE_WAS_NOT_TRIMMED");
@@ -337,6 +366,8 @@ const LOCKED_ROUTES: Inventory = {
   "csrm-assessment.csrm-assessment.undoReview": (f) => ({ method: "POST", path: `/api/v1/risk_assessments/${f.assessmentId}/review/undo`, body: { reviewedAt: "2026-11-09T00:00:00.000Z" } }),
   "csrm-assessment.csrm-assessment.setPeerApprover": (f) => ({ method: "PUT", path: `/api/v1/risk_assessments/${f.assessmentId}/peer_approver`, body: { approverId: null, expectedApproverId: null } }),
   "csrm-assessment.csrm-assessment.submitFinalAssessment": (f) => ({ method: "POST", path: roundsPath(f.assessmentId), body: {} }),
+  // 18-07 (D-23): the risk table's bulk save, refused by the one guard like every other analyst write.
+  "csrm-assessment.risk-table.saveRiskChanges": (f) => ({ method: "POST", path: `/api/v1/risk_assessments/${f.assessmentId}/risk_changes`, body: { updates: [{ riskId: f.riskIds[0], fields: { comments: "Saved from the risk table during the round" } }] } }),
 };
 
 /*
@@ -355,6 +386,30 @@ const NOT_LOCKED_ROUTES: Readonly<Record<string, string>> = {
   "csrm-assessment.csrm-assessment.recallAcceptanceRound": "the recall itself, through the guard's recall variant (every rule but the acceptance round)",
   // 17.1-08 (D-24): what an open acceptance round is for: the named deciders' acts, never analyst content.
   "csrm-assessment.csrm-assessment.recordRiskDecisions": "the named deciders' risk decisions (17.1-08), which the round is open for, never analyst content",
+  // 17.2-05 (D-11): a risk owner's or executive approver's send back, which closes the open round, never analyst content.
+  "csrm-assessment.csrm-assessment.returnAcceptanceRound": "an owner's or approver's send back (17.2-05), which closes the open round through the path recall shares, never analyst content",
+  // 18-09 (D-23, D-24): an import's error report and the view's export, neither of which writes analyst content.
+  "csrm-assessment.risk-table.downloadRiskImportErrorReport": "an import's error report, rebuilt from the upload and Strapi's own record of its preview or result (18-09), which writes nothing",
+  "csrm-assessment.risk-table.exportRiskTable": "the risk table's export of the current view (18-09; D-24), which an analyst may take at any stage, an open round included (risk-table-export.integration.test.ts), and which writes no analyst content",
+};
+
+/*
+ * 18-09 (D-23): the import's preview and commit, which the one guard refuses as it refuses a save, but which this file's
+ * JSON inventory cannot reach: each takes a multipart file, and a commit names a preview taken before the round opened.
+ * Each names the test that proves its refusal with an acceptance round open, deep-equal, and the static test below
+ * checks that the test is still there.
+ */
+const IMPORT_LOCK_TEST = "a released assessment, an open response round and an open acceptance round refuse the preview and the commit like a save, deep-equal (D-23; 17.1 D-23)";
+/*
+ * Code review TS-07 (18-REVIEW.md): each also names what the cited test's body must still send and expect, so a gutted
+ * body fails as a removed test does: the acceptance round and its reason, and the handler's own refusal on each table,
+ * by its label (each `refusedWith(…, 409, reason, `${label}_…`)` line of the cited loop).
+ */
+const IMPORT_LOCK_PROOF = ["\"ACCEPTANCE_ROUND_OPEN\"", "acceptance:", "\"mitigation_controls\""] as const;
+const refusalLabelled = (act: string) => `409, reason, \`\${label}_${act}\`);`;
+const LOCKED_IN_THEIR_OWN_SUITE: Readonly<Record<string, { file: string; test: string; sends: readonly string[] }>> = {
+  "csrm-assessment.risk-table.previewRiskImport": { file: "risk-import.integration.test.ts", test: IMPORT_LOCK_TEST, sends: [refusalLabelled("PREVIEW"), refusalLabelled("CONTROLS_PREVIEW"), ...IMPORT_LOCK_PROOF] },
+  "csrm-assessment.risk-table.commitRiskImport": { file: "risk-import.integration.test.ts", test: IMPORT_LOCK_TEST, sends: [refusalLabelled("COMMIT"), refusalLabelled("CONTROLS_COMMIT"), ...IMPORT_LOCK_PROOF] },
 };
 
 /* The served mutating handlers of the assessment, risk and control implementation controllers. */
@@ -368,9 +423,20 @@ function servedContentMutations(): string[] {
 }
 
 test("static: every served mutating handler of the assessment, risk and control implementation controllers is in the lock's inventory or named with why it is not (D-23; Pitfall 8)", () => {
-  const named = [...Object.keys(LOCKED_ROUTES), ...Object.keys(NOT_LOCKED_ROUTES)].sort();
+  const named = [...Object.keys(LOCKED_ROUTES), ...Object.keys(NOT_LOCKED_ROUTES), ...Object.keys(LOCKED_IN_THEIR_OWN_SUITE)].sort();
   assert.deepEqual(servedContentMutations(), named, "A_MUTATING_HANDLER_IS_NOT_CLASSIFIED");
   for (const handler of Object.keys(LOCKED_ROUTES)) assert.equal(handler in NOT_LOCKED_ROUTES, false, `CLASSIFIED_TWICE_${handler}`);
+  // 18-09: a route locked in its own suite is classified once, and that suite still holds the test that proves it.
+  for (const [handler, proof] of Object.entries(LOCKED_IN_THEIR_OWN_SUITE)) {
+    assert.equal(handler in LOCKED_ROUTES || handler in NOT_LOCKED_ROUTES, false, `CLASSIFIED_TWICE_${handler}`);
+    // Emitted to `.tmp/tests-dist/tests`, so three parents up is the Strapi application.
+    const suite = readFileSync(path.resolve(__dirname, "..", "..", "..", "tests", proof.file), "utf8");
+    assert.ok(suite.includes(`test(${JSON.stringify(proof.test)}, async`), `THE_LOCK_PROOF_IS_GONE_${handler}`);
+    // TS-07: the body, read as the matrix reads a cited test, still sends what proves the lock.
+    const body = citedTestBody(suite, proof.test);
+    assert.ok(body !== null, `THE_LOCK_PROOF_BODY_UNREADABLE_${handler}`);
+    for (const sent of proof.sends) assert.ok(body.includes(sent), `THE_LOCK_PROOF_NO_LONGER_SENDS_${handler}: ${sent}`);
+  }
 });
 
 test("with round 1 open every route of the lock's inventory answers the assignee 409 ACCEPTANCE_ROUND_OPEN and writes nothing: the assessment, risks, control implementations, curation, AI enqueue and decisions, owners, executive approvers, response rounds and decisions, the review and the submission (D-22, D-23; ASSESS-24 criterion 2; SC3)", async () => {
@@ -768,7 +834,8 @@ test("analysts, Jane and the risk owner read every acceptance round newest first
   assert.deepEqual(idsOf(views.secondAnalyst), idsOf(views.analyst), "ANALYST_VIEWS_DIFFER");
   for (const participant of ["owner", "riskOwner"]) assert.deepEqual(idsOf(views[participant]), [decideId], `${participant}_SEES_A_WITHDRAWN_RISK`);
   const decide = (views.owner.decisions as Json[])[0];
-  assert.deepEqual(Object.keys(decide).sort(), ["act", "actor", "approvesId", "authority", "choice", "comment", "id", "part", "rationale", "recordedAt", "residualRating",
+  // Phase 17.2 (17.2-07; D-14): the acceptance read serves each row's comparison, never a fingerprint or a snapshot.
+  assert.deepEqual(Object.keys(decide).sort(), ["act", "actor", "approvesId", "authority", "choice", "comment", "comparison", "id", "part", "rationale", "recordedAt", "residualRating",
     "reviewDate", "revision", "riskId", "riskNumber", "roundNumber", "supersedesId", "treatmentOwner", "treatmentPlan", "treatmentResolveDate", "voidCause", "voidRoundNumber", "voidsIds"]);
   assert.deepEqual([decide.riskId, decide.roundNumber, decide.act, decide.part, decide.choice, decide.reviewDate, decide.authority],
     [fixture.riskIds[0], 1, "decide", "risk-owner", "Accept", "2027-05-01", "risk-owner"]);
@@ -783,4 +850,87 @@ test("analysts, Jane and the risk owner read every acceptance round newest first
     assert.equal(await policySentence(h, "GET", "/v1/risk_assessments/:assessmentId/acceptance_rounds", user), null, `THE_POLICY_REFUSED_${user}`);
   }
   assert.deepEqual(await persistence(h, fixture), before, "A_READ_WROTE");
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Code review TS-02, TS-04, TS-05: submission and recall under the lock, under a forced failure and under a race
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+/* A request of its own, under review and assigned to Bob, to move an assessment to under the lock. */
+async function elsewhereRequest(h: Harness): Promise<string> {
+  sequence += 1;
+  return h.createFixtureDocument(REQUEST_UID, {
+    requestNumber: `REQ-ACCEPT-MOVED-${sequence}`, title: `Acceptance request elsewhere ${sequence}`, requestStatus: "under-review",
+    requestor: h.users.owner, assignedAnalyst: h.users.analyst,
+  });
+}
+
+test("submission and recall while the assessment moves to another request under the lock are each 409 ASSESSMENT_CHANGED with nothing written, and the move rolls back with them (TS-02; Phase 17.1 decision 17)", async () => {
+  const h = await harnessPromise;
+  const fixture = await readyFixture(h);
+  const elsewhere = await elsewhereRequest(h);
+  let before = await persistence(h, fixture);
+  const submission = await withAssessmentMovedUnderTheLock(h, { assessmentId: fixture.assessmentId, toRequestId: elsewhere }, () => submit(h, h.identities.analyst, fixture.assessmentId));
+  assert.equal(submission.moved, true, "THE_SUBMISSION_WAS_NOT_MOVED");
+  refused(submission.result, 409, "ASSESSMENT_CHANGED", "MOVED_SUBMISSION");
+  assert.deepEqual(await persistence(h, fixture), before, "A_MOVED_SUBMISSION_WROTE");
+  assert.equal(relationId((await h.getAssessment(fixture.assessmentId))?.assessmentRequest), fixture.requestId, "THE_SUBMISSION'S_MOVE_WAS_NOT_ROLLED_BACK");
+
+  await submitted(h, fixture.assessmentId);
+  before = await persistence(h, fixture);
+  const recalled = await withAssessmentMovedUnderTheLock(h, { assessmentId: fixture.assessmentId, toRequestId: elsewhere }, () => recall(h, h.identities.analyst, fixture.assessmentId, 1));
+  assert.equal(recalled.moved, true, "THE_RECALL_WAS_NOT_MOVED");
+  refused(recalled.result, 409, "ASSESSMENT_CHANGED", "MOVED_RECALL");
+  assert.deepEqual(await persistence(h, fixture), before, "A_MOVED_RECALL_WROTE");
+  assert.equal(relationId((await h.getAssessment(fixture.assessmentId))?.assessmentRequest), fixture.requestId, "THE_RECALL'S_MOVE_WAS_NOT_ROLLED_BACK");
+});
+
+test("a forced failure at submission's last write (the last decider's acceptance-requested) and at recall's last write (the last participant's notice) each leave the round, the gate, the states, the rows and the notifications as they were, answer the bare 500, and the retry succeeds (TS-04; record 2 \"Write Discipline\"; Pitfall 16)", async () => {
+  const h = await harnessPromise;
+  const fixture = await readyFixture(h);
+  // The risk owner and Jane decide, and are told in that order: the second notification is the transaction's last write.
+  let before = await persistence(h, fixture);
+  const failedSubmission = await h.withDocumentWriteFailure(NOTIFICATION_UID, "create", 2, () => submit(h, h.identities.analyst, fixture.assessmentId));
+  assert.equal(failedSubmission.status, 500, `FORCED_SUBMISSION_FAILURE: ${failedSubmission.status} ${failedSubmission.text}`);
+  assert.doesNotMatch(failedSubmission.text, /infrastructure detail/u, "THE_SUBMISSION_FAILURE_DETAIL_LEAKED");
+  assert.deepEqual(await persistence(h, fixture), before, "A_PARTIAL_SUBMISSION_PERSISTED");
+  await submitted(h, fixture.assessmentId);
+  assert.deepEqual(await acceptanceStatesOf(h, fixture.riskIds), ["awaiting-owner", "awaiting-owner"], "THE_RETRIED_SUBMISSION_SETS_EVERY_STATE");
+
+  before = await persistence(h, fixture);
+  const failedRecall = await h.withDocumentWriteFailure(NOTIFICATION_UID, "create", 2, () => recall(h, h.identities.analyst, fixture.assessmentId, 1));
+  assert.equal(failedRecall.status, 500, `FORCED_RECALL_FAILURE: ${failedRecall.status} ${failedRecall.text}`);
+  assert.doesNotMatch(failedRecall.text, /infrastructure detail/u, "THE_RECALL_FAILURE_DETAIL_LEAKED");
+  assert.deepEqual(await persistence(h, fixture), before, "A_PARTIAL_RECALL_PERSISTED");
+  const retried = await recall(h, h.identities.analyst, fixture.assessmentId, 1);
+  assert.equal(retried.status, 200, `THE_RETRIED_RECALL: ${retried.status} ${retried.text}`);
+  assert.deepEqual((await acceptanceRoundsOf(h, fixture.assessmentId)).map((round) => [round.number, round.outcome]), [[1, "recalled"]], "ONE_RECALLED_ROUND");
+});
+
+/*
+ * TS-05 (record 2: the round number and every round write are taken under the assessment's lock). Both acts are sent
+ * at once and the outcome is asserted whichever runs first, so the test is deterministic on correct code. It cannot
+ * force the interleaving a missing lock would allow: the request lock's in-process queue and the assessment's
+ * serialisation queue each order the acts, and the harness's SQLite has one writer.
+ */
+test("two submissions sent at once open one round: 201 and 409 ACCEPTANCE_ROUND_OPEN; two recalls of it sent at once recall it once: 200 and 409 ACCEPTANCE_ROUND_NOT_OPEN (TS-05; D-19, D-25; Pitfall 23)", async () => {
+  const h = await harnessPromise;
+  const fixture = await readyFixture(h);
+  const submission = { path: roundsPath(fixture.assessmentId), identity: h.identities.analyst, init: json("POST", {}) };
+  const submissions = await Promise.all((await h.simultaneousRequests([submission, submission])).map(async (response) => ({ status: response.status, text: await response.text() })));
+  assert.deepEqual(submissions.map((reply) => reply.status).sort(), [201, 409], `SUBMISSION_RACE_STATUSES: ${JSON.stringify(submissions)}`);
+  const lostSubmission = submissions.find((reply) => reply.status === 409) as { text: string };
+  assert.equal((JSON.parse(lostSubmission.text) as { error: { details: Json } }).error.details.reason, "ACCEPTANCE_ROUND_OPEN", "SUBMISSION_RACE_REASON");
+  assert.deepEqual((await acceptanceRoundsOf(h, fixture.assessmentId)).map((round) => [round.number, round.outcome ?? null]), [[1, null]], "ONE_ROUND");
+  const asked = (await notificationsOn(h, fixture.requestId)).filter((row) => row.kind === "acceptance-requested").map((row) => row.recipient);
+  assert.deepEqual([...asked].sort(), [h.users.owner, h.users.riskOwner].sort(), "EACH_DECIDER_ASKED_ONCE");
+
+  const recallRequest = { path: recallPath(fixture.assessmentId, 1), identity: h.identities.analyst, init: json("POST", { reason: LEAVE_REASON }) };
+  const recalls = await Promise.all((await h.simultaneousRequests([recallRequest, recallRequest])).map(async (response) => ({ status: response.status, text: await response.text() })));
+  assert.deepEqual(recalls.map((reply) => reply.status).sort(), [200, 409], `RECALL_RACE_STATUSES: ${JSON.stringify(recalls)}`);
+  const lostRecall = recalls.find((reply) => reply.status === 409) as { text: string };
+  assert.equal((JSON.parse(lostRecall.text) as { error: { details: Json } }).error.details.reason, "ACCEPTANCE_ROUND_NOT_OPEN", "RECALL_RACE_REASON");
+  assert.deepEqual((await acceptanceRoundsOf(h, fixture.assessmentId)).map((round) => [round.number, round.outcome]), [[1, "recalled"]], "RECALLED_ONCE");
+  const told = (await notificationsOn(h, fixture.requestId)).filter((row) => row.kind === "acceptance-round-recalled").map((row) => row.recipient);
+  assert.deepEqual([...told].sort(), [h.users.owner, h.users.riskOwner].sort(), "EACH_PARTICIPANT_TOLD_ONCE");
 });

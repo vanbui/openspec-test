@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { E2eUiStateBoundary, resolveE2eRequestorHomePartial, resolveE2eUiState, type E2eUiState } from '@/lib/testing/e2e-ui-state';
 import { homeGridClassName, homeRowClassName, HomeSection, HomeSectionFooter, HomeSectionSkeleton } from './home-section';
 import {
-  awaitedResponseItemView,
+  awaitedItemViews,
   emptyRequestorHome,
   isFirstUse,
   needsActionFooter,
@@ -132,16 +132,21 @@ function NeedsActionRow({ item }: { item: NeedsActionItemView }) {
   );
 }
 
-/* 17-UI-SPEC §14.2: an awaited response, its number and request linking to the response, the round, and the next step. */
+/*
+ * 17-UI-SPEC §14.2: an awaited response, its number and request linking to the response, the round, and the next step.
+ * 17.1-UI-SPEC §11.2: an awaited decision in the same form, linking to the viewer's decisions.
+ */
 function AwaitedResponseRow({ item }: { item: AwaitedResponseItemView }) {
   return (
     <li className={homeRowClassName}>
       <RecordLink className={recordLinkClassName} href={item.href}>{item.title}</RecordLink>
-      <p className="mt-1 break-words text-xs tabular-nums text-foreground-secondary">
-        {item.caption}
-        {item.openedAt ? <>{' '}<LocalInstant style="date" value={item.openedAt} /></> : null}
-        {item.draftNote}
-      </p>
+      {item.caption ? (
+        <p className="mt-1 break-words text-xs tabular-nums text-foreground-secondary">
+          {item.caption}
+          {item.openedAt ? <>{' '}<LocalInstant style="date" value={item.openedAt} /></> : null}
+          {item.draftNote}
+        </p>
+      ) : null}
       <p className="mt-2 break-words text-sm text-foreground">{item.nextStep}</p>
     </li>
   );
@@ -153,8 +158,9 @@ function NeedsActionSection({ home, canCreate }: { home: RequestorHomeData; canC
   const responses = home.awaitedResponses;
   if (section.status === 'unavailable' || responses.status === 'unavailable') return <SectionError copy={copy} />;
 
-  // 17-18 (D-28): the awaited responses lead, then the requests and questionnaires, up to the section's bound.
-  const awaitedAll = responses.data.records.flatMap((record) => awaitedResponseItemView(record) ?? []);
+  // 17-18 (D-28): the awaited responses lead, with (17.1-16) the awaited decisions, oldest first, then the requests and
+  // questionnaires, up to the section's bound.
+  const awaitedAll = awaitedItemViews(responses.data.records);
   const awaited = awaitedAll.slice(0, copy.bound);
   const requests = requestsNotAwaited(section.data.items, awaitedAll.map((item) => item.href));
   const items = requests.items.slice(0, copy.bound - awaited.length).map(needsActionItemView);

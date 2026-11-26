@@ -714,6 +714,7 @@ relationship OneToMany {
   LmsSubjectLevel{classes} to LmsClass{subjectLevel required}
   LmsAcademicPeriod{classes} to LmsClass{academicPeriod required}
   LmsCampus{learnerProfiles} to LmsLearnerProfile{campus}
+  LmsCampus{classes} to LmsClass{campus}
   LmsClass{modules} to LmsModule{lmsClass required}
   LmsModule{materials} to LmsMaterial{module required}
   LmsModule{classRecordings} to LmsClassRecording{module required}

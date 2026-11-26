@@ -33,6 +33,7 @@ import {
   type DashboardWidgetCopy,
   type DashboardWidgetKey,
   type HighCriticalRiskRow,
+  type ReviewQueueRow,
   type UnderAssessmentRow,
 } from './analyst-dashboard-presentation';
 import type { DashboardReviewQueue, DashboardSummary } from './analyst-dashboard-schema';
@@ -112,10 +113,10 @@ function NeedsActionStrip({ dueSoonWindowDays, unit }: { dueSoonWindowDays: numb
 
 /* ------------------------------------------------------------------- widgets */
 
-function ReviewQueueBody({ queue }: { queue: DashboardReviewQueue }) {
+function ReviewQueueBody({ assignedRows, queue }: { assignedRows: readonly ReviewQueueRow[]; queue: DashboardReviewQueue }) {
   return (
     <div className="flex flex-col">
-      {reviewQueueGroups(queue).map((group, index) => {
+      {reviewQueueGroups(queue, assignedRows).map((group, index) => {
         const captionId = `analyst-dashboard-queue-${group.key}`;
         return (
           <div className={cn(index > 0 && 'mt-3 border-t border-border pt-3')} key={group.key}>
@@ -281,7 +282,7 @@ function widgetView<T>(
   return { body: view.body(unit.data), footer: <HomeSectionFooter links={copy.links} note={view.note?.(unit.data) ?? null} /> };
 }
 
-function widgetViews(units: AnalystDashboardUnits, copy: Record<DashboardWidgetKey, DashboardWidgetCopy>): Record<DashboardWidgetKey, WidgetView> {
+function widgetViews(units: AnalystDashboardUnits, copy: Record<DashboardWidgetKey, DashboardWidgetCopy>, assignedRows: readonly ReviewQueueRow[]): Record<DashboardWidgetKey, WidgetView> {
   const alertList = (variant: AlertRowVariant) => ({
     isEmpty: (list: DashboardAlertList) => list.total === 0,
     body: (list: DashboardAlertList) => <AlertListBody list={list} variant={variant} />,
@@ -290,7 +291,7 @@ function widgetViews(units: AnalystDashboardUnits, copy: Record<DashboardWidgetK
 
   return {
     // Zero rows are data: the Review queue has no empty state.
-    reviewQueue: widgetView(units.reviewQueue, copy.reviewQueue, { body: (queue) => <ReviewQueueBody queue={queue} /> }),
+    reviewQueue: widgetView(units.reviewQueue, copy.reviewQueue, { body: (queue) => <ReviewQueueBody assignedRows={assignedRows} queue={queue} /> }),
     // The cleared released state keeps the under-assessment row, so the body draws its own empty state.
     riskExposure: widgetView(units.riskExposure, copy.riskExposure, {
       body: (exposure) => <RiskExposureBody copy={copy.riskExposure} exposure={exposure} />,
@@ -321,15 +322,16 @@ export const ownRequestsPlacement = 'lg:col-start-1';
 /**
  * The analyst Home's review summary for a composed state. The page error shows only when the summary
  * itself failed; a refused read shows the permission state; otherwise every unit renders on its own, and
- * `ownRequests` (the Home's Your own requests panel, D-18 item 7) ends the widget grid.
+ * `ownRequests` (the Home's Your own requests panel, D-18 item 7) ends the widget grid, and `assignedRows` (17.1-16:
+ * Peer approvals for you) end the Review queue's Assigned to you group.
  */
-export function AnalystDashboard({ ownRequests, state }: { ownRequests?: ReactNode; state: AnalystDashboardState }) {
+export function AnalystDashboard({ assignedRows = [], ownRequests, state }: { assignedRows?: readonly ReviewQueueRow[]; ownRequests?: ReactNode; state: AnalystDashboardState }) {
   if (state.kind === 'permission-denied') return <PermissionDeniedState action={analystHomePermissionAction} area={analystDashboardCopy.area} />;
   if (state.kind === 'error') return <RetryableErrorState noun={analystDashboardCopy.area} />;
 
   const { dueSoonWindowDays, units } = state.dashboard;
   const copy = dashboardWidgetCopy(dueSoonWindowDays);
-  const views = widgetViews(units, copy);
+  const views = widgetViews(units, copy, assignedRows);
 
   return (
     <div className="space-y-8" data-slot="analyst-dashboard">

@@ -216,3 +216,55 @@ describe('the comparison rules Phase 16 adds (X-29, UI-D21)', () => {
     expect(wordDiff('x'.repeat(2_001), 'y')).toBeNull();
   });
 });
+
+/* Phase 17.2 (17.2-11; D-14; X-50; 17.2-UI-SPEC §5.2, orchestrator amendments 2 and 3): the contest comparison. */
+describe('FieldComparison for a contest point (X-50)', () => {
+  const rows = [{ label: 'Treatment plan', current: 'Use the bank tool.', proposed: 'Use the vault.', changed: true }];
+  it('keeps Current and Proposed by default, and takes When raised and Now through columns', () => {
+    const { unmount } = render(<FieldComparison caption="c" density="comfortable" rows={rows} />);
+    expect(screen.getByRole('columnheader', { name: 'Current' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Proposed' })).toBeInTheDocument();
+    unmount();
+    render(<FieldComparison caption="c" columns={{ before: 'When raised (12 Mar 2027)', after: 'Now' }} density="comfortable" rows={rows} />);
+    expect(screen.getByRole('columnheader', { name: 'When raised (12 Mar 2027)' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Now' })).toBeInTheDocument();
+  });
+
+  it('renders only the earlier column with beforeOnly', () => {
+    render(<FieldComparison beforeOnly caption="c" columns={{ before: 'When raised (12 Mar 2027)', after: 'Now' }} density="comfortable" rows={rows} />);
+    expect(screen.getByRole('columnheader', { name: 'When raised (12 Mar 2027)' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Now' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Use the vault.')).not.toBeInTheDocument();
+  });
+
+  it('captions added and removed control rows', () => {
+    render(<FieldComparison caption="c" density="comfortable" rows={[{ label: 'CTL-1 Backups', current: '', proposed: 'CTL-1 Backups', changed: true, note: 'Added' }, { label: 'CTL-2 MFA', current: 'CTL-2 MFA', proposed: '', changed: true, note: 'Removed' }]} />);
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('Added')).toBeInTheDocument();
+    expect(within(table).getByText('Removed')).toBeInTheDocument();
+    expect(within(table).queryByText('Changed')).not.toBeInTheDocument();
+  });
+});
+
+describe('rowsFromSnapshotComparison (D-14)', () => {
+  it('maps the server’s states to rows without comparing values itself', async () => {
+    const { rowsFromSnapshotComparison } = await import('./snapshot-comparison-rows');
+    const rows = rowsFromSnapshotComparison({
+      fields: [
+        { key: 'treatmentPlan', state: 'changed', before: 'Use the bank tool.', after: 'Use the vault.' },
+        { key: 'treatmentOwner', state: 'not-recorded', before: null, after: { documentId: 'u1', label: 'Riley Chen' } },
+        { key: 'riskStatement', state: 'unchanged', before: 'Same words.', after: 'Different words the server called unchanged.' },
+      ],
+      controlImplementations: [
+        { id: 'c1', controlNumber: 'CTL-1', controlName: 'Backups', state: 'added', fields: [] },
+        { id: 'c2', controlNumber: 'CTL-2', controlName: 'MFA', state: 'removed', fields: [] },
+      ],
+      nothingChanged: false,
+    });
+    expect(rows[0]).toMatchObject({ label: 'Treatment plan', current: 'Use the bank tool.', proposed: 'Use the vault.', changed: true });
+    expect(rows[1]).toMatchObject({ label: 'Treatment owner', current: 'Not recorded', proposed: 'Riley Chen', changed: true });
+    expect(rows[2]).toMatchObject({ label: 'Risk statement', changed: false });
+    expect(rows[3]).toMatchObject({ note: 'Added', changed: true });
+    expect(rows[4]).toMatchObject({ note: 'Removed', changed: true });
+  });
+});

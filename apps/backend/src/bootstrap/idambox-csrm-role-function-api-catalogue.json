@@ -30,7 +30,9 @@
     "Phase 19 serves the reserved risk register and report exports at their catalogued URLs and adds the list, released-assessment, template and error-report operations of docs/contract-gaps/phase-19-exports-and-export-log.md and phase-19-import-tolerance.md. Their FunctionApis sit in human-only API Functions (function.risk_register.export_api, function.reports.export_api, function.analyst_exports.list_export_api), a Requestor-birthright API Function for own records (function.my_exports.list_export_api), one Function granted to role.security_analyst and role.requestor for the released assessment (function.risk_assessments.export_api), and the four Administration Functions for reference data; the reserved entries moved with their names, URLs and descriptions unchanged. Every export also requires its list read, and the policy refuses the service identity on every export whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS).",
     "Phase 19.1 serves GET /api/v1/notifications, GET /api/v1/notifications/summary and POST /api/v1/notifications/read: each person's own in-app notifications, their unread count and their read marks (docs/contract-gaps/phase-19.1-notifications.md). Their FunctionApis sit in one API-only Function, function.notifications.notifications_api, granted to role.security_analyst and role.requestor and never to role.security_analyst_agent. Every call is scoped to the caller, and the policy refuses the service identity on all three whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). CsrmNotification is the model extension for persisted workflow collaboration that design note 6 anticipates; only CSRM reads and writes it.",
     "Phase 17 serves the risk assessment response operations (docs/contract-gaps/phase-17-response-rounds.md, docs/contract-gaps/phase-17-participant-read.md). PUT /api/v1/risk_assessments/{assessmentId}/risk_owners names, or clears, the risk owner of 1 to 200 Risks of one editable assessment in one transaction, in the API-only Function function.risk_owners.nomination_api, granted to role.security_analyst only and never to role.security_analyst_agent; the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). A risk owner is an eligible person who is not the request's assigned Security Analyst, and every owner change is recorded in the Risk's history with its source. POST /api/v1/risk_assessments/{assessmentId}/response_rounds releases a ready assessment for response, opening its next numbered round, and POST /api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close closes that round, both in the API-only Function function.response_rounds.manage_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst opens and closes a round, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). GET /api/v1/risk_assessments/{assessmentId}/response_rounds lists every round with its submitted responses, in the API-only Function function.response_rounds.read_api, granted to role.security_analyst and role.requestor, and GET and PUT /api/v1/risk_assessments/{assessmentId}/my_response and POST /api/v1/risk_assessments/{assessmentId}/my_response/submit let each participant read, save and submit their own response in the open round, in the API-only Function function.response_rounds.my_response_api, granted to role.requestor (the birthright) only; neither is ever granted to role.security_analyst_agent, and the policy refuses the service identity on all four operations whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/response_decisions decides the participants' proposals once a round is closed, accepting a proposed control into a control implementation, accepting a proposed owner or rejecting with a reason, and undoing a decision while nothing has changed since, in the API-only Function function.response_rounds.decide_api, granted to role.security_analyst only and never to role.security_analyst_agent; the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/residual_reassessments asks the AI to reassess the residual risk of 1 to 50 named risks or every eligible risk from their recorded mitigation controls, a job in the risk AI proposal family whose proposals change nothing until an analyst confirms them through the AI proposal decisions, in the API-only Function function.risk_ai_proposals.residual_reassessment_api, granted to role.security_analyst only and never to role.security_analyst_agent; the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS).",
-    "Phase 17.1 serves the explicit review of a risk assessment (docs/contract-gaps/phase-17.1-review-and-peer-approval.md). POST /api/v1/risk_assessments/{assessmentId}/review marks a ready assessment reviewed, recording who reviewed it, when and the reviewed content's fingerprints, and POST /api/v1/risk_assessments/{assessmentId}/review/undo withdraws that review, bound to its time, both in the API-only Function function.assessment_review.review_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst marks the assessment reviewed or undoes it, a review changes no status and any later content edit withdraws it,, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). When the review policy needs a second Security Analyst's approval, GET /api/v1/risk_assessments/{assessmentId}/peer_approvers lists the eligible colleagues, PUT /api/v1/risk_assessments/{assessmentId}/peer_approver asks a named one (or nobody) and POST /api/v1/risk_assessments/{assessmentId}/peer_approval records the named colleague's approval of the current review, all three in the API-only Function function.assessment_review.peer_approval_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the assigned analyst asks, only the named colleague approves, neither the assignee, the reviewer, the requestor nor a risk owner or executive approver of the assessment can approve it, an approval counts only for the review it approved, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Executive approver naming (docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): PUT /api/v1/risk_assessments/{assessmentId}/executive_approvers names, or clears, the executive approver of 1 to 200 High or Critical Risks of one editable assessment in one batch, in the API-only Function function.risk_owners.executive_approvers_api, granted to role.security_analyst only and never to role.security_analyst_agent; PATCH /api/v1/risks/{riskId} and the risk create name one under the same validation; the person is never the risk's owner, the request's assigned analyst, the reviewer, the named peer approver, inactive or the service identity, a Risk below High has none, a named executive approver is refused every analyst act on that assessment, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Acceptance rounds (docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds submits the final assessment, opening the next numbered acceptance round, and POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall recalls the open round with a reason every participant sees, both in the API-only Function function.acceptance_rounds.manage_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst submits or recalls, a recall changes no decision and the next submission needs a fresh review; a submission needs every submission requirement is met, the review current and any peer approval given; the round voids each recorded decision whose risk changed, sets each risk's decision state, tells each decider and locks every analyst content change by any route until it is recalled or the assessment is released and closed, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). GET /api/v1/risk_assessments/{assessmentId}/acceptance_rounds reads every acceptance round and risk decision of the assessment, in the API-only Function function.acceptance_rounds.read_api, granted to role.security_analyst and the role.requestor birthright and never to role.security_analyst_agent; a human Security Analyst reads every assessment's, a participant reads their assessment's once it is shared with them, without a withdrawn risk's decisions, anyone else is told it does not exist, no reader is given a decision's fingerprint or snapshot, and the policy refuses the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/risk_decisions records the decisions of an open acceptance round, in the API-only Function function.risk_decisions.record_api, granted to the role.requestor birthright only and never to role.security_analyst or role.security_analyst_agent; only the person named on a risk decides it (its risk owner, then for a High risk its executive approver approves that decision, and for a Critical risk the executive approver decides on the risk owner's proposal as a time-limited exception), within the authority its rating needs, every act is a new decision record that nothing changes or deletes, a Security Analyst named on no risk is refused as not taking part, and the policy refuses the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS)."
+    "Phase 17.1 serves the explicit review of a risk assessment (docs/contract-gaps/phase-17.1-review-and-peer-approval.md). POST /api/v1/risk_assessments/{assessmentId}/review marks a ready assessment reviewed, recording who reviewed it, when and the reviewed content's fingerprints, and POST /api/v1/risk_assessments/{assessmentId}/review/undo withdraws that review, bound to its time, both in the API-only Function function.assessment_review.review_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst marks the assessment reviewed or undoes it, a review changes no status and any later content edit withdraws it,, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). When the review policy needs a second Security Analyst's approval, GET /api/v1/risk_assessments/{assessmentId}/peer_approvers lists the eligible colleagues, PUT /api/v1/risk_assessments/{assessmentId}/peer_approver asks a named one (or nobody) and POST /api/v1/risk_assessments/{assessmentId}/peer_approval records the named colleague's approval of the current review, all three in the API-only Function function.assessment_review.peer_approval_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the assigned analyst asks, only the named colleague approves, neither the assignee, the reviewer, the requestor nor a risk owner or executive approver of the assessment can approve it, an approval counts only for the review it approved, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Executive approver naming (docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): PUT /api/v1/risk_assessments/{assessmentId}/executive_approvers names, or clears, the executive approver of 1 to 200 High or Critical Risks of one editable assessment in one batch, in the API-only Function function.risk_owners.executive_approvers_api, granted to role.security_analyst only and never to role.security_analyst_agent; PATCH /api/v1/risks/{riskId} and the risk create name one under the same validation; the person is never the risk's owner, the request's assigned analyst, the reviewer, the named peer approver, inactive or the service identity, a Risk below High has none, a named executive approver is refused every analyst act on that assessment, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Acceptance rounds (docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds submits the final assessment, opening the next numbered acceptance round, and POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall recalls the open round with a reason every participant sees, both in the API-only Function function.acceptance_rounds.manage_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst submits or recalls, a recall changes no decision and the next submission needs a fresh review; a submission needs every submission requirement is met, the review current and any peer approval given; the round voids each recorded decision whose risk changed, sets each risk's decision state, tells each decider and locks every analyst content change by any route until it is recalled or the assessment is released and closed, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). GET /api/v1/risk_assessments/{assessmentId}/acceptance_rounds reads every acceptance round and risk decision of the assessment, in the API-only Function function.acceptance_rounds.read_api, granted to role.security_analyst and the role.requestor birthright and never to role.security_analyst_agent; a human Security Analyst reads every assessment's, a participant reads their assessment's once it is shared with them, without a withdrawn risk's decisions, anyone else is told it does not exist, no reader is given a decision's fingerprint or snapshot, and the policy refuses the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/risk_decisions records the decisions of an open acceptance round, in the API-only Function function.risk_decisions.record_api, granted to the role.requestor birthright only and never to role.security_analyst or role.security_analyst_agent; only the person named on a risk decides it (its risk owner, then for a High risk its executive approver approves that decision, and for a Critical risk the executive approver decides on the risk owner's proposal as a time-limited exception), within the authority its rating needs, every act is a new decision record that nothing changes or deletes, a Security Analyst named on no risk is refused as not taking part, and the policy refuses the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS).",
+    "Phase 17.2 serves contest points on a risk assessment (docs/contract-gaps/phase-17.2-contest-points.md). While an acceptance round is open, a current participant raises a contest point on an assessment field, a whole risk, a risk field or a control implementation they can read, with a reason and the round they saw, and only its raiser resolves it once answered, withdraws it or undoes their last resolution or withdrawal within two minutes: POST /api/v1/risk_assessments/{assessmentId}/contest_points and its resolve, withdraw and undo operations, and a current risk owner or executive approver with an open contest point of their own sends the assessment back: POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return, in the API-only Function function.contest_points.raise_api, granted to role.requestor only, the birthright every person holds, and never to role.security_analyst_agent. Participants and human Security Analysts list the points, read one with its thread, its snapshot and its comparison with the content now, reply to it, and read the assessment's history round by round, without the review log, a withdrawn risk's decisions or the risk history for participants: GET /api/v1/risk_assessments/{assessmentId}/contest_points, GET /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}, POST /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies and GET /api/v1/risk_assessments/{assessmentId}/history, in the API-only Function function.contest_points.read_api, granted to role.security_analyst and role.requestor and never to role.security_analyst_agent. A human Security Analyst who may act on the assessment, never the request's requestor nor a named risk owner or executive approver of it, answers a point changed or kept: POST /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers, in the API-only Function function.contest_points.answer_api, granted to role.security_analyst only and never to role.security_analyst_agent, and refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Every operation of the first two Functions is refused to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS), and Strapi enforces every participation, separation-of-duties and record-level rule against the resolved IdamBox User. CsrmContestPoint and CsrmContestEntry have no core route, controller or service: their only routes are these operations, a point's thread is append-only and nothing about a point is ever edited or deleted.",
+    "Phase 18 (D-25): the risk table's Functions are API-only and human-only: function.risk_table.changes_api, function.risk_table.import_api, function.risk_table.export_api, function.saved_views.manage_api."
   ],
   "roles": [
     {
@@ -116,7 +118,13 @@
         "function.assessment_review.peer_approval_api",
         "function.risk_owners.executive_approvers_api",
         "function.acceptance_rounds.manage_api",
-        "function.acceptance_rounds.read_api"
+        "function.acceptance_rounds.read_api",
+        "function.contest_points.read_api",
+        "function.contest_points.answer_api",
+        "function.risk_table.changes_api",
+        "function.risk_table.import_api",
+        "function.risk_table.export_api",
+        "function.saved_views.manage_api"
       ]
     },
     {
@@ -170,7 +178,9 @@
         "function.response_rounds.my_response_api",
         "function.response_rounds.read_api",
         "function.acceptance_rounds.read_api",
-        "function.risk_decisions.record_api"
+        "function.risk_decisions.record_api",
+        "function.contest_points.raise_api",
+        "function.contest_points.read_api"
       ]
     },
     {
@@ -1762,6 +1772,133 @@
       ],
       "sourceEntities": [
         "IdentitySource",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.contest_points.raise_api",
+      "name": "Contest Points Raise API",
+      "description": "Lets a current participant of a risk assessment raise a contest point while its acceptance round is open, and lets the point's raiser alone resolve it once answered, withdraw it, or undo their last resolution or withdrawal within two minutes; and lets a current risk owner or executive approver with an open contest point of their own in the open round send the assessment back. Granted through the Requestor birthright and refused to the service identity. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.requestor"
+      ],
+      "functionApiIds": [
+        "function.contest_points.raise_api.api.01",
+        "function.contest_points.raise_api.api.02",
+        "function.contest_points.raise_api.api.03",
+        "function.contest_points.raise_api.api.04",
+        "function.contest_points.raise_api.api.05"
+      ],
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.read_api",
+      "name": "Contest Points Read API",
+      "description": "Lets the participants of a risk assessment and human Security Analysts list its contest points, read one with its thread, its snapshot and its comparison with the content now, reply to it, and read the assessment's history round by round. Refused to the service identity. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst",
+        "role.requestor"
+      ],
+      "functionApiIds": [
+        "function.contest_points.read_api.api.01",
+        "function.contest_points.read_api.api.02",
+        "function.contest_points.read_api.api.03",
+        "function.contest_points.read_api.api.04"
+      ],
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry",
+        "CsrmAssessmentRound",
+        "CsrmRiskDecision"
+      ]
+    },
+    {
+      "id": "function.contest_points.answer_api",
+      "name": "Contest Points Answer API",
+      "description": "Lets a human Security Analyst who may act on a risk assessment answer its contest points changed or kept, never on their own request and never as a named risk owner or executive approver of it. Only for a human Security Analyst. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.contest_points.answer_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.risk_table.changes_api",
+      "name": "Save Risk Table Changes",
+      "description": "Human analyst-only save of a risk table's changes: every update, new risk and planned mitigation control of one unreleased risk assessment in one call that applies all or nothing. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_table.changes_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.import_api",
+      "name": "Import Risk Table Rows",
+      "description": "Human analyst-only import of an unreleased risk assessment's risks or mitigation controls from a CSV or Excel file: a preview of every row as it would apply, then one commit that applies the valid rows all together or nothing, refused when a target risk changed since the preview; with the table's template and the rows not imported as a file. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_table.import_api.api.01",
+        "function.risk_table.import_api.api.02",
+        "function.risk_table.import_api.api.03",
+        "function.risk_table.import_api.api.04"
+      ],
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.export_api",
+      "name": "Export Risk Table View",
+      "description": "Human analyst-only export of a risk assessment's risk table as it is shown, its chosen columns, filters, sort and search, to a CSV or Excel file at any stage of the assessment, from the analyst's own read of it. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_table.export_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.saved_views.manage_api",
+      "name": "Manage Saved Views",
+      "description": "Human analyst-only saved views of a CSRM table: a Security Analyst lists their own views of the table and those other analysts share, saves a view of its columns, sort and filters, personal by default or shared with the analysts, and renames, shares, unshares, changes or deletes only their own; another analyst's personal view is never read, and a view grants no data. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.saved_views.manage_api.api.01",
+        "function.saved_views.manage_api.api.02",
+        "function.saved_views.manage_api.api.03",
+        "function.saved_views.manage_api.api.04"
+      ],
+      "sourceEntities": [
+        "CsrmSavedView",
         "IdamBoxUser"
       ]
     }
@@ -4152,6 +4289,245 @@
       "functionId": "function.identity_provisioning.api",
       "sourceEntities": [
         "IdentitySource"
+      ]
+    },
+    {
+      "id": "function.contest_points.raise_api.api.01",
+      "name": "Raise Contest Point",
+      "description": "Raises a contest point on an assessment field, a whole risk, a risk field or a control implementation the participant can read, with a reason of 1 to 2,000 characters and the acceptance round they saw, while that round is open: the point is numbered for the assessment, opens, records the raiser's parts and keeps a snapshot of the target as the raiser read it. At most 20 points per person and 100 per assessment in a round. For the assessment's current participants; a Security Analyst who takes no part is refused, anyone else is told the assessment does not exist, and the service identity is refused.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+      "functionId": "function.contest_points.raise_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.read_api.api.01",
+      "name": "List Contest Points",
+      "description": "Lists the contest points of a risk assessment, open first, then answered, then resolved or withdrawn, each by number, with each point's target, status, raiser, latest answer and reply count, filtered by status, round, risk, target or the viewer's own points, with the counts by status. For the assessment's participants and human Security Analysts; anyone else is told the assessment does not exist, and the service identity is refused.",
+      "url": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+      "functionId": "function.contest_points.read_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.read_api.api.02",
+      "name": "Read Contest Point",
+      "description": "Reads one contest point of a risk assessment with a page of its thread, the snapshot of its target as raised, its comparison with the content participants read now, whether its target is no longer part of the assessment, and the acts the viewer may take. For the assessment's participants and human Security Analysts; anyone else is told the assessment does not exist, and the service identity is refused.",
+      "url": "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+      "functionId": "function.contest_points.read_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.read_api.api.03",
+      "name": "Reply To Contest Point",
+      "description": "Replies to an open or answered contest point of an unreleased risk assessment with plain text of 1 to 5,000 characters, whether or not an acceptance round is open, as the last entry the caller saw; at most 100 replies per point. For the assessment's participants and human Security Analysts; anyone else is told the assessment does not exist, and the service identity is refused.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+      "functionId": "function.contest_points.read_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.answer_api.api.01",
+      "name": "Answer Contest Point",
+      "description": "Answers an open or answered contest point of an unreleased risk assessment changed, saying what changed, only while no acceptance round is open, or kept, with a reason, at any time, in 1 to 2,000 characters, as the last entry the analyst saw; a later answer supersedes an earlier one and both stay. An answer is not a content edit: it never withdraws the review and writes no risk history. Only for a human Security Analyst who neither raised the request nor owns or approves a risk of the assessment.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers",
+      "functionId": "function.contest_points.answer_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.raise_api.api.02",
+      "name": "Resolve Contest Point",
+      "description": "Resolves an answered contest point of an unreleased risk assessment as its raiser, as the last entry they saw, whether or not an acceptance round is open. Only the point's raiser; another participant is refused, and so is a Security Analyst who takes no part.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+      "functionId": "function.contest_points.raise_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.raise_api.api.03",
+      "name": "Withdraw Contest Point",
+      "description": "Withdraws an open or answered contest point of an unreleased risk assessment as its raiser, as the last entry they saw; within two minutes of raising, the raise's Undo withdraws it the same way. Only the point's raiser; another participant is refused, and so is a Security Analyst who takes no part.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+      "functionId": "function.contest_points.raise_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.raise_api.api.04",
+      "name": "Undo Contest Point Act",
+      "description": "Undoes the raiser's own resolution or withdrawal of a contest point within two minutes of it, while it is the point's last entry and the assessment is unreleased, restoring the status before it. Only the point's raiser; another participant is refused, and so is a Security Analyst who takes no part.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+      "functionId": "function.contest_points.raise_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.contest_points.raise_api.api.05",
+      "name": "Send Back Acceptance Round",
+      "description": "Sends the open acceptance round of a risk assessment back as a current risk owner or executive approver of it with an open contest point of their own in that round, with an optional message of at most 2,000 characters every participant and the analyst see: the round closes as returned with who sent it back and in which parts, no decision changes, the deciders' requests in the round are read, and editing reopens for the assigned Security Analyst. A Requestor who owns and approves no risk is refused, and so is a Security Analyst who takes no part.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+      "functionId": "function.contest_points.raise_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmAssessmentRound",
+        "CsrmContestPoint"
+      ]
+    },
+    {
+      "id": "function.contest_points.read_api.api.04",
+      "name": "Read Assessment History",
+      "description": "Reads a risk assessment's history round by round: the response and acceptance rounds with their messages, reasons and outcomes, the responses submitted, every decision and void with its comparison, and every contest point with its replies, answers, resolutions, withdrawals and undos, each with who acted, in which parts and when, newest round first. For the assessment's participants from the gate on and through the released record, without the review log, a withdrawn risk's decisions and voids or the risk history; and for human Security Analysts, who also read the review log and the risks changed between rounds. Anyone else is told the assessment does not exist, and the service identity is refused.",
+      "url": "GET:/api/v1/risk_assessments/{assessmentId}/history",
+      "functionId": "function.contest_points.read_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmAssessmentRound",
+        "CsrmRoundResponse",
+        "CsrmRiskDecision",
+        "CsrmContestPoint",
+        "CsrmContestEntry"
+      ]
+    },
+    {
+      "id": "function.risk_table.changes_api.api.01",
+      "name": "Save Risk Changes",
+      "description": "Applies every update, new risk and planned mitigation control of one save to one unreleased risk assessment in one transaction under its editable guard, all or nothing: a stale cell is refused with every conflicting cell, who changed it and when, and an invalid one with every invalid cell, before anything is written. The save is one act in each risk's history and, when it changes something, withdraws a standing review naming its first changed risk; only for a human Security Analyst.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+      "functionId": "function.risk_table.changes_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.import_api.api.01",
+      "name": "Preview Risk Import",
+      "description": "Reads a CSV or Excel file of one unreleased risk assessment's risks or mitigation controls under its editable guard and classifies every row as a new risk or control implementation, an update with each field's old and new value, unchanged or rejected with its reasons, keeping the preview for its analyst for five minutes; writes nothing; only for a human Security Analyst.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+      "functionId": "function.risk_table.import_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.import_api.api.02",
+      "name": "Commit Risk Import",
+      "description": "Applies the valid rows of a reviewed import file to one unreleased risk assessment in one transaction under its editable guard, all or nothing, through the risk table's one bulk write: refused when the preview expired or is another's, the file changed, or a target risk changed or was withdrawn since the preview. The commit is one act in each risk's history and, when it changes something, withdraws a standing review naming its first changed risk; only for a human Security Analyst.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+      "functionId": "function.risk_table.import_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.import_api.api.03",
+      "name": "Download Risk Import Template",
+      "description": "Downloads the import template of a risk assessment's risks or mitigation controls as a CSV or Excel file, generated from the import columns with an example row and, in Excel, a Notes sheet with each column's rules and the published risk scale; writes no record and no event; only for a human Security Analyst.",
+      "url": "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+      "functionId": "function.risk_table.import_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.import_api.api.04",
+      "name": "Download Risk Import Error Report",
+      "description": "Downloads the rows of a reviewed or committed risk import file that were not imported, each with its issues, rebuilt from the uploaded file and the server's own record of it, never from client-supplied issues; writes no event; only for a human Security Analyst.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+      "functionId": "function.risk_table.import_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.risk_table.export_api.api.01",
+      "name": "Export Risk Table",
+      "description": "Writes one risk assessment's risk table view to a CSV or Excel file: the risks the analyst assessment read serves, filtered, searched and sorted as the view names, with withdrawn risks only under the withdrawn view, the chosen columns in order, and in Excel the risks' mitigation controls and an About sheet; logged once as an export; only for a human Security Analyst who holds the assessment read.",
+      "url": "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+      "functionId": "function.risk_table.export_api",
+      "sourceEntities": [
+        "CsrmAssessment",
+        "CsrmRisk",
+        "CsrmControlImplementation"
+      ]
+    },
+    {
+      "id": "function.saved_views.manage_api.api.01",
+      "name": "List Saved Views",
+      "description": "Lists the caller's own saved views of one table by name, then the views other analysts share with the analysts by owner and name, each with its owner's display name and its definition read fail safe (keys the table no longer offers drop; an unreadable definition reads as none); never another analyst's personal view; writes nothing; only for a human Security Analyst.",
+      "url": "GET:/api/v1/saved_views",
+      "functionId": "function.saved_views.manage_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.saved_views.manage_api.api.02",
+      "name": "Create Saved View",
+      "description": "Saves a new view of one table for the caller, its owner: a name unique for them and the table ignoring case, personal or shared with the analysts as the share policy allows, and a definition the closed parser accepts as it is, stored in its canonical form; at most 50 per person and table; only for a human Security Analyst.",
+      "url": "POST:/api/v1/saved_views",
+      "functionId": "function.saved_views.manage_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.saved_views.manage_api.api.03",
+      "name": "Update Saved View",
+      "description": "Renames, shares, unshares or changes the definition of one of the caller's own saved views under the same rules as a new one; another analyst's shared view is refused as not the caller's, and another analyst's personal view or an unknown id is not found; only for a human Security Analyst.",
+      "url": "PATCH:/api/v1/saved_views/{viewId}",
+      "functionId": "function.saved_views.manage_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.saved_views.manage_api.api.04",
+      "name": "Delete Saved View",
+      "description": "Deletes one of the caller's own saved views; another analyst's shared view is refused as not the caller's, and another analyst's personal view or an unknown id is not found; only for a human Security Analyst.",
+      "url": "DELETE:/api/v1/saved_views/{viewId}",
+      "functionId": "function.saved_views.manage_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser"
       ]
     }
   ]

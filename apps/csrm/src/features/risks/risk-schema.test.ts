@@ -141,6 +141,7 @@ describe('Risk Register canonical schemas', () => {
       later: 'Due later',
       'no-target-date': 'No target date',
       'complete-or-closed': 'Complete or closed',
+      'not-tracked': 'Not tracked',
     });
     const dueStateOf = (value: unknown) => (parseRiskRegisterQuery({ dueState: value }) as Record<string, unknown>).dueState;
     for (const dueState of riskTreatmentDueStates) expect(dueStateOf(dueState), dueState).toBe(dueState);
@@ -358,7 +359,7 @@ describe('Risk Register canonical schemas', () => {
   });
 
   it('parses exactly the server treatment due-state vocabulary on every row', () => {
-    expect(riskTreatmentDueStates).toEqual(['overdue', 'due-soon', 'later', 'no-target-date', 'complete-or-closed']);
+    expect(riskTreatmentDueStates).toEqual(['overdue', 'due-soon', 'later', 'no-target-date', 'complete-or-closed', 'not-tracked']);
     for (const treatmentDueState of riskTreatmentDueStates) {
       expect(riskRegisterItemSchema.parse({ ...item, treatmentDueState }).treatmentDueState).toBe(treatmentDueState);
     }
@@ -369,7 +370,7 @@ describe('Risk Register canonical schemas', () => {
   it('fails every picker at cap plus one and retains an off-page selected label', () => {
     const cases = [
       ['owners', 20, (index: number) => ({ documentId: `user-${index}`, displayName: `User ${index}` })],
-      ['assessments', 1_000, (index: number) => ({ documentId: `assessment-${index}`, assessmentNumber: `ASM-${index}`, assessmentStatus: 'draft', summary: null, overallRating: null, generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: null, riskCount: 0, highestResidualRating: null, stage: 'not-shared', readyToReleaseAndClose: false })],
+      ['assessments', 1_000, (index: number) => ({ documentId: `assessment-${index}`, assessmentNumber: `ASM-${index}`, assessmentStatus: 'draft', summary: null, overallRating: null, generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: null, riskCount: 0, highestResidualRating: null, stage: 'not-shared', readyToReleaseAndClose: false, openContestPointCount: 0 })],
       ['riskTypes', 1_000, (index: number) => ({ documentId: `type-${index}`, name: `Type ${index}`, description: null, applicableControls: [] })],
       ['controls', 5_000, (index: number) => ({ documentId: `control-${index}`, controlNumber: `CTL-${index}`, name: `Control ${index}`, description: null })],
       ['systems', 100, (index: number) => ({

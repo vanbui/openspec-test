@@ -1,6 +1,11 @@
+import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/features/shell/states';
+
+/** 09-07 (05-UI-REVIEW Experience): content placeholders, not navigation rows, inside main. */
 export default function ProtectedLoading() {
-  return <section aria-busy="true" aria-label="Loading page">
-    <p role="status" aria-live="polite">Loading page</p>
-    <div className="lms-nav-list" aria-hidden="true">{[0, 1, 2].map(row => <div key={row} className="lms-nav-skeleton" />)}</div>
-  </section>;
+  return <LoadingState label="page"><div aria-hidden="true" className="grid gap-4">
+    <Skeleton className="h-8 w-2/3 max-w-md" />
+    <Skeleton className="h-24 w-full" />
+    <Skeleton className="h-24 w-full" />
+  </div></LoadingState>;
 }

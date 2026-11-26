@@ -135,3 +135,51 @@ test('diagnostics identify the literal line and invalid input fails closed', () 
 test('the shared rule is available through the declared package subpath', () => {
   assert.equal(typeof checkSemanticStyles, 'function');
 });
+
+// LMS design contract (UIX-17): each check fails on a sample violation in apps/lms/src, passes on clean input,
+// and never applies to CSRM.
+const lmsFile = 'apps/lms/src/features/contract-fixture.tsx';
+const lmsCss = 'apps/lms/src/app/contract-fixture.css';
+const contractViolations = {
+  'lms-font-weight utility': [lmsFile, 'export const view = <p className="font-semibold">Title</p>;', 'lms-font-weight'],
+  'lms-font-weight arbitrary': [lmsFile, 'export const view = <p className="font-[650]">Title</p>;', 'lms-font-weight'],
+  'lms-text-size utility': [lmsFile, 'export const view = <p className="md:text-sm">Note</p>;', 'lms-text-size'],
+  'lms-text-size arbitrary': [lmsFile, 'export const view = <p className="text-[15px]">Note</p>;', 'lms-text-size'],
+  'lms-arbitrary-px': [lmsFile, 'export const view = <div className="min-h-[44px]" />;', 'lms-arbitrary-px'],
+  'lms-css-font-size': [lmsCss, '.note { font-size: 12px; }', 'lms-css-font-size'],
+  'lms-css-font-weight literal': [lmsCss, '.note { font-weight: 500; }', 'lms-css-font-weight'],
+  'lms-css-font-weight heavy token-free': [lmsCss, '.note { font-weight: bold; }', 'lms-font-weight'],
+  'lms-h1-owner': [lmsFile, 'export const view = <h1 className="lms-page-title">Classes</h1>;', 'lms-h1-owner'],
+  'lms-state-owner literal': [lmsFile, 'export const view = <p role="alert">Failed.</p>;', 'lms-state-owner'],
+  'lms-state-owner expression': [lmsFile, 'export const view = (busy: boolean) => <p role={busy ? "status" : "alert"}>Saving…</p>;', 'lms-state-owner'],
+};
+for (const [name, [path, source, rule]] of Object.entries(contractViolations)) {
+  test(`LMS contract rejects ${name}`, () => {
+    const result = scan({ [file]: 'export const ok = "bg-primary";', [path]: source });
+    assert.equal(result.status, 1, `${name} passed`);
+    assert.equal(result.summary.violations, 1);
+    assert.match(result.stderr, new RegExp(`${path.replace(/[.]/g, '\.')}:1: ${rule}:`));
+  });
+}
+
+test('LMS contract passes clean input and the named owners', () => {
+  const result = scan({
+    [file]: 'export const ok = "bg-primary";',
+    [lmsFile]: 'export const view = <section><h2 className="lms-section-title font-medium">Classes</h2><p role="note" className="lms-metadata min-h-[var(--lms-control-height)]">Text</p></section>;',
+    [lmsCss]: '.note { font-size: var(--lms-metadata-size); font-weight: var(--lms-weight-medium); } :root { --lms-weight-medium: 500; }',
+    'apps/lms/src/components/page/page-header.tsx': 'export const view = <h1 className="lms-page-title">Title</h1>;',
+    'apps/lms/src/features/shell/states.tsx': 'export const view = <p role="status">Loading classes…</p>;',
+    'apps/lms/src/components/ui/alert.tsx': 'export const view = <section role="alert" />;',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.summary.violations, 0);
+});
+
+test('LMS contract checks never apply to CSRM files', () => {
+  const result = scan({
+    [file]: 'export const view = <h1 role="alert" className="font-semibold text-sm min-h-[44px]">Title</h1>;',
+    'apps/csrm/src/app/fixture.css': '.title { font-size: 12px; font-weight: 700; }',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.summary.violations, 0);
+});

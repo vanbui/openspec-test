@@ -25,6 +25,8 @@ const ASSESSMENT_RISK_LIST_ITEM_KEYS = [
   "documentId", "riskNumber", "riskStatement", "informationSystemImpacted", "informationAssetImpacted",
   "inherentLikelihood", "highestInherentConsequence", "inherentRating", "residualLikelihood", "highestResidualConsequence",
   "residualRating", "treatmentAction", "treatmentPlan", "treatmentStatus", "riskOwner", "treatmentOwner", "targetDate",
+  // 18-06 (D-22): both override reasons beside their ratings.
+  "inherentRatingOverrideReason", "residualRatingOverrideReason",
 ].sort();
 /*
  * D-02 item 2, D-31: an assessment list item (AssessmentSummary) on both list operations names its request's title,
@@ -34,7 +36,9 @@ const ASSESSMENT_RISK_LIST_ITEM_KEYS = [
 const ASSESSMENT_SUMMARY_KEYS = [
   "approvalDate", "assessmentNumber", "assessmentStatus", "documentId", "generatedBy", "generatedDate", "highestResidualRating",
   "overallRating", "readyToReleaseAndClose", "requestTitle", "riskCount", "stage", "summary",
-];
+  // Phase 17.2 (17.2-07; D-16): the assessment's open contest points.
+  "openContestPointCount",
+].sort();
 
 async function request(path: string, identity?: string, init: RequestInit = {}) {
   const harness = await harnessPromise;
@@ -537,7 +541,16 @@ test("mounted analyst assessment metadata routes are bounded and transition the 
     "released", "responseRounds", "reviewedBy", "risks", "stage", "summary", "viewerParticipation",
     // 17.1-09 (D-08, D-09, D-48): the review block, submission readiness, the acceptance round and the allowed actions.
     "acceptanceRound", "actions", "review", "submissionReadiness",
+    // 17.2-07 (D-08, D-16, D-19; ruling 16): the contest counts, the answer permission and the viewer's contest acts.
+    "contestPoints", "viewerContestActs", "viewerContestAnswer",
+    // 17.2-13 (17.2-PLAN-CHECK ruling 31): the raise vocabulary, null for an analyst who takes no part.
+    "contestTargetVocabulary",
+    // 18-04 (D-05; F-W3): the risk table's mode, the one guard's answer for the reading analyst.
+    "riskTableMode",
+    // 18-06 (D-20, D-27): the scale in use.
+    "riskScale",
   ].sort());
+  assert.deepEqual(detail.riskTableMode, { editable: true, reason: null, roundNumber: null }, "A_DRAFT_RISK_TABLE_NOT_EDITABLE");
   assert.equal(detail.released, false, "A_DRAFT_READS_AS_RELEASED");
   assert.equal(detail.actor, "analyst");
   const analystDocumentId = (detail.generatedBy as Record<string, unknown>)?.documentId;
@@ -846,7 +859,9 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
     Object.keys(reloaded).sort(),
     // Phase 17.1 (17.1-09; D-48): each risk's decision facts.
     ["documentId", "riskNumber", ...Object.keys(writableRisk), "aiProvenance", "withdrawal",
-      "executiveApprover", "acceptanceState", "authority", "decisions", "decisionOutlook", "viewerActs"].sort(),
+      "executiveApprover", "acceptanceState", "authority", "decisions", "decisionOutlook", "viewerActs",
+      // 18-06 (D-22, D-27): both override reasons and the control summary.
+      "inherentRatingOverrideReason", "residualRatingOverrideReason", "controlImplementations"].sort(),
     "ANALYST_DETAIL_RISK_PROJECTION_IS_NOT_CLOSED",
   );
   // Phase 16 D-03 item 9: an active Risk carries the withdrawal block as null.
@@ -858,7 +873,8 @@ test("mounted contextual Risk routes cover the frozen writable surface and bound
   const served = assessmentAfter.releaseReadiness as { ready: boolean; requirements: Array<Record<string, unknown>> };
   assert.equal(served.ready, false, "ANALYST_DETAIL_READINESS_MUST_BE_SERVER_OWNED");
   assert.deepEqual(served.requirements.filter((row) => row.scope === "assessment").map((row) => [row.key, row.state]),
-    [["acceptanceRoundOpen", "outstanding"], ["noResponseRoundOpen", "met"], ["responsesDecided", "met"]], "ANALYST_DETAIL_RELEASE_AND_CLOSE_KEYS");
+    // Phase 17.2 (17.2-06; D-12): no contest point open, met.
+    [["acceptanceRoundOpen", "outstanding"], ["noResponseRoundOpen", "met"], ["responsesDecided", "met"], ["noContestPointOpen", "met"]], "ANALYST_DETAIL_RELEASE_AND_CLOSE_KEYS");
   assert.deepEqual(served.requirements.filter((row) => row.scope === "risk").map((row) => [row.key, row.riskNumber, row.state]),
     reloadedRisks.map((risk) => ["decision", risk.riskNumber, "outstanding"]), "ANALYST_DETAIL_RELEASE_AND_CLOSE_RISKS");
   const linkedRequestId = (persistedAssessmentAfter?.assessmentRequest as Record<string, unknown> | undefined)?.documentId;
@@ -1326,6 +1342,7 @@ test("direct ControlImplementation descendants reject every partial and complete
         strapi: strapi as never,
         implementationDocumentId: "implementation",
         analystDocumentId: "analyst",
+        humanAnalyst: true,
         body: { evidence: "Hostile descendant mutation" },
       }),
       (error: unknown) => error instanceof Error
@@ -1939,20 +1956,6 @@ test("a draft with 51 marked notes fails as too large, naming them, before a run
   assert.deepEqual(await persisted(), before, "MARKED_NOTES_BOUND_SAVED_SOMETHING");
 });
 
-/*
- * Interim (17.1-10 to 17.1-12; record 3, "The Released Predicate"): the listed assessments whose owning request is
- * approved, the released predicate's form until 17.1-12 admits a request closed by release and close beside it.
- */
-async function legacyReleasesOf(list: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
-  const harness = await harnessPromise;
-  const kept: Array<Record<string, unknown>> = [];
-  for (const assessment of list) {
-    const stored = await harness.getAssessment(String(assessment.documentId));
-    if ((stored?.assessmentRequest as Record<string, unknown> | undefined)?.requestStatus === "approved") kept.push(assessment);
-  }
-  return kept;
-}
-
 test("mounted Requestor reads require owner scope and the complete release aggregate", async () => {
   const harness = await harnessPromise;
   const fixtures = await harness.seedAssessmentWorkflowFixtures();
@@ -1979,8 +1982,8 @@ test("mounted Requestor reads require owner scope and the complete release aggre
   }
   const rating = (await payload(await request("/api/v1/my_risk_assessments/rating_summary", harness.identities.owner))).data;
   assert.deepEqual(Object.keys(rating as Record<string, unknown>).sort(), ["Critical", "High", "Low", "Moderate", "total"]);
-  // Interim (17.1-10 to 17.1-12): the summary counts the releases whose request is approved; see legacyReleasesOf.
-  assert.equal((rating as Record<string, unknown>).total, (await legacyReleasesOf(ownerList)).length);
+  // Phase 17.1 (17.1-12; D-45): the summary counts every listed release, its request approved or closed.
+  assert.equal((rating as Record<string, unknown>).total, ownerList.filter((assessment) => assessment.stage === "released").length);
 
   const detail = await request(`/api/v1/risk_assessments/${encodeURIComponent(fixtures.releaseFacts.complete)}`, harness.identities.owner);
   assert.equal(detail.status, 200, "OWNER_RELEASE_DETAIL_MISSING");
@@ -2109,13 +2112,10 @@ test("the one record-read check keeps My risk assessments and its rating summary
     assert.equal(ids.includes(fixtures.releaseFacts.unreleased), false, `${label}_LISTS_AN_UNRELEASED_ASSESSMENT`);
     for (const assessment of list) assert.equal(assessment.assessmentStatus, "approved", `${label}_LISTS_${String(assessment.assessmentStatus)}`);
 
-    // The rating summary counts exactly the caller's released assessments, by overall rating, in today's shape.
-    // Interim (17.1-10 to 17.1-12): an assessment whose request release and close closed is listed as Jane's
-    // participation, and the released predicate counts it once 17.1-12 admits a closed request (record 3, "The Released
-    // Predicate"); until then the summary counts the releases whose request is approved.
-    const legacy = await legacyReleasesOf(list);
+    // The rating summary counts exactly the caller's released assessments, by overall rating, in today's shape: since
+    // 17.1-12 (D-45) a release whose request release and close closed counts beside one whose request is approved.
     const rating = (await payload(await request("/api/v1/my_risk_assessments/rating_summary", identity))).data;
-    assert.deepEqual(rating, ratingOf(legacy), `${label}_RATING_SUMMARY_NOT_THE_OWN_RELEASES`);
+    assert.deepEqual(rating, ratingOf(list), `${label}_RATING_SUMMARY_NOT_THE_OWN_RELEASES`);
   }
 
   // D-14: the analyst detail carries the record-read check's answer for the analyst viewer.
@@ -2429,6 +2429,9 @@ test("mounted released risk list carries each Risk's treatment and ownership for
       riskOwner: { documentId: harness.users.owner, displayName: "Jane Doe" },
       treatmentOwner: { documentId: harness.users.analyst, displayName: "Bob Doe" },
       targetDate: "2027-08-30",
+      // 18-06 (D-22): both reasons beside their ratings in the released read.
+      inherentRatingOverrideReason: null,
+      residualRatingOverrideReason: null,
     },
     {
       documentId: sparseRiskId,
@@ -2448,6 +2451,8 @@ test("mounted released risk list carries each Risk's treatment and ownership for
       riskOwner: null,
       treatmentOwner: null,
       targetDate: null,
+      inherentRatingOverrideReason: null,
+      residualRatingOverrideReason: null,
     },
   ];
   // The owning Requestor and the analyst read the same released facts (D-34). Phase 17 (D-25, the Orchestrator
@@ -2558,6 +2563,8 @@ test("assessment lists carry the request title, the Risk count and the highest r
   assert.deepEqual(ownerRows[0], {
     ...ratedShared, generatedBy: null, parts: ["requestor"], ownRiskCount: 0, roundNumber: null, awaitingYourResponse: false, roundOpenedAt: null, yourResponseDraft: false,
     pendingDecideCount: 0, pendingApproveCount: 0,
+    // Phase 17.2 (17.2-07; D-16; ruling 7): no contest point, no open round, nothing to re-decide or approve.
+    viewerAnsweredPointCount: 0, acceptanceRound: null, pendingRedecideCount: 0, executiveApproverRiskCount: 0,
   }, "OWNER_ASSESSMENT_LIST_PROJECTION_DIFFERS");
 });
 
@@ -3140,7 +3147,8 @@ test("mounted release and assessment draft answer exactly as before, while the r
     overallRating: "Moderate", overallRiskRationale: "Reviewed and complete.", assessmentRequest: requestId,
   });
   await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
-    riskNumber: `RSK-${key}`, riskStatement: "Release regression risk", inherentLikelihood: "Likely", highestInherentConsequence: "Moderate",
+    riskNumber: `RSK-${key}`, riskStatement: "Release regression risk", inherentLikelihood: "Likely", highestInherentConsequence: "Minor",
+    // 18-06 (D-29): on-scale values whose derived rating is the stored one (Likely × Minor is 8, Moderate).
     inherentRating: "Moderate", residualLikelihood: "Rare", highestResidualConsequence: "Minor", residualRating: "Low",
     riskOwner: harness.users.owner, treatmentAction: "Accept", treatmentPlan: "Accept the residual risk within appetite.", targetDate: "2027-08-30", assessment: assessmentId,
   });

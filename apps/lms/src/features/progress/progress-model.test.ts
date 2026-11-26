@@ -9,7 +9,7 @@ describe('progress aggregate meaning', () => {
     expect(masteryText({ knowledgePointId: 'k'.repeat(24), correct: 3, total: 4, mastery: 0.75 })).toBe('75%');
     expect(masteryText({ knowledgePointId: 'k'.repeat(24), correct: 0, total: 4, mastery: 0 })).toBe('0%');
     expect(masteryText({ knowledgePointId: 'k'.repeat(24), correct: 0, total: 0, mastery: null })).toBe('No answer evidence yet');
-    expect(knowledgePointLabel(0)).toBe('Knowledge point name unavailable (row 1)');
+    expect(knowledgePointLabel(0)).toBe('Knowledge point 1');
   });
   it('plots empty, one, same-date and many observations on date geometry, with null gaps', () => {
     expect(trendGeometry([])).toEqual([]);

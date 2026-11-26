@@ -1,0 +1,150 @@
+{
+  "student-one": {
+    "hrefs": [
+      "/announcements/n8oofa8ka3gvx6nmnpnz107b?classId=yiphf0mmfi2hb0b55h6yhruc",
+      "/materials/p4zis8v9a42kjz7kb6keq16e?classId=yiphf0mmfi2hb0b55h6yhruc",
+      "/materials/p4zis8v9a42kjz7kb6keq16e?classId=yiphf0mmfi2hb0b55h6yhruc&moduleId=w32epyhpo9uu8galxejlhz9j"
+    ],
+    "pages": {
+      "/announcements/n8oofa8ka3gvx6nmnpnz107b?classId=yiphf0mmfi2hb0b55h6yhruc": {
+        "desktop": {
+          "ovf": 0,
+          "h1": [
+            "Welcome to LMS Development Class A"
+          ],
+          "heads": [],
+          "text": "Return to class\nWelcome to LMS Development Class A\n\nAudience: Students and tutors\n\nWelcome to Term 1! This term we are reading and writing narratives. Open the \"UAT reading guide\" in the \"UAT writing and tests\" module before your first lesson, and submit your narrative homework by Friday.\nRefresh an"
+        },
+        "axe": [],
+        "tablet": {
+          "ovf": 0,
+          "h1": [
+            "Welcome to LMS Development Class A"
+          ],
+          "heads": [],
+          "text": "Return to class\nWelcome to LMS Development Class A\n\nAudience: Students and tutors\n\nWelcome to Term 1! This term we are reading and writing narratives. Open the \"UAT reading guide\" in the \"UAT writing and tests\" module before your first lesson, and submit your narrative homework by Friday.\nRefresh an"
+        },
+        "mobile": {
+          "ovf": 0,
+          "h1": [
+            "Welcome to LMS Development Class A"
+          ],
+          "heads": [],
+          "text": "Return to class\nWelcome to LMS Development Class A\n\nAudience: Students and tutors\n\nWelcome to Term 1! This term we are reading and writing narratives. Open the \"UAT reading guide\" in the \"UAT writing and tests\" module before your first lesson, and submit your narrative homework by Friday.\nRefresh an"
+        }
+      },
+      "/materials/p4zis8v9a42kjz7kb6keq16e?classId=yiphf0mmfi2hb0b55h6yhruc": {
+        "desktop": {
+          "ovf": 0,
+          "h1": [
+            "UAT reading guide"
+          ],
+          "heads": [
+            "H2:Page text"
+          ],
+          "text": "Return to class\nUAT reading guide\n\nA one-page guide to planning a narrative: problem, events and ending.\n\nuat-reading-guide.pdf\n\nPrevious page\nNext page\nPage\nGo to page\nZoom out\nZoom in\nFit page width\n\nPage 1 of 1. Fit page width.\n\nLMS Development Class A - Reading guide\n\n\nPlanning a narrative\n\n\n1. "
+        },
+        "axe": [],
+        "tablet": {
+          "ovf": 0,
+          "h1": [
+            "UAT reading guide"
+          ],
+          "heads": [
+            "H2:Page text"
+          ],
+          "text": "Return to class\nUAT reading guide\n\nA one-page guide to planning a narrative: problem, events and ending.\n\nuat-reading-guide.pdf\n\nPrevious page\nNext page\nPage\nGo to page\nZoom out\nZoom in\nFit page width\n\nPage 1 of 1. Fit page width.\n\nLMS Development Class A - Reading guide\n\n\nPlanning a narrative\n\n\n1. "
+        },
+        "mobile": {
+          "ovf": 0,
+          "h1": [
+            "UAT reading guide"
+          ],
+          "heads": [
+            "H2:Page text"
+          ],
+          "text": "Return to class\nUAT reading guide\n\nA one-page guide to planning a narrative: problem, events and ending.\n\nuat-reading-guide.pdf\n\nPrevious page\nNext page\nPage\nGo to page\nZoom out\nZoom in\nFit page width\n\nPage 1 of 1. Fit page width.\n\nLMS Development Class A - Reading guide\n\n\nPlanning a narrative\n\n\n1. "
+        }
+      },
+      "/materials/p4zis8v9a42kjz7kb6keq16e?classId=yiphf0mmfi2hb0b55h6yhruc&moduleId=w32epyhpo9uu8galxejlhz9j": {
+        "desktop": {
+          "ovf": 0,
+          "h1": [
+            "UAT reading guide"
+          ],
+          "heads": [
+            "H2:Page text"
+          ],
+          "text": "Return to class\nUAT reading guide\n\nA one-page guide to planning a narrative: problem, events and ending.\n\nuat-reading-guide.pdf\n\nPrevious page\nNext page\nPage\nGo to page\nZoom out\nZoom in\nFit page width\n\nPage 1 of 1. Fit page width.\n\nLMS Development Class A - Reading guide\n\n\nPlanning a narrative\n\n\n1. "
+        },
+        "axe": [],
+        "tablet": {
+          "ovf": 0,
+          "h1": [
+            "UAT reading guide"
+          ],
+          "heads": [
+            "H2:Page text"
+          ],
+          "text": "Return to class\nUAT reading guide\n\nA one-page guide to planning a narrative: problem, events and ending.\n\nuat-reading-guide.pdf\n\nPrevious page\nNext page\nPage\nGo to page\nZoom out\nZoom in\nFit page width\n\nPage 1 of 1. Fit page width.\n\nLMS Development Class A - Reading guide\n\n\nPlanning a narrative\n\n\n1. "
+        },
+        "mobile": {
+          "ovf": 0,
+          "h1": [
+            "UAT reading guide"
+          ],
+          "heads": [
+            "H2:Page text"
+          ],
+          "text": "Return to class\nUAT reading guide\n\nA one-page guide to planning a narrative: problem, events and ending.\n\nuat-reading-guide.pdf\n\nPrevious page\nNext page\nPage\nGo to page\nZoom out\nZoom in\nFit page width\n\nPage 1 of 1. Fit page width.\n\nLMS Development Class A - Reading guide\n\n\nPlanning a narrative\n\n\n1. "
+        }
+      }
+    },
+    "sidebar": {
+      "position": "sticky",
+      "top": 0,
+      "height": 900,
+      "scrollY": 254
+    }
+  },
+  "tutor-one": {
+    "hrefs": [
+      "/materials/p4zis8v9a42kjz7kb6keq16e?classId=yiphf0mmfi2hb0b55h6yhruc&moduleId=w32epyhpo9uu8galxejlhz9j"
+    ],
+    "pages": {
+      "/materials/p4zis8v9a42kjz7kb6keq16e?classId=yiphf0mmfi2hb0b55h6yhruc&moduleId=w32epyhpo9uu8galxejlhz9j": {
+        "desktop": {
+          "ovf": 0,
+          "h1": [
+            "Material unavailable"
+          ],
+          "heads": [],
+          "text": "Material unavailable\n\nThis material is not available to you.\n\nRetry material\nView my classes"
+        },
+        "axe": [],
+        "tablet": {
+          "ovf": 0,
+          "h1": [
+            "Material unavailable"
+          ],
+          "heads": [],
+          "text": "Material unavailable\n\nThis material is not available to you.\n\nRetry material\nView my classes"
+        },
+        "mobile": {
+          "ovf": 0,
+          "h1": [
+            "Material unavailable"
+          ],
+          "heads": [],
+          "text": "Material unavailable\n\nThis material is not available to you.\n\nRetry material\nView my classes"
+        }
+      }
+    },
+    "sidebar": {
+      "position": "sticky",
+      "top": 0,
+      "height": 900,
+      "scrollY": 126
+    }
+  }
+}

@@ -66,12 +66,14 @@ export async function writingFeedbackFixtures(strapi: Core.Strapi) {
   const store = createJobStore(strapi, { enabled: application => application === "lms" });
   let order = 200;
 
-  async function scenario(text = "The kite fell. I got it back and we went home.") {
+  async function scenario(text = "The kite fell. I got it back and we went home.", { submit = true } = {}) {
     const module = await docs("api::lms-module.lms-module").create({ data: { title: `Writing feedback ${order}`, moduleType: "LESSON", orderIndex: order++, lmsClass: classA.documentId } });
     const ideas = await docs(CRITERION).create({ data: { name: "Ideas", tiers: [{ points: 0, description: "None" }, { points: 2, description: "Some" }, { points: 4, description: "Developed" }] } });
     const language = await docs(CRITERION).create({ data: { name: "Ideas", tiers: [{ points: 0, description: "None" }, { points: 3, description: "Clear" }] } });
     const homework = await docs(HOMEWORK).create({ data: { title: "Kite story", writingType: "narrative", promptText: "Write a narrative about a small challenge.",
       module: module.documentId, criteria: [ideas.documentId, language.documentId] } });
+    // `submit: false` leaves the homework open for a Student to submit through the web app (09-01 milestone journey).
+    if (!submit) return { module, homework, criteria: [ideas, language], submission: undefined as unknown as Row };
     const submission = await docs(SUBMISSION).create({ data: { student: student.documentId, writingHomework: homework.documentId, submissionText: text,
       published: false, submissionStatus: "SUBMITTED", submittedAt: new Date().toISOString() } });
     return { module, homework, criteria: [ideas, language], submission };

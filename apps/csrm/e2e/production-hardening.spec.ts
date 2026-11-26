@@ -378,7 +378,8 @@ test('every response carries the documented security headers and a fresh nonce p
  */
 type RenderedState = 'content' | 'permission' | 'not-found';
 type SweepStep = {
-  title?: string;
+  /** The document title, or a pattern where the record names it (18-17: `{assessment number} overview`). */
+  title?: string | RegExp;
   heading?: string;
   state?: RenderedState;
   status?: number;
@@ -480,7 +481,7 @@ const analystSteps: readonly SweepStep[] = [
   { route: '/app/review/questionnaires', title: 'Questionnaires | IdamBox CSRM', heading: 'Questionnaires' },
   { firstRecordOf: '/app/review/questionnaires', link: /^\/app\/review\/questionnaires\/[^/?#]+$/, title: 'Questionnaire Review | IdamBox CSRM' },
   { route: '/app/review/assessments', title: 'Risk assessments | IdamBox CSRM', heading: 'Risk assessments' },
-  { firstRecordOf: '/app/review/assessments', link: /^\/app\/review\/assessments\/[^/?#]+$/, title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review' },
+  { firstRecordOf: '/app/review/assessments', link: /^\/app\/review\/assessments\/[^/?#]+$/, title: /^\S+ overview \| IdamBox CSRM$/, heading: 'Risk assessment review' },
   { route: '/app/risks', title: 'Risk register | IdamBox CSRM', heading: 'Risk register' },
   { firstRecordOf: '/app/risks', link: /^\/app\/risks\/[^/?#]+$/, title: 'Risk Details | IdamBox CSRM' },
   { route: '/app/alerts', title: 'Alerts | IdamBox CSRM', heading: 'Alerts' },
@@ -596,7 +597,7 @@ const serverEnvironmentNames = [
   'CSRM_NEXT_DIST_DIR',
   'CSRM_ENVIRONMENT',
 ] as const;
-const fixtureEmails = ['jane.doe@idambox.com', 'maya.requestor@idambox.com', 'bob.doe@idambox.com', 'riley.chen@idambox.com'] as const;
+const fixtureEmails = ['jane.doe@idambox.com', 'maya.requestor@idambox.com', 'bob.doe@idambox.com', 'riley.chen@idambox.com', 'morgan.lee@idambox.com'] as const;
 
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

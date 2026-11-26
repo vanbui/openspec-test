@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { ReactNode } from 'react';
 
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,8 +89,10 @@ vi.mock('@/features/assessments/assessment-actions', () => ({
   updateRiskAction: vi.fn(),
 }));
 
-import { AssessmentEditorContent } from '../../../app/(app)/app/review/assessments/[documentId]/page';
+import { AssessmentEditorContent } from '../../../app/(app)/app/review/assessments/[documentId]/(record)/page';
 import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
+import { RecordHeaderActionsProvider } from '@/components/csrm/record-header-actions';
+import { AssessmentRecordHeader } from './assessment-record-header';
 
 const props = () => ({ params: Promise.resolve({ documentId: 'assessment-1' }) });
 const analyst = { documentId: 'bob-id', displayName: 'Bob Doe' };
@@ -154,8 +157,21 @@ const riskListItem = {
   riskOwner: null, treatmentOwner: null, targetDate: null,
 };
 
+/*
+ * 18-17 (18-UI-SPEC §1.1): the record's layout renders the page header for a read record, so the page renders none of its
+ * own; inRecordFrame renders it as the layout does, for the cases that read the header.
+ */
+function inRecordFrame(page: ReactNode, record: AnalystAssessmentDetail) {
+  return (
+    <RecordHeaderActionsProvider>
+      <AssessmentRecordHeader assessment={record} />
+      {page}
+    </RecordHeaderActionsProvider>
+  );
+}
+
 function editorLoaded() {
-  expect(screen.getByRole('heading', { level: 1, name: 'Risk assessment review' })).toBeInTheDocument();
+  expect(document.querySelector('.page-header'), 'the record frame, not the page, renders the header').toBeNull();
   expect(screen.getByRole('button', { name: 'Save assessment' })).toBeInTheDocument();
   expect(screen.queryByText('We couldn’t load this assessment')).not.toBeInTheDocument();
   expect(screen.queryByText('You don’t have permission to review this assessment')).not.toBeInTheDocument();
@@ -173,12 +189,16 @@ describe('the analyst assessment route’s optional reads (WR-206)', () => {
     mocks.listRiskAiProposals.mockResolvedValue(failed(503));
   });
 
-  it('keeps the editor when the request read fails, still naming the saved system from the Risk list', async () => {
+  /*
+   * 18-17 (W-4): split. The Overview renders no risk form, so naming the saved system from the Risk list moved to the risk's
+   * sheet: risk-sheet-cards.test.tsx › 'the Risk form and mitigation controls on the sheet (moved from the Overview, 18-17
+   * W-4)' › 'names the saved system from the served Risk list’s labels when the request serves no selections'.
+   */
+  it('keeps the editor when the request read fails', async () => {
     mocks.getRequest.mockResolvedValue(failed(503));
     render(await AssessmentEditorContent(props()));
 
     editorLoaded();
-    expect(screen.getByText('Selected system: Customer portal')).toBeInTheDocument();
   });
 
   it('keeps the editor when Strapi refuses the request read, as the Risk page does', async () => {
@@ -188,12 +208,16 @@ describe('the analyst assessment route’s optional reads (WR-206)', () => {
     editorLoaded();
   });
 
+  /*
+   * 18-17 (W-4): split. The risk form's half (Name not available, never an id) moved to risk-sheet-cards.test.tsx › 'the
+   * Risk form and mitigation controls on the sheet (moved from the Overview, 18-17 W-4)' › 'names a saved system it holds no
+   * label for Name not available, never by id'.
+   */
   it('keeps an editable assessment’s editor when the Risk list read fails, naming no saved system by id', async () => {
     mocks.listAssessmentRisks.mockResolvedValue(failed(503));
     render(await AssessmentEditorContent(props()));
 
     editorLoaded();
-    expect(screen.getByText('Selected system: Name not available')).toBeInTheDocument();
     expect(screen.queryByText(/system-1/)).not.toBeInTheDocument();
   });
 
@@ -251,7 +275,7 @@ describe('the analyst assessment route’s optional reads (WR-206)', () => {
 /*
  * Phase 16 (16-UI-SPEC §1, §2.4, §6.3, §12.3; T-16-39): the page reads the AI proposals beside the assessment. Strapi's
  * OWN_REQUEST refusal shows the requesting analyst's state with no proposal handed on; any other failure shows the
- * section's compact error; `?risks=withdrawn` opens the Withdrawn list.
+ * section's compact error.
  */
 describe('the analyst assessment route’s AI proposals read (16-14)', () => {
   const allowed = { allowed: true, reason: null };
@@ -267,14 +291,15 @@ describe('the analyst assessment route’s AI proposals read (16-14)', () => {
     mocks.listControlImplementations.mockResolvedValue(ok([]));
   });
 
-  it('reads the proposals for the assessment and places the section before Identified Risks', async () => {
+  /* 18-17 (18-UI-SPEC §1.2; D-06): the Risks section takes Identified Risks' place, after AI proposals. */
+  it('reads the proposals for the assessment and places the section before the Risks section', async () => {
     mocks.listRiskAiProposals.mockResolvedValue(ok(proposals));
     render(await AssessmentEditorContent(props()));
 
     expect(mocks.listRiskAiProposals).toHaveBeenCalledWith('assessment-1');
     editorLoaded();
     const heading = screen.getByRole('heading', { level: 2, name: 'AI proposals' });
-    expect(heading.compareDocumentPosition(screen.getByRole('heading', { level: 2, name: 'Identified Risks' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heading.compareDocumentPosition(screen.getByRole('heading', { level: 2, name: 'Risks' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText(/You raised this request/)).not.toBeInTheDocument();
   });
 
@@ -285,8 +310,7 @@ describe('the analyst assessment route’s AI proposals read (16-14)', () => {
     editorLoaded();
     expect(screen.getByText('You raised this request, so another Security Analyst asks the AI about this assessment and decides its proposals. You can still edit, withdraw and reinstate its risks.')).toBeInTheDocument();
     expect(screen.queryByText('We couldn’t load the AI proposals')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Rewrite this risk/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Withdraw risk RSK-0001' })).toBeInTheDocument();
+    // 18-17 (W-4): the risk's half (no rewrite, Withdraw risk kept) moved with the card: risk-editor.test.tsx › 'the requesting analyst’s Risk cards (16-UI-SPEC §12.3)' › 'the requesting analyst keeps editing, Withdraw risk, Reinstate risk and History, with no rewrite'.
   });
 
   it('shows the section’s compact error when the read fails for any other reason, and keeps the editor', async () => {
@@ -297,13 +321,11 @@ describe('the analyst assessment route’s AI proposals read (16-14)', () => {
     expect(screen.getByText('We couldn’t load the AI proposals')).toBeInTheDocument();
   });
 
-  it('opens the Withdrawn list the address names', async () => {
-    mocks.listRiskAiProposals.mockResolvedValue(ok(proposals));
-    render(await AssessmentEditorContent({ ...props(), searchParams: Promise.resolve({ risks: 'withdrawn' }) }));
-
-    expect(screen.getByRole('radio', { name: 'Withdrawn (0)' })).toBeChecked();
-    expect(screen.getByText('No withdrawn risks')).toBeInTheDocument();
-  });
+  /*
+   * 18-17 (W-4): 'opens the Withdrawn list the address names' retired: the Overview lists no risks. Covered by
+   * risk-table-views.test.tsx › 'Show, withdrawn rows and the grid’s empty states (§7.3, §13; X-27)' › '?show=withdrawn opens
+   * a read-only grid with the Status column, and Reinstate is the only act'; 18-17 Task 3 forwards ?risks=withdrawn there.
+   */
 });
 
 /*
@@ -369,7 +391,7 @@ describe('the analyst assessment route’s released header actions (19-12)', () 
 
   it('offers Print report, then Export {number}, once released', async () => {
     mocks.getAnalystAssessment.mockResolvedValue(ok(released));
-    const { container } = render(await AssessmentEditorContent(props()));
+    const { container } = render(inRecordFrame(await AssessmentEditorContent(props()), released as AnalystAssessmentDetail));
 
     const print = screen.getByRole('link', { name: 'Print report' });
     const exportButton = screen.getByRole('button', { name: 'Export ASM-0001' });
@@ -381,7 +403,7 @@ describe('the analyst assessment route’s released header actions (19-12)', () 
   it('offers Print report alone without the export', async () => {
     mocks.getAnalystAssessment.mockResolvedValue(ok(released));
     mocks.viewerCapabilities.mockResolvedValue(new Set(['assessment:review']));
-    render(await AssessmentEditorContent(props()));
+    render(inRecordFrame(await AssessmentEditorContent(props()), released as AnalystAssessmentDetail));
 
     expect(screen.getByRole('link', { name: 'Print report' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Export/ })).not.toBeInTheDocument();
@@ -401,8 +423,73 @@ describe('the analyst assessment route’s released header actions (19-12)', () 
   });
 
   it('reads the released flag and compares no status of its own for these actions', () => {
-    const page = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/page.tsx'), 'utf8');
+    const page = readFileSync(resolve(process.cwd(), 'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx'), 'utf8');
     expect(page).toContain('.released');
     expect(page).not.toMatch(/assessmentStatus\s*===/);
+  });
+});
+
+/*
+ * Code review WD-01, WA-01, WL-05 (17.1-UI-SPEC §3): the page hands the editor the signed-in analyst as Strapi resolved
+ * them, by the request read's served viewer (`AssessmentRequestAssignment.viewer`), so the named colleague a reassignment
+ * made the assignee is told why they can't approve. Display only: Strapi refuses the approval itself.
+ */
+describe('the analyst assessment route’s viewer (code review WD-01, WA-01, WL-05)', () => {
+  const sam = { documentId: 'sam-id', displayName: 'Sam Lee' };
+  const assignment = { assignee: analyst, assignedBy: sam, assignedAt: '2026-11-14T00:00:00.000Z', actions: [], ownRequest: false, history: [], viewer: analyst };
+  const askedOfBob = (overrides: Partial<AnalystAssessmentDetail> = {}): AnalystAssessmentDetail => ({
+    ...editable,
+    review: {
+      ...analystAcceptanceFacts.review,
+      state: 'current',
+      reviewedAt: '2026-11-14T01:00:00.000Z',
+      reviewedBy: sam,
+      peerApproval: { state: 'asked', required: true, reason: { threshold: 'critical', riskNumbers: [] }, approver: analyst, requestedAt: '2026-11-14T02:00:00.000Z', approvedAt: null, approvedBy: null },
+    },
+    releaseForResponse: { viewerMayAct: false, assignedAnalyst: analyst },
+    actions: [{ action: 'approve-as-peer', allowed: false, reason: 'PEER_APPROVER_NOT_ELIGIBLE' }],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.canViewerReviewAssessments.mockResolvedValue(true);
+    mocks.listRiskTypes.mockResolvedValue(ok([]));
+    mocks.listAssessmentRisks.mockResolvedValue(ok([riskListItem]));
+    mocks.getRequest.mockResolvedValue(ok({ ...request, assignment }));
+    mocks.listControlImplementations.mockResolvedValue(ok([]));
+    mocks.listRiskAiProposals.mockResolvedValue(failed(503));
+  });
+
+  it('tells the named colleague who is now the assignee why they can’t approve', async () => {
+    mocks.getAnalystAssessment.mockResolvedValue(ok(askedOfBob()));
+    render(await AssessmentEditorContent(props()));
+
+    expect(await screen.findByText('You can’t approve this assessment because you are assigned to it.')).toBeInTheDocument();
+    expect(mocks.getRequest).toHaveBeenCalledWith('request-1');
+  });
+
+  it('tells the named colleague who is the reviewer of record why they can’t approve', async () => {
+    mocks.getAnalystAssessment.mockResolvedValue(ok(askedOfBob({ review: { ...askedOfBob().review, reviewedBy: analyst }, releaseForResponse: { viewerMayAct: false, assignedAnalyst: sam } })));
+    render(await AssessmentEditorContent(props()));
+
+    expect(await screen.findByText('You can’t approve this assessment because you reviewed it.')).toBeInTheDocument();
+  });
+
+  it('reads the served viewer for the named colleague of a read-only assessment too', async () => {
+    mocks.getAnalystAssessment.mockResolvedValue(ok(askedOfBob({ released: true, assessmentStatus: 'approved', assessmentDate: '2026-11-15T01:00:00.000Z', approvalDate: '2026-11-15T01:00:00.000Z', approvedBy: sam })));
+    render(await AssessmentEditorContent(props()));
+
+    expect(await screen.findByText('You can’t approve this assessment because you are assigned to it.')).toBeInTheDocument();
+    expect(mocks.getRequest).toHaveBeenCalledWith('request-1');
+  });
+
+  it('gives no reason, rather than a wrong one, when the request read fails', async () => {
+    mocks.getRequest.mockResolvedValue(failed(503));
+    mocks.getAnalystAssessment.mockResolvedValue(ok(askedOfBob({ viewerParticipation: { parts: ['risk-owner'], ownRiskIds: [], namedOwner: true } })));
+    render(await AssessmentEditorContent(props()));
+
+    await screen.findByRole('heading', { level: 2, name: 'Peer approval requested' });
+    expect(screen.queryByText(/You can’t approve this assessment because/)).not.toBeInTheDocument();
   });
 });

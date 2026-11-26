@@ -32,8 +32,9 @@ const theme = process.env.IDAMBOX_LMS_THEME ?? 'edbright';
 // Default production smoke; explicit auth modes use isolated protocol/actor fixtures.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: realBackend ? ['**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/private-media.spec.ts', '**/exam-link.spec.ts'] : undefined,
-  testIgnore: realBackend ? undefined : ['**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts'],
+  testMatch: realBackend ? ['**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/private-media.spec.ts', '**/exam-link.spec.ts', '**/milestone-journey.spec.ts', '**/performance.spec.ts'] : undefined,
+  // e2e/*.test.ts are Vitest checks of the E2E inventory (09-02), never Playwright tests.
+  testIgnore: realBackend ? ['**/*.test.ts'] : ['**/*.test.ts', '**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/milestone-journey.spec.ts', '**/performance.spec.ts'],
   globalSetup: authMode === 'oidc' && !realBackend ? './e2e/harness.ts' : undefined,
   outputDir: '.tmp/test-results',
   workers: 1,
@@ -42,7 +43,8 @@ export default defineConfig({
   retries: 0,
   reporter: [['list'], ['html', { outputFolder: '.tmp/playwright-report', open: 'never' }]],
   // Next normalizes loopback hosts to localhost in request URLs, so the browser, LMS_AUTH_URL and cookies all use localhost.
-  use: { baseURL: 'http://localhost:3001', trace: 'retain-on-failure' },
+  // A fixed browser zone keeps local-time copy (P14-04) deterministic; one spec overrides it to prove the zone is the viewer's.
+  use: { baseURL: 'http://localhost:3001', trace: 'retain-on-failure', timezoneId: 'UTC' },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     { name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 375, height: 812 } } },

@@ -85,4 +85,39 @@ export const parserFreeModules: readonly ParserFreeModule[] = [
     parsers: [],
     reason: delegatesTo('responses-service'),
   },
+  /* Phase 17.1 (17.1-13): the review and submission Server Actions (Mark reviewed, peer approval, submit). */
+  {
+    modulePath: 'features/review/review-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('review-service'),
+  },
+  /* Phase 17.1 (17.1-14): the analyst's acceptance Server Actions (executive approvers, recall, the rounds read). */
+  {
+    modulePath: 'features/acceptance/acceptance-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('acceptance-service'),
+  },
+  /* Phase 17.2 (17.2-10): the contest point Server Actions (raise, reply, answer, resolve, withdraw, undo, send back, reads). */
+  {
+    modulePath: 'features/contest-points/contest-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('contest-service'),
+  },
+  /* Phase 18 (18-11): the risk table's save Server Action. */
+  {
+    modulePath: 'features/risk-table/risk-table-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('risk-table-service'),
+  },
+  /* Phase 18 (18-14): the saved views' Server Actions (list, create, update, delete). */
+  {
+    modulePath: 'features/saved-views/saved-views-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('saved-views-service'),
+  },
 ];

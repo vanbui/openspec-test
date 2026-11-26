@@ -36,7 +36,7 @@ describe.each(['edbright', 'bproton'])('Tutor preview in %s', theme => {
     render(<PreviewView testId={testId} outcome={outcome} />);
     expect(screen.queryByText('Private explanation')).toBeNull();
     if (status === 'loading') expect(screen.getByRole('status')).toHaveTextContent('Loading test preview');
-    else if (status === 'empty') expect(screen.getByRole('status')).toHaveTextContent('No questions are available');
+    else if (status === 'empty') expect(screen.getByText(/^No questions are available in this test preview\./).closest('[data-slot="empty-state"]')).not.toBeNull();
     else expect(screen.getByRole('alert')).toBeVisible();
     if (status === 'expired') expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', `/sign-in?returnTo=${encodeURIComponent(`/tests/${testId}/preview`)}`);
   });
@@ -52,7 +52,7 @@ describe.each(['edbright', 'bproton'])('Tutor preview in %s', theme => {
   it('retains successful questions during media transport failure and retries only private bytes', async () => {
     vi.mocked(loadPrivateFile).mockResolvedValueOnce({ status: 'unavailable', reason: 'network' });
     render(<PreviewView testId={testId} scope={scope} outcome={{ status: 'available', data: preview([{ ...question(), images: [{ documentId: 'f'.repeat(24) }] }]) }} />);
-    await screen.findByText('This image could not be loaded.');
+    await screen.findByText(/^This image could not be loaded\./);
     expect(screen.getByText('Private explanation')).toBeVisible();
     expect(screen.getByRole('note')).toHaveTextContent('An accessible alternative is required');
     fireEvent.click(screen.getByRole('button', { name: 'Retry image' })); await screen.findByRole('img');

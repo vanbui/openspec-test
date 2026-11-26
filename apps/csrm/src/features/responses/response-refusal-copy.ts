@@ -1,5 +1,6 @@
 import { ACTOR_IS_RISK_OWNER_COPY, aiDecisionRefusalCopy } from '@/lib/api/refusal-copy';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
+import { englishList as listed } from '@/lib/copy/english';
 
 import { errorSummaryTitle } from './response-domain';
 
@@ -25,11 +26,6 @@ export type ResponseStageRefusalFacts = {
 const actorIsRiskOwner = ACTOR_IS_RISK_OWNER_COPY;
 /* U2 reads ASSESSMENT_NOT_MUTABLE as U1's sentence with “this change” (executor decision, 17-15). */
 const assessmentNotMutableChange = 'This assessment can no longer be changed, so this change can’t be made.';
-
-/** An English list: `A`, `A and B`, `A, B and C`. */
-function listed(items: readonly string[]): string {
-  return items.length <= 1 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
 
 /** The sentence and kind of a refused release for response (family U2, §3.2). */
 export function releaseForResponseRefusal(failure: { status?: number; reason?: ConflictReason }, facts: ResponseStageRefusalFacts = {}): ResponseStageRefusal {

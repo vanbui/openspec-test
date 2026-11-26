@@ -8,6 +8,11 @@ import vocabularyFile from "./export-vocabulary.json";
  *
  * The file is validated once, when this module loads, with plain guards: a malformed vocabulary stops Strapi rather
  * than writing a wrong file.
+ *
+ * Phase 18 (18-08; D-23, D-24; F-W5) adds the risk table's view `assessment-risks`, its `Mitigation controls` table
+ * and the assessment's two risk import kinds. Only those two kinds admit the risk column kinds (RISK_IMPORT_COLUMN_KINDS),
+ * `aliases` and `recordKind`, and they are read through riskImportColumns; every other import keeps Phase 19's three
+ * kinds, so importColumns still returns Phase 19's ImportColumnSpec and csv-import.ts is unchanged.
  */
 
 export const EXPORT_CELL_TYPES = ["text", "number", "date", "instant", "flag", "label", "person", "record"] as const;
@@ -79,13 +84,36 @@ export type ImportSpec = {
   readonly readOnlyLabels: readonly string[];
 };
 
+/** The assessment's two risk import kinds (Phase 18 D-23): the only imports that take the risk column kinds. */
+export const RISK_IMPORT_KINDS = Object.freeze(["assessment-risks", "assessment-mitigation-controls"] as const);
+export type RiskImportKind = (typeof RISK_IMPORT_KINDS)[number];
+
+/** Phase 19's three kinds, then the kinds of 18-02's converters (value-convert.ts), for the two risk import kinds only. */
+export const RISK_IMPORT_COLUMN_KINDS = Object.freeze([...IMPORT_COLUMN_KINDS, "date", "likelihood", "consequence", "rating", "person", "record", "controls"] as const);
+export type RiskImportColumnKind = (typeof RISK_IMPORT_COLUMN_KINDS)[number];
+
+export type RiskImportColumnSpec = Omit<ImportColumnSpec, "kind"> & {
+  readonly kind: RiskImportColumnKind;
+  /** Other headers the column answers to (the Notes sheet's `Also accepted as`, after the API field name). */
+  readonly aliases?: readonly string[];
+  /** For a `record` column: which records its lookup searches (value-convert.ts ImportValueColumn.recordKind). */
+  readonly recordKind?: string;
+};
+
+export type RiskImportSpec = Omit<ImportSpec, "columns"> & { readonly columns: readonly RiskImportColumnSpec[] };
+
+function isRiskImportKind(kind: string): kind is RiskImportKind {
+  return (RISK_IMPORT_KINDS as readonly string[]).includes(kind);
+}
+
 export type ExportVocabulary = {
   readonly schemaVersion: 1;
   readonly labels: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly views: Readonly<Record<string, ExportViewMeta>>;
   readonly tables: Readonly<Record<string, Readonly<Record<string, ExportTableSpec>>>>;
   readonly reports: Readonly<Record<string, ExportReportSpec>>;
-  readonly imports: Readonly<Record<string, ImportSpec>>;
+  /** The four administration imports (ImportSpec) and the two risk imports (RiskImportSpec), by kind. */
+  readonly imports: Readonly<Record<string, ImportSpec | RiskImportSpec>>;
 };
 
 const COLUMN_KEY = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
@@ -210,25 +238,33 @@ function reportsOf(raw: Raw, families: ExportVocabulary["labels"]): ExportVocabu
 }
 
 function importsOf(raw: Raw): ExportVocabulary["imports"] {
-  const imports: Record<string, ImportSpec> = {};
+  const imports: Record<string, ImportSpec | RiskImportSpec> = {};
   for (const [kind, value] of Object.entries(record(raw.imports, "imports"))) {
     const spec = record(value, `imports.${kind}`);
+    const risk = isRiskImportKind(kind);
     const columns = list(spec.columns, `imports.${kind}.columns`).map((entry, index) => {
       const where = `imports.${kind}.columns.${index}`;
       const column = record(entry, where);
       if (typeof column.required !== "boolean") invalid(`${where}.required`);
       if (typeof column.maxLength !== "number" || !Number.isSafeInteger(column.maxLength) || column.maxLength < 1) invalid(`${where}.maxLength`);
-      const kindOf = oneOf(column.kind, IMPORT_COLUMN_KINDS, `${where}.kind`);
+      // T-18-67: the risk column kinds, aliases and record kinds are admitted in the two risk imports only.
+      const kindOf = risk ? oneOf(column.kind, RISK_IMPORT_COLUMN_KINDS, `${where}.kind`) : oneOf(column.kind, IMPORT_COLUMN_KINDS, `${where}.kind`);
       const values = column.values === undefined ? undefined : list(column.values, `${where}.values`).map((entry, at) => text(entry, `${where}.values.${at}`));
       if ((kindOf === "enum") !== (values !== undefined)) invalid(`${where}.values`);
+      if (!risk && (column.aliases !== undefined || column.recordKind !== undefined)) invalid(`${where} names an alias or a record kind`);
+      const aliases = column.aliases === undefined ? undefined : list(column.aliases, `${where}.aliases`).map((entry, at) => text(entry, `${where}.aliases.${at}`));
+      const recordKind = column.recordKind === undefined ? undefined : text(column.recordKind, `${where}.recordKind`);
+      if ((kindOf === "record") !== (recordKind !== undefined)) invalid(`${where}.recordKind`);
       return frozen({
         field: text(column.field, `${where}.field`),
         label: text(column.label, `${where}.label`),
         kind: kindOf,
         required: column.required,
         maxLength: column.maxLength,
+        ...(recordKind !== undefined ? { recordKind } : {}),
         ...(values ? { values: frozen(values) } : {}),
         format: text(column.format, `${where}.format`),
+        ...(aliases ? { aliases: frozen(aliases) } : {}),
       });
     });
     if (new Set(columns.map((column) => column.field)).size !== columns.length) invalid(`imports.${kind}.columns repeats a field`);
@@ -291,7 +327,15 @@ export function exportLabel(family: string, value: string): string {
   return (labels && own(labels, value)) ?? value;
 }
 
-/** A collection's import columns, natural key, example key and read-only labels. */
+/** A collection's import columns, natural key, example key and read-only labels (the four administration imports). */
 export function importColumns(kind: string): ImportSpec {
-  return own(EXPORT_VOCABULARY.imports, kind) ?? invalid(`no import ${kind}`);
+  const spec = isRiskImportKind(kind) ? undefined : own(EXPORT_VOCABULARY.imports, kind);
+  // The parser admitted only Phase 19's three kinds outside the two risk imports, so this is Phase 19's spec.
+  return (spec as ImportSpec | undefined) ?? invalid(`no import ${kind}`);
+}
+
+/** One of the assessment's two risk imports: its columns with the risk column kinds, aliases and record kinds (18-08). */
+export function riskImportColumns(kind: string): RiskImportSpec {
+  const spec = isRiskImportKind(kind) ? own(EXPORT_VOCABULARY.imports, kind) : undefined;
+  return (spec as RiskImportSpec | undefined) ?? invalid(`no risk import ${kind}`);
 }

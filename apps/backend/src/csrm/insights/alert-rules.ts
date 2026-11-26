@@ -10,8 +10,9 @@
  * Every date window comes from the D-04 rule in `treatment-due-state`, so the
  * window is defined once and no comparison is restated here.
  */
-import { deriveTreatmentDueState, isTreatmentOpen } from "./treatment-due-state";
-import type { TreatmentDueState, TreatmentFacts } from "./treatment-due-state";
+import { effectiveTreatmentProgress } from "../treatment/treatment-facts";
+import { deriveDateWindowState, deriveTreatmentDueState } from "./treatment-due-state";
+import type { DateWindowState, TreatmentTrackingFacts } from "./treatment-due-state";
 import { daysBetween } from "./utc-date";
 
 export const ALERT_KINDS = Object.freeze([
@@ -72,7 +73,7 @@ export type AlertOrderKey = {
   source: { identifier: string; documentId: string };
 };
 
-export type RiskAlertFacts = TreatmentFacts & {
+export type RiskAlertFacts = TreatmentTrackingFacts & {
   residualRating: string | null | undefined;
   /** D-14: the Risk's parent assessment admits it to the Risk Register scope. */
   parentDisclosable: boolean;
@@ -108,8 +109,8 @@ function isPresent(value: string | null | undefined): value is string {
  * only a date. Requests, reviews and Control Implementations use it, so every
  * alert shares the treatment window.
  */
-function dateWindowState(date: string | null | undefined, today: string): TreatmentDueState {
-  return deriveTreatmentDueState({ targetDate: date, treatmentStatus: null, closureDate: null }, today);
+function dateWindowState(date: string | null | undefined, today: string): DateWindowState {
+  return deriveDateWindowState(date, today);
 }
 
 function inKindOrder(kinds: ReadonlySet<AlertKind>): AlertKind[] {
@@ -158,20 +159,26 @@ export function compareAlerts(left: AlertOrderKey, right: AlertOrderKey): number
     || compareText(left.source.documentId, right.source.documentId);
 }
 
+function isWithdrawn(withdrawnAt: RiskAlertFacts["withdrawnAt"]): boolean {
+  return withdrawnAt instanceof Date || isPresent(withdrawnAt);
+}
+
 /**
- * The alerts one Risk raises. Only an open Risk inside the Risk Register scope
- * alerts. A Critical residual Risk is untreated when its treatment status is
- * "Not Started" or NULL, because a NULL status records no treatment (D-31). The
- * rating match is exact.
+ * The alerts one Risk raises. Only an open, active Risk inside the Risk Register
+ * scope alerts (D-14, D-31; Phase 16 D-13). The two treatment kinds come from the
+ * one rule, so only a tracked treatment is ever due (Phase 20 D-04, D-09). A
+ * Critical residual Risk is untreated when its effective progress is Not Started
+ * (Phase 20 D-08): a NULL status records no treatment (D-31), and a stored
+ * "Overdue" with no progress set reads Not Started, so the stored Overdue is never
+ * read. The rating match is exact.
  */
 export function classifyRiskAlerts(facts: RiskAlertFacts, today: string): AlertKind[] {
   const dueState = deriveTreatmentDueState(facts, today);
-  if (!facts.parentDisclosable || !isTreatmentOpen(facts)) return [];
+  if (!facts.parentDisclosable || isPresent(facts.closureDate) || isWithdrawn(facts.withdrawnAt)) return [];
   const kinds = new Set<AlertKind>();
   if (dueState === "overdue") kinds.add("risk-treatment-overdue");
   if (dueState === "due-soon") kinds.add("risk-treatment-due-soon");
-  const untreated = facts.treatmentStatus === null || facts.treatmentStatus === undefined
-    || facts.treatmentStatus === "Not Started";
+  const untreated = effectiveTreatmentProgress(facts) === "Not Started";
   if (facts.residualRating === "Critical" && untreated) kinds.add("critical-residual-risk-untreated");
   return inKindOrder(kinds);
 }
@@ -179,7 +186,8 @@ export function classifyRiskAlerts(facts: RiskAlertFacts, today: string): AlertK
 /**
  * The alerts one Control Implementation raises. Both kinds need an open parent
  * Risk inside the Risk Register scope (D-14, D-31). A Planned implementation is
- * overdue once its due date has passed.
+ * overdue once its due date has passed, so the alert clears once its control is
+ * recorded Implemented (or Retired) or its Risk closes (Phase 20 D-16).
  */
 export function classifyControlImplementationAlerts(facts: ControlImplementationAlertFacts, today: string): AlertKind[] {
   const dueState = dateWindowState(facts.implementationDueDate, today);

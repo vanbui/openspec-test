@@ -1,11 +1,13 @@
 'use client';
-import Link from 'next/link';
+import { Breadcrumb, classTrail } from '@/components/ui/breadcrumb';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
-import { formatRetryTime } from '@/features/shell/result';
 import { refreshPlayback } from './playback-actions';
 import { playbackSchema, type PlaybackResource } from './playback-schema';
 import type { PlaybackModel } from './playback-service';
+import { PageHeader } from '@/components/page/page-header';
+import { EmptyState, FailureNotice, LiveMessage } from '@/features/shell/states';
+import { LocalTime } from '@/components/page/local-time';
 const subscribe = () => () => {};
 export function VideoViewer(props: { initial: PlaybackModel; resource: PlaybackResource; classId: string }) {
   return <Player key={`${props.resource}:${props.initial.scope}:${props.initial.media.documentId}`} {...props} />;
@@ -47,19 +49,18 @@ function Player({ initial, resource, classId }: { initial: PlaybackModel; resour
   }
   const label = resource === 'recording' ? 'recording' : 'homework video';
   return <article aria-label={`${label} content`} className="mx-auto w-full max-w-3xl min-w-0 space-y-6 wrap-anywhere">
-    <Link className="lms-inline-link" href={`/classes/${classId}`}>Return to class</Link>
-    {state === 'blocked' ? <><h1 className="lms-page-title">Video unavailable</h1><p role="alert">This video is not available to you. Reload to check your session and class access.</p></> : <>
-      <h1 className="lms-page-title">{media.title?.trim() || (resource === 'recording' ? 'Class recording' : 'Homework video')}</h1>
+    {state === 'blocked' ? <><PageHeader breadcrumb={<Breadcrumb trail={classTrail(classId)} current="Video unavailable" />} title="Video unavailable" /><FailureNotice message="This video is not available to you. Reload to check your session and class access." /></> : <>
+      <PageHeader breadcrumb={<Breadcrumb trail={classTrail(classId)} current={media.title?.trim() || (resource === 'recording' ? 'Class recording' : 'Homework video')} />} title={media.title?.trim() || (resource === 'recording' ? 'Class recording' : 'Homework video')} />
       {state === 'ready' && <>
         {media.description && <p className="whitespace-pre-wrap">{media.description}</p>}
-        {media.uploadDate && <p>Uploaded {formatRetryTime(Date.parse(media.uploadDate))}</p>}
+        {media.uploadDate && <p><LocalTime value={media.uploadDate} prefix="Uploaded" /></p>}
         <p role="note">An accessible version is not available for this video yet. Ask your tutor for an accessible version.</p>
-        {media.playbackUrl && media.uploadStatus === 'READY' ? <video ref={attachVideo} aria-label={resource === 'recording' ? 'Class recording player' : 'Homework video player'} controls={ready} preload="none" className="aspect-video w-full bg-muted" src={ready ? media.playbackUrl : undefined} onError={() => { position.current = video.current?.currentTime || position.current; stop(); setState('expired'); }} onLoadedMetadata={() => { const node = video.current; if (node && Number.isFinite(node.duration) && position.current > 0 && position.current < node.duration) { try { node.currentTime = position.current; } catch { position.current = 0; } } }} /> : <p>This {label} is not available yet.</p>}
+        {media.playbackUrl && media.uploadStatus === 'READY' ? <video ref={attachVideo} aria-label={resource === 'recording' ? 'Class recording player' : 'Homework video player'} controls={ready} preload="none" className="aspect-video w-full bg-muted" src={ready ? media.playbackUrl : undefined} onError={() => { position.current = video.current?.currentTime || position.current; stop(); setState('expired'); }} onLoadedMetadata={() => { const node = video.current; if (node && Number.isFinite(node.duration) && position.current > 0 && position.current < node.duration) { try { node.currentTime = position.current; } catch { position.current = 0; } } }} /> : <EmptyState message={`This ${label} is not available yet.`} />}
       </>}
-      {state === 'loading' && <p role="status">Loading video…</p>}
-      {state === 'expired' && <p role="alert">Playback access has expired.</p>}
-      {state === 'failed' && <p role="alert">Playback could not start. Try loading the video again.</p>}
-      {retryAt > clock && <p role="status">Try again after {formatRetryTime(retryAt)}.</p>}
+      {state === 'loading' && <LiveMessage>Loading video…</LiveMessage>}
+      {state === 'expired' && <LiveMessage urgent>Playback access has expired.</LiveMessage>}
+      {state === 'failed' && <LiveMessage urgent>Playback could not start. Try loading the video again.</LiveMessage>}
+      {retryAt > clock && <LiveMessage>Try again after <LocalTime value={new Date(retryAt).toISOString()} />.</LiveMessage>}
       <Button variant="outline" disabled={!ready || state === 'loading' || retryAt > clock} onClick={() => void refresh()}>{state === 'failed' ? 'Retry playback' : 'Refresh playback access'}</Button>
     </>}
   </article>;

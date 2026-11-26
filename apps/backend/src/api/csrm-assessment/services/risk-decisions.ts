@@ -22,6 +22,7 @@ import type { Knex } from "knex";
 import { isActiveRisk } from "../../../csrm/active-risk";
 import {
   allowedActFor,
+  completesAuthority,
   deriveAcceptanceState,
   nextRevisionOf,
   standingActs,
@@ -29,10 +30,10 @@ import {
   type DecisionBecause,
   type DecisionPart,
 } from "../../../csrm/acceptance/decision-sequence";
-import { DECISION_FINGERPRINT_VERSION, decisionFingerprint, decisionSnapshot } from "../../../csrm/decision-fingerprint";
+import { DECISION_FINGERPRINT_VERSION, currentDecisionFingerprintOf, decisionFingerprint, decisionSnapshot } from "../../../csrm/decision-fingerprint";
 import { addUtcMonths, isUtcDate, utcToday } from "../../../csrm/insights/utc-date";
 import { isEligiblePerson, type EligiblePersonUser } from "../../../csrm/people/eligible-person";
-import { acceptanceAuthority, isRiskRating, reviewDateFor, type AcceptanceAuthority, type RiskRating } from "../../../csrm/risk-scale";
+import { acceptanceAuthority, reviewDateFor, scaleLabel, type AcceptanceAuthority, type RiskRating } from "../../../csrm/risk-scale";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
@@ -249,24 +250,7 @@ function partFor(authority: AcceptanceAuthority, act: RiskDecisionAct): Decision
   return act === "decide" && authority === "executive-exception" ? "executive-approver" : "risk-owner";
 }
 
-/* Whether the act completes the authority and so carries the review date (D-36). */
-function completesAuthority(authority: AcceptanceAuthority, part: DecisionPart, act: RiskDecisionAct): boolean {
-  if (authority === "risk-owner") return part === "risk-owner" && act === "decide";
-  if (authority === "risk-owner-with-executive-approval") return act === "approve";
-  return part === "executive-approver" && act === "decide";
-}
 
-/* The risk's current decision fingerprint under `version`, "" for a version this code cannot compute (never matches). */
-function currentFingerprintOf(risk: RecordValue): (version: number) => string {
-  return (version: number) => {
-    try {
-      return decisionFingerprint(risk, version);
-    } catch (error) {
-      if (error instanceof RangeError) return "";
-      throw error;
-    }
-  };
-}
 
 function storedText(value: unknown): string | null {
   return typeof value === "string" ? value : null;
@@ -372,11 +356,18 @@ export async function recordRiskDecisions(input: {
     for (const risk of Array.isArray(assessment.risks) ? assessment.risks : []) {
       if (isRecord(risk) && isId(risk.documentId)) held.set(risk.documentId, risk);
     }
-    for (const item of items) if (!held.has(item.riskId)) notFound("CSRM Risk was not found.");
     const namedOn = (risk: RecordValue) => ({
       isOwner: relationId(risk.riskOwner) === caller.documentId,
       isExecutive: relationId(risk.executiveApprover) === caller.documentId,
     });
+    // Code review BW-11 (Phase 16 D-08): a withdrawn risk the caller is not named on is hidden from them, so it reads
+    // as missing (404 for the batch) and never confirms it exists; its named decider still gets RISK_WITHDRAWN below.
+    for (const item of items) {
+      const risk = held.get(item.riskId);
+      if (!risk) notFound("CSRM Risk was not found.");
+      const actor = namedOn(risk);
+      if (!isActiveRisk(risk) && !actor.isOwner && !actor.isExecutive) notFound("CSRM Risk was not found.");
+    }
     for (const item of items) {
       const actor = namedOn(held.get(item.riskId) as RecordValue);
       if (!actor.isOwner && !actor.isExecutive) {
@@ -396,18 +387,23 @@ export async function recordRiskDecisions(input: {
       if (item.roundNumber !== open.number) refuseItem(item, "ACCEPTANCE_ROUND_CHANGED", "CSRM acceptance round has changed since it was read.");
       const risk = scope.get(item.riskId);
       if (!risk || !isActiveRisk(held.get(item.riskId))) refuseItem(item, "RISK_WITHDRAWN", "CSRM Risk has been withdrawn.");
-      if (!isRiskRating(risk.residualRating)) malformed();
-      const rating = risk.residualRating;
+      // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
+      const rating = scaleLabel("rating", risk.residualRating);
+      if (rating === null) malformed();
       const authority = acceptanceAuthority(rating);
       const part = partFor(authority, item.act);
       const standing = standingActs(rows.filter((row) => row.riskId === item.riskId));
       const own = standing.find((row) => row.part === part && row.act === item.act) ?? null;
-      // D-34: a repeat of the standing act is unchanged, and writes nothing.
-      if (own && restates(own.row, item)) {
+      // D-34: a repeat of the actor's own standing act is unchanged, and writes nothing. Code review BW-03: only the
+      // caller's own act in a part they hold on the risk, so an act they may not take never answers `unchanged` and
+      // reaches allowedActFor's refusal (D-31).
+      const actor = namedOn(held.get(item.riskId) as RecordValue);
+      const holdsPart = part === "risk-owner" ? actor.isOwner : actor.isExecutive;
+      if (own && holdsPart && own.actorId === caller.documentId && restates(own.row, item)) {
         unchanged.push({ riskId: item.riskId, decisionId: own.id });
         continue;
       }
-      const allowed = allowedActFor({ rating, standing, actor: namedOn(held.get(item.riskId) as RecordValue), act: item.act, roundNumber: open.number });
+      const allowed = allowedActFor({ rating, standing, actor, act: item.act, roundNumber: open.number });
       if (!allowed.allowed) {
         if (allowed.reason === "DECISION_NOT_PERMITTED") {
           throw new AssessmentWorkflowError(403, "CSRM risk decision is not permitted on this Risk.", "DECISION_NOT_PERMITTED");
@@ -476,7 +472,7 @@ export async function recordRiskDecisions(input: {
         supersedesId: own?.id ?? null, approvesId, voidsIds: null, fingerprint, fingerprintVersion: DECISION_FINGERPRINT_VERSION,
         roundNumber: round.number, reviewDate, recordedAt,
       });
-      const acceptanceState = deriveAcceptanceState({ rating, rows: rows.filter((row) => row.riskId === item.riskId), currentFingerprint: currentFingerprintOf(risk) });
+      const acceptanceState = deriveAcceptanceState({ rating, rows: rows.filter((row) => row.riskId === item.riskId), currentFingerprint: currentDecisionFingerprintOf(risk) });
       await documents(strapi, RISK_UID).update({ documentId: item.riskId, data: { acceptanceState } });
       states.set(item.riskId, acceptanceState);
       applied.push({ riskId: item.riskId, decisionId, act: item.act, revision, acceptanceState });
@@ -557,7 +553,9 @@ export type AcceptanceStateMismatch = { riskId: string; stored: unknown; expecte
  * derivation's result over its rows. A withdrawn risk holds none. An active risk whose state is set holds
  * deriveAcceptanceState over its rows and its current content. An active risk may hold none only between rounds and
  * only with no standing act (added or reinstated since the last submission, which the next one sets); while an
- * acceptance round is open every active risk holds one. Returns the mismatches, none when the store agrees.
+ * acceptance round is open every active risk holds one. Returns the mismatches, none when the store agrees. Only for
+ * an unreleased assessment (code review BW-10): release writes the decided treatment into the decision scope, so after
+ * it the derivation no longer reads `decided` (deriveAcceptanceState's comment).
  */
 export async function assertAcceptanceStateMatchesRows(strapi: DocumentReader, assessmentDocumentId: string): Promise<AcceptanceStateMismatch[]> {
   const all = await documents(strapi, RISK_UID).findMany({
@@ -581,13 +579,15 @@ export async function assertAcceptanceStateMatchesRows(strapi: DocumentReader, a
       if (state !== null) mismatches.push({ riskId, stored: state, expected: null });
       continue;
     }
-    if (!isRiskRating(risk.residualRating)) malformed();
+    // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
+    const rating = scaleLabel("rating", risk.residualRating);
+    if (rating === null) malformed();
     const own = rows.filter((row) => row.riskId === riskId);
     if (state === null) {
       if (open || standingActs(own).length > 0) mismatches.push({ riskId, stored: state, expected: "any-unset-without-acts" });
       continue;
     }
-    const expected = deriveAcceptanceState({ rating: risk.residualRating, rows: own, currentFingerprint: currentFingerprintOf(risk) });
+    const expected = deriveAcceptanceState({ rating, rows: own, currentFingerprint: currentDecisionFingerprintOf(risk) });
     if (state !== expected) mismatches.push({ riskId, stored: state, expected });
   }
   return mismatches;

@@ -206,7 +206,7 @@ describe('module pagination and validation', () => {
   it('retains empty and one module as distinct successful results with optional-field copy', async () => {
     for (const data of [[], [{}]]) {
       const result = await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data }) })({ classId: id });
-      expect(result).toMatchObject({ status: 'available', data: { stale: false, modules: data.map(() => ({ title: 'Not provided', description: 'No module description has been provided.', type: 'Not provided', start: 'Not provided', end: 'Not provided' })) } });
+      expect(result).toMatchObject({ status: 'available', data: { stale: false, modules: data.map(() => ({ title: 'Not provided', description: 'No module description has been provided.', type: '', start: '', end: '' })) } });
     }
   });
 });
@@ -300,6 +300,31 @@ it('launches module test links and scoped media without private sources', async 
   expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch })({})).toMatchObject({ data: { modules: [{ resources: [] }] } });
 });
 
+it('labels Student-only material and homework items for a viewer without Student enrolment (P10-01/02)', async () => {
+  const moduleId = 'm'.repeat(24), materialId = 'a'.repeat(24), homeworkId = 'h'.repeat(24), testId = 't'.repeat(24);
+  const fetch = async () => Response.json({ data: [{ documentId: moduleId,
+    materials: [{ documentId: materialId, title: 'Reading guide' }, { documentId: 'b'.repeat(24), title: 'Reading guide' }],
+    writingHomeworks: [{ documentId: homeworkId, title: 'Narrative été <b>' }],
+    onlineTests: [{ documentId: testId, title: 'Quiz' }] }] });
+  const tutor = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { studentTests: false, preview: true, insights: true, studentContent: false })({ classId: id });
+  expect(tutor).toMatchObject({ data: { modules: [{ resources: [
+    { kind: 'link', key: `insights:${testId}`, href: `/tests/${testId}/insights` },
+    { kind: 'link', key: `preview:${testId}`, href: `/tests/${testId}/preview` },
+    { kind: 'note', key: `material:${materialId}`, title: 'Reading guide', note: classesService.studentOnlyMaterialNote },
+    { kind: 'note', key: `material:${'b'.repeat(24)}`, title: 'Reading guide', note: classesService.studentOnlyMaterialNote },
+    { kind: 'note', key: `homework:${homeworkId}`, title: 'Narrative été <b>', note: classesService.studentOnlyHomeworkNote },
+  ] }] } });
+  const student = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { studentTests: true, preview: false, studentContent: true })({ classId: id });
+  expect(student).toMatchObject({ data: { modules: [{ resources: [
+    { kind: 'link', href: `/tests/${testId}` },
+    { kind: 'link', href: `/materials/${materialId}?classId=${id}&moduleId=${moduleId}` },
+    { kind: 'link', href: `/materials/${'b'.repeat(24)}?classId=${id}&moduleId=${moduleId}` },
+    { kind: 'link', href: `/homework/${homeworkId}` },
+  ] }] } });
+  const empty = await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data: [{ documentId: moduleId }] }) }, { studentTests: false, preview: true, studentContent: false })({ classId: id });
+  expect(empty).toMatchObject({ data: { modules: [{ resources: [] }] } });
+});
+
 it('offers only scoped Tutor previews without enrolment and preserves mixed-role Student links', async () => {
   const testId = 't'.repeat(24), moduleId = 'm'.repeat(24);
   const fetch = vi.fn(async (_request: Request) => Response.json({ data: [{ documentId: moduleId, onlineTests: [{ documentId: testId, title: 'Synthetic test' }] }] }));
@@ -335,7 +360,7 @@ it('resolves preview links from the current Function and operation independently
       const result = await classesService.getClassPage(id);
       expect(result.status).toBe('available');
       if (result.status === 'available' && result.data.modules.status === 'available') {
-        const links = result.data.modules.data.modules[0].resources.map(resource => resource.href);
+        const links = result.data.modules.data.modules[0].resources.map(resource => resource.kind === 'link' ? resource.href : undefined);
         expect(links.includes(`/tests/${testId}/preview`)).toBe(functionGranted && operationGranted);
         expect(links.includes(`/tests/${testId}`)).toBe(enrolled);
       } else throw new Error('Expected authorized modules');
@@ -370,7 +395,7 @@ it('requires the insights Function and both current aggregate operations for cla
       } });
       const result = await classesService.getClassPage(id);
       if (result.status !== 'available' || result.data.modules.status !== 'available') throw new Error('Expected scoped module');
-      expect(result.data.modules.data.modules[0].resources.map(resource => resource.href)).toEqual(functionGranted && grants.length === 2 ? [`/tests/${testId}/insights`] : []);
+      expect(result.data.modules.data.modules[0].resources.map(resource => resource.kind === 'link' ? resource.href : undefined)).toEqual(functionGranted && grants.length === 2 ? [`/tests/${testId}/insights`] : []);
     }
   } finally { client.mockRestore(); }
 });

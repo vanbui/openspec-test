@@ -42,6 +42,15 @@ export const NOTIFICATION_KINDS = [
   "acceptance-round-recalled",
   "peer-approval-requested",
   "peer-approval-given",
+  /*
+   * Phase 17.2 (D-17; docs/contract-gaps/phase-17.2-contest-points.md "Notifications"): a participant raises a contest
+   * point, an analyst answers it (every time), anyone in its thread replies, and an owner or approver sends the
+   * assessment back.
+   */
+  "contest-point-raised",
+  "contest-point-answered",
+  "contest-point-replied",
+  "assessment-returned",
 ] as const;
 
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
@@ -57,11 +66,15 @@ export type NotificationSubject = "request" | "questionnaire" | "assessment";
  * Phase 17.1 (D-54): `acceptance-participants` is each participant with an act to make in the acceptance round (or,
  * for a recall, every participant), as its workflow names them; `voided-deciders` each decider whose acts a new round
  * voided; `executive-approver` the risk's named executive approver; `peer-approver` the colleague asked. The plan
- * that first emits a kind wires its rule in the notification service.
+ * that first emits a kind wires its rule in the notification service. Phase 17.2 (D-17; F-W2): `contest-raiser` is the
+ * point's raiser, in the first of their current parts (risk-owner, executive-approver, requestor), as the contest act
+ * names them; `contest-thread` that raiser, the assigned analyst and every analyst who answered the point; and
+ * `returned-participants` the assigned analyst and every participant, as the send back names them.
  */
 export type NotificationRecipientRule =
   | "new-assignee" | "requestor" | "assigned-analyst" | "note-other-part" | "response-participants" | "release-participants"
-  | "acceptance-participants" | "voided-deciders" | "executive-approver" | "peer-approver";
+  | "acceptance-participants" | "voided-deciders" | "executive-approver" | "peer-approver"
+  | "contest-raiser" | "contest-thread" | "returned-participants";
 
 export type NotificationKindSpec = {
   readonly kind: NotificationKind;
@@ -229,6 +242,56 @@ const KIND_SPECS = {
     namesActor: { requestor: false, "security-analyst": true, "risk-owner": false, "executive-approver": false },
     usesNoteAnchor: false,
   },
+  /*
+   * Phase 17.2 (D-17; 17.2-UI-SPEC §10): the assigned analyst, who reads the raiser on the point, so the sentence names
+   * them (D-16); none while the request is unassigned.
+   */
+  "contest-point-raised": {
+    kind: "contest-point-raised",
+    parts: ["security-analyst"],
+    subject: "assessment",
+    recipients: "assigned-analyst",
+    analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
+    namesActor: { requestor: false, "security-analyst": true, "risk-owner": false, "executive-approver": false },
+    usesNoteAnchor: false,
+  },
+  /* The raiser, every time a point is answered, in their part; it never names the analyst who answered (19.1 UI-D6). */
+  "contest-point-answered": {
+    kind: "contest-point-answered",
+    parts: ["requestor", "risk-owner", "executive-approver"],
+    subject: "assessment",
+    recipients: "contest-raiser",
+    analystReadOperation: null,
+    namesActor: { requestor: false, "security-analyst": false, "risk-owner": false, "executive-approver": false },
+    usesNoteAnchor: false,
+  },
+  /*
+   * The raiser in their part, the assigned analyst and every analyst who answered the point, never the author. Each
+   * part reads the author on the thread, so the sentence names them, except that an analyst author is never named to a
+   * participant: the participant parts' named form reads only a participant author (notification-projection.ts).
+   */
+  "contest-point-replied": {
+    kind: "contest-point-replied",
+    parts: ["requestor", "security-analyst", "risk-owner", "executive-approver"],
+    subject: "assessment",
+    recipients: "contest-thread",
+    analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
+    namesActor: { requestor: true, "security-analyst": true, "risk-owner": true, "executive-approver": true },
+    usesNoteAnchor: false,
+  },
+  /*
+   * The assigned analyst and every participant other than the sender, each in their part. The sender is a participant,
+   * whom every part already reads on the returned round (17.1 UI-D20), so the sentence names them.
+   */
+  "assessment-returned": {
+    kind: "assessment-returned",
+    parts: ["requestor", "security-analyst", "risk-owner", "executive-approver"],
+    subject: "assessment",
+    recipients: "returned-participants",
+    analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
+    namesActor: { requestor: true, "security-analyst": true, "risk-owner": true, "executive-approver": true },
+    usesNoteAnchor: false,
+  },
 } as const satisfies Record<NotificationKind, NotificationKindSpec>;
 
 function freezeSpec(spec: NotificationKindSpec): NotificationKindSpec {
@@ -296,7 +359,7 @@ export const NOTIFICATION_ACTING_READS = {
 /** The reversals that read a recipient's notifications because the work no longer waits for them (D-21). */
 export type NotificationReversal =
   | "change-assignee" | "return-questionnaire-to-review" | "revert-answers-to-draft" | "open-response-round" | "close-response-round"
-  | "recall-acceptance-round" | "replace-peer-approver" | "review-withdrawn" | "revise-high-decision";
+  | "recall-acceptance-round" | "replace-peer-approver" | "review-withdrawn" | "revise-high-decision" | "submit-final-assessment";
 
 export type NotificationReversalRead = {
   /** The part read, or null for every part the kinds are told in. */
@@ -321,10 +384,17 @@ export const NOTIFICATION_REVERSAL_READS = {
    * A reassignment, an unassignment or the Undo of an assignment: every analyst-part notification the former assignee
    * holds on that request, not only the assignment (Orchestrator Confirmation on reassignment). A later analyst-part
    * kind joins this list in the plan that adds it: Phase 17's `response-submitted` (B10), and Phase 17.1's three.
+   * The list is every analyst-part kind, by rule (notification-kinds.unit.test.ts pins it). `peer-approval-requested`
+   * is told only to the named colleague, who is never the assignee (D-13), so for a former assignee it reads no row;
+   * it stays so that the rule holds and a later change to who may be asked cannot leave an ask unread (code review BA-05).
+   * Phase 17.2 adds its three analyst-part kinds (D-17): a raise, a reply and a return waited on the former assignee.
    */
   "change-assignee": {
     part: "security-analyst",
-    kinds: ["request-assigned", "questionnaire-submitted", "note-added", "response-submitted", "decision-recorded", "peer-approval-requested", "peer-approval-given"],
+    kinds: [
+      "request-assigned", "questionnaire-submitted", "note-added", "response-submitted", "decision-recorded", "peer-approval-requested", "peer-approval-given",
+      "contest-point-raised", "contest-point-replied", "assessment-returned",
+    ],
     subject: "request",
     recipient: "former-assignee",
   },
@@ -395,5 +465,17 @@ export const NOTIFICATION_REVERSAL_READS = {
     kinds: ["executive-approval-requested"],
     subject: "assessment",
     recipient: "named",
+  },
+  /*
+   * Phase 17.2 (D-18; the contest record's "Notifications"): the next submission reads every unread return on the
+   * assessment in one read: the assigned analyst's, whose rework it was (the acting read), and the participants', whom
+   * round n+1's opening asks again (the reversal read). Every recipient's, because the participants' are not the
+   * submitter's own, which an acting read cannot reach.
+   */
+  "submit-final-assessment": {
+    part: null,
+    kinds: ["assessment-returned"],
+    subject: "assessment",
+    recipient: "any",
   },
 } as const satisfies Record<NotificationReversal, NotificationReversalRead>;

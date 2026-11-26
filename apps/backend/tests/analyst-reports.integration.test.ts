@@ -197,6 +197,8 @@ type RiskFixture = {
   closureDate?: string;
   system: SystemName | null;
   treatmentAction?: "Accept" | "Treat";
+  /** Phase 20 (G-16): the governing date of a tracked treatment, with the target date as its fallback. */
+  treatmentResolveDate?: string;
 };
 /*
  * D-40 to D-43: AR's Risks are released and AM's are under assessment. The exposure sections count
@@ -206,19 +208,23 @@ type RiskFixture = {
 const RISKS = {
   // Under assessment, and accepted on a draft: never counted as accepted (D-41), nor in S1's exposure.
   A: { parent: "AM", residualRating: "Critical", inherentRating: "High", treatmentStatus: "Not Started", targetDate: D(-2), system: "S1", treatmentAction: "Accept" },
-  B: { parent: "AR", residualRating: "High", inherentRating: "Critical", treatmentStatus: "In Progress", targetDate: D(10), system: "S1", treatmentAction: "Treat" },
-  // D-38: C is due the day after the 14-day window ends, so it is due later.
+  // D-38: B is due on the last day of the 14-day window, which is inclusive.
+  B: { parent: "AR", residualRating: "High", inherentRating: "Critical", treatmentStatus: "In Progress", targetDate: D(14), system: "S1", treatmentAction: "Treat" },
+  // Accepted, so it has no tracked treatment (Phase 20 D-07) and no due state.
   C: { parent: "AR", residualRating: "High", inherentRating: "High", treatmentStatus: null, targetDate: D(15), system: "S2", treatmentAction: "Accept" },
   D: { parent: "AR", residualRating: "Moderate", inherentRating: "Low", treatmentStatus: "Complete", targetDate: D(-5), system: null, treatmentAction: "Accept" },
-  E: { parent: "AR", residualRating: "Low", inherentRating: "Extreme", treatmentStatus: "Overdue", targetDate: null, system: null },
-  // D-38: F is due on the last day of the 14-day window, which is inclusive.
+  // D-38: E is due the day after the 14-day window ends, so it is due later. Phase 20 D-08: its stored Overdue, with no
+  // progress set, reads Not Started, and it is not overdue by its date.
+  E: { parent: "AR", residualRating: "Low", inherentRating: "Extreme", treatmentStatus: "Overdue", targetDate: D(15), system: null, treatmentAction: "Treat" },
+  // Under assessment, so not tracked (Phase 20 D-04): in no due state, though its target is inside the window.
   F: { parent: "AM", residualRating: null, inherentRating: null, treatmentStatus: "Not Started", targetDate: D(14), system: null },
-  I: { parent: "AR", residualRating: "High", inherentRating: "Moderate", treatmentStatus: "Not Started", targetDate: null, system: null },
+  I: { parent: "AR", residualRating: "High", inherentRating: "Moderate", treatmentStatus: "Not Started", targetDate: null, system: null, treatmentAction: "Treat" },
   // Closed: its ratings, status, past target date and system never count.
   G: { parent: "AM", residualRating: "Critical", inherentRating: "Critical", treatmentStatus: "In Progress", targetDate: D(-4), closureDate: D(-1), system: "S1" },
   // Its parent is only partially released, so it is outside the Risk Register scope.
   H: { parent: "AP", residualRating: "Critical", inherentRating: "Critical", treatmentStatus: "Not Started", targetDate: D(-6), system: "S2" },
-  RR: { parent: "AR", residualRating: "Critical", inherentRating: "High", treatmentStatus: "In Progress", targetDate: D(-12), system: "S2" },
+  // G-16: overdue by its resolve date though its target is later; D-08: it shows Overdue though its stored status is In Progress.
+  RR: { parent: "AR", residualRating: "Critical", inherentRating: "High", treatmentStatus: "In Progress", targetDate: D(30), treatmentResolveDate: D(-12), system: "S2", treatmentAction: "Treat" },
 } as const satisfies Record<string, RiskFixture>;
 type RiskName = keyof typeof RISKS;
 
@@ -287,6 +293,7 @@ function seedReportFixtures(): Promise<Fixtures> {
         ...(fixture.closureDate === undefined ? {} : { closureDate: fixture.closureDate }),
         ...(fixture.system === null ? {} : { informationSystemImpacted: systems[fixture.system] }),
         ...(fixture.treatmentAction === undefined ? {} : { treatmentAction: fixture.treatmentAction }),
+        ...(fixture.treatmentResolveDate === undefined ? {} : { treatmentResolveDate: fixture.treatmentResolveDate }),
       });
     }
     const control = await harness.createFixtureDocument("api::csrm-control.csrm-control", {
@@ -537,11 +544,12 @@ const EXPECTED_BY_INHERENT_RATING = { Critical: 1, High: 2, Moderate: 1, Low: 1,
 const EXPECTED_ACCEPTED_BY_RESIDUAL_RATING = { Critical: 0, High: 1, Moderate: 1, Low: 0, notRated: 0, total: 2 };
 /* A and F: the open Risks under assessment (D-42). */
 const EXPECTED_UNDER_ASSESSMENT_BY_RESIDUAL_RATING = { Critical: 1, High: 0, Moderate: 0, Low: 0, notRated: 1, total: 2 };
+/* Phase 20 D-08: by the derived status. RR is Overdue by its resolve date; E's stored Overdue reads Not Started. */
 const EXPECTED_RESIDUAL_BY_TREATMENT_STATUS = {
-  Critical: { notStarted: 0, inProgress: 1, overdue: 0, complete: 0, notProvided: 0, total: 1 },
+  Critical: { notStarted: 0, inProgress: 0, overdue: 1, complete: 0, notProvided: 0, total: 1 },
   High: { notStarted: 1, inProgress: 1, overdue: 0, complete: 0, notProvided: 1, total: 3 },
   Moderate: { notStarted: 0, inProgress: 0, overdue: 0, complete: 1, notProvided: 0, total: 1 },
-  Low: { notStarted: 0, inProgress: 0, overdue: 1, complete: 0, notProvided: 0, total: 1 },
+  Low: { notStarted: 1, inProgress: 0, overdue: 0, complete: 0, notProvided: 0, total: 1 },
   notRated: { notStarted: 0, inProgress: 0, overdue: 0, complete: 0, notProvided: 0, total: 0 },
 };
 /** The register's value for each rating key: notRated is the `none` value (D-35). */
@@ -722,18 +730,24 @@ test("treatment performance partitions open treatments by due state over the 14-
 
   // D-38: the product's one due-soon window, reversing Phase 7 D-13's thirty days.
   assert.equal(data.dueWindowDays, 14, "TREATMENT_PERFORMANCE_WINDOW");
-  // Open, not-Complete treatments in both stages: A, B, C, E, F, I and RR. F's target is exactly
-  // today plus fourteen days, so the window is inclusive at its end; C's, one day later, is later.
-  assert.deepEqual(data.dueState, { overdue: 2, dueWithinWindow: 2, later: 1, noTargetDate: 2, total: 7 }, "TREATMENT_DUE_STATE");
-  // Every open contextual Risk by its recorded status; C records none.
+  // Phase 20 D-04, D-09: tracked open treatments only, B, E, I and RR. B's target is exactly today plus fourteen days,
+  // so the window is inclusive at its end; E's, one day later, is later; RR is overdue by its resolve date. A and F
+  // (under assessment) and C and D (accepted) are not tracked.
+  assert.deepEqual(data.dueState, { overdue: 1, dueWithinWindow: 1, later: 1, noTargetDate: 1, total: 4 }, "TREATMENT_DUE_STATE");
+  // Every open contextual Risk by its derived status (D-08): RR is Overdue, E's stored Overdue reads Not Started; C records none.
   assert.deepEqual(data.treatmentStatus, {
-    notStarted: 3,
-    inProgress: 2,
+    notStarted: 4,
+    inProgress: 1,
     overdue: 1,
     complete: 1,
     notProvided: 1,
     total: 8,
   }, "TREATMENT_STATUS");
+  // Each status figure equals the register's treatmentStatus list over the open Risks, the same derived value.
+  const statusKeys = { notStarted: "Not Started", inProgress: "In Progress", overdue: "Overdue", complete: "Complete", notProvided: "none" } as const;
+  for (const [key, value] of Object.entries(statusKeys)) {
+    assert.equal(await registerTotal(`treatmentStatus=${encodeURIComponent(value)}&state=open`), (data.treatmentStatus as Record<string, number>)[key], `TREATMENT_STATUS_DIFFERS_FROM_THE_REGISTER_${key}`);
+  }
 
   // The due state agrees with the single D-04 rule on every in-scope fixture.
   const oracle = { overdue: 0, dueWithinWindow: 0, later: 0, noTargetDate: 0, total: 0 };
@@ -741,11 +755,17 @@ test("treatment performance partitions open treatments by due state over the 14-
   for (const fixture of Object.values(RISKS) as RiskFixture[]) {
     if (fixture.parent === "AP") continue;
     const state = deriveTreatmentDueState({
+      released: fixture.parent === "AR",
+      treatmentAction: fixture.treatmentAction ?? null,
+      withdrawnAt: null,
+      treatmentProgress: null,
+      treatmentResolveDate: fixture.treatmentResolveDate ?? null,
       targetDate: fixture.targetDate,
       treatmentStatus: fixture.treatmentStatus,
       closureDate: fixture.closureDate ?? null,
     }, today, 14);
-    if (state === "complete-or-closed") continue;
+    // Phase 20 D-09: the report partitions tracked open treatments; a closed, complete or untracked one is in no state.
+    if (state === "complete-or-closed" || state === "not-tracked") continue;
     oracle[oracleKey[state]] += 1;
     oracle.total += 1;
   }
@@ -762,9 +782,10 @@ test("treatment performance partitions open treatments by due state over the 14-
     link: { type: "risk", documentId: created.risks[name] },
     residualRating: "Critical",
   });
+  // RR's governing date is its resolve date; A is under assessment, so it is no longer overdue (D-04).
   assert.deepEqual(data.mostOverdue, {
-    rows: [risk("RR", -12, true), risk("A", -2, false)],
-    total: 2,
+    rows: [risk("RR", -12, true)],
+    total: 1,
     truncated: false,
   }, "MOST_OVERDUE_TREATMENTS");
 

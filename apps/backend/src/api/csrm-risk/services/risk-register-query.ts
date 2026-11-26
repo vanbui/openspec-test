@@ -37,7 +37,8 @@ export const RISK_REGISTER_STAGES = ["released", "under-assessment"] as const;
 export const RISK_REGISTER_TREATMENT_ACTIONS = ["Accept", "Treat"] as const;
 /**
  * D-02 item 3, D-35, G-16: the treatment due state of the one rule (treatment-due-state.ts), evaluated on the
- * list's UTC today with the 14-day due-soon window. Absent returns every Risk.
+ * list's UTC today with the 14-day due-soon window. Phase 20 (D-09) adds `not-tracked`, the state of every Risk
+ * without a tracked treatment (under assessment, accepted, no action or withdrawn). Absent returns every Risk.
  */
 export const RISK_REGISTER_DUE_STATES = TREATMENT_DUE_STATES;
 export const RISK_REGISTER_SORT_FIELDS = [

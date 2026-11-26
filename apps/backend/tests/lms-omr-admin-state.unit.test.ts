@@ -47,3 +47,10 @@ test("the confirm body follows the closed grammar and strips excluded sheets' va
   assert.equal(requestFailure({ response: { data: { error: { message: "Sheet 1: blocked." } } } }), "Sheet 1: blocked.");
   assert.equal(requestFailure(new Error("socket")), "The request could not be completed. Try again.");
 });
+
+test("B-WR-06: the default exam date is the operator's local calendar date", async () => {
+  const { localCalendarDate } = await import("../src/admin/lms/offline-exams/state");
+  // Local midnight-adjacent times keep their own calendar day, whatever the host's offset from UTC.
+  assert.equal(localCalendarDate(new Date(2026, 10, 18, 0, 30)), "2026-11-18");
+  assert.equal(localCalendarDate(new Date(2026, 0, 5, 23, 59)), "2026-01-05");
+});

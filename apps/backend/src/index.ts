@@ -40,6 +40,7 @@ import { registerIdentityWrites } from './iam/identity/register-identity-writes'
 import { readKeycloakSyncConfig } from './iam/keycloak-sync/config';
 import { createIamJobHandler } from './iam/keycloak-sync/job-handler';
 import { createWritingFeedbackHandler } from './lms/writing/feedback-handler';
+import { createVideoDeleteHandler, createVideoUploadHandler, registerVideoUploadTrigger } from './lms/media/video-upload';
 import { composeProductionJobs } from './platform/jobs/production-registry';
 import { startJobWorker, stopJobWorker } from './platform/jobs/lifecycle';
 import { startPasswordSetupDispatcher, stopPasswordSetupDispatcher } from './iam/password-setup/dispatcher';
@@ -47,7 +48,7 @@ import { assertApplicationRoutePolicies, collectApiRoutes, readApplicationEnable
 import { startLmsEnrolmentApprovalAction, registerLmsEnrolmentApprovalRoute } from './lms/enrolment/admin-routes';
 import { registerEnrolmentDatabaseGuard } from './lms/model/people';
 import { startLmsExamLinkActions, registerLmsExamLinkRoutes } from './lms/admin/exam-links';
-import { readExamConfig } from './lms/exam/config';
+import { examPublicUrlWarning, readExamConfig } from './lms/exam/config';
 import { startLmsAdminExtensionActions, registerLmsAdminExtensionRoutes } from './lms/admin/extensions';
 
 // The deferred AI run sweep each booted instance scheduled, stopped when that instance is destroyed (WR-01).
@@ -70,9 +71,16 @@ export default {
     // ADR 0007: committed catalogue and user writes invalidate this instance's grant cache.
     registerGrantInvalidation(strapi);
     registerLmsModel(strapi);
+    // Quick task 261119-cxl (D-01): inside the LMS rules middleware, a new video file sets PENDING and enqueues the
+    // Vimeo upload in the save's transaction; the save itself makes no Vimeo request.
+    registerVideoUploadTrigger(strapi);
     // Before any bootstrap: the admin bootstrap removes stored grants for actions it does not know yet.
     startLmsEnrolmentApprovalAction(strapi);
-    if (readApplicationEnablement().enabled.lms) readExamConfig();
+    if (readApplicationEnablement().enabled.lms) {
+      readExamConfig();
+      const publicUrlWarning = examPublicUrlWarning();
+      if (publicUrlWarning) strapi.log.warn(publicUrlWarning);
+    }
     startLmsExamLinkActions(strapi);
     startLmsAdminExtensionActions(strapi);
     // Inert unless IDAMBOX_KEYCLOAK_PROVISIONING=true; incomplete Keycloak config stops the boot.
@@ -142,7 +150,8 @@ export default {
     // Writing eligibility never depends on provisioning, and an ineligible writing handler never disables identity
     // work. With neither eligible there is no worker; with one, the runner defers the other's ineligible work without
     // charging an attempt.
-    const jobs = composeProductionJobs(strapi, [createIamJobHandler(strapi), createWritingFeedbackHandler(strapi)]);
+    const jobs = composeProductionJobs(strapi, [createIamJobHandler(strapi), createWritingFeedbackHandler(strapi),
+      createVideoUploadHandler(strapi), createVideoDeleteHandler(strapi)]);
     if (jobs.eligible) startJobWorker(strapi, process.env, { registry: jobs.registry });
     // D-13: every start re-scans every quarantined attachment once, then on the backoff. It runs after the boot rather
     // than holding it up, so a scanner that is down never delays a start; destroy() stops it. WR-102: nothing it does

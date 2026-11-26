@@ -185,9 +185,11 @@ test("a value over maxLength is VALUE_TOO_LONG naming the column's label", () =>
   });
 });
 
-test("VALUE_CONVERTERS is frozen and has exactly the text, flag and enum converters", () => {
+// 19 D-29: VALUE_CONVERTERS is the interface Phase 19 left for Phase 18, which adds the date, scale, person, record and
+// controls kinds (18-02; F-W5). Phase 19's three kinds convert exactly as before, and its caller csv-import.ts is unchanged.
+test("VALUE_CONVERTERS is frozen and has exactly the ten converter kinds", () => {
   assert.ok(Object.isFrozen(VALUE_CONVERTERS));
-  assert.deepEqual(Object.keys(VALUE_CONVERTERS).sort(), ["enum", "flag", "text"]);
+  assert.deepEqual(Object.keys(VALUE_CONVERTERS).sort(), ["consequence", "controls", "date", "enum", "flag", "likelihood", "person", "rating", "record", "text"]);
 });
 
 test("header matching and value conversion import nothing from Strapi", () => {

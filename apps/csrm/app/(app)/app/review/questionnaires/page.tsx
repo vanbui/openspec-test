@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/csrm/page-header';
 import { exportQuestionnairesAction } from '@/features/exports/export-actions';
 import { ListExportButton } from '@/features/exports/list-export-button';
+import { COLUMN_CHOICE_LISTS } from '@/components/csrm/column-choice-storage';
 import { questionnaireFilterChips } from '@/features/questionnaires/questionnaire-list-chips';
 import { QuestionnaireReviewList } from '@/features/questionnaires/questionnaire-review-list';
 import { listQuestionnairesForReview, parseQuestionnaireListQuery } from '@/features/questionnaires/questionnaire-service';
@@ -53,7 +54,7 @@ export default async function QuestionnaireReviewsPage({ searchParams }: Questio
     );
   }
   const exportButton = can('questionnaires:export', await viewerCapabilities())
-    ? <ListExportButton action={exportQuestionnairesAction} chips={questionnaireFilterChips(query)} heading={pageHeadings.reviewQuestionnaires} pagination={result.data.pagination} query={query} view="questionnaires" />
+    ? <ListExportButton columnChoiceKey={COLUMN_CHOICE_LISTS.questionnaires} action={exportQuestionnairesAction} chips={questionnaireFilterChips(query)} heading={pageHeadings.reviewQuestionnaires} pagination={result.data.pagination} query={query} view="questionnaires" />
     : undefined;
   const list = <QuestionnaireReviewList pagination={result.data.pagination} query={query} questionnaires={result.data.questionnaires} state={state} />;
   return (

@@ -107,7 +107,7 @@ test("anonymous selection HTTP returns only schema fields and refuses unsafe que
       assert.equal(body.meta.pagination.pageSize, 1);
       const filtered = await runtime.request(`/api/v1/lms/public/classes?campus=${"a".repeat(24)}`);
       assert.equal(filtered.status, 200);
-      assert.deepEqual((await filtered.json() as { data: unknown }).data, [], "no class-campus relation exists in the approved model");
+      assert.deepEqual((await filtered.json() as { data: unknown }).data, [], "an unknown campus has no classes");
     });
     await t.test("form transport refusals precede routing and leave identity, jobs, providers and audit untouched", async () => {
       let providerCalls = 0;
@@ -195,6 +195,42 @@ test("anonymous selection HTTP returns only schema fields and refuses unsafe que
   } finally { await runtime.close(); }
 });
 
+// docs/contract-gaps/lms-class-campus.md: classes carry their campus, and the campus filter narrows to it.
+bothEngines("public classes carry their campus and honour the campus filter", async (dialect, t) => {
+  const runtime = await bootLmsEndpointRuntime("lms_campus", { IDAMBOX_SEED_CSRM: "false" }, { dialect });
+  try {
+    const strapi = runtime.strapi;
+    const docs = (uid: string) => strapi.documents(uid as never) as unknown as { create: (input: { data: Record<string, unknown> }) => Promise<{ documentId: string }> };
+    const template = await strapi.db.query("api::lms-class.lms-class").findOne({ where: { className: "LMS Development Class A" }, populate: { subjectLevel: true, academicPeriod: true } }) as
+      { subjectLevel: { documentId: string }; academicPeriod: { documentId: string } };
+    const north = await docs("api::lms-campus.lms-campus").create({ data: { name: "Campus test north" } });
+    const south = await docs("api::lms-campus.lms-campus").create({ data: { name: "Campus test south" } });
+    const base = { subjectLevel: template.subjectLevel.documentId, academicPeriod: template.academicPeriod.documentId };
+    const one = await docs("api::lms-class.lms-class").create({ data: { ...base, className: "Campus class north", campus: north.documentId } });
+    const two = await docs("api::lms-class.lms-class").create({ data: { ...base, className: "Campus class south", campus: south.documentId } });
+    const loose = await docs("api::lms-class.lms-class").create({ data: { ...base, className: "Campus class unlinked" } });
+    const read = async (query = "") => {
+      const response = await runtime.request(`/api/v1/lms/public/classes${query}`);
+      const body = await response.json() as { data: Record<string, unknown>[] };
+      assert.equal(response.status, 200, JSON.stringify(body));
+      validateLmsValue(LMS_SCHEMAS.LmsListPublicClassesResponse, body);
+      return body.data;
+    };
+    await t.test("linked classes carry the campus id and nothing private; unlinked carry no campus field", async () => {
+      const rows = await read();
+      for (const row of rows) for (const key of Object.keys(row)) assert.ok(["documentId", "className", "campus"].includes(key), key);
+      assert.deepEqual(rows.find(row => row.documentId === one.documentId), { documentId: one.documentId, className: "Campus class north", campus: north.documentId });
+      assert.deepEqual(rows.find(row => row.documentId === two.documentId), { documentId: two.documentId, className: "Campus class south", campus: south.documentId });
+      assert.deepEqual(rows.find(row => row.documentId === loose.documentId), { documentId: loose.documentId, className: "Campus class unlinked" });
+    });
+    await t.test("the campus filter returns only that campus's classes; unknown is empty; malformed is 400", async () => {
+      assert.deepEqual(await read(`?campus=${north.documentId}`), [{ documentId: one.documentId, className: "Campus class north", campus: north.documentId }]);
+      assert.deepEqual(await read(`?campus=${"a".repeat(24)}`), []);
+      assert.equal((await runtime.request("/api/v1/lms/public/classes?campus=not-an-id")).status, 400);
+    });
+  } finally { await runtime.close(); }
+});
+
 test("database claims persist only HMAC keys and windows, never request addresses", async () => {
   const db = await limiterDatabase();
   try {
@@ -225,6 +261,22 @@ test("untrusted forwarded spoofing is ignored; exact trusted peers may supply on
     await assert.rejects(trusted.claimRead(peer("192.0.2.10", "garbage")), status(503));
     assert.throws(() => createPublicLimiter(db.host(db.first), { ...options, trustedPeers: ["*"] }));
     assert.throws(() => createPublicLimiter(db.host(db.first), { ...options, trustedPeers: ["192.0.2.0/24"] }));
+  } finally { await db.close(); }
+});
+
+test("exam-address budgets are per client address through a trusted peer and per peer otherwise", async () => {
+  const db = await limiterDatabase();
+  try {
+    const options = { secret: "public-test-secret", now: () => Date.parse("2026-01-01T00:00:10Z") };
+    // Distinct token hashes per call, so only the address dimension can refuse.
+    const token = (batch: string, i: number) => `${batch}-${i}`.padEnd(64, "0");
+    const trusted = createPublicLimiter(db.host(db.first), { ...options, trustedPeers: ["192.0.2.10"] });
+    for (let i = 0; i < 240; i++) await trusted.claimExam(peer("192.0.2.10", "203.0.113.1"), token("a", i));
+    await assert.rejects(trusted.claimExam(peer("192.0.2.10", "203.0.113.1"), token("a", 240)), status(429));
+    await trusted.claimExam(peer("192.0.2.10", "203.0.113.2"), token("b", 0));
+    const untrusted = createPublicLimiter(db.host(db.second), options);
+    for (let i = 0; i < 240; i++) await untrusted.claimExam(peer("192.0.2.20", `198.51.100.${i % 200}`), token("c", i));
+    await assert.rejects(untrusted.claimExam(peer("192.0.2.20", "203.0.113.9"), token("d", 0)), status(429));
   } finally { await db.close(); }
 });
 

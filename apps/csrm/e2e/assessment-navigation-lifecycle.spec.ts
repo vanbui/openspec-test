@@ -142,7 +142,7 @@ test('assessment navigation gives both actors lifecycle context and keeps an unr
   await attachCspCollector(page);
   await page.setViewportSize(primaryViewport(testInfo));
   await signInAs(page, 'Security Analyst');
-  await page.goto('/app/review/assessments');
+  await page.goto(`/app/review/assessments?q=${encodeURIComponent(analystAssessmentNumber)}`);
   await page.getByRole('link', { name: analystAssessmentNumber }).click();
   await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
   const analystLink = await expectOriginatingRequest(
@@ -181,7 +181,8 @@ test('assessment navigation gives both actors lifecycle context and keeps an unr
   const ownerRequestPath = new URL(page.url()).pathname;
   expect(ownerRequestPath, 'D18_OWNER_REQUEST_PATH').toMatch(/^\/app\/requests\/[^/]+$/);
   const ownerRequestDocumentId = decodeURIComponent(ownerRequestPath.split('/').at(-1) ?? '');
-  await page.goto('/app/questionnaires');
+  // 18-15: searched by its title, so the run's own Requestor questionnaires (the risk table's fixtures) never page it out.
+  await page.goto(`/app/questionnaires?q=${encodeURIComponent(ownerQuestionnaireTitle)}`);
   const ownerQuestionnaireLink = page.getByRole('link', { name: ownerQuestionnaireTitle, exact: true });
   await expect(ownerQuestionnaireLink, 'D18_OWNER_QUESTIONNAIRE_LISTED').toHaveCount(1);
   const ownerQuestionnairePath = await ownerQuestionnaireLink.getAttribute('href') ?? '';

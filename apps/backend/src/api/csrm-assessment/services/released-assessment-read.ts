@@ -28,8 +28,9 @@ import {
  *   owning request is approved. findReadableReleasedAssessment is both halves.
  *
  * Later phases change these rules here and nowhere else:
- * - Phase 17.1 widens "released" to an owning request that is `approved` or `closed` (G-13), and "readable" to the named
- *   executive approvers (the participation module's `executive-approver` part);
+ * - Phase 17.1 widens "released" to an owning request that is `approved` or `closed` (G-13, D-45:
+ *   RELEASED_OWNING_REQUEST_STATUSES, read by all three forms together), and "readable" to the named executive approvers
+ *   (the participation module's `executive-approver` part);
  * - the SQL twin is widened with them: whereAssessmentReleased here, and whereAssessmentReadable through the
  *   participation module's whereViewerMayReadAssessment (whereReleasedAssessmentReadable composes both for Phase 19.1's
  *   notification readability).
@@ -56,6 +57,20 @@ function deepFreeze<T>(value: T): T {
 }
 
 /*
+ * Phase 17.1 (D-45; G-13): the owning request's statuses that hold a released assessment. Release and close closes the
+ * request in the same transaction that releases the assessment, and a request released before that flow stays
+ * approved, so both read as released on every route. The same list as the request collection's released bucket
+ * (collection-scope.ts RELEASED_REQUEST_STATUSES, held equal by tests/released-assessment-read.unit.test.ts); it is
+ * written here, not imported, because collection-scope.ts reaches the request operations, which read this module.
+ */
+export const RELEASED_OWNING_REQUEST_STATUSES = Object.freeze(["approved", "closed"] as const);
+
+/** True when `requestStatus` is an owning request status that holds a released assessment (D-45). */
+export function isReleasedOwningRequestStatus(requestStatus: unknown): boolean {
+  return typeof requestStatus === "string" && (RELEASED_OWNING_REQUEST_STATUSES as readonly string[]).includes(requestStatus);
+}
+
+/*
  * The released rule as Document Service filters. The release transition writes assessmentStatus, approvalDate,
  * assessmentDate and approvedBy in one update, so filtering the dates keeps a partially written legacy row out entirely:
  * a Requestor gets an honest "not found" instead of a 200 the client cannot parse.
@@ -65,7 +80,7 @@ export const RELEASED_ASSESSMENT_FILTERS = deepFreeze({
   approvalDate: { $notNull: true },
   assessmentDate: { $notNull: true },
   approvedBy: { documentId: { $notNull: true } },
-  assessmentRequest: { requestStatus: { $eq: "approved" } },
+  assessmentRequest: { requestStatus: { $in: RELEASED_OWNING_REQUEST_STATUSES } },
 } as const);
 
 /** The aliases a caller's query gives the assessment row and the request row it is read through; server constants. */
@@ -79,7 +94,7 @@ type ReleasedSqlFact = (query: Knex.QueryBuilder, aliases: ReleasedSqlAliases) =
  * form here fails tsc. Each entry is the filter of the same name: the assessment approved, its approval date and its
  * assessment date set (the date that keeps a partially written legacy row out), an approver link present (the shape the
  * analyst queue's `assessmentReleased` uses), and the owning request, which must be the request row the caller reads
- * the assessment through, approved.
+ * the assessment through, approved or (Phase 17.1, D-45) closed.
  */
 const RELEASED_ASSESSMENT_SQL = Object.freeze({
   assessmentStatus: (query, { assessment }) => {
@@ -104,7 +119,7 @@ const RELEASED_ASSESSMENT_SQL = Object.freeze({
         .whereRaw("released_owner.csrm_assessment_id = ??", [`${assessment}.id`])
         .whereRaw("released_owner.csrm_assessment_request_id = ??", [`${request}.id`])
         .select("released_owner.id");
-    }).where(`${request}.request_status`, "approved");
+    }).whereIn(`${request}.request_status`, [...RELEASED_OWNING_REQUEST_STATUSES]);
   },
 } satisfies Record<keyof typeof RELEASED_ASSESSMENT_FILTERS, ReleasedSqlFact>);
 
@@ -232,13 +247,13 @@ export function composeAssessmentFilters(...filters: readonly RecordValue[]): Re
 
 /**
  * The released half, in memory (the twin of RELEASED_ASSESSMENT_FILTERS): approved with its complete release facts, on
- * an approved request. Phase 17.1 widens it here.
+ * an owning request that is approved or (Phase 17.1, D-45) closed.
  */
 export function isReleasedAssessment(document: unknown): document is RecordValue {
   if (!isRecord(document) || !isReleased(document)) return false;
   if (document.assessmentDate === null || document.assessmentDate === undefined) return false;
   const request = isRecord(document.assessmentRequest) ? document.assessmentRequest : null;
-  return request?.requestStatus === "approved";
+  return isReleasedOwningRequestStatus(request?.requestStatus);
 }
 
 /** `viewer`'s participation in the loaded assessment, or null when its facts were not loaded or are malformed. */

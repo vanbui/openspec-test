@@ -56,7 +56,7 @@ test('Tutor requests real suggestions, adopts them locally, saves, publishes and
   // Adoption is local: nothing is saved or released yet.
   expect((await studentRead(request, id)).text).not.toContain('"tutorFeedback"');
   await page.getByRole('button', { name: 'Save marking' }).click();
-  await expect(page.getByText('Marking saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ready to review and publish', { exact: true })).toBeVisible();
   expect((await studentRead(request, id)).text).not.toContain('"tutorFeedback"');
 
   await page.getByRole('button', { name: 'Review and publish' }).click();
@@ -102,7 +102,7 @@ test('Tutor previews a class test and reads its insights read-only; entrance tes
   await runtime.transition('assertNoTestAttempt');
   // An entrance test is never previewable by a Tutor, and its answer key never appears.
   await page.goto(`/tests/${detail.entranceTestId}/preview`);
-  await expect(page.getByRole('heading', { name: 'Test preview unavailable.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test preview unavailable' })).toBeVisible();
   expect(await page.content()).not.toContain('isCorrect');
   // The Student and a CSRM token cannot reach the Tutor aggregates.
   for (const bearer of [runtime.credentials.student, runtime.credentials.csrm]) {

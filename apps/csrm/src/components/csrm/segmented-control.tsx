@@ -23,6 +23,11 @@ export type SegmentedControlProps<TValue extends string> = {
   describedBy?: string;
   /** Read-only while a request runs: the segments keep focus and a press changes nothing. */
   readOnly?: boolean;
+  /**
+   * Long segments stack one per row below md, so the group never widens a phone page (17.1-14, ruling 31); from md they
+   * sit in one row as usual.
+   */
+  stackBelowMd?: boolean;
 };
 
 /**
@@ -37,6 +42,7 @@ export function SegmentedControl<TValue extends string>({
   onValueChange,
   options,
   readOnly = false,
+  stackBelowMd = false,
   value,
 }: SegmentedControlProps<TValue>) {
   const labelId = useId();
@@ -52,7 +58,10 @@ export function SegmentedControl<TValue extends string>({
         aria-describedby={describedBy}
         aria-labelledby={labelId}
         aria-readonly={readOnly || undefined}
-        className="grid w-full auto-cols-fr grid-flow-col rounded-full border border-border-strong bg-surface p-1 text-foreground md:inline-grid md:w-auto"
+        className={cn(
+          'grid w-full auto-cols-fr border border-border-strong bg-surface p-1 text-foreground md:inline-grid md:w-auto',
+          stackBelowMd ? 'grid-flow-row rounded-lg md:grid-flow-col md:rounded-full' : 'grid-flow-col rounded-full',
+        )}
         onValueChange={(next) => {
           if (readOnly) return;
           const option = options.find((candidate) => candidate.value === next);
@@ -63,7 +72,9 @@ export function SegmentedControl<TValue extends string>({
         {options.map((option) => (
           <RadioGroupPrimitive.Item
             className={cn(
-              'h-11 cursor-pointer whitespace-nowrap rounded-full px-3 text-button md:h-8',
+              'cursor-pointer rounded-full px-3 text-button md:h-8',
+              /* WL-10 (17.2-11; ruling 8): a stacked segment grows with a wrapped label, from the touch-target height. */
+              stackBelowMd ? 'min-h-11 whitespace-normal md:min-h-0 md:whitespace-nowrap' : 'h-11 whitespace-nowrap',
               'transition-colors duration-(--duration-micro) ease-standard',
               'data-[state=unchecked]:hover:bg-surface-hover data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
             )}

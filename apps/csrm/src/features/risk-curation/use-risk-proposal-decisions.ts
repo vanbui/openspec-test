@@ -4,14 +4,13 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition, type RefObject } from 'react';
 import { toast, type Action } from 'sonner';
 
-import { landOn } from '@/components/csrm/use-hash-landing';
 import { useUnloadWarning } from '@/components/csrm/use-unload-warning';
 import { successToast } from '@/components/ui/success-toast';
 import { decideRiskProposalsAction, type RiskCurationActionResult } from './risk-curation-actions';
 import {
   decisionFailureTitle,
   decisionToast,
-  riskCardId,
+  riskSheetHref,
   undoneToast,
   type DecisionAct,
   type RiskAiItemState,
@@ -342,8 +341,9 @@ export function useRiskProposalDecisions({ assessmentId, containerRef, fallbackF
     requestFocus({ keys: new Set([key]), order });
     const riskNumber = addedRisk?.riskNumber ?? null;
     if (riskNumber && addedRisk) {
+      /* §5.5: `Open {risk number}` opens the new risk's detail sheet on the Risks route, which holds its card (18-17; ruling 18). */
       const message = decisionToast({ act: 'add', riskNumber });
-      successToast(message.message, { action: toastAction(message.actionLabel ?? `Open ${riskNumber}`, () => openRisk(addedRisk.riskId)) });
+      successToast(message.message, { action: toastAction(message.actionLabel ?? `Open ${riskNumber}`, () => router.push(riskSheetHref({ assessmentId, riskNumber, riskId: addedRisk.riskId }))) });
     } else {
       successToast(ADDED_WITHOUT_NUMBER);
     }
@@ -409,31 +409,3 @@ export function useRiskProposalDecisions({ assessmentId, containerRef, fallbackF
 
 /** An added risk whose number the read could not name yet (Voice: the Risk is "in the assessment"). */
 const ADDED_WITHOUT_NUMBER = 'Proposed risk added to the assessment. Review its AI-proposed fields.';
-
-/* How long `Open {risk number}` waits for the editor to render a Risk card it has not adopted yet. */
-const OPEN_RISK_WAIT_MS = 10_000;
-
-/*
- * §5.5: `Open {risk number}` lands on the new Risk card. The editor adopts the page's next read a moment after the toast
- * (D-41), so a card not rendered yet is landed on as soon as it arrives.
- */
-function openRisk(riskId: string) {
-  const id = riskCardId(riskId);
-  const card = document.getElementById(id);
-  if (card) {
-    landOn(card);
-    return;
-  }
-  const observer = new MutationObserver(() => {
-    const arrived = document.getElementById(id);
-    if (!arrived) return;
-    stop();
-    landOn(arrived);
-  });
-  const timer = setTimeout(stop, OPEN_RISK_WAIT_MS);
-  function stop() {
-    observer.disconnect();
-    clearTimeout(timer);
-  }
-  observer.observe(document.body, { childList: true, subtree: true });
-}

@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { createStrapiClient } from '@idambox/strapi-client';
 import type { paths } from '@/lib/api/generated/schema';
+import { forwardClientAddress } from '@/lib/api/client-address';
 import { responseFailure, type Result } from '@/features/shell/result';
 import { completeSnapshot, sameSnapshot, snapshotSchema, validSnapshot } from '@/features/tests/answer-snapshot';
 import { startResponseSchema, type PlayerAdmission } from '@/features/tests/test-schema';
@@ -9,7 +10,7 @@ import type { SaveInput } from '@/features/tests/test-service';
 import type { SaveOutcome } from '@/features/tests/autosave-queue';
 import { examScope, examSessionSchema, examSubmitSchema, examTokenSchema } from './exam-schema';
 
-type Options = { baseUrl: string | undefined; fetch?: (request: Request) => Promise<Response> };
+type Options = { baseUrl: string | undefined; fetch?: (request: Request) => Promise<Response>; clientAddress?: string };
 type Session = z.infer<typeof examSessionSchema>['data'];
 const malformed = { status: 'unavailable', reason: 'malformed' } as const;
 const saveSchema = z.strictObject({ testId: z.string(), attemptId: z.string(), scope: z.literal(examScope), answers: snapshotSchema, revision: z.number().int().nonnegative().safe() });
@@ -17,12 +18,13 @@ const saveSchema = z.strictObject({ testId: z.string(), attemptId: z.string(), s
 export function createExamService(token: string, options: Options) {
   const params = { header: { 'x-lms-exam-token': token } };
   function client() {
-    const api = createStrapiClient<paths>({ ...options, getHeaders: async () => undefined });
+    const api = createStrapiClient<paths>({ baseUrl: options.baseUrl, fetch: options.fetch, getHeaders: async () => undefined });
     api.use({ onRequest({ request }) {
       const path = new URL(request.url).pathname;
       if (!/\/v1\/lms\/exam\/(session|attempt|attempt\/submit)$/.test(path) || new URL(request.url).search) throw new Error('Exam operation unavailable.');
       const headers = new Headers(request.headers);
       for (const name of ['authorization', 'cookie', 'x-lms-dev-identity']) headers.delete(name);
+      forwardClientAddress(headers, options.clientAddress);
       headers.set('Cache-Control', 'no-store');
       return new Request(request, { headers, cache: 'no-store', credentials: 'omit', redirect: 'error' });
     } });
@@ -33,7 +35,7 @@ export function createExamService(token: string, options: Options) {
     if (!attempt) return undefined;
     const answers = attempt.answers.map(answer => ({ questionId: answer.question.documentId, selectedOptionIndices: answer.selectedOptionIndices }));
     if (!validSnapshot(session.test, answers, false)) return undefined;
-    return { definition: session.test, attemptId: attempt.documentId, answers: completeSnapshot(session.test, answers), startedAt: attempt.startedAt, elapsedSeconds: attempt.elapsedSeconds, receivedAt };
+    return { definition: session.test, attemptId: attempt.documentId, answers: completeSnapshot(session.test, answers), startedAt: attempt.startedAt, elapsedSeconds: attempt.elapsedSeconds, receivedAt, linkExpiresAt: session.expiresAt };
   }
   async function session(): Promise<Result<{ session: Session; admission?: PlayerAdmission }>> {
     if (!examTokenSchema.safeParse(token).success) return { status: 'not-found' };
@@ -55,8 +57,10 @@ export function createExamService(token: string, options: Options) {
         const failure = responseFailure(result.response); if (failure) return failure;
         const parsed = startResponseSchema.safeParse(result.data);
         if (!parsed.success || parsed.data.data.attemptStatus !== 'IN_PROGRESS' || !parsed.data.data.answers) return malformed;
-        const player = admission({ ...current.data.session, attempt: { ...parsed.data.data, attemptStatus: 'IN_PROGRESS', answers: parsed.data.data.answers } }, Date.now());
-        return player ? { status: 'available', data: player } : malformed;
+        // Redemption shortens the link to its window; read the session again so the player counts down to that end.
+        const redeemed = await session(); if (redeemed.status !== 'available') return redeemed;
+        if (redeemed.data.session.attempt?.documentId !== parsed.data.data.documentId || !redeemed.data.admission) return malformed;
+        return { status: 'available', data: redeemed.data.admission };
       } catch { return { status: 'unavailable', reason: 'network' }; }
     },
     async save(raw: SaveInput): Promise<SaveOutcome> {

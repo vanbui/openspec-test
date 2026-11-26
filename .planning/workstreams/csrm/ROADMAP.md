@@ -3,7 +3,7 @@
 ## Milestones
 
 - ✅ **v1.0 Controlled Cyber Risk Assessment Workflow** — Phases 1–9 with 06.1–06.10 (shipped to `main` 2026-09-26; closed 2026-09-28). Full detail: `.planning/workstreams/csrm/milestones/v1.0-ROADMAP.md`.
-- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08).
+- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08, Phase 17.1 complete 2026-11-15, Phase 17.2 complete 2026-11-18, Phase 18 complete 2026-11-23).
 
 ## Phases
 
@@ -726,7 +726,7 @@ API for mark reviewed, peer approval, executive approver nomination, submit, rec
 6. The assigned analyst, another analyst and the service identity cannot decide a risk: the API refuses, and the UI shows them no decision control. Only the assigned analyst can submit, recall, and release and close. An unrelated Requestor gets the refusal a missing record gets at every route, in the API and the UI.
 7. Playwright, second slice: continuing Phase 17's journey, the analyst submits the final assessment; the different risk owner accepts one of their risks and treats the other with a plan, a treatment owner and a due date, and every other risk is decided by its owner; the analyst releases and closes, and the request reads "Closed"; the analyst cannot accept, and an unrelated Requestor is refused at each step, in the UI and the API.
 
-**Plans:** 11/18 plans executed (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright)
+**Plans:** 18/18 plans complete (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright)
 
 Plans:
 **Wave 1**
@@ -761,25 +761,25 @@ Plans:
 - [x] 17.1-11-PLAN.md — Extend the published lifecycle with the review, acceptance and closed steps, the next actions and the holder (D-49); move the review queue and My requests' holder in the SQL and the oracle together (D
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 17.1-12-PLAN.md — Widen Phase 19's one released predicate to `closed` in both forms and prove it on every released route (D-45). Show the decisions in the released record, the A4 report, the export's Risks sheet and th
+- [x] 17.1-12-PLAN.md — Widen Phase 19's one released predicate to `closed` in both forms and prove it on every released route (D-45). Show the decisions in the released record, the A4 report, the export's Risks sheet and th
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 17.1-13-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Build 
+- [x] 17.1-13-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Build 
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 17.1-14-PLAN.md — Build the analyst's acceptance surfaces (D-62, D-63; 17.1-UI-SPEC §2.6, §4, §5, §9 analyst overview): the typed web layer for executive approver naming, recall and the acceptance read; the Participant
+- [x] 17.1-14-PLAN.md — Build the analyst's acceptance surfaces (D-62, D-63; 17.1-UI-SPEC §2.6, §4, §5, §9 analyst overview): the typed web layer for executive approver naming, recall and the acceptance read; the Participant
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 17.1-15-PLAN.md — Build the decider's surfaces on the participant page and the analyst-participant panel (D-26 to D-38, D-47, D-62, D-63; 17.1-UI-SPEC §6, §7, §5.4): the decision area (X-44) with the authority line, th
+- [x] 17.1-15-PLAN.md — Build the decider's surfaces on the participant page and the analyst-participant panel (D-26 to D-38, D-47, D-62, D-63; 17.1-UI-SPEC §6, §7, §5.4): the decision area (X-44) with the authority line, th
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 17.1-16-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Build 
+- [x] 17.1-16-PLAN.md — Scope note (orchestrator, 2026-10-02): 16 files, because one behaviour's contract chain or its interface and their tests change together. The pilot's pacing rule (planner-context) accepts this. Build 
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 17.1-17-PLAN.md — Add the executive approver persona (D-61) in 17-02's shape: the development seed, the fixed Keycloak fixture subject and the matching realm user changed together, the README rows, and the web's develo
+- [x] 17.1-17-PLAN.md — Add the executive approver persona (D-61) in 17-02's shape: the development seed, the fixed Keycloak fixture subject and the matching realm user changed together, the README rows, and the web's develo
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 17.1-18-PLAN.md — Extend `apps/csrm/e2e/risk-owner-journey.spec.ts` with its second slice (orchestrator constraint; D-69; SC7) and its negatives; move every spec that released through v1 onto the acceptance flow throug
+- [x] 17.1-18-PLAN.md — Extend `apps/csrm/e2e/risk-owner-journey.spec.ts` with its second slice (orchestrator constraint; D-69; SC7) and its negatives; move every spec that released through v1 onto the acceptance flow throug
 
 ### Phase 17.2: Contest points and rework rounds (INSERTED)
 
@@ -803,51 +803,51 @@ Plans:
 5. The Requestor who owns no risk can raise a point but not send back; the analyst cannot send back or resolve a participant's point; an unrelated Requestor gets the refusal a missing record gets for the points and the history, in the API and the UI.
 6. Playwright, third slice: Phase 17.1's journey with the contest inserted after "Submit final assessment": the owner contests two points and sends the assessment back, the analyst edits and resubmits, then the owner accepts one risk and treats another and the analyst releases and closes; the analyst cannot accept, and an unrelated Requestor is refused at each step, in the UI and the API.
 
-**Plans:** 15 plans (wave 1 pairs the contract record with the pure modules; then one per wave)
+**Plans:** 15/15 plans complete (wave 1 pairs the contract record with the pure modules; then one per wave)
 
 Plans:
 **Wave 1**
-- [ ] 17.2-01-PLAN.md — Record the 17.2-UI-SPEC's extensions X-48 to X-52 in the design direction (orchestrator constraint; D-25) and the glossary entries "Send back" and "Withdrawn (contest point)" (D-25), both before any i
-- [ ] 17.2-02-PLAN.md — Build the pure modules D-28 puts beside the record, each RED-first (the `tdd` skill; D-26: each behaviour gets a failing test first at its seam): the target vocabulary and the snapshot cutter (D-04), 
+- [x] 17.2-01-PLAN.md — Record the 17.2-UI-SPEC's extensions X-48 to X-52 in the design direction (orchestrator constraint; D-25) and the glossary entries "Send back" and "Withdrawn (contest point)" (D-25), both before any i
+- [x] 17.2-02-PLAN.md — Build the pure modules D-28 puts beside the record, each RED-first (the `tdd` skill; D-26: each behaviour gets a failing test first at its seam): the target vocabulary and the snapshot cutter (D-04), 
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 17.2-03-PLAN.md — After the pilot's approval, apply the schema changes of `phase-17.2-contest-points.md` (D-01) and prove them on a fresh boot with legacy rows unchanged, no core route (D-20) and the control-implementa
+- [x] 17.2-03-PLAN.md — After the pilot's approval, apply the schema changes of `phase-17.2-contest-points.md` (D-01) and prove them on a fresh boot with legacy rows unchanged, no core route (D-20) and the control-implementa
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 17.2-04-PLAN.md — Serve the eight point operations (D-02 items 1 to 5): raise (D-04, D-06), list and read one with its thread and comparison (D-05, D-14, D-16), reply (D-07), answer (D-08), resolve, withdraw and undo (
+- [x] 17.2-04-PLAN.md — Serve the eight point operations (D-02 items 1 to 5): raise (D-04, D-06), list and read one with its thread and comparison (D-05, D-14, D-16), reply (D-07), answer (D-08), resolve, withdraw and undo (
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 17.2-05-PLAN.md — Serve "Send back" (D-02 item 6, D-11) to current risk owners and executive approvers with an open contest point of their own, closing the acceptance round as `returned` and reopening the whole assessm
+- [x] 17.2-05-PLAN.md — Serve "Send back" (D-02 item 6, D-11) to current risk owners and executive approvers with an open contest point of their own, closing the acceptance round as `returned` and reopening the whole assessm
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 17.2-06-PLAN.md — Add the one "no open point" predicate to 17.1's two readiness projections (D-12) so it gates mark reviewed, submission, and release and close (orchestrator constraint), re-checked inside release and c
+- [x] 17.2-06-PLAN.md — Add the one "no open point" predicate to 17.1's two readiness projections (D-12) so it gates mark reviewed, submission, and release and close (orchestrator constraint), re-checked inside release and c
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 17.2-07-PLAN.md — Extend the reads that change shape (D-02 item 8, D-16): the participant projection (per-target counts, the latest round's outcome facts, the viewer's contest acts) and the analyst detail (per-target o
+- [x] 17.2-07-PLAN.md — Extend the reads that change shape (D-02 item 8, D-16): the participant projection (per-target counts, the latest round's outcome facts, the viewer's contest acts) and the analyst detail (per-target o
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 17.2-08-PLAN.md — Serve the history read (D-02 item 7, D-15): `GET /api/v1/risk_assessments/{assessmentId}/history` with its closed event vocabulary, round windows (17.2-02), per-actor projection (participants without 
+- [x] 17.2-08-PLAN.md — Serve the history read (D-02 item 7, D-15): `GET /api/v1/risk_assessments/{assessmentId}/history` with its closed event vocabulary, round windows (17.2-02), per-actor projection (participants without 
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 17.2-09-PLAN.md — Add the four contest notification kinds to Phase 19.1's registry and emit them through its service in each act's own transaction (D-17; orchestrator constraint: the notification kinds go through 19.1'
+- [x] 17.2-09-PLAN.md — Add the four contest notification kinds to Phase 19.1's registry and emit them through its service in each act's own transaction (D-17; orchestrator constraint: the notification kinds go through 19.1'
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 17.2-10-PLAN.md — Build the web's typed layer for the ten operations (D-02; D-28 step 7): closed parsers, server-only services, Server Actions with revalidation and a closed result, the history read's parser and servic
+- [x] 17.2-10-PLAN.md — Build the web's typed layer for the ten operations (D-02; D-28 step 7): closed parsers, server-only services, Server Actions with revalidation and a closed result, the history read's parser and servic
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 17.2-11-PLAN.md — Build the reading and discussion surfaces (D-23, D-24; 17.2-UI-SPEC §4, §5.1 to §5.3, §5.6): the "Contest points" section on both assessment pages, the point sheet with its comparison (X-50 through Ph
+- [x] 17.2-11-PLAN.md — Build the reading and discussion surfaces (D-23, D-24; 17.2-UI-SPEC §4, §5.1 to §5.3, §5.6): the "Contest points" section on both assessment pages, the point sheet with its comparison (X-50 through Ph
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 17.2-12-PLAN.md — Build every act on a point in the UI: the raise form with its target picker and every entry point (D-04, D-06; 17.2-UI-SPEC §3; amendment 1's "Close and keep draft"), including 17.1's decision-view se
+- [x] 17.2-12-PLAN.md — Build every act on a point in the UI: the raise form with its target picker and every entry point (D-04, D-06; 17.2-UI-SPEC §3; amendment 1's "Close and keep draft"), including 17.1's decision-view se
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 17.2-13-PLAN.md — Build the send-back confirmation and the returned round's surfaces (D-11, D-13; X-51; 17.2-UI-SPEC §6), the contest items in "Review and submit" and release readiness (D-12; §7), and round n+1's "stan
+- [x] 17.2-13-PLAN.md — Build the send-back confirmation and the returned round's surfaces (D-11, D-13; X-51; 17.2-UI-SPEC §6), the contest items in "Review and submit" and release readiness (D-12; §7), and round n+1's "stan
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 17.2-14-PLAN.md — Build the history route per actor (D-15, D-23; X-52; 17.2-UI-SPEC §9 and orchestrator amendment 4) on the typed read from 17.2-10, linked from both assessment pages, and the list and Home figures for 
+- [x] 17.2-14-PLAN.md — Build the history route per actor (D-15, D-23; X-52; 17.2-UI-SPEC §9 and orchestrator amendment 4) on the typed read from 17.2-10, linked from both assessment pages, and the list and Home figures for 
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 17.2-15-PLAN.md — Insert the contest slice into `apps/csrm/e2e/risk-owner-journey.spec.ts` after `submitFinalAssessment` (orchestrator constraint; D-27; SC6): two points raised, sent back, the analyst edits and answers
+- [x] 17.2-15-PLAN.md — Insert the contest slice into `apps/csrm/e2e/risk-owner-journey.spec.ts` after `submitFinalAssessment` (orchestrator constraint; D-27; SC6): two points raised, sent back, the analyst edits and answers
 
 ### Phase 18: Risk table and spreadsheet interoperability
 
@@ -870,61 +870,61 @@ Plans:
 4. Released and Requestor views are read-only but copyable, and rows import from and export to CSV and XLSX.
 5. 150 risks scroll and edit without visible lag at 1440px, and phones show a card list.
 
-**Plans:** 19 plans (waves 1 and 2 pair independent work; then one per wave, serialised by the contract files, the Strapi build and Playwright)
+**Plans:** 19/19 plans complete (waves 1 and 2 pair independent work; then one per wave, serialised by the contract files, the Strapi build and Playwright)
 
 Plans:
 **Wave 1**
-- [ ] 18-01-PLAN.md — Record the 18-UI-SPEC's extensions X-53 to X-61 in the design direction before any implementing task (orchestrator constraint, D-28), with the UI-SPEC's orchestrator amendments 1 and 3 applied, and th
-- [ ] 18-02-PLAN.md — Build, RED first, the pure modules D-30 places beside the records: the scale reading and the rating write rules in Phase 12's `risk-scale.ts` (D-20, D-21, D-22), per-cell compare-and-set and the bulk 
+- [x] 18-01-PLAN.md — Record the 18-UI-SPEC's extensions X-53 to X-61 in the design direction before any implementing task (orchestrator constraint, D-28), with the UI-SPEC's orchestrator amendments 1 and 3 applied, and th
+- [x] 18-02-PLAN.md — Build, RED first, the pure modules D-30 places beside the records: the scale reading and the rating write rules in Phase 12's `risk-scale.ts` (D-20, D-21, D-22), per-cell compare-and-set and the bulk 
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 18-03-PLAN.md — Build the risk table's grid on the installed TanStack Table 9.2.4 as the DataTable's grid mode (D-04's lean, research Answer 1), with the APG keymap (D-17), the unsaved change set with undo and redo h
-- [ ] 18-04-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
+- [x] 18-03-PLAN.md — Build the risk table's grid on the installed TanStack Table 9.2.4 as the DataTable's grid mode (D-04's lean, research Answer 1), with the APG keymap (D-17), the unsaved change set with undo and redo h
+- [x] 18-04-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 18-05-PLAN.md — Put the grid of 18-03 on the real Risks route (D-06) with the X-58 local navigation and the server's mode (18-04), and run decision 7's measured spike (D-04): axe and a scripted APG walk in both modes
+- [x] 18-05-PLAN.md — Put the grid of 18-03 on the real Risks route (D-06) with the X-58 local navigation and the server's mode (18-04), and run decision 7's measured spike (D-04): axe and a scripted APG walk in both modes
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 18-06-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
+- [x] 18-06-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 18-07-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
+- [x] 18-07-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 18-08-PLAN.md — Build the risk import (D-23) and the current-view export (D-24) as Strapi services on Phase 19's reader, header matching, converters, writers, export pipeline and event log, and Phase 14's reader exte
+- [x] 18-08-PLAN.md — Build the risk import (D-23) and the current-view export (D-24) as Strapi services on Phase 19's reader, header matching, converters, writers, export pipeline and event log, and Phase 14's reader exte
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 18-09-PLAN.md — Serve 18-08's import and export through the endpoint chain (D-02): five operations, two Functions in both catalogue copies, `HUMAN_ANALYST_ONLY_OPERATIONS`, the export in `SERVICE_IDENTITY_REFUSED_OPE
+- [x] 18-09-PLAN.md — Serve 18-08's import and export through the endpoint chain (D-02): five operations, two Functions in both catalogue copies, `HUMAN_ANALYST_ONLY_OPERATIONS`, the export in `SERVICE_IDENTITY_REFUSED_OPE
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 18-10-PLAN.md — Serve `CsrmSavedView` (18-04's type) through four operations (D-09) with ownership, sharing, uniqueness and bounds, a strict write parser and a fail-safe read (18-02), and the one sharing decision Pha
+- [x] 18-10-PLAN.md — Serve `CsrmSavedView` (18-04's type) through four operations (D-09) with ownership, sharing, uniqueness and bounds, a strict write parser and a fail-safe read (18-02), and the one sharing decision Pha
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 18-11-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
+- [x] 18-11-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 18-12-PLAN.md — Scope note (orchestrator, 2026-10-01): four executable tasks at the scope limit; each extends the previous one in the same clipboard module, and the pilot's pacing rule (planner-context) accepts this.
+- [x] 18-12-PLAN.md — Scope note (orchestrator, 2026-10-01): four executable tasks at the scope limit; each extends the previous one in the same clipboard module, and the pilot's pacing rule (planner-context) accepts this.
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 18-13-PLAN.md — Build copy (D-18) with Phase 19's neutraliser (Orchestrator Confirmation) and paste (D-19) with mapping, the web mirror of the converters (parity over 18-02's fixture), the X-55 preview with its apply
+- [x] 18-13-PLAN.md — Build copy (D-18) with Phase 19's neutraliser (Orchestrator Confirmation) and paste (D-19) with mapping, the web mirror of the converters (parity over 18-02's fixture), the X-55 preview with its apply
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 18-14-PLAN.md — Mirror 18-02's filter-and-sort module in the web with a parity test (D-08), build the toolbar's search, `Show`, column menus, filter popovers and chips, sort and the address (D-08), the grid's column 
+- [x] 18-14-PLAN.md — Mirror 18-02's filter-and-sort module in the web with a parity test (D-08), build the toolbar's search, `Show`, column menus, filter popovers and chips, sort and the address (D-08), the grid's column 
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 18-15-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
+- [x] 18-15-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 18-16-PLAN.md — Move every existing spec that drives a per-risk card to the Risks route and the detail sheet (D-06, D-29), through one shared helper, while the Overview still shows its cards, so 18-17 can remove them
+- [x] 18-16-PLAN.md — Move every existing spec that drives a per-risk card to the Risks route and the detail sheet (D-06, D-29), through one shared helper, while the Overview still shows its cards, so 18-17 can remove them
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 18-17-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
+- [x] 18-17-PLAN.md — Scope note (orchestrator, 2026-10-01): 16 to 17 files, because the contract chain (the specification, both catalogue copies, served operations, the matrix) or the grid's editors and their tests change
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 18-18-PLAN.md — Present the read-only modes from the server's mode (D-05) with their banners; give every participant the read-only, copyable grid of their projection above Phase 17's cards (D-05, D-06, D-07, UI-D17);
+- [x] 18-18-PLAN.md — Present the read-only modes from the server's mode (D-05) with their banners; give every participant the read-only, copyable grid of their projection above Phase 17's cards (D-05, D-06, D-07, UI-D17);
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 18-19-PLAN.md — Build the risk import route on Phase 19's five steps (D-23) and the table's Export through 19-06's dialog with the current view (D-24), the keyboard shortcuts dialog (D-17), SC4's CSV and XLSX round t
+- [x] 18-19-PLAN.md — Build the risk import route on Phase 19's five steps (D-23) and the table's Export through 19-06's dialog with the current view (D-24), the keyboard shortcuts dialog (D-17), SC4's CSV and XLSX round t
 
 ### Phase 19: CSV export and import hardening
 
@@ -1073,18 +1073,18 @@ Plans:
 6. An unrelated user gets the refusal a missing record gets for another person's treatment, by any route; a treatment owner cannot change a risk field, the plan or the due date; completing without evidence is refused.
 7. Playwright, final slice: the whole post-demo journey passes end to end, from a Requestor raising a request through release for response, responses from the Requestor and a different risk owner, submission, two contest points and a resubmission, an accepted risk and a treated risk, and release and closure, to the treatment tracked to Complete; an unrelated Requestor is refused at every step, in the UI and the API, and the analyst cannot accept.
 
-**Plans:** 23 plans (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright; kept whole by the pilot's decision, with a named seam in its PLAN-CHECK)
+**Plans:** 4/23 plans executed (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright; kept whole by the pilot's decision, with a named seam in its PLAN-CHECK)
 
 Plans:
 **Wave 1**
-- [ ] 20-01-PLAN.md — Record the 20-UI-SPEC's extensions X-62 to X-67 in the design direction and the six glossary entries (D-29; orchestrator constraint), both before any implementing task. Write `docs/contract-gaps/phase
-- [ ] 20-02-PLAN.md — Build the pure modules D-30 puts in wave 1 beside the records, each RED-first with its unit test: `treatment-facts.ts` (D-07, D-08, D-09's applicability and governing date; G-16), `risk-people.ts` (D-
+- [x] 20-01-PLAN.md — Record the 20-UI-SPEC's extensions X-62 to X-67 in the design direction and the six glossary entries (D-29; orchestrator constraint), both before any implementing task. Write `docs/contract-gaps/phase
+- [x] 20-02-PLAN.md — Build the pure modules D-30 puts in wave 1 beside the records, each RED-first with its unit test: `treatment-facts.ts` (D-07, D-08, D-09's applicability and governing date; G-16), `risk-people.ts` (D-
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 20-03-PLAN.md — Create the schema record 1 and record 2 approve (D-01): the CsrmRisk facts, CsrmTreatmentEvidence (D-18) and CsrmReminderDelivery (D-27), each with no route; prove on a fresh boot that the columns, li
+- [x] 20-03-PLAN.md — Create the schema record 1 and record 2 approve (D-01): the CsrmRisk facts, CsrmTreatmentEvidence (D-18) and CsrmReminderDelivery (D-27), each with no route; prove on a fresh boot that the columns, li
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 20-04-PLAN.md — Switch Phase 11's one rule (plans 11-15 and 11-17) in `treatment-due-state.ts` per D-09: applicability, the governing date `COALESCE(treatmentResolveDate, targetDate)` (G-16), the order with `not-trac
+- [x] 20-04-PLAN.md — Switch Phase 11's one rule (plans 11-15 and 11-17) in `treatment-due-state.ts` per D-09: applicability, the governing date `COALESCE(treatmentResolveDate, targetDate)` (G-16), the order with `not-trac
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 20-05-PLAN.md — Build `withReleasedRiskMutation`, the release baseline and its overlay (D-05, D-06): the lock order of research §R3, one `release-baseline` history row before a risk's first post-release change, and t

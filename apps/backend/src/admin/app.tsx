@@ -8,7 +8,9 @@ function EnrolmentPanel(props: import("./lms/approval-panel").ApprovalPanelProps
   const { allowedActions, isLoading } = useRBAC([{ action: "admin::lms.enrolment.approve", subject: null }]);
   const [enabled, setEnabled] = useState(false);
   const eligible = props.model === "api::lms-enrolment.lms-enrolment" && !!props.documentId
-    && props.document?.enrolmentStatus === "PENDING" && !isLoading && allowedActions.canApprove === true;
+    // PENDING offers approval; APPROVED offers the password-setup resend (lms-enrolment-approval-amendment-1).
+    && (props.document?.enrolmentStatus === "PENDING" || props.document?.enrolmentStatus === "APPROVED")
+    && !isLoading && allowedActions.canApprove === true;
   useEffect(() => {
     let current = true; setEnabled(false);
     if (eligible) void import("./lms/decisions").then(async ({ parseFeatures, canOffer }) => {
@@ -18,7 +20,8 @@ function EnrolmentPanel(props: import("./lms/approval-panel").ApprovalPanelProps
     return () => { current = false; };
   }, [eligible, get]);
   if (!eligible || !enabled) return null;
-  return { title: "Enrolment approval", content: <Suspense fallback={null}><ApprovalPanel {...props} /></Suspense> };
+  return { title: props.document?.enrolmentStatus === "APPROVED" ? "Password setup" : "Enrolment approval",
+    content: <Suspense fallback={null}><ApprovalPanel {...props} /></Suspense> };
 }
 
 export default {

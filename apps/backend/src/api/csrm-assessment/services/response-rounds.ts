@@ -259,12 +259,11 @@ async function eligibleOwnerIdsOf(strapi: DocumentReader, ownerIds: ReadonlySet<
  */
 export type ResponseDecisionFacts = { undecidedCount: number; firstUndecidedRiskId: string | null; closedRoundsUndecidedCount: number };
 
-/**
- * The undecided items of the assessment's submitted responses on its active Risks: their count and the first such Risk
- * by risk number. An item on a withdrawn Risk lapses with the withdrawal (D-40) and is not counted, and a comment takes
- * no decision (D-38, D-41; 17-13), so it never awaits one.
+/*
+ * The one filter both reads below share: the undecided items of the assessment's submitted responses (a comment takes
+ * no decision) on its active Risks (an item on a withdrawn Risk lapses with the withdrawal, D-40).
  */
-export async function loadResponseDecisionFacts(strapi: DocumentReader, assessmentDocumentId: string): Promise<ResponseDecisionFacts> {
+async function loadUndecidedResponseItems(strapi: DocumentReader, assessmentDocumentId: string): Promise<RecordValue[]> {
   const items = await documents(strapi, ITEM_UID).findMany({
     filters: {
       assessment: { documentId: { $eq: assessmentDocumentId } },
@@ -275,7 +274,29 @@ export async function loadResponseDecisionFacts(strapi: DocumentReader, assessme
     fields: ["documentId"],
     populate: { risk: { fields: ["documentId", "riskNumber", "withdrawnAt"] }, round: { fields: ["closedAt"] } },
   });
-  const undecided = items.filter((item) => isRecord(item.risk) && isActiveRisk(item.risk));
+  return items.filter((item) => isRecord(item.risk) && isActiveRisk(item.risk));
+}
+
+/**
+ * Phase 18 (18-09; F-W8): the undecided response items per active Risk, by loadResponseDecisionFacts's own filter, for
+ * the risk table export's `responsesAwaitingDecision` column. A Risk with none is absent.
+ */
+export async function loadUndecidedResponseCountsByRisk(strapi: DocumentReader, assessmentDocumentId: string): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const item of await loadUndecidedResponseItems(strapi, assessmentDocumentId)) {
+    const riskId = relationId((item.risk as RecordValue).documentId);
+    if (riskId) counts[riskId] = (counts[riskId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * The undecided items of the assessment's submitted responses on its active Risks: their count and the first such Risk
+ * by risk number. An item on a withdrawn Risk lapses with the withdrawal (D-40) and is not counted, and a comment takes
+ * no decision (D-38, D-41; 17-13), so it never awaits one.
+ */
+export async function loadResponseDecisionFacts(strapi: DocumentReader, assessmentDocumentId: string): Promise<ResponseDecisionFacts> {
+  const undecided = await loadUndecidedResponseItems(strapi, assessmentDocumentId);
   const risks = undecided.map((item) => item.risk as RecordValue);
   const first = [...risks].sort((left, right) => String(left.riskNumber ?? "").localeCompare(String(right.riskNumber ?? "")))[0];
   const closedRoundsUndecidedCount = undecided.filter((item) => isRecord(item.round) && item.round.closedAt !== null && item.round.closedAt !== undefined).length;

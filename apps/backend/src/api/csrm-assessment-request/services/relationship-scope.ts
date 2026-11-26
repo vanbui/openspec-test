@@ -1,4 +1,5 @@
 import { assessmentReleasePopulate } from "../../csrm-assessment/services/assessment-workflow";
+import { isReleasedOwningRequestStatus } from "../../csrm-assessment/services/released-assessment-read";
 import { questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { activeRisks } from "../../../csrm/active-risk";
 
@@ -83,11 +84,12 @@ function controlImplementationCount(assessment: RecordValue): number {
  * A Requestor may open their assessment only once it is released to them; an
  * analyst may open it at any point in its lifecycle. An assessment that exists
  * but is not yet released is therefore `unavailable` to its Requestor, not
- * absent, and carries no identity.
+ * absent, and carries no identity. Released is the one released predicate's request test (Phase 17.1, D-45): a
+ * request closed by release and close keeps its assessment openable.
  */
 function assessmentIsOpenable(assessment: RecordValue, request: RecordValue, actor: ActorFacts): boolean {
   if (actor.analyst) return true;
-  return assessment.assessmentStatus === "approved" && request.requestStatus === "approved";
+  return assessment.assessmentStatus === "approved" && isReleasedOwningRequestStatus(request.requestStatus);
 }
 
 /**

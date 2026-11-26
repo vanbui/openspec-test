@@ -128,11 +128,12 @@ type ExportFormProps = ExportButtonProps & { isPhone: boolean; onClose: () => vo
  * The form, mounted with each opening (Radix unmounts closed content), so a refusal never outlives its opening and the
  * columns start at the visible ones each time; the format starts at the one last chosen.
  */
-function ExportForm({ action, chips, columnsHint, fixedTables, isPhone, multiplePages, onClose, query, scope, search, searchActive, total, view, visibleColumns }: ExportFormProps) {
+function ExportForm({ action, chips, columnsHint, fixedTables, isPhone, multiplePages, note, onClose, pageColumns, query, records: pageRecords, scope, search, searchActive, total, view, visibleColumns }: ExportFormProps) {
   const id = useId();
   // A fixed-table view (a report, a released assessment) is no list view: it has no columns and words its own scope.
-  const records = fixedTables ? 'rows' : exportViewMeta(view).records;
-  const columns = fixedTables ? [] : exportViewColumns(view);
+  // A view with the page's own columns (the risk table, 18-19) names its rows and words its scope from the page.
+  const records = fixedTables ? 'rows' : pageColumns ? pageRecords ?? 'rows' : exportViewMeta(view).records;
+  const columns: readonly { readonly key: string; readonly label: string; readonly visible?: boolean }[] = fixedTables ? [] : pageColumns ?? exportViewColumns(view);
   const visibleKeys = visibleColumns ?? columns.filter((column) => column.visible).map((column) => column.key);
 
   const [format, setFormat] = useState<ExportFormat>(readRememberedExportFormat);
@@ -228,11 +229,17 @@ function ExportForm({ action, chips, columnsHint, fixedTables, isPhone, multiple
       <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto">
         <div className="grid gap-2">
           <p className="text-sm text-foreground tabular-nums">
-            {fixedTables && scope ? scope : exportScopeSentence({ total, records, searchActive, filtersActive: chips.length > 0, multiplePages })}
+            {(fixedTables || pageColumns) && scope ? scope : exportScopeSentence({ total, records, searchActive, filtersActive: chips.length > 0, multiplePages })}
           </p>
           {exportFilterLines({ search: searchActive ? search : undefined, chips }).map((line) => (
             <p className="text-xs text-foreground-secondary [overflow-wrap:anywhere]" key={line}>{line}</p>
           ))}
+          {note ? (
+            <p className="flex items-start gap-2 text-xs text-foreground-secondary" data-export-note="">
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>{note}</span>
+            </p>
+          ) : null}
         </div>
         {/*
           * §2.6: while the file is built the choices stay in place, focusable and read-only (19-UI-REVIEW UI-01): a

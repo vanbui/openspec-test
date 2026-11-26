@@ -16,8 +16,9 @@ test('targeted class discovery preserves context, dates and escaped content', as
   await expect(page).toHaveURL(detail());
   await expect(page.getByRole('heading', { name: 'First class notice', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Announcement body' })).toHaveText('<script>Plain class instructions</script> [unsafe](javascript:alert(1))');
-  await expect(page.locator('article script, article img, article a')).toHaveCount(0);
-  await expect(page.getByRole('article')).toContainText('1 Jan 2026, 12:00 am UTC');
+  // The page header's breadcrumb is navigation, not announcement content (P14-02).
+  await expect(page.locator('article script, article img, article a:not(nav[aria-label="Breadcrumb"] a)')).toHaveCount(0);
+  await expect(page.getByRole('article')).toContainText('1 Jan 2026, 12:00 am');
   expect(reads().every(request => new URL(request.path, 'http://fixture.invalid').searchParams.get('classId') === seed.classA && request.bearer && !request.bridge)).toBe(true);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   const navigation = await openNavigation(page);
@@ -56,7 +57,7 @@ test('targeted absent counts never infer a total and invalid filters refuse', as
   announcementState.scenario = 'no-count'; await signIn(page, 'student-one', `/classes/${seed.classA}`);
   await expect(page.getByRole('region', { name: 'Announcements', exact: true })).toContainText('First class notice');
   await expect(page.getByRole('navigation', { name: 'Announcement pages' })).toHaveCount(0);
-  await page.goto(detail() + '&classId=' + seed.classB); await expect(page.getByRole('heading', { name: 'Announcement unavailable' })).toBeVisible();
+  await page.goto(detail(announcementA, seed.classB)); await expect(page.getByRole('heading', { name: 'Announcement unavailable' })).toBeVisible();
 });
 test('targeted private image uses ephemeral bytes with no browser backend request', async ({ page }) => {
   announcementState.scenario = 'image'; const backend: string[] = [];
@@ -77,7 +78,7 @@ test('targeted long text reflows at 320px and keyboard reaches return link', asy
   announcementState.scenario = 'long'; await signIn(page, 'student-one', detail()); await expect(page.getByRole('region', { name: 'Announcement body' })).toContainText('Complete announcement instructions.');
   await page.setViewportSize({ width: 320, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const link = page.getByRole('link', { name: 'Return to class', exact: true }); await link.focus(); await expect(link).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(`/classes/${seed.classA}`);
+  const link = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Class', exact: true }); await link.focus(); await expect(link).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(`/classes/${seed.classA}`);
 });
 
 test('targeted wrong-application credentials expose no announcement or file', async ({ page, context }) => {
@@ -101,4 +102,14 @@ test('private image announcement keeps decoded content on a visibility change an
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await expect(image).toBeVisible(); await expect(page.getByRole('article')).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'authjs.session' })));
   await expect(page.getByRole('alert').filter({ hasText: 'This announcement is not available to you.' })).toBeVisible(); await expect(page.getByRole('article')).toHaveCount(0);
+});
+test.describe('local time (P14-04)', () => {
+  test.use({ timezoneId: 'Australia/Sydney' });
+  test('announcement dates follow the viewer’s zone, not UTC', async ({ page }) => {
+    await signIn(page, 'student-one', detail());
+    await expect(page.getByRole('heading', { name: 'First class notice', exact: true })).toBeVisible();
+    // 2026-01-01T00:00Z is 11:00 am on 1 Jan in Sydney (daylight time).
+    await expect(page.getByRole('article')).toContainText('1 Jan 2026, 11:00 am');
+    await expect(page.getByRole('article')).not.toContainText('UTC');
+  });
 });

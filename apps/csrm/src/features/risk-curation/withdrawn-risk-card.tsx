@@ -29,6 +29,8 @@ export type WithdrawnRisk = {
 
 export type WithdrawnRiskCardProps = {
   risk: WithdrawnRisk;
+  /** Phase 17.1 (X-47): the analyst page's `Withdrawn since review` marker after the heading. */
+  headingMarker?: ReactNode;
   /** Whether the assessment can change now, so the Risk can be reinstated. */
   editable: boolean;
   /** Opens the reinstate form; receives the control that opened it, so Keep withdrawn returns focus there. */
@@ -49,7 +51,7 @@ export type WithdrawnRiskCardProps = {
 /* People are names (13-UI-SPEC); a person CSRM can no longer read is named by the role that withdraws (16-11's fallback). */
 const withdrawnBy = (by: WithdrawnRisk['withdrawal']['by']): string => `Withdrawn by ${by?.displayName ?? 'a Security Analyst'} · `;
 
-export function WithdrawnRiskCard({ details, editable, form, headingLevel = 3, onHistory, onReinstate, pending = false, reinstateOpen, risk }: WithdrawnRiskCardProps) {
+export function WithdrawnRiskCard({ details, editable, form, headingLevel = 3, headingMarker, onHistory, onReinstate, pending = false, reinstateOpen, risk }: WithdrawnRiskCardProps) {
   const [showDetails, setShowDetails] = useState(false);
   const id = useId();
   const headingId = `${id}-heading`;
@@ -71,6 +73,7 @@ export function WithdrawnRiskCard({ details, editable, form, headingLevel = 3, o
         <Heading className="text-sm font-medium text-foreground" id={headingId}>{risk.riskNumber}</Heading>
         <StatusBadge family="risk" value="withdrawn" />
         {risk.residualRating ? <RiskRatingBadge rating={risk.residualRating} /> : null}
+        {headingMarker}
       </header>
       {form}
       {risk.riskStatement ? <p className="line-clamp-2 text-sm text-foreground [overflow-wrap:anywhere]">{risk.riskStatement}</p> : null}

@@ -174,7 +174,7 @@ test.describe('Review lists @journey', () => {
     if (primary.width >= 768) {
       const table = page.getByRole('table', { name: assessmentListLabel });
       await expect(table.getByRole('columnheader'), 'UX09_ASSESSMENT_COLUMN_HEADERS').toHaveText([
-        'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released',
+        'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released', 'Contest points',
       ]);
       const row = table.locator('tbody').getByRole('row').filter({ hasText: seededAssessment.number });
       await expect(row, 'UX09_ASSESSMENT_SEARCH_BY_REQUEST_TITLE').toHaveCount(1);
@@ -186,6 +186,7 @@ test.describe('Review lists @journey', () => {
         'Critical',
         seededAssessment.draftedBy,
         /\S/,
+        '',
       ]);
       await expect(row.getByRole('cell').nth(4).getByLabel('Severity: critical (4 of 4)'), 'UX09_ASSESSMENT_RATING_BADGE').toBeVisible();
       await expect(row.getByRole('cell').nth(6).locator('time'), 'UX09_ASSESSMENT_RELEASED_LOCAL').toHaveCount(1);

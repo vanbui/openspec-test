@@ -109,6 +109,45 @@ describe('AiControlSuggestions (12-UI-SPEC §5, §6)', () => {
     expect(onControlsChanged).toHaveBeenCalledTimes(2);
   });
 
+  /*
+   * §6.2 (18-16): Undo returns focus to the restored row's Add. In the detail sheet a read still on its way can show the
+   * suggestion decided for a moment after the Undo, so the row comes back only with the next read; it takes focus then.
+   */
+  it('lands focus on the restored row once it is back, when it returns after the Undo', async () => {
+    decideAiProposalsAction.mockResolvedValue({ ok: true, data: { applied: 1, unchanged: 0 } });
+    const props = { assessmentId: 'assessment-1', onControlsChanged: vi.fn(async () => undefined), onUpdated: vi.fn(async () => undefined), riskId: 'risk-1', riskNumber: 'RSK-001' };
+    const { rerender } = render(<AiControlSuggestions {...props} suggestions={[integrity, duties]} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Add as planned control: UATA-001/ }));
+    await settle();
+    const [, options] = toast.success.mock.calls[0];
+    rerender(<AiControlSuggestions {...props} suggestions={[{ ...integrity, state: 'added' }, duties]} />);
+    const next = screen.getByRole('button', { name: /^Add as planned control: UATA-002/ });
+    next.focus();
+    await act(async () => { options.action.onClick(); await vi.advanceTimersByTimeAsync(20); });
+    expect(screen.queryByRole('button', { name: /^Add as planned control: UATA-001/ }), 'the read on its way still shows it decided').not.toBeInTheDocument();
+    expect(next).toHaveFocus();
+    rerender(<AiControlSuggestions {...props} suggestions={[integrity, duties]} />);
+    await settle();
+    expect(screen.getByRole('button', { name: /^Add as planned control: UATA-001/ })).toHaveFocus();
+  });
+
+  it('leaves focus where the analyst moved it when the restored row returns after they moved on', async () => {
+    decideAiProposalsAction.mockResolvedValue({ ok: true, data: { applied: 1, unchanged: 0 } });
+    const props = { assessmentId: 'assessment-1', onControlsChanged: vi.fn(async () => undefined), onUpdated: vi.fn(async () => undefined), riskId: 'risk-1', riskNumber: 'RSK-001' };
+    const { rerender } = render(<><button type="button">Elsewhere</button><AiControlSuggestions {...props} suggestions={[integrity, duties]} /></>);
+    fireEvent.click(screen.getByRole('button', { name: /^Add as planned control: UATA-001/ }));
+    await settle();
+    const [, options] = toast.success.mock.calls[0];
+    rerender(<><button type="button">Elsewhere</button><AiControlSuggestions {...props} suggestions={[{ ...integrity, state: 'added' }, duties]} /></>);
+    screen.getByRole('button', { name: /^Add as planned control: UATA-002/ }).focus();
+    await act(async () => { options.action.onClick(); await vi.advanceTimersByTimeAsync(20); });
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    rerender(<><button type="button">Elsewhere</button><AiControlSuggestions {...props} suggestions={[integrity, duties]} /></>);
+    await settle();
+    expect(elsewhere).toHaveFocus();
+  });
+
   it('explains a refused Undo when the planned control changed, and offers no refresh for a fix made on the page', async () => {
     decideAiProposalsAction
       .mockResolvedValueOnce({ ok: true, data: { applied: 1, unchanged: 0 } })

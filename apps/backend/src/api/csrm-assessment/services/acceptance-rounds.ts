@@ -20,9 +20,13 @@ import type { Knex } from "knex";
 import { ACTIVE_RISK_FILTER, activeRisks, isActiveRisk } from "../../../csrm/active-risk";
 import { deriveAcceptanceState, standingActs, type DecisionRowFacts } from "../../../csrm/acceptance/decision-sequence";
 import { projectSubmissionReadiness, type ProjectedReadiness, type ReleaseAndCloseRiskFacts } from "../../../csrm/acceptance/readiness";
-import { decisionFingerprint } from "../../../csrm/decision-fingerprint";
+import { currentDecisionFingerprintOf } from "../../../csrm/decision-fingerprint";
 import { utcToday } from "../../../csrm/insights/utc-date";
-import { isRiskRating } from "../../../csrm/risk-scale";
+import { scaleLabel } from "../../../csrm/risk-scale";
+import { parseOptionalContestText, SEND_BACK_MESSAGE_MAX_LENGTH, sendBackDecision, type ContestDecision, type ContestRefusalReason } from "../../../csrm/contest-rules";
+import { contestViewerOf, countOwnOpenPointsInRound, loadParticipantProjection } from "../../csrm-contest-point/services/contest-points";
+import { cutContestSnapshot, type ContestSnapshotValue } from "../../../csrm/contest-snapshot";
+import type { SnapshotComparison } from "../../../csrm/snapshot-comparison";
 import { parseReasonText } from "../../csrm-assessment-request/services/revert-reason";
 import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotificationEvent, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
@@ -32,7 +36,9 @@ import { ACCEPTANCE_ROUND_KIND, type OpenAcceptanceRound } from "./acceptance-ro
 import {
   projectAcceptanceRound,
   projectAcceptanceRoundSummary,
+  decisionSnapshotIds,
   projectAcceptanceView,
+  projectDecisionComparisons,
   RISK_DECISION_POPULATE,
   voidsIdsOf,
   type AcceptanceRoundSummaryView,
@@ -56,7 +62,7 @@ import {
 } from "./assessment-review";
 import { allowedAcceptanceActions, type AssessmentAllowedAction } from "./assessment-scope";
 import { loadOpenResponseRound } from "./response-rounds";
-import { participantsOf, participationFactsFrom } from "./assessment-participation";
+import { participantsOf, participationFactsFrom, type ParticipantPart } from "./assessment-participation";
 import {
   AssessmentWorkflowError,
   assertActorNotExecutiveApprover,
@@ -66,6 +72,7 @@ import {
   isMutableAssessment,
   projectReleaseReadiness,
   releaseReadinessRoundFacts,
+  withAssessmentLock,
 } from "./assessment-workflow";
 import { findReadableAssessment, isReleasedAssessment } from "./released-assessment-read";
 import { instant, personOf, relationId } from "./response-stage-helpers";
@@ -86,7 +93,12 @@ const DECISION_UID = "api::csrm-risk-decision.csrm-risk-decision";
 const SUBMIT_INVALID = "CSRM acceptance round data is invalid.";
 /* Plain text: no control character but a tab, line feed or carriage return. */
 const DISALLOWED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
-/* Every decision row of one assessment: 20 rounds of at most 20 revisions per actor per risk keep far below it. */
+/*
+ * The read bound on one assessment's decision rows. It is not a ceiling the bounds guarantee: MAX_ASSESSMENT_RISKS
+ * (1,000) risks, ACCEPTANCE_ROUND_MAX (20) rounds and DECISION_REVISION_MAX (20) revisions per actor per risk per round
+ * allow far more rows than this. So the read fails closed past it (code review BW-05): every rule that reads the rows
+ * decides on the whole history or not at all, and never on one missing its newest rows.
+ */
 const DECISION_ROWS_READ_LIMIT = 100_000;
 
 type Documents = {
@@ -94,6 +106,7 @@ type Documents = {
   findMany: (query: RecordValue) => Promise<RecordValue[]>;
   create: (query: { data: RecordValue }) => Promise<RecordValue>;
   update: (query: { documentId: string; data: RecordValue }) => Promise<RecordValue>;
+  count: (query: RecordValue) => Promise<number>;
 };
 type DocumentReader = { documents: (uid: string) => unknown };
 const documents = (strapi: DocumentReader, uid: string): Documents => strapi.documents(uid) as Documents;
@@ -175,27 +188,21 @@ export function decisionRowFactsOf(row: RecordValue): StoredDecisionRow {
   };
 }
 
-/** Every decision row of the assessment, oldest first, read in the caller's transaction when it has one. */
+/**
+ * Every decision row of the assessment, oldest first, read in the caller's transaction when it has one. A history
+ * beyond DECISION_ROWS_READ_LIMIT throws, so the act's transaction rolls back rather than decide on a truncated history.
+ */
 export async function loadDecisionRows(strapi: DocumentReader, assessmentDocumentId: string): Promise<RecordValue[]> {
-  return documents(strapi, DECISION_UID).findMany({
+  const rows = await documents(strapi, DECISION_UID).findMany({
     filters: { assessment: { documentId: { $eq: assessmentDocumentId } } },
     populate: RISK_DECISION_POPULATE,
     sort: ["recordedAt:asc", "id:asc"],
-    limit: DECISION_ROWS_READ_LIMIT,
+    limit: DECISION_ROWS_READ_LIMIT + 1,
   });
+  if (rows.length > DECISION_ROWS_READ_LIMIT) throw new Error("CSRM assessment decision rows exceed the read bound.");
+  return rows;
 }
 
-/** The risk's current decision fingerprint under `version`, or null for a version this code cannot compute. */
-function currentFingerprintOf(risk: RecordValue): (version: number) => string {
-  return (version: number) => {
-    try {
-      return decisionFingerprint(risk, version);
-    } catch (error) {
-      if (error instanceof RangeError) return "";
-      throw error;
-    }
-  };
-}
 
 /** Whether a standing act still matches its risk: its fingerprint equals the risk's under the act's own version. */
 function stillMatches(act: DecisionRowFacts, current: (version: number) => string): boolean {
@@ -288,7 +295,7 @@ export async function submitFinalAssessment(input: {
   return withAssignedAnalystAct(strapi, {
     assessmentDocumentId,
     caller,
-    act: async ({ requestDocumentId, assessment }) => {
+    act: async ({ requestDocumentId, transaction, assessment }) => {
       // D-19, D-21: readiness is re-evaluated here, in the transaction, from what the locks hold.
       const readiness = projectSubmissionReadiness(await loadSubmissionFacts(strapi, assessmentDocumentId));
       if (!readiness.ready) {
@@ -336,8 +343,10 @@ export async function submitFinalAssessment(input: {
       for (const risk of risks) {
         const riskId = relationId(risk.documentId);
         if (riskId === null || !isActiveRisk(risk)) continue;
-        if (!isRiskRating(risk.residualRating)) throw new Error("CSRM assessment Risk rating is malformed.");
-        const current = currentFingerprintOf(risk);
+        // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
+        const rating = scaleLabel("rating", risk.residualRating);
+        if (rating === null) throw new Error("CSRM assessment Risk rating is malformed.");
+        const current = currentDecisionFingerprintOf(risk);
         const own: DecisionRowFacts[] = rows.filter((row) => row.riskId === riskId);
         const changed = standingActs(own).filter((act) => !stillMatches(act, current));
         const voidedActors = new Set(changed.map((act) => act.actorId).filter((id): id is string => id !== null));
@@ -360,7 +369,7 @@ export async function submitFinalAssessment(input: {
           });
         }
         // 4. The cached state, from the one derivation over the rows as they now stand (D-33).
-        const state = deriveAcceptanceState({ rating: risk.residualRating, rows: own, currentFingerprint: current });
+        const state = deriveAcceptanceState({ rating, rows: own, currentFingerprint: current });
         await documents(strapi, RISK_UID).update({ documentId: riskId, data: { acceptanceState: state } });
         const awaited = state === "awaiting-executive"
           ? standingActs(own).find((act) => act.part === "risk-owner" && stillMatches(act, current)) ?? null
@@ -374,6 +383,10 @@ export async function submitFinalAssessment(input: {
           awaitedActId: awaited?.id ?? null,
         });
       }
+
+      // Phase 17.2 (D-18): the rework is submitted, so no return waits on anyone any more: the assigned analyst's and every
+      // participant's unread assessment-returned on the assessment are read, before this round's notifications are written.
+      await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "submit-final-assessment", subjectDocumentId: assessmentDocumentId, now });
 
       // 5. The notifications, one per recipient, in the round's transaction (D-54, D-55).
       const base = { actorDocumentId: caller.documentId, requestDocumentId, assessmentDocumentId, roundNumber: number, at: now } as const;
@@ -434,7 +447,8 @@ function recallRecipients(assessment: RecordValue): Array<{ documentId: string; 
  * body, 404, OWN_REQUEST, REQUEST_UNASSIGNED, NOT_ASSIGNED_ANALYST, the guard's recall variant (ASSESSMENT_NOT_MUTABLE,
  * RESPONSE_ROUND_OPEN, ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER), then ACCEPTANCE_ROUND_NOT_OPEN when
  * `roundNumber` is not the open acceptance round. Editing is open again, and the next submission needs a fresh review
- * (record 1's currency: a review before the recall is `reviewed-before-recall`).
+ * (record 1's currency: a review before the recall is `reviewed-before-recall`). Since 17.2-05 the close runs through
+ * closeAcceptanceRoundAndReopen, which send back shares; recall keeps its wrapper, guard variant, checks and reason.
  */
 export async function recallAcceptanceRound(input: {
   strapi: AssessmentReviewStrapi;
@@ -455,25 +469,206 @@ export async function recallAcceptanceRound(input: {
       if (!open || open.number !== roundNumber) {
         throw new AssessmentWorkflowError(409, "CSRM acceptance round is not the open round.", "ACCEPTANCE_ROUND_NOT_OPEN");
       }
-      const now = (input.now ?? (() => new Date()))();
-      const closedAt = now.toISOString();
-      await documents(strapi, ROUND_UID).update({
-        documentId: open.documentId,
-        data: { outcome: "recalled", outcomeReason: reason, closedAt, closedBy: caller.documentId },
-      });
-      // 19.1 D-21 (record 2, "Notifications"): nobody's decision waits in this round any more.
-      await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "recall-acceptance-round", subjectDocumentId: assessmentDocumentId, now });
-      await notify(strapi as unknown as NotifyStrapi, {
-        kind: "acceptance-round-recalled",
-        actorDocumentId: caller.documentId,
+      // 17.2-05 (D-11, D-18; ruling 13): the close, its reversal read and acceptance-round-recalled run on the path send
+      // back shares; the reason was bounded 1 to 500 by parseAcceptanceRecall before any of it.
+      return closeAcceptanceRoundAndReopen({
+        strapi,
+        transaction,
         requestDocumentId,
         assessmentDocumentId,
-        roundNumber,
-        participants: recallRecipients(assessment),
-        at: now,
+        assessment,
+        round: open,
+        outcome: "recalled",
+        actor: caller.documentId,
+        actorParts: [],
+        text: reason,
+        now: (input.now ?? (() => new Date()))(),
       });
-      return projectedRound(strapi, open.documentId);
     },
+  });
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The one closing path of an early close: recall and send back (17.1 D-25; 17.2 D-11, D-18)
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+/** How an acceptance round closes early: recalled by the assigned analyst, or returned by a risk owner or approver. */
+export type EarlyCloseOutcome = "recalled" | "returned";
+
+/**
+ * Closes the open acceptance round early, the one writer of a `recalled` or `returned` outcome (17.1 D-25; record
+ * "Sending Back and Readiness"; the static test acceptance-round-close.unit.test.ts proves no other path writes either).
+ * It is called only inside an open withAssessmentLock transaction: recall passes withAssignedAnalystAct's act context
+ * (`requestDocumentId`, `transaction`, `assessment`), send back withAssessmentLock's `trx` and the request it read from
+ * the locked assessment. In that transaction, in this order:
+ * 1. the round, through the Document Service: `outcome`, `outcomeReason` (`text`, which each caller bounds before the
+ *    call: recall's reason 1 to 500, send back's message at most 2,000; ruling 13), `closedAt` from `now`, `closedBy`,
+ *    and on `returned` only `closedByParts` `{ schemaVersion: 1, parts }`;
+ * 2. nothing on any decision row, acceptanceState or review fact: decisions stand while their risks stay unchanged
+ *    (17.1 D-38), and the review stops being current by the currency rule, because it was recorded before this close;
+ * 3. the recall's reversal read for both outcomes (D-18): every participant's unread round-scoped requests and the
+ *    analyst's recorded-decision notices (`recall-acceptance-round`);
+ * 4. on `recalled`, every participant told `acceptance-round-recalled` (17.1's behaviour, unchanged); on `returned`
+ *    (17.2-09, D-17), the assigned analyst and every participant but the sender told `assessment-returned`.
+ * Reopening is no separate write: the round's `closedAt` makes `openAcceptanceRound` read null under the next lock, so
+ * the editable guard lets edits through again. Release and close's `completed` close stays outside this path.
+ */
+export async function closeAcceptanceRoundAndReopen(input: {
+  strapi: AssessmentReviewStrapi;
+  transaction: unknown;
+  requestDocumentId: string;
+  assessmentDocumentId: string;
+  assessment: RecordValue;
+  round: OpenAcceptanceRound;
+  outcome: EarlyCloseOutcome;
+  actor: string;
+  actorParts: readonly ParticipantPart[];
+  text: string | null;
+  now: Date;
+}): Promise<AcceptanceRoundView> {
+  const { strapi, transaction, requestDocumentId, assessmentDocumentId, assessment, round, outcome, actor, now } = input;
+  const closedAt = now.toISOString();
+  await documents(strapi, ROUND_UID).update({
+    documentId: round.documentId,
+    data: {
+      outcome,
+      outcomeReason: input.text,
+      closedAt,
+      closedBy: actor,
+      ...(outcome === "returned" ? { closedByParts: { schemaVersion: 1, parts: [...input.actorParts] } } : {}),
+    },
+  });
+  // 19.1 D-21 (record 2, "Notifications"), 17.2 D-18: nobody's decision waits in this round any more.
+  await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "recall-acceptance-round", subjectDocumentId: assessmentDocumentId, now });
+  if (outcome === "recalled") {
+    await notify(strapi as unknown as NotifyStrapi, {
+      kind: "acceptance-round-recalled",
+      actorDocumentId: actor,
+      requestDocumentId,
+      assessmentDocumentId,
+      roundNumber: round.number,
+      participants: recallRecipients(assessment),
+      at: now,
+    });
+  } else {
+    // 17.2 D-17: the assigned analyst (the returned-participants rule) and every participant in their part; notify drops
+    // the sender, so a failure here fails the close and the reads with it.
+    await notify(strapi as unknown as NotifyStrapi, {
+      kind: "assessment-returned",
+      actorDocumentId: actor,
+      requestDocumentId,
+      assessmentDocumentId,
+      roundNumber: round.number,
+      participants: recallRecipients(assessment),
+      at: now,
+    });
+  }
+  return projectedRound(strapi, round.documentId);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Send back (D-11, D-19)
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+/**
+ * The send back's round number, a whole number from the path, and its closed body: none, `{}` or `{ message }`, the
+ * message optional plain text of at most SEND_BACK_MESSAGE_MAX_LENGTH (2,000) after trim, blank reading as none.
+ */
+export function parseReturnAcceptanceRound(roundNumber: unknown, body: unknown): { roundNumber: number; message: string | null } {
+  if (typeof roundNumber !== "string" || !/^[1-9][0-9]{0,8}$/u.test(roundNumber)) invalid();
+  if (body === undefined || body === null) return { roundNumber: Number(roundNumber), message: null };
+  if (!isRecord(body) || Object.keys(body).some((key) => key !== "message")) invalid();
+  const message = parseOptionalContestText(body.message, SEND_BACK_MESSAGE_MAX_LENGTH);
+  if (!message.ok) invalid();
+  return { roundNumber: Number(roundNumber), message: message.text };
+}
+
+/* The send back's refusals, each a server message with its closed reason (never UI copy: the web has its own). */
+const SEND_BACK_REFUSAL_MESSAGES: Readonly<Partial<Record<ContestRefusalReason, string>>> = Object.freeze({
+  NOT_A_PARTICIPANT: "CSRM assessment can be sent back only by one of its participants.",
+  SEND_BACK_NOT_PERMITTED: "CSRM assessment can be sent back only by a risk owner or executive approver.",
+  ASSESSMENT_NOT_MUTABLE: "CSRM assessment is not mutable.",
+  ACCEPTANCE_ROUND_NOT_OPEN: "CSRM assessment has no acceptance round open.",
+  ACCEPTANCE_ROUND_CHANGED: "CSRM acceptance round has changed since it was read.",
+  SEND_BACK_NEEDS_OPEN_POINT: "CSRM assessment can be sent back only with an open contest point of yours in the round.",
+});
+
+/* Throws sendBackDecision's refusal before anything is written, or returns when it allows the send back. */
+function enforceSendBack(decision: ContestDecision): void {
+  if (decision.allowed) return;
+  if (decision.status === 404) notFound();
+  const message = decision.reason === null ? undefined : SEND_BACK_REFUSAL_MESSAGES[decision.reason];
+  if (decision.reason === null || message === undefined) throw new AssessmentWorkflowError(decision.status === 400 ? 400 : 403, "CSRM FunctionAPI access is denied.");
+  throw new AssessmentWorkflowError(decision.status, message, decision.reason);
+}
+
+/** The caller of a send back: the resolved IdamBox User's documentId and the identity the policy resolved. */
+export type SendBackCaller = { documentId: string; identity: unknown };
+
+/**
+ * "Send back" (POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return, body
+ * `{ message? }`; D-11): a current risk owner or executive approver of the assessment with an open contest point of
+ * their own in the open round closes it as `returned`, with themselves, their participant parts, the time and the
+ * message, through closeAcceptanceRoundAndReopen. It runs in withAssessmentLock alone, never in withAssignedAnalystAct
+ * and never through the editable guard (the open round would refuse it). Refusals, each before any write and in
+ * sendBackDecision's order: 400 for the number or the body; the policy's 403 for the service identity; then, under the
+ * lock, 404 for a caller who may not read the assessment, 403 NOT_A_PARTICIPANT (an analyst taking no part), 403
+ * SEND_BACK_NOT_PERMITTED (a participant who owns and approves no risk), 409 ASSESSMENT_NOT_MUTABLE, 409
+ * ACCEPTANCE_ROUND_NOT_OPEN, 409 ACCEPTANCE_ROUND_CHANGED, then 409 SEND_BACK_NEEDS_OPEN_POINT when no point the
+ * caller raised in that round is `open` (another participant's does not count, nor an answered one). An assessment
+ * without its request (only stored data reaches it, BR-04) is checked under the lock before anything else: nobody can
+ * be its participant, so a caller who is not a human Security Analyst may not read it and gets the missing record's
+ * 404, and a human Security Analyst, who may, gets 409 ASSESSMENT_RECORD_UNAVAILABLE, as recall's guard answers it.
+ */
+export async function returnAcceptanceRound(input: {
+  strapi: AssessmentReviewStrapi;
+  assessmentDocumentId: string;
+  roundNumber: unknown;
+  caller: SendBackCaller;
+  body: unknown;
+  now?: () => Date;
+}): Promise<AcceptanceRoundView> {
+  const { roundNumber, message } = parseReturnAcceptanceRound(input.roundNumber, input.body);
+  const { strapi, assessmentDocumentId, caller } = input;
+  if (!isId(assessmentDocumentId) || !isRecord(caller) || !isId(caller.documentId)) notFound();
+  const isHumanAnalyst = await isHumanSecurityAnalyst(strapi as never, caller.identity, CSRM_ASSESSMENT_OPERATIONS.findOne);
+  return withAssessmentLock(strapi as never, assessmentDocumentId, async ({ assessment, trx }) => {
+    const requestDocumentId = isRecord(assessment.assessmentRequest) ? relationId(assessment.assessmentRequest.documentId) : null;
+    if (requestDocumentId === null) {
+      if (!isHumanAnalyst) notFound();
+      throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
+    }
+    const viewer = contestViewerOf(assessment, caller.documentId, isHumanAnalyst);
+    const open = (assessment.openAcceptanceRound ?? null) as OpenAcceptanceRound | null;
+    const facts = {
+      viewer: {
+        isServiceIdentity: false,
+        mayRead: viewer.mayRead,
+        isParticipant: viewer.isParticipant,
+        isRiskOwnerOrApprover: viewer.isRiskOwnerOnAssessment || viewer.isExecutiveApproverOnAssessment,
+      },
+      released: !isMutableAssessment(assessment),
+      openRoundNumber: open?.number ?? null,
+      roundNumberSeen: roundNumber,
+    };
+    // Participation, mutability and the round first: the caller's points are counted only for a caller they admit.
+    enforceSendBack(sendBackDecision({ ...facts, ownOpenPointsInRound: 1 }));
+    const round = open as OpenAcceptanceRound;
+    const ownOpenPointsInRound = await countOwnOpenPointsInRound(strapi as never, { assessmentDocumentId, roundDocumentId: round.documentId, callerId: caller.documentId });
+    enforceSendBack(sendBackDecision({ ...facts, ownOpenPointsInRound }));
+    return closeAcceptanceRoundAndReopen({
+      strapi,
+      transaction: trx,
+      requestDocumentId,
+      assessmentDocumentId,
+      assessment,
+      round,
+      outcome: "returned",
+      actor: caller.documentId,
+      actorParts: viewer.participantParts,
+      text: message,
+      now: (input.now ?? (() => new Date()))(),
+    });
   });
 }
 
@@ -519,7 +714,125 @@ export async function listAcceptanceRounds(input: {
     limit: ACCEPTANCE_ROUND_MAX,
   });
   const risks = Array.isArray(readable.document.risks) ? readable.document.risks.filter(isRecord) : [];
-  return projectAcceptanceView({ viewer, rounds, rows: await loadDecisionRows(strapi, assessmentDocumentId), risks });
+  const rows = await loadDecisionRows(strapi, assessmentDocumentId);
+  const comparisons = await loadDecisionComparisons(strapi, { assessmentDocumentId, viewer, viewerId: caller.documentId, rows: rows.map(decisionRowFactsOf) });
+  return projectAcceptanceView({ viewer, rounds, rows, risks, comparisons });
+}
+
+const USER_UID = "api::idambox-user.idambox-user";
+const CONTROL_UID = "api::csrm-control.csrm-control";
+const INFORMATION_SYSTEM_UID = "api::csrm-information-system.csrm-information-system";
+const INFORMATION_ASSET_UID = "api::csrm-information-asset.csrm-information-asset";
+
+/*
+ * Every documentId and label a snapshot's references name, so the systems and assets a risk names now read named (the
+ * ones a decision snapshot named before are looked up in loadDecisionComparisons, BR-02).
+ */
+function referenceLabels(values: ReadonlyArray<ContestSnapshotValue>, into: Record<string, string>): void {
+  for (const value of values) {
+    if (typeof value === "object" && value !== null && typeof value.label === "string") into[value.documentId] ??= value.label;
+  }
+}
+
+/**
+ * Phase 17.2 (D-14; 17.2-07): each acceptance-read row's comparison, built once per read from 17.1's stored decision
+ * snapshots and the participant-visible content now (contest-points.ts's projector, the one every viewer's snapshots are
+ * cut from), with one batched lookup each of the users, controls, information systems and assets for the snapshots' labels. Nothing is read when no row
+ * needs a comparison. The analyst's read also cuts the withdrawn risks, for a withdrawal's void; a participant's never
+ * does, and projectAcceptanceView never shows them a row on one (17.1 D-39). The assessment history (17.2-08) reads its
+ * voids' comparisons through this one loader, so the history and the acceptance read never disagree.
+ */
+export async function loadDecisionComparisons(strapi: DocumentReader, input: {
+  assessmentDocumentId: string;
+  viewer: AcceptanceViewer;
+  viewerId: string;
+  rows: StoredDecisionRow[];
+}): Promise<Map<string, SnapshotComparison>> {
+  const { assessmentDocumentId, rows } = input;
+  const scopeRisks = await loadDecisionScopeRisks(strapi, assessmentDocumentId);
+  const fingerprints = new Map(scopeRisks.map((risk) => [String(risk.documentId), currentDecisionFingerprintOf(risk)]));
+  const changed = (row: StoredDecisionRow): boolean => {
+    const current = fingerprints.get(row.riskId);
+    return current !== undefined && !(typeof row.fingerprint === "string" && typeof row.fingerprintVersion === "number" && row.fingerprint === current(row.fingerprintVersion));
+  };
+  const needed = rows.some((row) => (row.act === "void" && (row.voidsIds ?? []).length > 0)) || [...new Set(rows.map((row) => row.riskId))]
+    .some((riskId) => standingActs(rows.filter((row) => row.riskId === riskId)).some(changed));
+  if (!needed) return new Map();
+  const projection = await loadParticipantProjection(strapi as never, assessmentDocumentId, input.viewerId, { includeWithdrawnRisks: input.viewer === "analyst" });
+  if (projection === null) return new Map();
+  const nowByRisk = new Map<string, ReturnType<typeof cutContestSnapshot>>();
+  const nowOf = (riskId: string) => {
+    if (!nowByRisk.has(riskId)) nowByRisk.set(riskId, cutContestSnapshot({ target: { kind: "risk", riskId }, projection }));
+    const cut = nowByRisk.get(riskId);
+    return cut !== undefined && cut.ok ? cut.snapshot : null;
+  };
+  const ids = decisionSnapshotIds(rows);
+  const people = ids.people.length === 0 ? [] : await documents(strapi, USER_UID).findMany({ filters: { documentId: { $in: ids.people } }, fields: ["documentId", "displayName"], limit: ids.people.length });
+  const controls = ids.controls.length === 0 ? [] : await documents(strapi, CONTROL_UID).findMany({ filters: { documentId: { $in: ids.controls } }, fields: ["documentId", "controlNumber", "name"], limit: ids.controls.length });
+  // BR-02: the systems and assets the snapshots name, labelled by `name` as the participant projection labels them.
+  const systems = ids.systems.length === 0 ? [] : await documents(strapi, INFORMATION_SYSTEM_UID).findMany({ filters: { documentId: { $in: ids.systems } }, fields: ["documentId", "name"], limit: ids.systems.length });
+  const assets = ids.assets.length === 0 ? [] : await documents(strapi, INFORMATION_ASSET_UID).findMany({ filters: { documentId: { $in: ids.assets } }, fields: ["documentId", "name"], limit: ids.assets.length });
+  const names: Record<string, string> = {};
+  for (const person of people) if (isId(person.documentId) && typeof person.displayName === "string") names[person.documentId] = person.displayName;
+  for (const record of [...systems, ...assets]) if (isId(record.documentId) && typeof record.name === "string" && record.name.length > 0) names[record.documentId] = record.name;
+  for (const riskId of new Set(rows.map((row) => row.riskId))) {
+    const now = nowOf(riskId);
+    if (now === null) continue;
+    referenceLabels(now.fields.map((field) => field.value), names);
+    for (const implementation of now.controlImplementations ?? []) referenceLabels(implementation.fields.map((field) => field.value), names);
+  }
+  const controlLabels: Record<string, { controlNumber: string; controlName: string }> = {};
+  for (const control of controls) {
+    if (isId(control.documentId) && typeof control.controlNumber === "string" && typeof control.name === "string") {
+      controlLabels[control.documentId] = { controlNumber: control.controlNumber, controlName: control.name };
+    }
+  }
+  return projectDecisionComparisons({
+    assessmentId: assessmentDocumentId,
+    rows,
+    currentFingerprintOf: (riskId) => fingerprints.get(riskId) ?? null,
+    nowOf,
+    labels: { names, controls: controlLabels },
+  });
+}
+
+/**
+ * Phase 17.2 (17.2-PLAN-CHECK ruling 7; 17.2-07): for each of `riskDocumentIds`, the row ids of the people whose acts its
+ * void rows voided, in two reads (the void rows, then the voided acts with their actors). My risk assessments counts a
+ * risk the viewer decides again by it (assessment-participation-repository.ts's pendingRedecideCount).
+ */
+export async function loadVoidedActorRowIdsByRisk(strapi: DocumentReader, riskDocumentIds: readonly string[]): Promise<Map<string, Set<number>>> {
+  const byRisk = new Map<string, Set<number>>();
+  const ids = [...new Set(riskDocumentIds.filter(isId))];
+  if (ids.length === 0) return byRisk;
+  const voids = await documents(strapi, DECISION_UID).findMany({
+    filters: { act: { $eq: "void" }, risk: { documentId: { $in: ids } } },
+    fields: ["documentId", "voids"],
+    populate: { risk: { fields: ["documentId"] } },
+    limit: DECISION_ROWS_READ_LIMIT,
+  });
+  const voidedRisk = new Map<string, string>();
+  for (const row of voids) {
+    const riskId = relationId(row.risk);
+    if (riskId === null) continue;
+    for (const voided of voidsIdsOf(row.voids)) voidedRisk.set(voided, riskId);
+  }
+  if (voidedRisk.size === 0) return byRisk;
+  const acts = await documents(strapi, DECISION_UID).findMany({
+    filters: { documentId: { $in: [...voidedRisk.keys()] } },
+    fields: ["documentId"],
+    populate: { actor: { fields: ["documentId"] } },
+    limit: voidedRisk.size,
+  });
+  for (const act of acts) {
+    const riskId = typeof act.documentId === "string" ? voidedRisk.get(act.documentId) : undefined;
+    const actorRowId = isRecord(act.actor) && Number.isSafeInteger(act.actor.id) ? act.actor.id as number : null;
+    if (riskId === undefined || actorRowId === null) continue;
+    const actors = byRisk.get(riskId) ?? new Set<number>();
+    actors.add(actorRowId);
+    byRisk.set(riskId, actors);
+  }
+  return byRisk;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -588,7 +901,7 @@ export function releaseAndCloseRiskFactsOf(facts: Pick<AcceptanceReadFacts, "ris
     withdrawnAt: risk.withdrawnAt,
     residualRating: risk.residualRating,
     rows: facts.rows.filter((row) => row.riskId === risk.documentId),
-    currentFingerprint: currentFingerprintOf(risk),
+    currentFingerprint: currentDecisionFingerprintOf(risk),
     ownerName: personOf(risk.riskOwner)?.displayName ?? null,
     executiveApproverName: personOf(risk.executiveApprover)?.displayName ?? null,
   }));
@@ -653,6 +966,8 @@ export async function loadAnalystAcceptanceDetail(strapi: DocumentReader, input:
     openAcceptanceRoundNumber: facts.openRoundNumber,
     responseRounds: await releaseReadinessRoundFacts(strapi, assessmentDocumentId, assessment.openResponseRound as Parameters<typeof releaseReadinessRoundFacts>[2]),
     risks: releaseAndCloseRiskFactsOf(facts),
+    // Phase 17.2 (D-12): the review context's read of every contest point, the one submission readiness reads.
+    openContestPoints: context.submission.openContestPoints,
   });
   const actions = allowedAcceptanceActions({
     controllerRefusal,

@@ -19,6 +19,8 @@ export const personaIdentities = {
   Bob: 'bob.doe@idambox.com',
   Maya: 'maya.requestor@idambox.com',
   Riley: 'riley.chen@idambox.com',
+  Morgan: 'morgan.lee@idambox.com',
+  Sam: 'sam.analyst@idambox.com',
 } as const;
 
 export type Persona = keyof typeof personaIdentities;
@@ -53,6 +55,12 @@ export async function strapiRequest(request: APIRequestContext, input: StrapiReq
     headers: { 'x-csrm-dev-identity': personaIdentities[input.identity] },
     ...(input.body === undefined ? {} : { data: input.body }),
     failOnStatusCode: false,
+    /*
+     * Node 24 closes an idle keep-alive socket at keepAliveTimeout + keepAliveTimeoutBuffer (5 s + 1 s). A probe sent as
+     * the server closes the pooled socket fails with ECONNRESET before Strapi reads it, so it is sent again once on a new
+     * socket. Playwright retries only ECONNRESET, never on a status; a server that is down still fails.
+     */
+    maxRetries: 1,
   });
   const text = await response.text();
   let json: unknown = null;

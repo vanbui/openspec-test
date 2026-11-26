@@ -434,7 +434,11 @@ export function selectReviewQueueBucket(
   /*
    * Phase 17 D-08: an open round waits on the business while any response is not submitted, then on the analyst. Phase
    * 17.1 D-49: an open acceptance round waits on the business while any risk awaits its owner or executive approver;
-   * once every risk is decided it requires the analyst's attention (release and close).
+   * once every risk is decided it requires the analyst's attention (release and close). Phase 17.2 (D-13; 17.2-06): an
+   * acceptance round closed `returned` leaves no round open and the review not current, so the request is the analyst's
+   * at "Assessment drafted", in requires-attention as after a recall; an open round with every risk decided and a contest
+   * point open is still the analyst's (answer, then release and close). The SQL twin (review-queue-repository.ts) reads
+   * the same facts, so neither needs a rule of its own; the equivalence fixtures prove both cases.
    */
   const roundWithBusiness = (lifecycle.currentKey === "released-for-response" || lifecycle.currentKey === "awaiting-acceptance")
     && holderFor(lifecycle) !== "analyst";

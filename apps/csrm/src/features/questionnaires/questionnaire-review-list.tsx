@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useMemo } from 'react';
 
+import { COLUMN_CHOICE_LISTS } from '@/components/csrm/column-choice-storage';
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
 import { RecordLink } from '@/components/csrm/record-link';
 import { deriveQuestionnaireStatus, StatusBadge, statusLabel } from '@/components/csrm/status-badge';
@@ -78,6 +79,9 @@ const columns: DataTableColumn<QuestionnaireSummary>[] = [
   },
 ];
 
+/* 18-03 (D-10; 18-UI-SPEC §5.4): the list's four columns, offered in its chooser, all shown by default. */
+const offeredColumns = columns.map((column) => ({ id: column.id ?? column.accessorKey, header: column.header, defaultVisible: true }));
+
 export function QuestionnaireReviewList({ pagination, questionnaires, query, state }: QuestionnaireReviewListProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -136,6 +140,7 @@ export function QuestionnaireReviewList({ pagination, questionnaires, query, sta
       ) : null}
       <DataTable
         ariaLabel="Questionnaires for review"
+        columnChoice={{ listKey: COLUMN_CHOICE_LISTS.questionnaires, offered: offeredColumns }}
         columns={columns}
         data={[...questionnaires]}
         densityUserId="questionnaire-review"

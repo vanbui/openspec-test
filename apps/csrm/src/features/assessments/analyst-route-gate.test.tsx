@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
@@ -19,12 +19,15 @@ const mocks = vi.hoisted(() => ({
   getRequest: vi.fn(),
   getRequestGenerationJobs: vi.fn(),
   granted: vi.fn(),
+  listAssessmentRisks: vi.fn(),
   listControlImplementations: vi.fn(),
   listControls: vi.fn(),
   listInformationAssets: vi.fn(),
   listInformationSystems: vi.fn(),
   listRiskTypes: vi.fn(),
   notFound: vi.fn(),
+  redirect: vi.fn(),
+  replace: vi.fn(),
 }));
 
 /** Every record read an analyst route can make; a refused viewer must reach none of them. */
@@ -34,6 +37,7 @@ const recordReads = [
   'getQuestionnaireGovernanceQuestions',
   'getRequest',
   'getRequestGenerationJobs',
+  'listAssessmentRisks',
   'listControlImplementations',
   'listControls',
   'listInformationAssets',
@@ -46,8 +50,9 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/features/exports/export-actions', () => ({ exportReleasedAssessmentAction: vi.fn() }));
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
+  redirect: mocks.redirect,
   usePathname: () => '/app/review',
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: mocks.replace }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/auth/development-session-adapter', () => ({
@@ -68,6 +73,7 @@ vi.mock('@/features/questionnaires/questionnaire-service', () => ({
 vi.mock('@/features/assessments/assessment-service', () => ({
   getAnalystAssessment: mocks.getAnalystAssessment,
   getRequestGenerationJobs: mocks.getRequestGenerationJobs,
+  listAssessmentRisks: mocks.listAssessmentRisks,
   listControlImplementations: mocks.listControlImplementations,
   listControls: mocks.listControls,
   listRiskTypes: mocks.listRiskTypes,
@@ -109,7 +115,15 @@ vi.mock('@/features/assessments/assessment-actions', () => ({
 import {
   AssessmentEditorContent,
   generateMetadata as assessmentRouteMetadata,
-} from '../../../app/(app)/app/review/assessments/[documentId]/page';
+} from '../../../app/(app)/app/review/assessments/[documentId]/(record)/page';
+import AssessmentRisksPage, {
+  generateMetadata as risksRouteMetadata,
+} from '../../../app/(app)/app/review/assessments/[documentId]/(record)/risks/page';
+import RiskImportPage, {
+  generateMetadata as importRouteMetadata,
+} from '../../../app/(app)/app/review/assessments/[documentId]/(record)/risks/import/page';
+import AssessmentRecordLayout from '../../../app/(app)/app/review/assessments/[documentId]/(record)/layout';
+import { riskImportRefusal } from '@/lib/api/risk-table-refusal-copy';
 import QuestionnaireReviewPage, {
   generateMetadata as questionnaireRouteMetadata,
 } from '../../../app/(app)/app/review/questionnaires/[documentId]/page';
@@ -160,6 +174,9 @@ const submittedRequest = {
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.redirect.mockImplementation((href: string) => {
+    throw new Error(`NEXT_REDIRECT ${href}`);
+  });
   mocks.notFound.mockImplementation(() => {
     throw new Error('NEXT_NOT_FOUND');
   });
@@ -170,7 +187,7 @@ beforeEach(() => {
   mocks.getQuestionnaireGovernanceQuestions.mockResolvedValue(refused);
   mocks.getAnalystAssessment.mockResolvedValue(refused);
   mocks.getRequestGenerationJobs.mockResolvedValue({ data: { questionnaireGeneration: null, assessmentDraft: null }, error: null });
-  for (const list of [mocks.listControlImplementations, mocks.listControls, mocks.listInformationAssets, mocks.listInformationSystems, mocks.listRiskTypes]) {
+  for (const list of [mocks.listAssessmentRisks, mocks.listControlImplementations, mocks.listControls, mocks.listInformationAssets, mocks.listInformationSystems, mocks.listRiskTypes]) {
     list.mockResolvedValue({ data: [], error: null });
   }
 });
@@ -380,6 +397,33 @@ describe('the analyst assessment review route', () => {
     expect(mocks.notFound).not.toHaveBeenCalled();
   });
 
+  /* WR-03 (E-10; R15: 18-17 decision 25 reversed): the old Withdrawn address opens the risk's sheet, fragment kept. */
+  it('forwards ?risks=withdrawn to Risks in the browser, keeping the #risk-{id} fragment, after the gate and before the read (WR-03)', async () => {
+    signInAsAnalyst();
+    window.history.replaceState(null, '', '/app/review/assessments/record-under-test?risks=withdrawn#risk-r9');
+    try {
+      render(await AssessmentEditorContent({ ...props(), searchParams: Promise.resolve({ risks: 'withdrawn' }) }));
+      await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/app/review/assessments/record-under-test/risks?show=withdrawn#risk-r9'));
+      expectNoRecordRead();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('keeps the server redirect for ?risks=awaiting, which needs no fragment (WR-03)', async () => {
+    signInAsAnalyst();
+    await expect(AssessmentEditorContent({ ...props(), searchParams: Promise.resolve({ risks: 'awaiting' }) })).rejects.toThrow(/^NEXT_REDIRECT \/app\/review\/assessments\/record-under-test\/risks\?/);
+    expectNoRecordRead();
+  });
+
+  it('refuses a Requestor at an old ?risks=withdrawn address before any forward or read (WR-03)', async () => {
+    signInAsRequestor();
+    render(await AssessmentEditorContent({ ...props(), searchParams: Promise.resolve({ risks: 'withdrawn' }) }));
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have permission to review this assessment');
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expectNoRecordRead();
+  });
+
   it('renders the record variant with a way back when Strapi refuses an analyst the assessment', async () => {
     signInAsAnalyst();
 
@@ -392,3 +436,132 @@ describe('the analyst assessment review route', () => {
     expect(screen.queryByRole('link', { name: 'Go to My risk assessments' })).not.toBeInTheDocument();
   });
 });
+
+/*
+ * Phase 18 (18-05; D-06, D-23; 18-UI-SPEC pilot amendments 7 and 9): the Risks route is gated like the Overview. A refused
+ * viewer gets the route's permission state and the static title with no read; an analyst's title names the assessment.
+ */
+describe('the analyst Risks route', () => {
+  const readAssessment = { data: { assessmentNumber: 'ASM-2026-0042' }, error: null };
+
+  it('refuses a Requestor before any read and sends her to her released assessments', async () => {
+    signInAsRequestor();
+
+    render(await AssessmentRisksPage(props()));
+
+    expectNoRecordRead();
+    expect(screen.getByRole('heading', { level: 1, name: 'Risk assessment review' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have permission to review this assessment');
+    expect(screen.getByRole('alert')).toHaveTextContent('Reviewing assessments is for Security Analysts. Assessments released to you are in My risk assessments.');
+    expect(screen.getByRole('link', { name: 'Go to My risk assessments' })).toHaveAttribute('href', '/app/assessments');
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    expectNoLinkIntoAnalystRoutes();
+  });
+
+  it('gives a Requestor, or a viewer with no session, the static title without a read', async () => {
+    signInAsRequestor();
+    await expect(risksRouteMetadata(props())).resolves.toEqual({ title: 'Risk Assessment Review | IdamBox CSRM' });
+    mocks.current.mockResolvedValue(null);
+    await expect(risksRouteMetadata(props())).resolves.toEqual({ title: 'Risk Assessment Review | IdamBox CSRM' });
+
+    expectNoRecordRead();
+    expect(mocks.notFound).not.toHaveBeenCalled();
+  });
+
+  it('titles a read assessment for an analyst with its number and risks, from the one read', async () => {
+    signInAsAnalyst();
+    mocks.getAnalystAssessment.mockResolvedValue(readAssessment);
+
+    await expect(risksRouteMetadata(props())).resolves.toEqual({ title: 'ASM-2026-0042 risks | IdamBox CSRM' });
+    expect(mocks.getAnalystAssessment).toHaveBeenCalledWith('record-under-test');
+  });
+
+  it('keeps the static title when Strapi refuses an analyst, and takes the not-found for a missing assessment', async () => {
+    signInAsAnalyst();
+    await expect(risksRouteMetadata(props())).resolves.toEqual({ title: 'Risk Assessment Review | IdamBox CSRM' });
+
+    mocks.getAnalystAssessment.mockResolvedValue({ data: null, error: { status: 404, message: 'Not found' } });
+    await expect(risksRouteMetadata(props())).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(AssessmentRisksPage(props())).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(mocks.listAssessmentRisks).not.toHaveBeenCalled();
+  });
+
+  it('renders the record variant with a way back when Strapi refuses an analyst the assessment', async () => {
+    signInAsAnalyst();
+
+    render(await AssessmentRisksPage(props()));
+
+    expect(mocks.getAnalystAssessment).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('You can’t review this assessment with your current access. Choose another from the risk assessments.');
+    expect(screen.getByRole('link', { name: 'Back to risk assessments' })).toHaveAttribute('href', '/app/review/assessments');
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+  });
+
+  it('shows the shared error state for the risks when the read fails otherwise', async () => {
+    signInAsAnalyst();
+    mocks.getAnalystAssessment.mockResolvedValue({ data: null, error: { status: 503, message: 'Unavailable' } });
+
+    render(await AssessmentRisksPage(props()));
+
+    expect(screen.getByRole('heading', { name: 'We couldn’t load the risks' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please try again. If the problem continues, contact your administrator.');
+    expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/app/review/assessments/record-under-test/risks');
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * WR-12 (D-23; 18-UI-SPEC pilot amendments 7 and 9): the import route and the record layout are gated like the Overview
+ * and Risks. A refused viewer gets the permission state, the static title and no read; the layout returns the route alone.
+ */
+describe('the analyst risk import route and the record layout (WR-12)', () => {
+  it('refuses a Requestor, or a viewer with no session, before any read, with the permission state and the static title', async () => {
+    for (const signIn of [signInAsRequestor, () => mocks.current.mockResolvedValue(null)]) {
+      signIn();
+      render(await RiskImportPage(props()));
+      expect(screen.getByRole('alert')).toHaveTextContent('You don’t have permission to review this assessment');
+      expect(screen.queryByRole('heading', { name: /^Import risks into/ })).toBeNull();
+      expectNoLinkIntoAnalystRoutes();
+      await expect(importRouteMetadata(props())).resolves.toEqual({ title: 'Risk Assessment Review | IdamBox CSRM' });
+      expectNoRecordRead();
+      cleanup();
+    }
+  });
+
+  it('titles a read assessment `{n} import`, keeps the static title when Strapi refuses, and takes the not-found for a missing one', async () => {
+    signInAsAnalyst();
+    mocks.getAnalystAssessment.mockResolvedValue({ data: { assessmentNumber: 'ASM-2026-0042' }, error: null });
+    await expect(importRouteMetadata(props())).resolves.toEqual({ title: 'ASM-2026-0042 import | IdamBox CSRM' });
+    mocks.getAnalystAssessment.mockResolvedValue({ data: null, error: { status: 403, message: 'Forbidden' } });
+    await expect(importRouteMetadata(props())).resolves.toEqual({ title: 'Risk Assessment Review | IdamBox CSRM' });
+    mocks.getAnalystAssessment.mockResolvedValue({ data: null, error: { status: 404, message: 'Not found' } });
+    await expect(RiskImportPage(props())).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  it('renders the record variant with a way back when Strapi refuses an analyst the assessment', async () => {
+    signInAsAnalyst();
+    mocks.getAnalystAssessment.mockResolvedValue({ data: null, error: { status: 403, message: 'Forbidden' } });
+    render(await RiskImportPage(props()));
+    expect(screen.getByRole('alert')).toHaveTextContent('You can’t review this assessment with your current access. Choose another from the risk assessments.');
+    expect(screen.getByRole('link', { name: 'Back to risk assessments' })).toHaveAttribute('href', '/app/review/assessments');
+  });
+
+  it('while the table is read-only says why in X3’s words, with Open risks and no file field', async () => {
+    signInAsAnalyst();
+    mocks.getAnalystAssessment.mockResolvedValue({ data: { assessmentNumber: 'ASM-2026-0042', riskTableMode: { editable: false, reason: 'RESPONSE_ROUND_OPEN' } }, error: null });
+    render(await RiskImportPage(props()));
+    expect(screen.getByRole('heading', { name: 'Import risks into ASM-2026-0042' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(riskImportRefusal({ case: 'paused-or-released', reason: 'RESPONSE_ROUND_OPEN', assessmentNumber: 'ASM-2026-0042' }).body);
+    expect(screen.getByRole('link', { name: 'Open risks' })).toHaveAttribute('href', '/app/review/assessments/record-under-test/risks');
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('the record layout returns the route alone for a refused viewer, and reads nothing', async () => {
+    signInAsRequestor();
+    const route = <p>the route</p>;
+    const rendered = await AssessmentRecordLayout({ children: route, params: Promise.resolve({ documentId: 'record-under-test' }) });
+    expect(rendered).toBe(route);
+    expectNoRecordRead();
+  });
+});
+

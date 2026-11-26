@@ -6,7 +6,9 @@ import type { RelationPickerItem } from '@/components/csrm/relation-picker';
 import { listAdministrationControls } from '@/features/administration/administration-service';
 import { parseAdministrationQuery } from '@/features/administration/administration-schema';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
-import { assessmentEditRefusalMessage, refusalMessage, releaseAndCloseRefusalMessage } from '@/lib/api/refusal-copy';
+import { ASSESSMENT_RISK_LIMIT_SENTENCE, conflictsAlert } from '@/lib/api/risk-table-refusal-copy';
+import type { ServedCellConflict } from '@/lib/api/transport/server-client';
+import { assessmentEditRefusalMessage, executiveApproverRefusal, refusalMessage, releaseAndCloseRefusal, type ReleaseAndCloseFacts } from '@/lib/api/refusal-copy';
 import { aiProposalStartRefusalCopy } from '@/features/questionnaire-ai/questionnaire-ai-refusal-copy';
 import { riskCurationRefusal } from '@/features/risk-curation/risk-curation-refusal-copy';
 import { generationFailureMessage, type GenerationOperation, type GenerationSubject } from './generation-failure-copy';
@@ -37,6 +39,7 @@ import {
   controlImplementationUpdateInputSchema,
   documentIdSchema,
   riskCreateInputSchema,
+  riskSaveInputSchema,
   riskUpdateInputSchema,
   type AssessmentDetail,
   type AnalystAssessmentDetail,
@@ -49,6 +52,7 @@ import {
   type Risk,
 } from './assessment-schema';
 import { controlPickerItem } from './control-label';
+import { basesNameSentFields, riskFieldBasesSchema } from './risk-field-bases';
 
 export type AssessmentServerActionResult<T> =
   | { ok: true; data: T }
@@ -59,7 +63,14 @@ export type AssessmentServerActionResult<T> =
       formError: string;
       /** The closed-list rule a refused workflow action named; never Strapi's message (T-10-17). */
       reason?: ConflictReason;
+      /** Phase 18 (18-15; D-14): each stale field of a single-risk save refused with RISK_CHANGES_CONFLICT. */
+      conflicts?: readonly ServedCellConflict[];
+      /** WR-08: the names of the people and records the conflicts' newer values hold, by documentId, read again with them. */
+      conflictNames?: Readonly<Record<string, string>>;
     };
+
+/* X-56 (18-UI-SPEC §3.5): a stale single-risk save keeps every edit and says how many fields conflict. */
+const riskConflictFormError = (count: number): string => conflictsAlert(count).title ?? '';
 
 const questionnaireIdInputSchema = z.object({ questionnaireId: documentIdSchema }).strict();
 const jobIdInputSchema = z.object({ jobId: documentIdSchema }).strict();
@@ -84,8 +95,14 @@ const createRiskInputSchema = z.object({
 const updateRiskInputSchema = z.object({
   assessmentId: documentIdSchema,
   riskId: documentIdSchema,
-  values: riskUpdateInputSchema,
-}).strict();
+  /* Phase 17.1 (17.1-14): the risk's fields and, where its rating needs one, its executive approver. */
+  values: riskSaveInputSchema,
+  /* Phase 17.1 (17.1-14; 17.1-UI-SPEC §12 V2; new decision 18): the approver the form names and the risk, which V2 names. */
+  approverName: z.string().trim().min(1).max(255).nullable().optional(),
+  riskNumber: z.string().trim().min(1).max(255).nullable().optional(),
+  /* Phase 18 (18-15; D-14): the value each changed field was edited from, which Strapi compares with the stored one. */
+  bases: riskFieldBasesSchema.optional(),
+}).strict().refine(basesNameSentFields, { path: ['bases'] });
 const createControlImplementationInputSchema = z.object({
   assessmentId: documentIdSchema,
   riskId: documentIdSchema,
@@ -100,11 +117,16 @@ const deleteControlImplementationInputSchema = z.object({
   assessmentId: documentIdSchema,
   implementationId: documentIdSchema,
 }).strict();
-/* Phase 17.1 (D-41, D-42): release and close carries the round and the newest decision the analyst saw. */
+/*
+ * Phase 17.1 (D-41, D-42): release and close carries the round and the newest decision the analyst saw, as served: null
+ * for a round that holds no decision row (record 3's amendment of 2026-11-15, ruling 40; the key stays required). From
+ * 17.1-14 the page also names the assigned analyst, whom V5 names. The name shapes copy only.
+ */
 const releaseInputSchema = z.object({
   assessmentId: documentIdSchema,
   roundNumber: z.number().int().min(1),
-  lastDecisionId: documentIdSchema,
+  lastDecisionId: documentIdSchema.nullable(),
+  assignedAnalystName: z.string().trim().min(1).max(255).nullable().optional(),
 }).strict();
 /* Phase 17 (D-52, D-55): the people search needs two letters, as Strapi does, so a shorter term is never sent. */
 const activeUserSearchInputSchema = z.object({
@@ -155,20 +177,25 @@ function serviceFailure(
   values?: Record<string, unknown>,
   release = false,
   reason?: ConflictReason,
+  releaseFacts: ReleaseAndCloseFacts = {},
 ): AssessmentServerActionResult<never> {
   let formError: string;
+  /*
+   * Phase 17.1 (17.1-14; 17.1-UI-SPEC §12 V5): a release and close refusal reads V5 through refusal-copy.ts, with the
+   * risks the refusal names and the analyst and round the page names; a 400, and a 403 naming no reason, keep the
+   * sentences below, and 17.1-10's release sentence stays for a refusal that names no reason.
+   */
+  const releaseRefusal = release && status !== 400 && !(status === 403 && reason === undefined);
   /* FE3-05 (§6.5): a Risk withdrawn meanwhile names its reason, so the page reads the Risk again. */
   const withdrawn = status === 409 && !release && reason === 'RISK_WITHDRAWN';
-  if (status === 400) formError = 'The submitted assessment data is invalid. Check the fields and try again.';
+  if (releaseRefusal) formError = releaseAndCloseRefusal({ ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }) }, releaseFacts)?.message ?? 'This assessment changed or is not ready for release. Reload and try again.';
+  else if (status === 400) formError = 'The submitted assessment data is invalid. Check the fields and try again.';
   else if (status === 403) formError = 'You do not have permission to change this assessment.';
   else if (status === 404) formError = 'This assessment is no longer available.';
-  /*
-   * Phase 17.1 (17.1-10; carried W-1's release share): a release and close refusal reads its reason's sentence; the
-   * readiness and token refusals, whose sentences 17.1-14's round panel adds, and a conflict naming no reason keep this one.
-   */
-  else if (status === 409 && release) formError = releaseAndCloseRefusalMessage(reason) ?? 'This assessment changed or is not ready for release. Reload and try again.';
   /* Phase 16 §6.5 (16-UI-SPEC §13 R1): an edit or control change on a Risk withdrawn meanwhile says so. Server-only copy. */
   else if (withdrawn) formError = riskCurationRefusal({ status, reason }, 'edit').message;
+  /* 18-REVIEW TS-01 (R4): the single create past the assessment's 1,000 stored risks reads X1's sentence. */
+  else if (status === 409 && reason === 'ASSESSMENT_RISK_LIMIT') formError = ASSESSMENT_RISK_LIMIT_SENTENCE;
   /* WR-103: a refusal a reload can't fix reads its own sentence. */
   else if (status === 409) formError = assessmentEditRefusalMessage(reason) ?? 'This assessment changed. Reload and try again.';
   else formError = 'The assessment service is unavailable. Please try again later.';
@@ -369,7 +396,7 @@ export async function createRiskAction(input: unknown): Promise<AssessmentServer
   const parsed = createRiskInputSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error, input);
   const result = await createRisk(parsed.data.assessmentId, parsed.data.values);
-  if (result.error) return serviceFailure(result.error.status, parsed.data.values);
+  if (result.error) return serviceFailure(result.error.status, parsed.data.values, false, result.error.reason);
   revalidateAssessmentPages(parsed.data.assessmentId);
   return { ok: true, data: result.data };
 }
@@ -377,9 +404,31 @@ export async function createRiskAction(input: unknown): Promise<AssessmentServer
 export async function updateRiskAction(input: unknown): Promise<AssessmentServerActionResult<Risk>> {
   const parsed = updateRiskInputSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error, input);
-  const result = await updateRisk(parsed.data.riskId, parsed.data.values);
+  const { bases } = parsed.data;
+  const result = await (bases ? updateRisk(parsed.data.riskId, parsed.data.values, bases) : updateRisk(parsed.data.riskId, parsed.data.values));
+  /* Phase 18 (18-15; D-14; X-56): a stale field refuses the whole save; the form shows each conflict under its field. */
+  if (result.error?.reason === 'RISK_CHANGES_CONFLICT') {
+    return {
+      ok: false,
+      values: parsed.data.values,
+      formError: riskConflictFormError(result.error.conflicts?.length ?? 1),
+      reason: 'RISK_CHANGES_CONFLICT',
+      conflicts: result.error.conflicts ?? [],
+    };
+  }
+  /* Phase 17.1 (17.1-14; V2): a refused executive approver reads V2 with the form's person and risk and the served reason. */
+  if (result.error && (result.error.reason === 'EXECUTIVE_APPROVER_NOT_ELIGIBLE' || result.error.reason === 'EXECUTIVE_APPROVER_NOT_NEEDED')) {
+    const { eligibility, reason, status } = result.error;
+    return {
+      ok: false,
+      values: parsed.data.values,
+      formError: executiveApproverRefusal({ ...(status === undefined ? {} : { status }), reason, ...(eligibility ? { eligibility } : {}) }, { approverName: parsed.data.approverName ?? null, riskNumber: parsed.data.riskNumber ?? null }).message,
+    };
+  }
   if (result.error) return serviceFailure(result.error.status, parsed.data.values, false, result.error.reason);
   revalidateAssessmentPages(parsed.data.assessmentId);
+  // 18-15 (§6): the Risks route's row follows a save in its detail sheet.
+  revalidatePath(`/app/review/assessments/${encodeURIComponent(parsed.data.assessmentId)}/risks`);
   return { ok: true, data: result.data };
 }
 
@@ -414,9 +463,17 @@ export async function deleteControlImplementationAction(input: unknown): Promise
 export async function releaseAssessmentAction(input: unknown): Promise<AssessmentServerActionResult<ReleasedAssessmentDetail>> {
   const parsed = releaseInputSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error, input);
-  const { assessmentId, roundNumber, lastDecisionId } = parsed.data;
+  const { assessmentId, assignedAnalystName, roundNumber, lastDecisionId } = parsed.data;
   const result = await releaseAssessment(assessmentId, { roundNumber, lastDecisionId });
-  if (result.error) return serviceFailure(result.error.status, undefined, true, result.error.reason);
+  if (result.error) {
+    return serviceFailure(result.error.status, undefined, true, result.error.reason, {
+      assignedAnalystName: assignedAnalystName ?? null,
+      roundNumber,
+      ...(result.error.waitingRisks ? { waitingRisks: result.error.waitingRisks } : {}),
+      /* 17.2-UI-SPEC §12 W4: the open contest points the refusal names add their clause to V5. */
+      ...(result.error.contestPoints ? { contestPoints: result.error.contestPoints } : {}),
+    });
+  }
   revalidateAssessmentPages(parsed.data.assessmentId);
   return { ok: true, data: result.data };
 }

@@ -287,6 +287,11 @@ test("mounted Risk Register searches, ANDs filters, avoids mitigation duplicates
   assert.equal(rows(await payload(none)).some((row) => row.documentId === created.documentId), false, "NO_MITIGATION_TREATED_STATUS_NULL");
 });
 
+/*
+ * Phase 20 D-04 (narrowing Phase 11 D-43 for due states only): every Risk here sits under a draft, so none has a tracked
+ * treatment and every row reads not-tracked, whatever its dates and status. 11-15's seven due states moved to the
+ * released branch, where treatment-due-state-parity.integration.test.ts proves each against the one rule.
+ */
 test("mounted Risk Register derives every row's treatment due state on the UTC date", async () => {
   const harness = await harnessPromise;
   const today = utcToday(new Date());
@@ -304,13 +309,14 @@ test("mounted Risk Register derives every row's treatment due state on the UTC d
     assessmentRequest: requestId,
   });
   const cases = [
-    { name: "past target, in progress", input: { targetDate: day(-1), treatmentStatus: "In Progress", treatmentOwner: harness.users.otherRequestor }, expected: "overdue" },
-    { name: "last day of the window", input: { targetDate: day(14), treatmentStatus: "In Progress" }, expected: "due-soon" },
-    { name: "first day after the window", input: { targetDate: day(15), treatmentStatus: "In Progress" }, expected: "later" },
-    { name: "no target date", input: { targetDate: null, treatmentStatus: "In Progress" }, expected: "no-target-date" },
-    { name: "complete with a past target", input: { targetDate: day(-10), treatmentStatus: "Complete" }, expected: "complete-or-closed" },
-    { name: "closed with a past target", input: { targetDate: day(-10), treatmentStatus: "In Progress", closureDate: day(-2) }, expected: "complete-or-closed" },
-    { name: "no recorded status with a past target", input: { targetDate: day(-3), treatmentStatus: null }, expected: "overdue" },
+    { name: "past target, in progress", input: { targetDate: day(-1), treatmentStatus: "In Progress", treatmentOwner: harness.users.otherRequestor }, expected: "not-tracked" },
+    { name: "last day of the window", input: { targetDate: day(14), treatmentStatus: "In Progress" }, expected: "not-tracked" },
+    { name: "first day after the window", input: { targetDate: day(15), treatmentStatus: "In Progress" }, expected: "not-tracked" },
+    { name: "no target date", input: { targetDate: null, treatmentStatus: "In Progress" }, expected: "not-tracked" },
+    { name: "complete with a past target", input: { targetDate: day(-10), treatmentStatus: "Complete" }, expected: "not-tracked" },
+    { name: "closed with a past target", input: { targetDate: day(-10), treatmentStatus: "In Progress", closureDate: day(-2) }, expected: "not-tracked" },
+    { name: "no recorded status with a past target", input: { targetDate: day(-3), treatmentStatus: null }, expected: "not-tracked" },
+    { name: "Treat with a past target", input: { targetDate: day(-3), treatmentStatus: "In Progress", treatmentAction: "Treat" }, expected: "not-tracked" },
   ] as const;
   const expectedByRiskNumber = new Map<string, { name: string; expected: string }>();
   for (const scenario of cases) {
@@ -691,6 +697,8 @@ test("mounted Risk Register filters by treatment action and serves each row's ac
  * (treatment-due-state.ts). On fixtures spanning every state and both ends of the 14-day window, under
  * both stages, each value lists exactly the Risks deriveTreatmentDueState gives that state on the
  * server's UTC today, with a total equal to the rows, so a figure linking here can equal its list.
+ * Phase 20 D-04, D-09: every fixture is a Treat Risk, so the released ones reach the five tracked states and
+ * the ones under assessment all read not-tracked (11-15's under-assessment expectations, narrowed).
  */
 test("mounted Risk Register lists each due state exactly as the one due-state rule derives it (D-35, G-16)", async () => {
   const harness = await harnessPromise;
@@ -728,18 +736,29 @@ test("mounted Risk Register lists each due state exactly as the one due-state ru
     for (const facts of boundaries) {
       const risk = await createRisk(assessment, {
         riskStatement: `${marker} ${stage} ${facts.name}`,
+        treatmentAction: "Treat",
         targetDate: facts.targetDate,
         treatmentStatus: facts.treatmentStatus,
         closureDate: facts.closureDate,
       });
-      created.push({ documentId: risk.documentId, stage, expected: deriveTreatmentDueState(facts, today), name: `${stage} ${facts.name}` });
+      const tracked = {
+        released: stage === "released",
+        treatmentAction: "Treat",
+        withdrawnAt: null,
+        closureDate: facts.closureDate,
+        treatmentProgress: null,
+        treatmentStatus: facts.treatmentStatus,
+        treatmentResolveDate: null,
+        targetDate: facts.targetDate,
+      };
+      created.push({ documentId: risk.documentId, stage, expected: deriveTreatmentDueState(tracked, today), name: `${stage} ${facts.name}` });
     }
   }
   for (const state of TREATMENT_DUE_STATES) {
-    for (const stage of ["under-assessment", "released"]) {
-      assert.ok(created.some((risk) => risk.expected === state && risk.stage === stage), `DUE_FILTER_FIXTURE_MISSING_${state}_${stage}`);
-    }
+    const stage = state === "not-tracked" ? "under-assessment" : "released";
+    assert.ok(created.some((risk) => risk.expected === state && risk.stage === stage), `DUE_FILTER_FIXTURE_MISSING_${state}_${stage}`);
   }
+  assert.ok(created.filter((risk) => risk.stage === "under-assessment").every((risk) => risk.expected === "not-tracked"), "DUE_FILTER_UNDER_ASSESSMENT_TRACKED");
 
   async function duePage(extra: Record<string, string>) {
     const query = new URLSearchParams({ q: marker, sort: "riskNumber:asc", pageSize: "50", ...extra });

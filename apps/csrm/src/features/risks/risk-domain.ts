@@ -27,9 +27,10 @@ export const riskRegisterTreatmentStatusNoneLabel = 'Not provided';
 /**
  * The server-derived treatment due state of a register row (D-04, D-26). The
  * server evaluates it on its UTC date; the client renders it and never compares
- * dates itself.
+ * dates itself. Phase 20 (D-09): not-tracked is every Risk without a tracked
+ * treatment (under assessment, accepted, no action or withdrawn).
  */
-export const riskTreatmentDueStates = ['overdue', 'due-soon', 'later', 'no-target-date', 'complete-or-closed'] as const;
+export const riskTreatmentDueStates = ['overdue', 'due-soon', 'later', 'no-target-date', 'complete-or-closed', 'not-tracked'] as const;
 export type RiskTreatmentDueState = (typeof riskTreatmentDueStates)[number];
 /** D-35, UI-SPEC §9.5: the Due state filter's words for each state; the server applies the one rule. */
 export const riskTreatmentDueStateLabels = {
@@ -38,6 +39,8 @@ export const riskTreatmentDueStateLabels = {
   later: 'Due later',
   'no-target-date': 'No target date',
   'complete-or-closed': 'Complete or closed',
+  // 20-UI-SPEC, the Due state filter's values (pilot-approved): `Not tracked`.
+  'not-tracked': 'Not tracked',
 } as const satisfies Record<RiskTreatmentDueState, string>;
 /** "none": no mitigation control; "any": at least one, whatever its status (D-35). */
 export const riskRegisterMitigationStatuses = ['Existing', 'Planned', 'Implemented', 'Retired', 'none', 'any'] as const;

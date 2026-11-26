@@ -32,6 +32,9 @@ export function landOn(target: HTMLElement): void {
   focusable?.focus({ preventScroll: true });
 }
 
+/** How long a prevented same-page click waits for the router to move the URL to its fragment before it lands nowhere. */
+const ROUTER_MOVE_WAIT_MS = 2_000;
+
 /** The fragment id a plain click on a link to this very page names, or null for any other click. */
 function samePageFragment(event: MouseEvent): string | null {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
@@ -65,12 +68,24 @@ export function useHashLanding(land: (id: string) => void): void {
     const onClick = (event: MouseEvent) => {
       const id = samePageFragment(event);
       if (!id) return;
+      /*
+       * 18-17 (the re-check's ruling 7): a prevented default lands only once the router has moved the URL to the fragment, as a
+       * Next link's does within its transition; a link whose own handler prevented it never moves, so it lands nowhere.
+       */
+      const prevented = event.defaultPrevented;
+      const until = Date.now() + ROUTER_MOVE_WAIT_MS;
       /* After the router has committed the move and done its own scroll, which a transition does after this click. */
+      const afterMove = () => {
+        frame = requestAnimationFrame(() => {
+          timer = setTimeout(() => {
+            if (!prevented || hashTargetId(window.location.hash) === id) landOnId(id);
+            else if (Date.now() < until) afterMove();
+          }, 0);
+        });
+      };
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      frame = requestAnimationFrame(() => {
-        timer = setTimeout(() => landOnId(id), 0);
-      });
+      afterMove();
     };
     window.addEventListener('hashchange', onHashChange);
     document.addEventListener('click', onClick);

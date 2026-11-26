@@ -245,10 +245,13 @@ function whereRequestorPartReadable(query: QueryBuilder, callerRowId: number): v
 
 /*
  * The participant kinds read before release (Phase 17's `response-requested`; Phase 17.1's acceptance requests, voids,
- * executive approval requests and recalls, D-55): readable through the readable-now half alone, never the released half.
+ * executive approval requests and recalls, D-55; Phase 17.2's answers, replies and returns told to a participant, D-18):
+ * readable through the readable-now half alone, never the released half, so a former participant's contest
+ * notifications leave their list and count with their read.
  */
 const READ_NOW_PARTICIPANT_KINDS: readonly NotificationKind[] = Object.freeze([
   "response-requested", "acceptance-requested", "decision-voided", "executive-approval-requested", "acceptance-round-recalled",
+  "contest-point-answered", "contest-point-replied", "assessment-returned",
 ]);
 
 /*
@@ -726,4 +729,55 @@ export async function readNoteNotificationsThrough(trx: Knex.Transaction, input:
     return facts === null || facts.noteSequence <= input.throughSequence;
   });
   return readRows(trx, rowIdsOf(through), input.now);
+}
+
+/* Phase 17.2 (D-18): the kinds a point-scoped read may name, each envelope carrying the point's number. */
+const CONTEST_POINT_KINDS: ReadonlySet<NotificationKind> = new Set<NotificationKind>(["contest-point-raised", "contest-point-answered", "contest-point-replied"]);
+
+/**
+ * Phase 17.2's point-scoped read (D-18; docs/contract-gaps/phase-17.2-contest-points.md "Notifications"), in the form of
+ * the note read: the unread notifications of `kinds` about the assessment, told to `recipientDocumentIds` (or, when
+ * null, to anyone told in `part`), whose envelope names contest point `pointNumber`, are read in the contest act's
+ * transaction. The candidates are selected by subject, kind, recipient and part, and each envelope is parsed here, not
+ * in SQL, so the read is dialect-neutral (research Pitfall 6). Unlike the note read, a row whose envelope cannot be
+ * parsed stays unread: it cannot be matched to a point, and reading it could read another point's notification.
+ * Refuses a kind that names no point, and a read of anyone's rows without a part. Returns how many changed.
+ */
+export async function readContestPointNotifications(trx: Knex.Transaction, input: {
+  assessmentDocumentId: string;
+  pointNumber: number;
+  kinds: readonly NotificationKind[];
+  recipientDocumentIds: readonly string[] | null;
+  part?: NotificationPart | null;
+  now: Date;
+}): Promise<number> {
+  assertTransaction(trx);
+  assertTime(input.now, "read time");
+  if (!Number.isSafeInteger(input.pointNumber) || input.pointNumber < 1) throw new NotificationRepositoryError("CSRM notification contest point is invalid.");
+  if (!Array.isArray(input.kinds) || input.kinds.length === 0 || !input.kinds.every((kind) => CONTEST_POINT_KINDS.has(kind))) {
+    throw new NotificationRepositoryError("CSRM notification contest kinds are invalid.");
+  }
+  if (input.recipientDocumentIds === null && (input.part === undefined || input.part === null)) {
+    throw new NotificationRepositoryError("CSRM notification recipient is missing.");
+  }
+  if (!isDocumentId(input.assessmentDocumentId)) return 0;
+  const recipients = input.recipientDocumentIds === null ? null : [...new Set(input.recipientDocumentIds.filter(isDocumentId))];
+  if (recipients !== null && recipients.length === 0) return 0;
+  const resolved = await resolveRowIds(trx, { assessments: [input.assessmentDocumentId], ...(recipients === null ? {} : { users: recipients }) });
+  const subjectRowId = resolved.assessments.get(input.assessmentDocumentId) ?? null;
+  if (subjectRowId === null) return 0;
+  const query = unreadAbout(trx, { subject: "assessment", subjectRowId, kinds: input.kinds, part: input.part ?? null });
+  if (recipients !== null) {
+    const recipientRowIds = recipients.map((documentId) => resolved.users.get(documentId)).filter((id): id is number => id !== undefined);
+    if (recipientRowIds.length === 0) return 0;
+    query.join("csrm_notifications_recipient_lnk as nrc", "nrc.csrm_notification_id", "n.id").whereIn("nrc.idambox_user_id", recipientRowIds);
+  }
+  const candidates = await query.select("n.id as id", "n.kind as kind", "n.facts as facts") as RecordValue[];
+  const about = candidates.filter((row) => {
+    const kind = text(row.kind);
+    if (!CONTEST_POINT_KINDS.has(kind as NotificationKind)) return false;
+    const facts = parseNotificationFacts(kind as NotificationKind, storedFacts(row.facts));
+    return facts !== null && "pointNumber" in facts && facts.pointNumber === input.pointNumber;
+  });
+  return readRows(trx, rowIdsOf(about), input.now);
 }

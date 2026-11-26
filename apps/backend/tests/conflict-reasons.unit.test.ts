@@ -6,6 +6,7 @@ import test from "node:test";
 import { NOT_ASSIGNED_ANALYST, REQUEST_UNASSIGNED } from "../src/api/csrm-assessment-request/services/request-assignment-policy";
 import { CONFLICT_REASONS } from "../src/csrm/conflict-reasons";
 import { ATTACHMENT_DETECTION_PATTERN } from "../src/csrm/files/attachment-policy";
+import { RISK_CELL_REASONS } from "../src/csrm/risk-table/risk-changes-body";
 
 // Tests compile into `.tmp/tests-dist/tests`; five parents resolve the repository root.
 const repositoryDir = path.resolve(__dirname, "..", "..", "..", "..", "..");
@@ -258,7 +259,7 @@ const PHASE_17_REASONS = [
  * 17.1-01's "Reasons" and "Assessment-side reasons"): the review, peer approval, acceptance round, executive approver,
  * decision and release-and-close refusals in 17.1-01's recorded order (409 unless stated; NOT_PEER_APPROVER, the pilot's
  * G-6 ruling 1, and DECISION_NOT_PERMITTED are 403s), then the five assessment-side reasons of W-1 and BE2-11, all 409s.
- * They are appended after Phase 17's, in one contract change ahead of the plans that throw them, and close the list.
+ * They are appended after Phase 17's, in one contract change ahead of the plans that throw them; Phase 17.2's follow them.
  */
 const PHASE_17_1_REASONS = [
   "REVIEW_NOT_READY",
@@ -287,16 +288,73 @@ const PHASE_17_1_REASONS = [
   "RELEASE_NOT_CONFIRMED",
 ] as const;
 
-/** The Phase 19 reasons as they sit in the list: directly before Phase 17's, which sit directly before Phase 17.1's. */
+/*
+ * Phase 17.2 (D-02 item 10; docs/contract-gaps/phase-17.2-contest-points.md, "Operations, Functions, Reasons and Bounds"):
+ * the contest point, send back and undo refusals in 17.2-01's recorded order (409 unless stated; CONTEST_POINT_NOT_RAISER
+ * and SEND_BACK_NOT_PERMITTED are 403s). CONTEST_POINT_LIMIT is served with its closed limit in
+ * ContestPointLimitErrorResponse. They are appended after Phase 17.1's, in one contract change ahead of the plans that
+ * throw them, and close the list.
+ */
+const PHASE_17_2_REASONS = [
+  "CONTEST_POINT_NOT_RAISER",
+  "CONTEST_POINT_CLOSED",
+  "CONTEST_POINT_NOT_ANSWERED",
+  "CONTEST_POINT_CHANGED",
+  "CONTEST_POINT_LIMIT",
+  "SEND_BACK_NOT_PERMITTED",
+  "SEND_BACK_NEEDS_OPEN_POINT",
+  "UNDO_NOT_AVAILABLE",
+] as const;
+
+/*
+ * Phase 18 (D-03 item 8; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md, "Functions, Grants and Reasons"):
+ * the risk table, rating, import and saved view refusals in 18-01's recorded order, each with its status. They are
+ * appended after Phase 17.2's, in one contract change ahead of the plans that throw them, and close the list.
+ * RISK_CHANGES_CONFLICT is served in RiskChangesConflictErrorResponse and RISK_CHANGES_INVALID in
+ * RiskChangesInvalidErrorResponse; a duplicate riskId or key in the bulk body is RISK_CHANGES_INVALID, not
+ * RISK_CHANGES_TOO_LARGE (the record's "Bounds" table).
+ */
+const PHASE_18_REASONS = [
+  "RISK_CHANGES_CONFLICT",
+  "RISK_CHANGES_INVALID",
+  "RISK_CHANGES_TOO_LARGE",
+  "ASSESSMENT_RISK_LIMIT",
+  "SCALE_VALUE_INVALID",
+  "RATING_SCALE_VALUES_REQUIRED",
+  "RATING_OVERRIDE_REASON_REQUIRED",
+  "RISK_IMPORT_DRIFTED",
+  "NOT_VIEW_OWNER",
+  "SAVED_VIEW_NAME_TAKEN",
+  "SAVED_VIEW_LIMIT",
+  "SAVED_VIEW_INVALID",
+] as const;
+
+/** Each Phase 18 reason's status, as the approved record's reason table states it. */
+const PHASE_18_REASON_STATUSES: Readonly<Record<(typeof PHASE_18_REASONS)[number], 400 | 403 | 409>> = {
+  RISK_CHANGES_CONFLICT: 409,
+  RISK_CHANGES_INVALID: 400,
+  RISK_CHANGES_TOO_LARGE: 400,
+  ASSESSMENT_RISK_LIMIT: 409,
+  SCALE_VALUE_INVALID: 400,
+  RATING_SCALE_VALUES_REQUIRED: 400,
+  RATING_OVERRIDE_REASON_REQUIRED: 400,
+  RISK_IMPORT_DRIFTED: 409,
+  NOT_VIEW_OWNER: 403,
+  SAVED_VIEW_NAME_TAKEN: 409,
+  SAVED_VIEW_LIMIT: 409,
+  SAVED_VIEW_INVALID: 400,
+};
+
+/** The Phase 19 reasons as they sit in the list: directly before Phase 17's, then Phase 17.1's, then Phase 17.2's. */
 function phase19Slice(): string[] {
-  const end = CONFLICT_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length;
+  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length;
   return CONFLICT_REASONS.slice(end - PHASE_19_REASONS.length, end);
 }
 
 test("the 21 Phase 19 export and import reasons sit, in their recorded order, directly before Phase 17's (D-03 group 4)", () => {
   assert.equal(PHASE_19_REASONS.length, 21);
   assert.deepEqual(phase19Slice(), [...PHASE_19_REASONS], "PHASE_19_REASONS_NOT_APPENDED_IN_ORDER");
-  assert.equal(CONFLICT_REASONS.indexOf("RISK_CURATION_UNDO_UNAVAILABLE"), CONFLICT_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length - PHASE_19_REASONS.length - 1, "PHASE_19_REASONS_NOT_AFTER_PHASE_16");
+  assert.equal(CONFLICT_REASONS.indexOf("RISK_CURATION_UNDO_UNAVAILABLE"), CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length - PHASE_19_REASONS.length - 1, "PHASE_19_REASONS_NOT_AFTER_PHASE_16");
   assert.equal((CONFLICT_REASONS as readonly string[]).includes("EXPORT_NOT_RELEASED"), false, "A_PARALLEL_NOT_RELEASED_CODE_EXISTS");
   for (const schemaName of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
     const reason = specification.components?.schemas?.[schemaName]?.properties?.error?.properties?.details?.properties?.reason;
@@ -309,7 +367,7 @@ test("the 21 Phase 19 export and import reasons sit, in their recorded order, di
 
 test("the 19 Phase 17 reasons sit, in the approved record's order, after Phase 19's and directly before Phase 17.1's (D-03 item 11)", () => {
   assert.equal(PHASE_17_REASONS.length, 19);
-  const end = CONFLICT_REASONS.length - PHASE_17_1_REASONS.length;
+  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length;
   assert.deepEqual(CONFLICT_REASONS.slice(end - PHASE_17_REASONS.length, end), [...PHASE_17_REASONS], "PHASE_17_REASONS_NOT_APPENDED_IN_ORDER");
   assert.equal(CONFLICT_REASONS.indexOf("IMPORT_CSV_MALFORMED"), end - PHASE_17_REASONS.length - 1, "PHASE_17_REASONS_NOT_AFTER_PHASE_19");
   // Phase 13's assigned-analyst refusals are the policy module's own constants, published once here.
@@ -330,10 +388,11 @@ test("the 19 Phase 17 reasons sit, in the approved record's order, after Phase 1
   }
 });
 
-test("the 24 Phase 17.1 reasons close the one list, in 17.1-01's recorded order, directly after Phase 17's (D-03 item 11)", () => {
+test("the 24 Phase 17.1 reasons sit, in 17.1-01's recorded order, directly after Phase 17's and directly before Phase 17.2's (D-03 item 11)", () => {
   assert.equal(PHASE_17_1_REASONS.length, 24);
-  assert.deepEqual(CONFLICT_REASONS.slice(-PHASE_17_1_REASONS.length), [...PHASE_17_1_REASONS], "PHASE_17_1_REASONS_NOT_APPENDED_IN_ORDER");
-  assert.equal(CONFLICT_REASONS.indexOf("NOT_ASSIGNED_ANALYST"), CONFLICT_REASONS.length - PHASE_17_1_REASONS.length - 1, "PHASE_17_1_REASONS_NOT_AFTER_PHASE_17");
+  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length;
+  assert.deepEqual(CONFLICT_REASONS.slice(end - PHASE_17_1_REASONS.length, end), [...PHASE_17_1_REASONS], "PHASE_17_1_REASONS_NOT_APPENDED_IN_ORDER");
+  assert.equal(CONFLICT_REASONS.indexOf("NOT_ASSIGNED_ANALYST"), end - PHASE_17_1_REASONS.length - 1, "PHASE_17_1_REASONS_NOT_AFTER_PHASE_17");
   // Reused, never restated (the approved records): one code per rule, the Phase 13, 16 and 17 codes the operations return.
   for (const reused of ["ASSESSMENT_NOT_MUTABLE", "RISK_WITHDRAWN", "RESPONSE_ROUND_OPEN", "ACTOR_IS_RISK_OWNER", "OWNER_NOT_ELIGIBLE",
     "NOT_A_PARTICIPANT", "REQUEST_UNASSIGNED", "NOT_ASSIGNED_ANALYST", "OWN_REQUEST", "HISTORY_UNAVAILABLE"]) {
@@ -346,6 +405,148 @@ test("the 24 Phase 17.1 reasons close the one list, in 17.1-01's recorded order,
       assert.ok(new RegExp(`\\b${code}\\b`).test(String(reason?.description)), `${code}_NOT_DESCRIBED_IN_${schemaName}`);
     }
   }
+});
+
+test("the 8 Phase 17.2 reasons sit, in 17.2-01's recorded order, directly after Phase 17.1's and directly before Phase 18's (D-02 item 10)", () => {
+  assert.equal(PHASE_17_2_REASONS.length, 8);
+  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length;
+  assert.deepEqual(CONFLICT_REASONS.slice(end - PHASE_17_2_REASONS.length, end), [...PHASE_17_2_REASONS], "PHASE_17_2_REASONS_NOT_APPENDED_IN_ORDER");
+  assert.equal(CONFLICT_REASONS.indexOf("RELEASE_NOT_CONFIRMED"), CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - 1, "PHASE_17_2_REASONS_NOT_AFTER_PHASE_17_1");
+  // Reused, never restated (the approved record): one code per rule, the Phase 13, 16, 17 and 17.1 codes the operations return.
+  for (const reused of ["ACCEPTANCE_ROUND_OPEN", "ACCEPTANCE_ROUND_NOT_OPEN", "ACCEPTANCE_ROUND_CHANGED", "ACTOR_IS_EXECUTIVE_APPROVER",
+    "SUBMISSION_NOT_READY", "REVIEW_NOT_READY", "RELEASE_NOT_READY", "NOT_A_PARTICIPANT", "ACTOR_IS_RISK_OWNER", "OWN_REQUEST",
+    "ASSESSMENT_NOT_MUTABLE", "RISK_WITHDRAWN", ...PHASE_17_2_REASONS]) {
+    assert.equal(CONFLICT_REASONS.filter((code) => code === reused).length, 1, `${reused}_NOT_ONCE`);
+  }
+  for (const schemaName of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
+    const reason = specification.components?.schemas?.[schemaName]?.properties?.error?.properties?.details?.properties?.reason;
+    for (const code of PHASE_17_2_REASONS) {
+      assert.ok((reason?.enum as string[] | undefined)?.includes(code), `${code}_NOT_PUBLISHED_IN_${schemaName}`);
+      assert.ok(new RegExp(`\\b${code}\\b`).test(String(reason?.description)), `${code}_NOT_DESCRIBED_IN_${schemaName}`);
+    }
+    // The two identity-relative refusals are described as the 403s they are.
+    for (const code of ["CONTEST_POINT_NOT_RAISER", "SEND_BACK_NOT_PERMITTED"]) {
+      assert.ok(String(reason?.description).includes(`403 ${code}`), `${code}_NOT_DESCRIBED_AS_403_IN_${schemaName}`);
+    }
+  }
+});
+
+test("the 12 Phase 18 reasons close the one list, in 18-01's recorded order, directly after Phase 17.2's, each described with its status (D-03 item 8)", () => {
+  assert.equal(PHASE_18_REASONS.length, 12);
+  assert.deepEqual(CONFLICT_REASONS.slice(-PHASE_18_REASONS.length), [...PHASE_18_REASONS], "PHASE_18_REASONS_NOT_APPENDED_IN_ORDER");
+  assert.equal(CONFLICT_REASONS.indexOf("UNDO_NOT_AVAILABLE"), CONFLICT_REASONS.length - PHASE_18_REASONS.length - 1, "PHASE_18_REASONS_NOT_AFTER_PHASE_17_2");
+  // Reused, never restated (the approved record): the guard's five codes, the withdrawn risk and Phase 19's import
+  // refusals keep their one code, and so do the cell reasons that are already conflict reasons.
+  for (const reused of ["ASSESSMENT_NOT_MUTABLE", "RESPONSE_ROUND_OPEN", "ACCEPTANCE_ROUND_OPEN", "ACTOR_IS_RISK_OWNER", "ACTOR_IS_EXECUTIVE_APPROVER",
+    "RISK_WITHDRAWN", "IMPORT_REVIEW_EXPIRED", "OWNER_NOT_ELIGIBLE", "OWNER_IS_ASSIGNED_ANALYST", "EXECUTIVE_APPROVER_NOT_ELIGIBLE",
+    "EXECUTIVE_APPROVER_NOT_NEEDED", "DECISION_FIELD_NOT_WRITABLE", "CONTROL_ALREADY_ON_RISK", ...PHASE_18_REASONS]) {
+    assert.equal(CONFLICT_REASONS.filter((code) => code === reused).length, 1, `${reused}_NOT_ONCE`);
+  }
+  // The cell-only reasons are a cell's facts inside RISK_CHANGES_INVALID, never a response's reason.
+  for (const cellOnly of ["DATE_INVALID", "VALUE_REQUIRED", "VALUE_TOO_LONG", "VALUE_NOT_ALLOWED", "RECORD_NOT_FOUND"]) {
+    assert.equal((CONFLICT_REASONS as readonly string[]).includes(cellOnly), false, `${cellOnly}_IS_A_RESPONSE_REASON`);
+  }
+  for (const schemaName of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
+    const reason = specification.components?.schemas?.[schemaName]?.properties?.error?.properties?.details?.properties?.reason;
+    for (const code of PHASE_18_REASONS) {
+      assert.ok((reason?.enum as string[] | undefined)?.includes(code), `${code}_NOT_PUBLISHED_IN_${schemaName}`);
+      assert.ok(String(reason?.description).includes(`${PHASE_18_REASON_STATUSES[code]} ${code} (`), `${code}_NOT_DESCRIBED_WITH_ITS_STATUS_IN_${schemaName}`);
+    }
+    // The two reasons with their own error schemas name them.
+    for (const [code, served] of [["RISK_CHANGES_CONFLICT", "RiskChangesConflictErrorResponse"], ["RISK_CHANGES_INVALID", "RiskChangesInvalidErrorResponse"]] as const) {
+      assert.ok(String(reason?.description).includes(`served in ${served}`), `${code}_NOT_DESCRIBED_WITH_${served}_IN_${schemaName}`);
+    }
+  }
+});
+
+/*
+ * Phase 18 (D-03 item 8, D-14; record 3, "Per-Cell Compare-and-Set" and "Functions, Grants and Reasons"): the two bulk
+ * refusals that carry more than a reason have their own closed error schemas, because AssessmentWorkflowErrorResponse's
+ * details are closed. RISK_CHANGES_CONFLICT lists every stale cell with its base, its current value and who changed it
+ * when (or null); RISK_CHANGES_INVALID lists every invalid cell with its closed cell reason, the 14 of RISK_CELL_REASONS.
+ * No operation references them yet: 18-07 does.
+ */
+test("RiskCellReason, RiskCellConflict and the two Phase 18 error schemas are closed and publish their details (D-03 item 8)", () => {
+  const schemas = (specification.components?.schemas ?? {}) as Record<string, any>;
+  const cellReason = schemas.RiskCellReason;
+  assert.equal(cellReason?.type, "string", "RISK_CELL_REASON_NOT_A_STRING");
+  assert.deepEqual(cellReason?.enum, [...RISK_CELL_REASONS], "RISK_CELL_REASON_NOT_THE_PARSER_LIST");
+  assert.equal(cellReason.enum.length, 14, "RISK_CELL_REASON_NOT_14");
+
+  const conflict = schemas.RiskCellConflict;
+  assert.equal(conflict?.type, "object");
+  assert.equal(conflict?.additionalProperties, false, "RISK_CELL_CONFLICT_OPEN");
+  assert.deepEqual(conflict?.required, ["riskId", "field", "base", "current", "changedBy", "changedAt"]);
+  assert.deepEqual(Object.keys(conflict?.properties ?? {}), ["riskId", "field", "base", "current", "changedBy", "changedAt"]);
+  for (const key of ["base", "current"]) {
+    assert.deepEqual(conflict.properties[key].type, ["string", "number", "boolean", "null"], `RISK_CELL_CONFLICT_${key}_NOT_A_STORED_VALUE`);
+  }
+  const changedBy = conflict.properties.changedBy;
+  assert.deepEqual([changedBy?.type, changedBy?.additionalProperties, changedBy?.required], [["object", "null"], false, ["documentId", "displayName"]], "RISK_CELL_CONFLICT_CHANGED_BY");
+  assert.deepEqual(Object.keys(changedBy?.properties ?? {}), ["documentId", "displayName"]);
+  assert.deepEqual([conflict.properties.changedAt?.type, conflict.properties.changedAt?.format], [["string", "null"], "date-time"], "RISK_CELL_CONFLICT_CHANGED_AT");
+
+  for (const [name, status, reason, listKey, item] of [
+    ["RiskChangesConflictErrorResponse", 409, "RISK_CHANGES_CONFLICT", "conflicts", { $ref: "#/components/schemas/RiskCellConflict" }],
+    ["RiskChangesInvalidErrorResponse", 400, "RISK_CHANGES_INVALID", "cells", null],
+  ] as const) {
+    const schema = schemas[name];
+    assert.equal(schema?.additionalProperties, false, `${name}_OPEN`);
+    assert.deepEqual(schema?.required, ["error"]);
+    const error = schema?.properties?.error;
+    assert.equal(error?.additionalProperties, false, `${name}_ERROR_OPEN`);
+    assert.equal(error?.properties?.status?.const, status, `${name}_STATUS`);
+    assert.deepEqual(error?.required, ["status", "name", "message", "details"]);
+    const details = error?.properties?.details;
+    assert.equal(details?.additionalProperties, false, `${name}_DETAILS_OPEN`);
+    assert.deepEqual(details?.required, ["reason", listKey]);
+    assert.deepEqual(Object.keys(details?.properties ?? {}), ["reason", listKey]);
+    assert.equal(details?.properties?.reason?.const, reason, `${name}_REASON`);
+    const list = details?.properties?.[listKey];
+    assert.deepEqual([list?.type, list?.minItems, list?.maxItems], ["array", 1, 5000], `${name}_LIST_NOT_1_TO_5000`);
+    if (item) assert.deepEqual(list?.items, item, `${name}_ITEM`);
+  }
+  const cell = schemas.RiskChangesInvalidErrorResponse?.properties?.error?.properties?.details?.properties?.cells?.items;
+  assert.equal(cell?.additionalProperties, false, "RISK_CHANGES_INVALID_CELL_OPEN");
+  assert.deepEqual(cell?.required, ["field", "reason"]);
+  assert.deepEqual(Object.keys(cell?.properties ?? {}), ["riskId", "newRowKey", "field", "reason"]);
+  assert.deepEqual(cell?.properties?.reason, { $ref: "#/components/schemas/RiskCellReason" }, "RISK_CHANGES_INVALID_CELL_REASON");
+  for (const key of ["riskId", "newRowKey"]) {
+    assert.deepEqual([cell.properties[key].type, cell.properties[key].minLength, cell.properties[key].maxLength], ["string", 1, 64], `RISK_CHANGES_INVALID_CELL_${key}`);
+  }
+});
+
+/*
+ * Phase 17.2 (D-02 item 10; the approved record and its amendment to phase-17.1-release-and-close.md): CONTEST_POINT_LIMIT
+ * carries which limit refused the act in its own closed error schema, and RELEASE_NOT_READY's details gain the open
+ * points by number, optional so 17.1's shape still conforms. No operation references the new schema yet: 17.2-04 does.
+ */
+test("ContestPointLimitErrorResponse is closed with its three limits, and RELEASE_NOT_READY may name the open points (D-02 item 10)", () => {
+  const schemas = (specification.components?.schemas ?? {}) as Record<string, any>;
+  const limit = schemas.ContestPointLimitErrorResponse;
+  assert.equal(limit?.additionalProperties, false, "CONTEST_POINT_LIMIT_RESPONSE_OPEN");
+  assert.deepEqual(limit?.required, ["error"]);
+  const error = limit?.properties?.error;
+  assert.equal(error?.additionalProperties, false, "CONTEST_POINT_LIMIT_ERROR_OPEN");
+  assert.equal(error?.properties?.status?.const, 409, "CONTEST_POINT_LIMIT_STATUS");
+  assert.deepEqual(error?.required, ["status", "name", "message", "details"]);
+  const details = error?.properties?.details;
+  assert.equal(details?.additionalProperties, false, "CONTEST_POINT_LIMIT_DETAILS_OPEN");
+  assert.deepEqual(details?.required, ["reason", "limit"]);
+  assert.deepEqual(Object.keys(details?.properties ?? {}), ["reason", "limit"]);
+  assert.equal(details?.properties?.reason?.const, "CONTEST_POINT_LIMIT");
+  assert.deepEqual([details?.properties?.limit?.type, details?.properties?.limit?.enum], ["string", ["per-person", "per-round", "replies"]], "CONTEST_POINT_LIMIT_NOT_THE_THREE");
+
+  const release = schemas.ReleaseNotReadyErrorResponse?.properties?.error?.properties?.details;
+  assert.deepEqual(release?.required, ["reason", "outstanding", "risks"], "CONTEST_POINTS_REQUIRED_ON_RELEASE");
+  assert.deepEqual(Object.keys(release?.properties ?? {}), ["reason", "outstanding", "risks", "contestPoints"]);
+  const points = release?.properties?.contestPoints;
+  assert.deepEqual([points?.type, points?.uniqueItems, typeof points?.maxItems], ["array", true, "number"], "CONTEST_POINTS_NOT_A_BOUNDED_LIST");
+  const point = points?.items;
+  assert.equal(point?.additionalProperties, false, "CONTEST_POINT_ITEM_OPEN");
+  assert.deepEqual(point?.required, ["number"]);
+  assert.deepEqual(Object.keys(point?.properties ?? {}), ["number"]);
+  assert.deepEqual([point?.properties?.number?.type, point?.properties?.number?.minimum], ["integer", 1], "CONTEST_POINT_NUMBER_NOT_POSITIVE");
 });
 
 /*
@@ -378,18 +579,21 @@ test("the three Phase 17.1 error schemas are closed and publish their details (D
   const item = schemas.AcceptanceReadinessOutstandingItem;
   assert.equal(item?.additionalProperties, false, "ACCEPTANCE_OUTSTANDING_ITEM_OPEN");
   assert.deepEqual(item?.required, ["scope", "key"]);
-  assert.deepEqual(Object.keys(item?.properties ?? {}), ["scope", "key", "riskNumber"]);
+  // Phase 17.2 (17.2-06): the contest item names its open points.
+  assert.deepEqual(Object.keys(item?.properties ?? {}), ["scope", "key", "riskNumber", "contestPoints"]);
   assert.deepEqual(item?.properties?.scope?.enum, ["assessment", "risk"]);
   assert.deepEqual(item?.properties?.key?.enum, [
     "assignedAnalyst", "assessmentEditable", "noResponseRoundOpen", "noAcceptanceRoundOpen", "noAiJobRunning", "summary", "overallRating",
-    "overallRiskRationale", "risks", "aiProposalsReviewed", "aiProposalsDecided", "responsesDecided", "reviewCurrent", "peerApproval",
-    "riskStatement", "inherentRating", "residualRating", "riskOwner", "recommendation", "executiveApprover",
+    "overallRiskRationale", "risks", "aiProposalsReviewed", "aiProposalsDecided", "responsesDecided", "contestPointsAnswered", "reviewCurrent", "peerApproval",
+    // Phase 18 (18-06 Task 3; F-W6): ratingsFollowScale after residualRating.
+    "riskStatement", "inherentRating", "residualRating", "ratingsFollowScale", "riskOwner", "recommendation", "executiveApprover",
   ], "ACCEPTANCE_OUTSTANDING_KEY_NOT_THE_READINESS_KEYS");
 
   const release = errorOf("ReleaseNotReadyErrorResponse");
   assert.deepEqual(release.required, ["reason", "outstanding", "risks"]);
   assert.equal(release.properties.reason.const, "RELEASE_NOT_READY");
-  assert.deepEqual(release.properties.outstanding.items?.enum, ["acceptanceRoundOpen", "noResponseRoundOpen", "responsesDecided"], "RELEASE_OUTSTANDING_NOT_CLOSED");
+  // Phase 17.2 (17.2-06; record 3's amendment): noContestPointOpen joins the closed list.
+  assert.deepEqual(release.properties.outstanding.items?.enum, ["acceptanceRoundOpen", "noResponseRoundOpen", "responsesDecided", "noContestPointOpen"], "RELEASE_OUTSTANDING_NOT_CLOSED");
   const risk = release.properties.risks.items;
   assert.equal(risk?.additionalProperties, false, "RELEASE_RISK_OPEN");
   assert.deepEqual(risk?.required, ["riskId", "riskNumber", "waitingOn"]);

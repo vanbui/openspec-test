@@ -1,7 +1,7 @@
 'use client';
 
 import { CircleAlert } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -12,6 +12,11 @@ import { Checkbox } from '@/components/ui/checkbox';
  * the choice differs from the visible columns), over one checkbox per column in the view's order, one column below
  * 640px and two from 640px. With none checked it says `Choose at least one column.` as a field error, whose id the
  * form's submit is described by.
+ *
+ * Phase 18 (18-03; X-61, 18-UI-SPEC §5.3) extends it for the column chooser, never forking it (06.6 D-02): a fixed column
+ * (the list's identifier) stays checked; the reset may carry its own label and action, and a choice may count as modified
+ * by its order alone; each row may carry actions after its label, and the checklist may read as one column. The Export's
+ * dialog passes none of these, so it renders exactly as before.
  */
 
 export type ColumnChoiceColumn = { readonly key: string; readonly label: string };
@@ -33,6 +38,18 @@ export type ColumnChoiceProps = {
   readOnly?: boolean;
   /** The id the `Choose at least one column.` error carries. */
   errorId: string;
+  /** Columns that stay checked whatever is pressed (the list's identifier). */
+  fixedKeys?: ReadonlySet<string>;
+  /** The reset's label, when it is not the Export's `Reset to visible`. */
+  resetLabel?: string;
+  /** The reset's own action (a chooser also restores the order); by default it checks the visible columns. */
+  onReset?: () => void;
+  /** Whether the choice differs from its default, when the order counts too; by default the checked set decides. */
+  modified?: boolean;
+  /** Controls after a row's label, such as the chooser's Move up and Move down. */
+  rowActions?: (column: ColumnChoiceColumn, index: number) => ReactNode;
+  /** One column at every width, for a chooser's ordered list. */
+  singleColumn?: boolean;
 };
 
 function sameKeys(checked: ReadonlySet<string>, keys: readonly string[]): boolean {
@@ -50,13 +67,13 @@ function focusAfter(chosen: 'select-all' | 'reset', next: ReadonlySet<string>, a
   return sameKeys(next, allKeys) ? 'first-column' : 'select-all';
 }
 
-export function ColumnChoice({ checked, columns, errorId, hint, onChange, readOnly = false, visibleKeys }: ColumnChoiceProps) {
+export function ColumnChoice({ checked, columns, errorId, fixedKeys, hint, modified, onChange, onReset, readOnly = false, resetLabel, rowActions, singleColumn = false, visibleKeys }: ColumnChoiceProps) {
   const id = useId();
   const allKeys = columns.map((column) => column.key);
   const countId = `${id}-count`;
   const hintId = `${id}-hint`;
   const allChecked = sameKeys(checked, allKeys);
-  const isDefault = sameKeys(checked, visibleKeys);
+  const isDefault = modified === undefined ? sameKeys(checked, visibleKeys) : !modified;
   const selectAllRef = useRef<HTMLButtonElement>(null);
   const resetRef = useRef<HTMLButtonElement>(null);
   const firstColumnRef = useRef<HTMLButtonElement>(null);
@@ -73,11 +90,12 @@ export function ColumnChoice({ checked, columns, errorId, hint, onChange, readOn
     if (readOnly) return;
     const next = new Set(chosen === 'select-all' ? allKeys : visibleKeys);
     pendingFocus.current = focusAfter(chosen, next, allKeys, visibleKeys);
-    onChange(next);
+    if (chosen === 'reset' && onReset) onReset();
+    else onChange(next);
   }
 
   function toggle(key: string, on: boolean) {
-    if (readOnly) return;
+    if (readOnly || fixedKeys?.has(key)) return;
     const next = new Set(checked);
     if (on) next.add(key);
     else next.delete(key);
@@ -92,15 +110,16 @@ export function ColumnChoice({ checked, columns, errorId, hint, onChange, readOn
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-xs tabular-nums text-foreground-secondary" id={countId}>{`${checked.size} of ${columns.length} columns`}</p>
         {allChecked ? null : <Button aria-disabled={readOnly || undefined} onClick={() => choose('select-all')} ref={selectAllRef} size="sm" type="button" variant="ghost">Select all</Button>}
-        {isDefault ? null : <Button aria-disabled={readOnly || undefined} onClick={() => choose('reset')} ref={resetRef} size="sm" type="button" variant="ghost">Reset to visible</Button>}
+        {isDefault ? null : <Button aria-disabled={readOnly || undefined} onClick={() => choose('reset')} ref={resetRef} size="sm" type="button" variant="ghost">{resetLabel ?? 'Reset to visible'}</Button>}
       </div>
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <ul className={singleColumn ? 'grid grid-cols-1 gap-1' : 'grid grid-cols-1 gap-2 sm:grid-cols-2'}>
         {columns.map((column, index) => {
           const boxId = `${id}-${column.key}`;
           return (
             <li className="flex min-h-11 items-center gap-2 md:min-h-0" key={column.key}>
               <Checkbox
                 aria-invalid={checked.size === 0 || undefined}
+                aria-disabled={fixedKeys?.has(column.key) || undefined}
                 aria-readonly={readOnly || undefined}
                 checked={checked.has(column.key)}
                 id={boxId}
@@ -108,6 +127,7 @@ export function ColumnChoice({ checked, columns, errorId, hint, onChange, readOn
                 onCheckedChange={(state) => toggle(column.key, state === true)}
               />
               <label className="text-sm text-foreground" htmlFor={boxId}>{column.label}</label>
+              {rowActions ? <span className="ms-auto flex items-center gap-1">{rowActions(column, index)}</span> : null}
             </li>
           );
         })}

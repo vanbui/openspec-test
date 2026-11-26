@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { getShellAccess } from '@/features/access/access-service';
-import { announcementCapability, studentCapabilityEligible } from '@/features/access/route-registry';
+import { announcementCapability, isTutorWithoutEnrolment, studentCapabilityEligible } from '@/features/access/route-registry';
 import { privateFileIdentity, type PrivateIdentity } from '@/features/media/private-file-service';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
 import { documentIdSchema, paginationSchema } from '@/features/classes/classes-schema';
@@ -67,6 +67,7 @@ export function createAnnouncementService(options: LmsServerClientOptions, ident
 export async function announcementAdmissionNotice() {
   const shell = await getShellAccess();
   if (shell.status !== 'available') return undefined;
+  if (isTutorWithoutEnrolment(shell.access, shell.membership)) return { message: 'This announcement opens for Students from their class page.', tutor: true };
   if (shell.membership.status === 'unavailable') return { message: 'We could not check your class access.', label: 'Retry class access' };
   if (shell.membership.status === 'available' && !shell.membership.hasStudentEnrolment) return { message: 'You are not enrolled in a class yet. Your learning work will appear after enrolment.', profile: true };
   return undefined;

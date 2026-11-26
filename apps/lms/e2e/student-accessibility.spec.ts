@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { assertStudentAccessibilityCoverage, studentAccessibilityCells, studentViews, studentViewports, type AccessibilityState, type StudentView } from './student-accessibility-matrix';
+import { inventoryGate } from './inventory-gate';
 import { announcementState, closureState, mediaState, onlineTestState, playbackState, practiceState, progressState, signIn, useStudentFixture, writingState } from './student-fixtures';
 
 useStudentFixture();
@@ -68,12 +69,12 @@ async function visibleState(page: Page, view: StudentView, state: AccessibilityS
     return;
   }
   if (state === 'empty') {
-    const text = view.family === 'classes' ? 'No classes yet' : view.family === 'modules' ? 'No modules yet' : view.family === 'profile' ? 'No learner details' : view.family === 'writing' ? 'You have no writing homework yet.' : view.family === 'tests' ? 'You have no assigned tests yet.' : view.id === 'practice' ? 'Practice is not available yet.' : view.id === 'subject-practice' ? 'No practice is due for this subject.' : view.family === 'video' ? `This ${view.id === 'recording' ? 'recording' : 'homework video'} is not available yet.` : 'No knowledge point evidence yet.';
+    const text = view.family === 'classes' ? 'No classes yet' : view.family === 'modules' ? 'No modules yet' : view.family === 'profile' ? 'No learner details' : view.family === 'writing' ? 'You have no writing homework yet' : view.family === 'tests' ? 'You have no assigned tests yet.' : view.id === 'practice' ? 'Practice is not available yet.' : view.id === 'subject-practice' ? 'No practice is due for this subject.' : view.family === 'video' ? `This ${view.id === 'recording' ? 'recording' : 'homework video'} is not available yet.` : view.id === 'progress' ? 'Your progress starts with your first recorded answer.' : 'No knowledge point evidence yet.';
     await expect(main).toContainText(text); return;
   }
   if (view.family === 'material') {
-    if (state === 'scanned') await expect(main.getByRole('alert').filter({ hasText: 'An accessible version is not available for this document yet.' })).toBeVisible();
-    else await expect(page.getByRole('region', { name: 'PDF page text' })).toContainText('Private material page 1');
+    if (state === 'scanned') await expect(main.getByRole('alert').filter({ hasText: 'An accessible version of this document isn’t available yet.' })).toBeVisible();
+    else await expect(page.locator('section[aria-label="PDF page text"]')).toContainText('Private material page 1');
   } else if (view.family === 'video') await expect(main.locator('video')).toBeVisible();
   else if (view.family === 'progress') {
     if (state === 'partial') await expect(main.getByRole('button', { name: 'Retry score trend', exact: true })).toBeEnabled();
@@ -157,7 +158,7 @@ test('keyboard dialogs retain focus, close with Escape and settle before scannin
   await expect(page.getByRole('menu', { name: 'Account', exact: true })).toBeVisible();
   await page.keyboard.press('Escape'); await expect(page.getByRole('menu', { name: 'Account', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeFocused();
-  if ((page.viewportSize()?.width ?? 0) < 768) {
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
     const menu = page.getByRole('button', { name: 'Menu', exact: true }); await menu.focus(); await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog', { name: 'Menu', exact: true }); await expect(sheet).toBeVisible();
     expect(await sheet.evaluate(node => node.contains(document.activeElement))).toBe(true);
@@ -180,9 +181,25 @@ for (const kind of ['homework', 'material'] as const) test(`${kind}: held loadin
     await audit(page, info, false, 'loading');
     release(); closureState.hold = undefined;
     if (kind === 'homework') await expect(page.getByRole('region', { name: 'Writing prompt content', exact: true })).toContainText('Explain every step');
-    else await expect(page.getByRole('region', { name: 'PDF page text', exact: true })).toContainText('Private material page 1');
+    else await expect(page.locator('section[aria-label="PDF page text"]')).toContainText('Private material page 1');
     await page.setViewportSize({ width: 320, height: 812 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await settled(page); await audit(page, info, false, 'recovered');
   } finally { release(); closureState.hold = undefined; }
+});
+
+// P14-06: the full-inventory gate (320, 375, 768 and 1440; axe, overflow and targets) on each Student route's populated
+// state. The gate sets its own widths, so it runs once, in the desktop project.
+for (const view of studentViews) test(`${view.id}: inventory gate at 320, 375, 768 and 1440`, async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) !== 1440, 'The gate drives every width itself; run once per theme.');
+  test.setTimeout(180_000);
+  await page.route('https://vod.vimeocdn.com/**', route => route.abort());
+  configure(view, 'populated');
+  await signIn(page, 'student-one'); await page.goto(view.path);
+  if (view.player) {
+    await page.getByRole('button', { name: 'Start / Resume test', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Online test player', exact: true })).toBeVisible();
+  }
+  // The video caption limitation is the recorded open gap (docs/contract-gaps/lms-media-accessible-alternatives.md).
+  await inventoryGate(page, view.id, { ready: next => visibleState(next, view, 'populated'), disableRules: view.family === 'video' ? ['video-caption'] : [] });
 });

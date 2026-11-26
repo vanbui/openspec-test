@@ -153,6 +153,8 @@ test("with round 1 open, the risk owner reads stage awaiting-acceptance, round 1
   assert.deepEqual(first.viewerActs, [{
     act: "decide", part: "risk-owner", allowed: true, pending: true, because: null, previewReviewDate: addUtcMonths(today(), 12),
     acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null,
+    // Phase 17.2 (17.2-07; D-14): a first act stands from no earlier round.
+    standsFromRound: null,
   }], "THE_DECIDE_ACT");
 
   const second = riskOf(items, low);
@@ -322,6 +324,49 @@ test("with a Critical risk the peer approval is required for that risk; once the
   assert.deepEqual([ownerAct.act, ownerAct.allowed, ownerAct.previewReviewDate], ["propose", true, null], "THE_OWNER_PROPOSES");
 });
 
+/*
+ * Code review BA-02 (17.1-PLAN-CHECK ruling 43's condition): the participant disclosure does not re-read review currency,
+ * so it must never show "peer approved" between rounds once an edit has made the review stale. Every accepted edit
+ * withdraws a recorded review in the edit's own transaction (transitionForAcceptedEdit, withMutableAssessmentMutation),
+ * and the disclosure reads a withdrawn review as not reviewed and so not approved; a fresh review reads reviewed, but
+ * the approval stays with the review it approved. Pinned for an assessment-level edit and for a risk edit.
+ */
+test("code review BA-02: after a recall, an edit that makes the review stale leaves participants reading neither reviewed nor peer approved, and a fresh review reads reviewed without the earlier approval; before the edit the recalled round's approved review still reads as given (ruling 43)", async () => {
+  const h = await harnessPromise;
+  for (const edit of ["assessment", "risk"] as const) {
+    const fixture = await readyFixture(h, [{ owner: h.users.riskOwner, rating: "Critical", extra: { executiveApprover: h.users.executiveApprover } }]);
+    const path = base(fixture.assessmentId);
+    const reviewed = await ok(h, h.identities.analyst, "POST", `${path}/review`, {}, 200, `${edit}_MARK_REVIEWED`);
+    await ok(h, h.identities.analyst, "PUT", `${path}/peer_approver`, { approverId: h.users.secondAnalyst, expectedApproverId: null }, 200, `${edit}_ASK`);
+    await ok(h, h.identities.secondAnalyst, "POST", `${path}/peer_approval`, { reviewedAt: reviewed.reviewedAt }, 200, `${edit}_APPROVE`);
+    await ok(h, h.identities.analyst, "POST", `${path}/acceptance_rounds`, {}, 201, `${edit}_SUBMIT`);
+    const disclosures = async (label: string): Promise<Json[]> => {
+      const reads: Json[] = [];
+      for (const [who, identity] of [["OWNER", h.identities.riskOwner], ["APPROVER", h.identities.executiveApprover], ["JANE", h.identities.owner]] as const) {
+        reads.push((await assertParticipantReadsNoAnalystFact(h, identity, fixture.assessmentId, `${edit}_${label}_${who}`)).review as Json);
+      }
+      return reads;
+    };
+    const everyone = (review: Json) => [review, review, review];
+    assert.deepEqual(await disclosures("IN_ROUND_1"), everyone({ reviewed: true, peerApproved: true }), `${edit}_APPROVED_IN_ROUND_1`);
+
+    await ok(h, h.identities.analyst, "POST", `${path}/acceptance_rounds/1/recall`, { reason: "The risk needs another look." }, 200, `${edit}_RECALL`);
+    // The recall alone changes no content: the review the colleague approved is still the one the participants were given.
+    assert.deepEqual(await disclosures("RECALLED"), everyone({ reviewed: true, peerApproved: true }), `${edit}_RECALLED_BEFORE_ANY_EDIT`);
+
+    if (edit === "assessment") await ok(h, h.identities.analyst, "PATCH", path, { summary: "Edited between rounds" }, 200, "ASSESSMENT_EDIT");
+    else await ok(h, h.identities.analyst, "PATCH", `/api/v1/risks/${fixture.riskIds[0]}`, { riskStatement: "Edited between rounds" }, 200, "RISK_EDIT");
+    let detail = await analystDetail(h, h.identities.analyst, fixture.assessmentId);
+    assert.deepEqual([(detail.review as Json).state, ((detail.review as Json).peerApproval as Json).state], ["withdrawn", "not-asked"], `${edit}_THE_ANALYST_READS_IT_STALE`);
+    assert.deepEqual(await disclosures("EDITED"), everyone({ reviewed: false, peerApproved: false }), `${edit}_STALE_REVIEW_IS_NOT_DISCLOSED`);
+
+    await ok(h, h.identities.analyst, "POST", `${path}/review`, {}, 200, `${edit}_REVIEW_AGAIN`);
+    detail = await analystDetail(h, h.identities.analyst, fixture.assessmentId);
+    assert.deepEqual([(detail.review as Json).state, ((detail.review as Json).peerApproval as Json).state], ["current", "not-asked"], `${edit}_A_FRESH_REVIEW_NEEDS_A_FRESH_ASK`);
+    assert.deepEqual(await disclosures("REVIEWED_AGAIN"), everyone({ reviewed: true, peerApproved: false }), `${edit}_THE_OLD_APPROVAL_IS_NOT_THE_NEW_REVIEW'S`);
+  }
+});
+
 test("during round 1 the analyst reads the round, its progress, who it waits on and the newest row, with Recall allowed and Release and close refused until every risk is decided; after a recall and an edit, a changed decision will be decided again and an unchanged one stands, and participants read the recall's reason and no analyst-only fact (D-40, D-41, D-47, D-48)", async () => {
   const h = await harnessPromise;
   const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }, { owner: h.users.riskOwner }, { owner: h.users.owner }]);
@@ -374,7 +419,8 @@ test("during round 1 the analyst reads the round, its progress, who it waits on 
 
 test("the decision fingerprint's v1 allowlist equals the participant risk projection's decision-relevant fields, the issue statement, cause, impact and both rating rationales among them (D-37, D-47)", async () => {
   const h = await harnessPromise;
-  const { DECISION_SCOPE_V1 } = await import("../src/csrm/decision-fingerprint");
+  // Phase 18 (18-06; ruling 7): the projection gained both override reasons, so it equals decision scope v2.
+  const { DECISION_SCOPE_V2 } = await import("../src/csrm/decision-fingerprint");
   const fixture = await readyFixture(h, [{ owner: h.users.riskOwner }]);
   await ok(h, h.identities.analyst, "POST", `${base(fixture.assessmentId)}/acceptance_rounds`, {}, 201, "SUBMIT");
   const [item] = await participantRisks(h, h.identities.riskOwner, fixture.assessmentId);
@@ -385,5 +431,5 @@ test("the decision fingerprint's v1 allowlist equals the participant risk projec
   }
   // The decision block names the executive approver, and the recommendation is the treatment fields the analyst wrote.
   const derived = [...new Set([...content, "executiveApprover", "treatmentAction", "treatmentPlan", "treatmentOwner", "treatmentResolveDate"])].sort();
-  assert.deepEqual([...DECISION_SCOPE_V1.risk].sort(), derived, "THE_ALLOWLISTS_DIFFER");
+  assert.deepEqual([...DECISION_SCOPE_V2.risk].sort(), derived, "THE_ALLOWLISTS_DIFFER");
 });

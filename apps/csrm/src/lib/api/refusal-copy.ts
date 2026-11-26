@@ -338,6 +338,205 @@ export function releaseAndCloseRefusalMessage(reason?: ConflictReason): string |
   return reason === undefined ? undefined : releaseAndCloseReasons[reason];
 }
 
+/** One active risk a RELEASE_NOT_READY refusal names (details.risks): its number and who its decision waits on. */
+export type ReleaseWaitingRisk = { readonly riskId: string; readonly riskNumber: string; readonly waitingOn: readonly string[] };
+
+export type ReleaseAndCloseFacts = {
+  /** The request's assigned Security Analyst, by display name, as the page knows it. */
+  assignedAnalystName?: string | null;
+  /** The open acceptance round's number, as the page knows it. */
+  roundNumber?: number | null;
+  /** The risks the refusal names, as the typed layer passed them through. */
+  waitingRisks?: readonly ReleaseWaitingRisk[];
+  /** Phase 17.2 (W4; D-12): the open contest points the refusal names (details.contestPoints), by number. */
+  contestPoints?: readonly number[];
+};
+
+/*
+ * 17.2-UI-SPEC §12 W4 (17.2-10): V5's addition, `; {o} contest {point is|points are} open: Point {k}, …`, each point
+ * once and ascending; empty when no contest point is named.
+ */
+function openContestPointsClause(points: readonly number[] = []): string {
+  const numbers = [...new Set(points)].filter((point) => Number.isSafeInteger(point) && point > 0).sort((left, right) => left - right);
+  if (numbers.length === 0) return '';
+  const count = numbers.length.toLocaleString('en-AU');
+  const listed = numbers.map((point) => `Point ${point.toLocaleString('en-AU')}`).join(', ');
+  return `; ${count} contest ${numbers.length === 1 ? 'point is' : 'points are'} open: ${listed}`;
+}
+
+/**
+ * 17.1-UI-SPEC §12 V5 (17.1-14), with V6's numbered ACCEPTANCE_ROUND_OPEN: the release and close refusals from the round
+ * panel, each worded with the values the refusal (details.risks) or the page (the assigned analyst, the round) holds.
+ * Where neither holds the value a sentence names, the release's own sentence or the save path's number-free one reads
+ * instead (new decision 18). It returns null where the release action keeps its own sentence: a refusal that names no
+ * reason, or a RELEASE_NOT_READY that names no risk anyone waits on (17.1-10 "Web caller"; this module asks for no reload).
+ */
+export function releaseAndCloseRefusal(failure: { status?: number; reason?: ConflictReason }, facts: ReleaseAndCloseFacts = {}): ReviewRefusal | null {
+  const { status, reason } = failure;
+  const blocked = (message: string): ReviewRefusal => ({ message, kind: 'blocked' });
+  switch (reason) {
+    case 'RELEASE_NOT_READY': {
+      const named = (facts.waitingRisks ?? []).filter((risk) => risk.waitingOn.length > 0);
+      if (named.length === 0) return null;
+      return blocked(`Not every risk has a valid decision yet: ${named.map((risk) => `${risk.riskNumber} waits on ${outstandingList(risk.waitingOn)}`).join('; ')}${openContestPointsClause(facts.contestPoints)}. Refresh the page to see the latest.`);
+    }
+    case 'ACCEPTANCE_ROUND_CHANGED':
+    case 'DECISION_CHANGED':
+      return blocked('A decision changed since this page loaded. Refresh the page and check it before releasing.');
+    case 'NOT_ASSIGNED_ANALYST':
+      return blocked(facts.assignedAnalystName
+        ? `Only ${facts.assignedAnalystName}, the Security Analyst assigned to this request, can release and close.`
+        : 'Only the Security Analyst assigned to this request can release and close.');
+    case 'OWN_REQUEST':
+      return blocked('You raised this request, so another Security Analyst releases its assessment.');
+    case 'REQUEST_UNASSIGNED':
+      return blocked('This request isn’t picked up. Pick it up, then release and close.');
+    case 'ACCEPTANCE_ROUND_OPEN':
+      return blocked(acceptanceRoundOpenMessage(facts.roundNumber));
+    default: {
+      const own = reason === undefined ? undefined : releaseAndCloseReasons[reason] ?? assessmentEditReasons[reason];
+      if (own) return blocked(own);
+      break;
+    }
+  }
+  if (status === 404) return blocked(reviewAssessmentGone);
+  if (status === 409 || status === 400 || status === 403) return null;
+  /* A network failure, a timeout or a 5xx. */
+  return { message: 'We couldn’t release and close. Nothing changed. Try again.', kind: 'retryable' };
+}
+
+/** Why a person can't be a risk's executive approver (ExecutiveApproverRefusalErrorResponse details.eligibility). */
+export type ApproverEligibility = 'is-risk-owner' | 'is-assigned-analyst' | 'is-reviewer' | 'is-peer-approver' | 'inactive' | 'service-identity' | 'not-found';
+
+/*
+ * V2's `{served reason}`: 17.1-UI-SPEC §2.6's approved not-eligible captions, without their "can't approve" tail, for the
+ * four rules a caption names (executor decision, pending the pilot's confirmation). The other three have no approved
+ * words, so they read the save path's approved OWNER_NOT_ELIGIBLE sentence.
+ */
+const approverEligibilityWords: Readonly<Partial<Record<ApproverEligibility, string>>> = {
+  'is-risk-owner': 'risk owner of this risk',
+  'is-assigned-analyst': 'assigned Security Analyst',
+  'is-reviewer': 'reviewed this assessment',
+  'is-peer-approver': 'peer approver',
+};
+
+export type ExecutiveApproverRefusalFacts = {
+  /** The person the form or the sheet named, by display name. */
+  approverName?: string | null;
+  /** The number of the risk the refusal names (the sheet's batch) or the form saves. */
+  riskNumber?: string | null;
+};
+
+/**
+ * 17.1-UI-SPEC §12 V2 (17.1-14; new decision 18): an executive approver named on the Risk form or by the sheet, refused.
+ * The person and the risk come from the form or the sheet, the reason from the refusal's closed eligibility; where one
+ * is missing, an approved fallback reads instead, so no sentence holds an unfilled value. The batch's round refusals carry
+ * no round number, so they read the save path's number-free sentences (record 1).
+ */
+export function executiveApproverRefusal(failure: { status?: number; reason?: ConflictReason; eligibility?: ApproverEligibility }, facts: ExecutiveApproverRefusalFacts = {}): ReviewRefusal {
+  const { eligibility, reason, status } = failure;
+  switch (reason) {
+    case 'EXECUTIVE_APPROVER_NOT_ELIGIBLE': {
+      const words = eligibility ? approverEligibilityWords[eligibility] : undefined;
+      return {
+        message: words && facts.approverName && facts.riskNumber
+          ? `${facts.approverName} can’t approve ${facts.riskNumber}: ${words}. Choose someone else.`
+          : assessmentEditReasons.OWNER_NOT_ELIGIBLE ?? 'This can’t be done in the assessment’s current state.',
+        kind: 'field',
+      };
+    }
+    case 'EXECUTIVE_APPROVER_NOT_NEEDED':
+      return {
+        message: facts.riskNumber
+          ? `${facts.riskNumber} is no longer High or Critical, so it doesn’t need an executive approver. Refresh the page.`
+          : 'This can’t be done in the assessment’s current state.',
+        kind: 'blocked',
+      };
+    default: {
+      const edit = reason === undefined ? undefined : assessmentEditReasons[reason];
+      if (edit) return { message: edit, kind: 'blocked' };
+      break;
+    }
+  }
+  if (status === 404) return { message: 'This assessment is no longer available.', kind: 'blocked' };
+  if (status === 400 || status === 403 || status === 409) return { message: 'This can’t be done in the assessment’s current state.', kind: 'blocked' };
+  return { message: 'We couldn’t set the executive approver. Try again.', kind: 'retryable' };
+}
+
+/** RiskDecisionRefusalErrorResponse's because (new decision 23). */
+export type DecisionRefusalBecause = 'owner-has-not-decided' | 'executive-has-decided' | 'owner-proposal-missing' | 'not-this-rating' | 'revision-limit';
+
+/* V4's `{served reason}`: the words new decision 23 gives each because code (record 2, approved on 2026-11-08). */
+const decisionBecauseWords: Readonly<Record<DecisionRefusalBecause, string>> = {
+  'owner-has-not-decided': 'its risk owner hasn’t decided yet',
+  'executive-has-decided': 'its executive approver has already decided it',
+  'owner-proposal-missing': 'its risk owner hasn’t proposed a decision yet',
+  'not-this-rating': 'its rating doesn’t take this decision',
+  'revision-limit': 'it has had as many revisions as a round allows',
+};
+
+export type DecisionRefusalFacts = {
+  /** The acceptance round the batch carried. */
+  roundNumber?: number | null;
+  /** The number of the risk the refusal names (details.riskId), from the page. */
+  riskNumber?: string | null;
+  /** The treatment owner the refused item's form prepared, by display name. */
+  treatmentOwnerName?: string | null;
+};
+
+/**
+ * 17.1-UI-SPEC §12 V4 (17.1-15; decision 18; new decision 23): a refused decision batch. The round number is the one the
+ * batch carried; the risk number and treatment owner are the page's, for the item the refusal names; the served reason
+ * reads its because words. Where the page holds no value a sentence names, 10 §10.2's fallback reads instead, so no
+ * sentence keeps a placeholder. A `field` refusal attaches to that item's form; the prepared input always stays.
+ */
+export function decisionRefusal(failure: { status?: number; reason?: ConflictReason; because?: DecisionRefusalBecause }, facts: DecisionRefusalFacts = {}): ReviewRefusal {
+  const { because, reason, status } = failure;
+  const { riskNumber, roundNumber, treatmentOwnerName } = facts;
+  const blocked = (message: string): ReviewRefusal => ({ message, kind: 'blocked' });
+  switch (reason) {
+    case 'DECISION_NOT_PERMITTED':
+      return blocked('You can decide only the risks you’re named on. Refresh the page to see them.');
+    case 'NOT_A_PARTICIPANT':
+      return blocked('Only the people named on this assessment’s risks decide them.');
+    case 'ACCEPT_NOT_AVAILABLE':
+      return riskNumber
+        ? { message: `Accept isn’t available for ${riskNumber}, because a planned control counts in its residual rating. Choose Treat.`, kind: 'field' }
+        : blocked(reviewFallback);
+    case 'DECISION_NOT_AVAILABLE':
+      return blocked(riskNumber && because ? `${riskNumber} can’t take this decision now: ${decisionBecauseWords[because]}. Refresh the page.` : reviewFallback);
+    case 'DECISION_CHANGED':
+      return blocked(riskNumber ? `${riskNumber}’s decision changed while you were preparing yours. Refresh the page; your prepared decisions are kept.` : reviewFallback);
+    case 'ACCEPTANCE_ROUND_CHANGED':
+    case 'ACCEPTANCE_ROUND_NOT_OPEN':
+      return blocked(roundNumber
+        ? `Acceptance round ${roundNumber.toLocaleString('en-AU')} has ended, so nothing was recorded. Your prepared decisions are kept for when you’re asked again.`
+        : reviewFallback);
+    case 'RISK_WITHDRAWN':
+      return blocked(riskNumber ? `${riskNumber} is no longer on this assessment, so it takes no decision.` : reviewFallback);
+    case 'OWNER_NOT_ELIGIBLE':
+      return treatmentOwnerName
+        ? { message: `${treatmentOwnerName} can’t be the treatment owner. Choose someone else.`, kind: 'field' }
+        : { message: assessmentEditReasons.OWNER_NOT_ELIGIBLE ?? reviewFallback, kind: 'field' };
+    case 'ASSESSMENT_NOT_MUTABLE':
+      return blocked(releaseAndCloseReasons.ASSESSMENT_NOT_MUTABLE ?? reviewFallback);
+    default:
+      break;
+  }
+  if (status === 403) return blocked('You can’t record decisions on this assessment.');
+  if (status === 404) return blocked('This risk assessment is no longer available to you.');
+  if (status === 400 || status === 409) return blocked(reviewFallback);
+  /* A network failure, a timeout or a 5xx. */
+  return { message: 'We couldn’t record your decisions. They’re kept here. Try again.', kind: 'retryable' };
+}
+
+/** V6: every analyst mutation during a round, numbered when the page knows the round; else the save path's sentence. */
+export function acceptanceRoundOpenMessage(roundNumber?: number | null): string {
+  return roundNumber
+    ? `Acceptance round ${roundNumber.toLocaleString('en-AU')} is open, so the assessment can’t change until you recall it.`
+    : assessmentEditReasons.ACCEPTANCE_ROUND_OPEN ?? 'This can’t be done in the assessment’s current state.';
+}
+
 /** 12-UI-SPEC §6.3, family J: a refused decision on AI proposals (confirm, restore, add or dismiss a suggestion). */
 const aiDecisionReasons: Readonly<Partial<Record<ConflictReason, string>>> = {
   ASSESSMENT_NOT_MUTABLE: 'This assessment can no longer be changed, so your review wasn’t recorded. Refresh the page to see its current state.',
@@ -693,3 +892,313 @@ export function attachmentAiRefusal(failure: AttachmentAiFailure): AttachmentFil
  * response stage's Server Actions load, so the Requestor's request page, which loads this module, does not grow (B-1).
  */
 export const ACTOR_IS_RISK_OWNER_COPY = 'You’re a risk owner on this assessment, so another Security Analyst makes this change.';
+
+/*
+ * Phase 17.1 (17.1-UI-SPEC §12, family V; D-05 to D-14, D-21): the review, peer approval and submission refusals, read
+ * from the served reason and status. Each Server Action names its act and passes the names and numbers the sentence
+ * needs, which the page already knows (the assigned analyst, the colleague asked, the round), and for a review or a
+ * submission that is not ready the outstanding readiness labels it reads again. Kinds as 10 §10.2: a `field` refusal is
+ * the person's input to fix, a `blocked` one is resolved by a change elsewhere or a refresh, a `retryable` one offers
+ * Try again. The review module's Server Actions call it, and so does the acceptance module's recall action
+ * (`acceptance-actions.ts`); no client component imports it. Client components import this module for other families,
+ * so the module ships in their chunks, but the production build leaves `reviewRefusal` out of them: no client route
+ * carries these sentences.
+ */
+export type ReviewAct = 'mark-reviewed' | 'undo-review' | 'ask-peer' | 'undo-ask' | 'approve' | 'submit' | 'recall';
+
+export type ReviewRefusal = { message: string; kind: 'field' | 'blocked' | 'retryable' };
+
+export type ReviewRefusalFacts = {
+  /** The request's assigned Security Analyst, by display name; null when nobody holds the request. */
+  assignedAnalystName?: string | null;
+  /** The readiness requirements still outstanding, by label, each once, when the action could read them. */
+  outstandingLabels?: readonly string[];
+  /** The open acceptance round's number, when the page knows it. */
+  roundNumber?: number | null;
+  /** The colleague an ask names, or the one asked to approve, by display name. */
+  approverName?: string | null;
+};
+
+/* V1's and U2's `{mark it reviewed|ask for peer approval}`, and V3's `{submit the final assessment}`. */
+const reviewActPhrase: Readonly<Record<ReviewAct, string>> = {
+  'mark-reviewed': 'mark it reviewed',
+  'undo-review': 'mark it reviewed',
+  'ask-peer': 'ask for peer approval',
+  'undo-ask': 'ask for peer approval',
+  approve: 'approve this review',
+  submit: 'submit the final assessment',
+  /* 17.1-14: V3's `{recall the round}`. */
+  recall: 'recall the round',
+};
+
+/* V1's OWN_REQUEST `{reviews|approves|submits|releases}`. */
+const ownRequestVerb: Readonly<Record<ReviewAct, string>> = {
+  'mark-reviewed': 'reviews',
+  'undo-review': 'reviews',
+  'ask-peer': 'reviews',
+  'undo-ask': 'reviews',
+  approve: 'approves',
+  submit: 'submits',
+  /* 17.1-14: a recall reopens the submission, so V1's submit verb (executor decision, pending the pilot's confirmation). */
+  recall: 'submits',
+};
+
+/*
+ * V1's and V3's `{outstanding labels}` as an English list (`A`, `A and B`, `A, B and C`), lib/copy/english.ts's form,
+ * written here because this module imports only the reason type (its own guard, refusal-copy.test.ts).
+ */
+function outstandingList(items: readonly string[]): string {
+  return items.length <= 1 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/* 10 §10.2's fallback, which the response stage's family U also reads, and Phase 10's locked assessment refusal. */
+const reviewFallback = 'This can’t be done in the assessment’s current state.';
+const reviewAssessmentGone = 'This assessment is no longer available.';
+const reviewUnavailable = 'The assessment service is unavailable. Please try again later.';
+
+/* V1's retryable row: `We couldn’t {mark it reviewed|ask {name}|record your approval}. Try again.` */
+function reviewRetry(act: ReviewAct, approverName?: string | null): string | undefined {
+  if (act === 'mark-reviewed') return 'We couldn’t mark it reviewed. Try again.';
+  if (act === 'ask-peer' && approverName) return `We couldn’t ask ${approverName}. Try again.`;
+  if (act === 'approve') return 'We couldn’t record your approval. Try again.';
+  if (act === 'submit') return 'We couldn’t submit the final assessment. Try again.';
+  if (act === 'recall') return 'We couldn’t recall the round. Try again.';
+  return undefined;
+}
+
+/** The sentence and kind of a refused review, peer approval or submission act (family V). */
+export function reviewRefusal(act: ReviewAct, failure: { status?: number; reason?: ConflictReason }, facts: ReviewRefusalFacts = {}): ReviewRefusal {
+  const { status, reason } = failure;
+  const blocked = (message: string): ReviewRefusal => ({ message, kind: 'blocked' });
+  const phrase = reviewActPhrase[act];
+  switch (reason) {
+    case 'REVIEW_NOT_READY':
+      return blocked(facts.outstandingLabels && facts.outstandingLabels.length > 0
+        ? `This assessment can’t be marked reviewed yet: ${outstandingList(facts.outstandingLabels)}. The checklist shows what’s outstanding.`
+        : reviewFallback);
+    /* V3 (§2.4): the submission's own rows. */
+    case 'SUBMISSION_NOT_READY':
+      return blocked(facts.outstandingLabels && facts.outstandingLabels.length > 0
+        ? `This assessment isn’t ready to submit: ${outstandingList(facts.outstandingLabels)}. The checklist shows what’s outstanding.`
+        : reviewFallback);
+    case 'PEER_APPROVAL_REQUIRED':
+      return blocked('A second Security Analyst must approve this review before you submit.');
+    case 'REVIEW_NOT_CURRENT':
+      return blocked('The review has changed since this page loaded. Refresh the page to see where it stands.');
+    /* V1 holds only the named forms; without a name each reads 10 §10.2's fallback, keeping its kind. */
+    case 'PEER_APPROVER_NOT_ELIGIBLE':
+      return { message: facts.approverName ? `${facts.approverName} can’t approve this assessment. Choose another Security Analyst.` : reviewFallback, kind: 'field' };
+    case 'NOT_PEER_APPROVER':
+      return blocked(facts.approverName ? `Only ${facts.approverName}, the Security Analyst asked to approve, can approve this review.` : reviewFallback);
+    case 'OWN_REQUEST':
+      return blocked(`You raised this request, so another Security Analyst ${ownRequestVerb[act]} its assessment.`);
+    case 'NOT_ASSIGNED_ANALYST':
+      return blocked(facts.assignedAnalystName
+        ? `Only ${facts.assignedAnalystName}, the Security Analyst assigned to this request, can ${phrase}.`
+        : `Only the Security Analyst assigned to this request can ${phrase}.`);
+    case 'REQUEST_UNASSIGNED':
+      return blocked(`This request isn’t picked up. Pick it up, then ${phrase}.`);
+    /* V3 (§5.3): the recall's round ended before it was recalled. */
+    case 'ACCEPTANCE_ROUND_NOT_OPEN':
+      if (act === 'recall') {
+        return blocked(facts.roundNumber
+          ? `Acceptance round ${facts.roundNumber.toLocaleString('en-AU')} has already ended. Refresh the page to see where it stands.`
+          : reviewFallback);
+      }
+      break;
+    case 'ACCEPTANCE_ROUND_OPEN':
+      if (act === 'submit') {
+        return blocked(facts.roundNumber
+          ? `Acceptance round ${facts.roundNumber.toLocaleString('en-AU')} is already open. Refresh the page to see it.`
+          : assessmentEditReasons.ACCEPTANCE_ROUND_OPEN ?? reviewFallback);
+      }
+      return blocked(facts.roundNumber
+        ? `Acceptance round ${facts.roundNumber.toLocaleString('en-AU')} is open. Recall it to change the review.`
+        : assessmentEditReasons.ACCEPTANCE_ROUND_OPEN ?? reviewFallback);
+    default: {
+      /* The guard's reasons read the save path's sentences (record 1, approved). */
+      const edit = reason === undefined ? undefined : assessmentEditReasons[reason];
+      if (edit) return blocked(edit);
+      break;
+    }
+  }
+  if (status === 404) return blocked(reviewAssessmentGone);
+  /* V3's 400 row: the message the server refused, which the action checks first. */
+  if (status === 400 && act === 'submit') return { message: 'Keep the message to 2,000 characters or fewer.', kind: 'field' };
+  /* V3's 400 row for the recall: §5.3's reason error, which the action checks first. */
+  if (status === 400 && act === 'recall') return { message: 'Give a reason for recalling the round.', kind: 'field' };
+  if (status === 400 || status === 403 || status === 409) return blocked(reviewFallback);
+  /* A network failure, a timeout or a 5xx. */
+  return { message: reviewRetry(act, facts.approverName) ?? reviewUnavailable, kind: 'retryable' };
+}
+
+/*
+ * Phase 17.2 (17.2-10; 17.2-UI-SPEC §12, family W; D-05, D-19): the contest point and send back refusals, read from the
+ * served reason and status. Each Server Action names its act and passes the values a sentence needs, which the page
+ * already holds (the round it showed, the point's number, the target's label, the raiser's name). Kinds as 10 §10.2: a
+ * `field` refusal is the person's input to fix, a `blocked` one is resolved by a change elsewhere or a refresh, a
+ * `retryable` one offers Try again. Every refusal keeps the typed text (D-05); the component keeps it, and the sentence
+ * says so where W words it. Where the page holds no value a sentence names, 10 §10.2's fallback reads instead, so no
+ * sentence keeps a placeholder. The contest Server Actions call it, and so do the client components `raise-contest-point.tsx`,
+ * `answer-form.tsx` and `contest-point-sheet.tsx`, for a failure to reach the action, so this module ships in their chunks.
+ */
+export type ContestAct = 'raise' | 'reply' | 'answer' | 'resolve' | 'withdraw' | 'undo' | 'send-back';
+
+export type ContestRefusal = { message: string; kind: 'field' | 'blocked' | 'retryable' };
+
+export type ContestRefusalContext = {
+  act: ContestAct;
+  /** The acceptance round the page showed, which the act carried. */
+  roundNumber?: number | null;
+  /** The point the act names. */
+  pointNumber?: number | null;
+  /** The target as the raise form named it, from the served vocabulary. */
+  targetLabel?: string | null;
+  /** The raiser's display name, as the page shows it; empty after trimming reads the nameless form (pilot amendment 3). */
+  raiserName?: string | null;
+  /** CONTEST_POINT_CLOSED: how the point closed, as the action read it again. */
+  pointStatus?: 'resolved' | 'withdrawn' | null;
+  /** UNDO_NOT_AVAILABLE: the resolution or withdrawal the raiser tried to undo. */
+  undoneKind?: 'resolved' | 'withdrawn' | null;
+  /** A withdrawal that is the raise's Undo. */
+  viaUndo?: boolean;
+  /** CONTEST_POINT_LIMIT: which bound refused the act, as served (details.limit; pilot amendment 5). */
+  limit?: 'per-person' | 'per-round' | 'replies' | null;
+};
+
+const contestFallback = reviewFallback;
+
+/* W1's and W3's `{n}`, and W2's `{k}`, in the en-AU form. */
+const contestNumber = (value: number): string => value.toLocaleString('en-AU');
+
+/* The acts of W2 that carry text the person wrote: the sentences that say the text is kept belong to these. */
+const textActs: ReadonlySet<ContestAct> = new Set(['reply', 'answer']);
+
+/* W2's `Only {name}, who raised Point {k}, …` and its nameless form (pilot amendment 3); the fallback without a point. */
+function onlyTheRaiser(pointNumber: number | null | undefined, raiserName: string | null | undefined): string {
+  if (!pointNumber) return contestFallback;
+  const name = raiserName?.trim();
+  return name
+    ? `Only ${name}, who raised Point ${contestNumber(pointNumber)}, can resolve or withdraw it.`
+    : `Only the person who raised Point ${contestNumber(pointNumber)} can resolve or withdraw it.`;
+}
+
+/* W1's, W2's and W3's retryable rows: `We couldn’t {…}. {Your text is kept. }Try again.`; undo has none, so 10 §10.2's. */
+function contestRetry(act: ContestAct, pointNumber: number | null | undefined): string {
+  const point = pointNumber ? contestNumber(pointNumber) : null;
+  switch (act) {
+    case 'raise': return 'We couldn’t raise your contest point. Your text is kept. Try again.';
+    case 'reply': return 'We couldn’t post your reply. Your text is kept. Try again.';
+    case 'answer': return 'We couldn’t post your answer. Your text is kept. Try again.';
+    case 'resolve': return point ? `We couldn’t resolve Point ${point}. Try again.` : reviewUnavailable;
+    case 'withdraw': return point ? `We couldn’t withdraw Point ${point}. Try again.` : reviewUnavailable;
+    case 'send-back': return 'We couldn’t send the assessment back. Nothing changed. Try again.';
+    default: return reviewUnavailable;
+  }
+}
+
+/*
+ * 17.2-UI-SPEC pilot amendment 5 (17.2-PLAN-CHECK ruling 24): the contest limits' rows, read by the served limit. A raise
+ * meets the per-person or per-round bound, a reply the point's reply bound; the numbers are the record's fixed bounds.
+ * Each keeps the text, as W1 does; where the page can't number the round or the point, the sentence drops the number.
+ * Any other pairing, or no served limit, reads 10 §10.2's fallback.
+ */
+function contestLimitSentence(context: ContestRefusalContext): string {
+  const { act, limit, pointNumber, roundNumber } = context;
+  const round = roundNumber ? contestNumber(roundNumber) : null;
+  if (act === 'raise' && limit === 'per-person') {
+    return `You’ve raised the most contest points one person can in ${round ? `acceptance round ${round}` : 'this acceptance round'} (20). Your text is kept. Add it as a reply to one of your points.`;
+  }
+  if (act === 'raise' && limit === 'per-round') {
+    return `${round ? `Acceptance round ${round}` : 'This acceptance round'} already has the most contest points it can hold (100). Your text is kept. Add it as a reply to an existing point.`;
+  }
+  if (act === 'reply' && limit === 'replies') {
+    return `${pointNumber ? `Point ${contestNumber(pointNumber)}` : 'This point'} already has the most replies it can hold (100). Your text is kept. Raise a follow-up point instead.`;
+  }
+  return contestFallback;
+}
+
+/** The sentence and kind of a refused contest act or send back (family W). */
+export function contestRefusal(reason: ConflictReason | undefined, status: number | undefined, context: ContestRefusalContext): ContestRefusal {
+  const { act, pointNumber, raiserName, roundNumber, targetLabel } = context;
+  const blocked = (message: string): ContestRefusal => ({ message, kind: 'blocked' });
+  const point = pointNumber ? contestNumber(pointNumber) : null;
+  const closingAct = act === 'resolve' || act === 'withdraw' || act === 'undo';
+  switch (reason) {
+    case 'ACCEPTANCE_ROUND_NOT_OPEN':
+    case 'ACCEPTANCE_ROUND_CHANGED':
+      if (!roundNumber) return blocked(contestFallback);
+      if (act === 'send-back') return blocked(`Acceptance round ${contestNumber(roundNumber)} has already ended. Refresh the page to see where it stands.`);
+      return blocked(act === 'raise' ? `Acceptance round ${contestNumber(roundNumber)} has ended, so your point wasn’t raised. Your text is kept.` : contestFallback);
+    case 'NOT_A_PARTICIPANT':
+      if (act === 'send-back') return blocked('Only risk owners and executive approvers can send the assessment back.');
+      if (closingAct) return blocked(onlyTheRaiser(pointNumber, raiserName));
+      return blocked(act === 'raise' ? 'Only the people taking part in this assessment raise contest points.' : contestFallback);
+    case 'ASSESSMENT_NOT_MUTABLE':
+      return blocked(act === 'send-back' ? releaseAndCloseReasons.ASSESSMENT_NOT_MUTABLE ?? contestFallback : 'The assessment is released, so contest points are closed.');
+    /*
+     * W2's CLOSED and CHANGED rows say the text is kept, which fits only reply and answer, so resolve, withdraw and undo
+     * keep 10 §10.2's fallback on these reasons; the panel's re-read shows the point's new state (R5; WD-05).
+     */
+    case 'CONTEST_POINT_CLOSED':
+      return blocked(point && context.pointStatus && textActs.has(act)
+        ? `Point ${point} is ${context.pointStatus}, so nothing was added. Your text is kept below.`
+        : contestFallback);
+    case 'CONTEST_POINT_CHANGED':
+      return blocked(point && textActs.has(act) ? `Point ${point} changed while you were writing. Refresh the page; your text is kept.` : contestFallback);
+    case 'CONTEST_POINT_NOT_ANSWERED':
+      return blocked(point ? `Point ${point} hasn’t been answered yet, so it can’t be resolved. You can withdraw it.` : contestFallback);
+    case 'CONTEST_POINT_NOT_RAISER':
+      return blocked(onlyTheRaiser(pointNumber, raiserName));
+    case 'UNDO_NOT_AVAILABLE':
+      return blocked(point && act === 'undo' && context.undoneKind && !context.viaUndo
+        ? `It’s too late to undo that. Point ${point} stays ${context.undoneKind}.`
+        : contestFallback);
+    case 'ACCEPTANCE_ROUND_OPEN':
+      return {
+        message: roundNumber && act === 'answer'
+          ? `Acceptance round ${contestNumber(roundNumber)} is open, so the assessment can’t change yet. Answer Kept, or answer once the round is returned or recalled.`
+          : contestFallback,
+        kind: 'field',
+      };
+    case 'OWN_REQUEST':
+      return blocked('You raised this request, so another Security Analyst answers its contest points.');
+    case 'ACTOR_IS_RISK_OWNER':
+      return blocked('You’re a risk owner on this assessment, so another Security Analyst answers its contest points.');
+    case 'ACTOR_IS_EXECUTIVE_APPROVER':
+      return blocked('You’re an executive approver on this assessment, so another Security Analyst answers its contest points.');
+    case 'SEND_BACK_NEEDS_OPEN_POINT':
+      return blocked('Raise a contest point first. You can send the assessment back once you have an open point in this round.');
+    case 'SEND_BACK_NOT_PERMITTED':
+      return blocked('Only risk owners and executive approvers can send the assessment back.');
+    case 'CONTEST_POINT_LIMIT':
+      return blocked(contestLimitSentence(context));
+    default:
+      break;
+  }
+  /* A closed reason W words no sentence for: 10 §10.2's fallback, the text kept. */
+  if (reason !== undefined) return blocked(contestFallback);
+  /*
+   * The raise's 404 always reads W1's target row when the form named a target: Strapi serves one 404 for an unreadable
+   * assessment, an unknown target and a missing followed-up point, so that the raise can't confirm the assessment exists
+   * (ruling 39 decision 1). The single sentence is the cost of that parity, and a refresh shows the truth (R5; WD-05).
+   */
+  if (status === 404) {
+    return blocked(act === 'raise' && targetLabel ? `${targetLabel} is no longer part of this assessment. Refresh the page.` : 'This risk assessment is no longer available to you.');
+  }
+  if (status === 400) {
+    if (act === 'raise') return { message: 'That can’t be contested. Choose another target.', kind: 'field' };
+    if (act === 'send-back') return { message: 'Keep the message to 2,000 characters or fewer.', kind: 'field' };
+    return blocked(contestFallback);
+  }
+  if (status === 403) {
+    if (act === 'raise') return blocked('Only the people taking part in this assessment raise contest points.');
+    if (act === 'reply') return blocked('You can’t reply to contest points on this assessment.');
+    if (act === 'answer') return blocked('You can’t answer contest points on this assessment.');
+    if (act === 'send-back') return blocked('Only risk owners and executive approvers can send the assessment back.');
+    return blocked(onlyTheRaiser(pointNumber, raiserName));
+  }
+  if (status === 409) return blocked(contestFallback);
+  /* A network failure, a timeout or a 5xx. */
+  return { message: contestRetry(act, pointNumber), kind: 'retryable' };
+}

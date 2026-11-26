@@ -109,6 +109,10 @@ const ASSESSMENTS: Readonly<Record<string, AssessmentFixture>> = {
 type RiskFixture = {
   parent: keyof typeof ASSESSMENTS;
   targetDate?: string;
+  /** Phase 20 (G-16): the governing date of a tracked treatment, with the target date as its fallback. */
+  treatmentResolveDate?: string;
+  treatmentAction?: "Accept" | "Treat";
+  treatmentProgress?: string;
   treatmentStatus?: string | null;
   residualRating?: string;
   closureDate?: string;
@@ -126,7 +130,19 @@ const RISKS: Readonly<Record<string, RiskFixture>> = {
   R9: { parent: "AM", residualRating: "Critical", treatmentStatus: "In Progress" },
   R10: { parent: "AM", residualRating: "Critical", treatmentStatus: "Not Started", closureDate: D(-2) },
   RP: { parent: "AP", targetDate: D(-2), treatmentStatus: "In Progress" },
-  RR1: { parent: "AR", targetDate: D(-12), treatmentStatus: "In Progress", residualRating: "Critical" },
+  RR1: { parent: "AR", targetDate: D(-12), treatmentStatus: "In Progress", residualRating: "Critical", treatmentAction: "Treat" },
+  /*
+   * Phase 20 D-04, D-08, D-09: only a tracked treatment (released, Treat, not withdrawn) is due, by its resolve date with
+   * the target date as fallback, so R1 to R5 under AM no longer raise a treatment alert. RR2 is overdue by its resolve
+   * date though its target is later; RR3 is due soon by its resolve date though its target has passed; RR4 is accepted,
+   * so never due. The untreated rule reads progress: RR5's stored Overdue with no progress reads Not Started, and RR6's
+   * progress In Progress clears it.
+   */
+  RR2: { parent: "AR", targetDate: D(30), treatmentResolveDate: D(-2), treatmentStatus: "In Progress", residualRating: "Moderate", treatmentAction: "Treat" },
+  RR3: { parent: "AR", targetDate: D(-10), treatmentResolveDate: D(3), treatmentStatus: "In Progress", residualRating: "Low", treatmentAction: "Treat" },
+  RR4: { parent: "AR", targetDate: D(-4), treatmentStatus: "In Progress", residualRating: "High", treatmentAction: "Accept" },
+  RR5: { parent: "AR", targetDate: D(40), treatmentStatus: "Overdue", residualRating: "Critical", treatmentAction: "Treat" },
+  RR6: { parent: "AR", targetDate: D(40), treatmentStatus: "Not Started", treatmentProgress: "In Progress", residualRating: "Critical", treatmentAction: "Treat" },
 };
 
 type ControlImplementationFixture = {
@@ -143,6 +159,8 @@ const CONTROL_IMPLEMENTATIONS: Readonly<Record<string, ControlImplementationFixt
   CI3: { risk: "R2", control: "two", controlStatus: "Implemented", implementationDueDate: D(-1) },
   CI4: { risk: "R8", control: "two", controlStatus: "Implemented", effectivenessRating: "Ineffective", reviewDate: D(-7) },
   CI5: { risk: "R10", control: "two", controlStatus: "Implemented", effectivenessRating: "Ineffective" },
+  // D-16: a released Risk's control recorded Implemented after its due date raises no overdue alert.
+  CI6: { risk: "RR1", control: "two", controlStatus: "Implemented", implementationDueDate: D(-3) },
 };
 
 const requestNumber = (name: string) => `P7A-RAR-${name}`;
@@ -214,6 +232,9 @@ function seedAlertFixtures(): Promise<Fixtures> {
         riskStatement: riskStatement(name),
         assessment: created.assessments[fixture.parent],
         ...(fixture.targetDate === undefined ? {} : { targetDate: fixture.targetDate }),
+        ...(fixture.treatmentResolveDate === undefined ? {} : { treatmentResolveDate: fixture.treatmentResolveDate }),
+        ...(fixture.treatmentAction === undefined ? {} : { treatmentAction: fixture.treatmentAction }),
+        ...(fixture.treatmentProgress === undefined ? {} : { treatmentProgress: fixture.treatmentProgress }),
         ...(fixture.treatmentStatus === undefined || fixture.treatmentStatus === null ? {} : { treatmentStatus: fixture.treatmentStatus }),
         ...(fixture.residualRating === undefined ? {} : { residualRating: fixture.residualRating }),
         ...(fixture.closureDate === undefined ? {} : { closureDate: fixture.closureDate }),
@@ -261,34 +282,33 @@ type ExpectedAlert = {
  */
 const EXPECTED_ALERTS: readonly ExpectedAlert[] = [
   { kind: "risk-treatment-overdue", source: "RR1", urgency: "overdue", governingDate: D(-12), dayOffset: -12, residualRating: "Critical", released: true },
-  { kind: "risk-treatment-overdue", source: "R5", urgency: "overdue", governingDate: D(-3), dayOffset: -3, residualRating: "Critical", released: false },
+  { kind: "risk-treatment-overdue", source: "RR2", urgency: "overdue", governingDate: D(-2), dayOffset: -2, residualRating: "Moderate", released: true },
   { kind: "assessment-review-due", source: "AR", urgency: "overdue", governingDate: D(-1), dayOffset: -1, residualRating: null, released: true },
   { kind: "request-overdue", source: "Q1", urgency: "overdue", governingDate: D(-1), dayOffset: -1, residualRating: null, released: false },
   { kind: "control-implementation-overdue", source: "CI1", urgency: "overdue", governingDate: D(-1), dayOffset: -1, residualRating: "High", released: false },
-  { kind: "risk-treatment-overdue", source: "R1", urgency: "overdue", governingDate: D(-1), dayOffset: -1, residualRating: "High", released: false },
   { kind: "request-due-soon", source: "Q2", urgency: "due-soon", governingDate: today, dayOffset: 0, residualRating: null, released: false },
-  { kind: "risk-treatment-due-soon", source: "R2", urgency: "due-soon", governingDate: today, dayOffset: 0, residualRating: "Moderate", released: false },
+  { kind: "risk-treatment-due-soon", source: "RR3", urgency: "due-soon", governingDate: D(3), dayOffset: 3, residualRating: "Low", released: true },
   { kind: "assessment-review-due", source: "AR2", urgency: "due-soon", governingDate: D(14), dayOffset: 14, residualRating: null, released: true },
   { kind: "request-due-soon", source: "Q3", urgency: "due-soon", governingDate: D(14), dayOffset: 14, residualRating: null, released: false },
-  { kind: "risk-treatment-due-soon", source: "R3", urgency: "due-soon", governingDate: D(14), dayOffset: 14, residualRating: "Low", released: false },
   { kind: "critical-residual-risk-untreated", source: "R8", urgency: "attention", governingDate: D(-20), dayOffset: -20, residualRating: "Critical", released: false },
   { kind: "ineffective-control", source: "CI4", urgency: "attention", governingDate: D(-7), dayOffset: -7, residualRating: "Critical", released: false },
   { kind: "critical-residual-risk-untreated", source: "R5", urgency: "attention", governingDate: null, dayOffset: null, residualRating: "Critical", released: false },
+  { kind: "critical-residual-risk-untreated", source: "RR5", urgency: "attention", governingDate: null, dayOffset: null, residualRating: "Critical", released: true },
 ];
 
 const EXPECTED_SUMMARY = {
   byKind: {
-    "risk-treatment-overdue": 3,
-    "risk-treatment-due-soon": 2,
+    "risk-treatment-overdue": 2,
+    "risk-treatment-due-soon": 1,
     "request-overdue": 1,
     "request-due-soon": 2,
     "control-implementation-overdue": 1,
     "assessment-review-due": 2,
-    "critical-residual-risk-untreated": 2,
+    "critical-residual-risk-untreated": 3,
     "ineffective-control": 1,
   },
-  byUrgency: { overdue: 6, "due-soon": 5, attention: 3 },
-  total: 14,
+  byUrgency: { overdue: 5, "due-soon": 4, attention: 4 },
+  total: 13,
 };
 
 type AlertItem = {
@@ -442,7 +462,7 @@ test("the analyst reads every derived alert exactly, in the literal D-12 order",
   const created = await seedAlertFixtures();
   const page = await readAlerts("?pageSize=50");
 
-  assert.deepEqual(page.pagination, { page: 1, pageSize: 50, pageCount: 1, total: 14 }, "ALERT_LIST_PAGINATION");
+  assert.deepEqual(page.pagination, { page: 1, pageSize: 50, pageCount: 1, total: 13 }, "ALERT_LIST_PAGINATION");
   assert.deepEqual(idsOf(page.items), EXPECTED_ALERTS.map((alert) => expectedId(created, alert)), "ALERT_LIST_ORDER");
   for (const [index, alert] of EXPECTED_ALERTS.entries()) {
     assert.deepEqual(page.items[index], expectedItem(created, alert), `ALERT_ITEM_${index + 1}_${alert.kind}_${alert.source}`);
@@ -476,6 +496,11 @@ test("each source raises exactly the kinds its own facts give under the rule ora
   }
   for (const [name, fixture] of Object.entries(RISKS)) {
     expectKinds(name, created.risks[name], classifyRiskAlerts({
+      released: released(ASSESSMENTS[fixture.parent]),
+      treatmentAction: fixture.treatmentAction ?? null,
+      withdrawnAt: null,
+      treatmentProgress: fixture.treatmentProgress ?? null,
+      treatmentResolveDate: fixture.treatmentResolveDate ?? null,
       targetDate: fixture.targetDate ?? null,
       treatmentStatus: fixture.treatmentStatus ?? null,
       closureDate: fixture.closureDate ?? null,
@@ -518,7 +543,7 @@ test("the summary counts the same predicate, so every filtered list total equals
   }
 
   const treatments = await readAlerts("?kind=risk-treatment-overdue&kind=risk-treatment-due-soon&pageSize=50");
-  assert.equal(treatments.pagination.total, 5, "TWO_KIND_TOTAL");
+  assert.equal(treatments.pagination.total, 3, "TWO_KIND_TOTAL");
   assert.deepEqual(
     idsOf(treatments.items),
     EXPECTED_ALERTS.filter((alert) => alert.kind === "risk-treatment-overdue" || alert.kind === "risk-treatment-due-soon")
@@ -540,7 +565,7 @@ test("pages are literal slices of the one order, and a page past the end is empt
   const expectedIds = EXPECTED_ALERTS.map((alert) => expectedId(created, alert));
 
   const second = await readAlerts("?pageSize=5&page=2");
-  assert.deepEqual(second.pagination, { page: 2, pageSize: 5, pageCount: 3, total: 14 }, "SECOND_PAGE_PAGINATION");
+  assert.deepEqual(second.pagination, { page: 2, pageSize: 5, pageCount: 3, total: 13 }, "SECOND_PAGE_PAGINATION");
   assert.deepEqual(idsOf(second.items), expectedIds.slice(5, 10), "SECOND_PAGE_IDS");
 
   const pages = [];
@@ -549,10 +574,10 @@ test("pages are literal slices of the one order, and a page past the end is empt
 
   const beyond = await readAlerts("?pageSize=5&page=4");
   assert.deepEqual(beyond.items, [], "PAGE_PAST_THE_END_NOT_EMPTY");
-  assert.deepEqual(beyond.pagination, { page: 4, pageSize: 5, pageCount: 3, total: 14 }, "PAGE_PAST_THE_END_PAGINATION");
+  assert.deepEqual(beyond.pagination, { page: 4, pageSize: 5, pageCount: 3, total: 13 }, "PAGE_PAST_THE_END_PAGINATION");
 
   const defaults = await readAlerts();
-  assert.deepEqual(defaults.pagination, { page: 1, pageSize: 25, pageCount: 1, total: 14 }, "DEFAULT_PAGINATION");
+  assert.deepEqual(defaults.pagination, { page: 1, pageSize: 25, pageCount: 1, total: 13 }, "DEFAULT_PAGINATION");
   assert.deepEqual(idsOf(defaults.items), expectedIds, "DEFAULT_PAGE_IDS");
   assertSameUtcDay();
 });
@@ -710,7 +735,7 @@ test("a withdrawn Critical Risk with an overdue treatment and controls raises no
   });
   const released = await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
     riskNumber: riskNumber("WR"), riskStatement: riskStatement("WR"), assessment: created.assessments.AR,
-    residualRating: "Critical", treatmentStatus: "In Progress", targetDate: D(-9),
+    residualRating: "Critical", treatmentStatus: "In Progress", targetDate: D(-9), treatmentAction: "Treat",
   });
   for (const [risk, fixture] of [
     [underAssessment, { control: created.controls.one, controlStatus: "Planned", implementationDueDate: D(-1) }],
@@ -723,7 +748,9 @@ test("a withdrawn Critical Risk with an overdue treatment and controls raises no
   const kindsOf = (alerts: { items: AlertItem[] }, riskId: string) => alerts.items
     .filter((item) => item.source.documentId === riskId || item.link.documentId === riskId).map((item) => item.kind).sort();
   assert.deepEqual(kindsOf(without, underAssessment), [], "WU_ALERTED_BEFORE_IT_EXISTED");
-  assert.ok(kindsOf(withRisks, underAssessment).includes("risk-treatment-overdue"), `WU_RAISES_NO_TREATMENT_ALERT_${kindsOf(withRisks, underAssessment).join(",")}`);
+  // Phase 20 D-04: WU is under assessment, so its treatment is not tracked and never due; it is still untreated.
+  assert.equal(kindsOf(withRisks, underAssessment).includes("risk-treatment-overdue"), false, `WU_RAISES_A_TREATMENT_ALERT_${kindsOf(withRisks, underAssessment).join(",")}`);
+  assert.ok(kindsOf(withRisks, underAssessment).includes("critical-residual-risk-untreated"), `WU_NOT_UNTREATED_${kindsOf(withRisks, underAssessment).join(",")}`);
   assert.ok(kindsOf(withRisks, released).includes("risk-treatment-overdue"), "WR_RAISES_NO_TREATMENT_ALERT");
   assert.ok(withRisks.items.length >= without.items.length + 4, "WITHDRAWAL_FIXTURES_RAISE_TOO_FEW_ALERTS");
 

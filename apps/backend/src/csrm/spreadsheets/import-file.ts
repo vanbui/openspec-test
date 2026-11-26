@@ -13,7 +13,7 @@ import {
   type ZipBounds,
   type ZipDirectory,
 } from "../files/zip-archive";
-import { readFirstSheet, xlsxCellText, XlsxReadError, type XlsxCell } from "./xlsx-reader";
+import { readFirstSheet, readNamedSheet, xlsxCellText, XlsxReadError, type XlsxCell } from "./xlsx-reader";
 
 /*
  * CSRM's one import reader (19-03; D-25, D-26, docs/contract-gaps/phase-19-import-tolerance.md "File Refusals").
@@ -421,20 +421,52 @@ function attribute(attributes: string, name: RegExp): string | undefined {
   return match ? match[1] ?? match[2] : undefined;
 }
 
+/** An attribute value's text: the five predefined entities and numeric references decoded, as the reader decodes them. */
+function attributeText(value: string): string {
+  return value.replace(/&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|lt|gt|quot|apos|amp);/gu, (entity: string, body: string) => {
+    if (body === "lt") return "<";
+    if (body === "gt") return ">";
+    if (body === "quot") return '"';
+    if (body === "apos") return "'";
+    if (body === "amp") return "&";
+    const code = body.startsWith("#x") ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  });
+}
+
+/** The sheet an import reads: its part name and, when it is the sheet named for the import, its name. */
+type ImportSheet = { readonly part: string; readonly name: string | null };
+
 /**
- * The first sheet's part name, as the reader resolves it: the workbook's first `<sheet>` that has a name (the reader
- * skips a nameless one), then its relationship's target. Undefined when it cannot be resolved.
+ * The sheet's part name, as the reader resolves it: by default the workbook's first `<sheet>` that has a name (the
+ * reader skips a nameless one); with `sheetName` (18-08) the first whose name equals it without regard to case, else
+ * that first sheet; then its relationship's target. Undefined when it cannot be resolved.
  */
-function firstSheetPart(workbook: string | undefined, relationships: string | undefined): string | undefined {
+function importSheetPart(workbook: string | undefined, relationships: string | undefined, sheetName?: string): ImportSheet | undefined {
   if (!workbook || !relationships) return undefined;
-  let id: string | undefined;
+  let first: { readonly id: string | undefined } | null = null;
+  let match: { readonly id: string | undefined; readonly name: string } | null = null;
+  const wanted = sheetName?.trim().toLowerCase();
   // T-19-06: one linear scan per part, never an open-ended pattern over the upload.
   for (let sheet = findXmlTag(workbook, 0, SHEET_TAG); sheet !== undefined; sheet = findXmlTag(workbook, sheet.end, SHEET_TAG)) {
-    if (!attribute(sheet.attributes, /name/)) continue;
-    id = attribute(sheet.attributes, /[\w.-]+:id/) ?? attribute(sheet.attributes, /id/);
-    break;
+    const name = attribute(sheet.attributes, /name/);
+    if (!name) continue;
+    const id = attribute(sheet.attributes, /[\w.-]+:id/) ?? attribute(sheet.attributes, /id/);
+    first ??= { id };
+    if (wanted === undefined) break;
+    if (attributeText(name).trim().toLowerCase() === wanted) {
+      match = { id, name: attributeText(name) };
+      break;
+    }
   }
+  const id = match ? match.id : first?.id;
+  const named = match ? match.name : null;
   if (!id) return undefined;
+  const part = sheetPartOf(relationships, id);
+  return part === undefined ? undefined : { part, name: named };
+}
+
+function sheetPartOf(relationships: string, id: string): string | undefined {
   for (let match = findXmlTag(relationships, 0, RELATIONSHIP_TAG); match !== undefined; match = findXmlTag(relationships, match.end, RELATIONSHIP_TAG)) {
     if (attribute(match.attributes, /Id/) !== id) continue;
     const target = attribute(match.attributes, /Target/);
@@ -584,7 +616,7 @@ function xlsxImportCell(cell: XlsxCell): ImportCell {
   return cell;
 }
 
-async function readXlsx(bytes: Buffer): Promise<ImportFile> {
+async function readXlsx(bytes: Buffer, sheetName?: string): Promise<ImportFile> {
   let directory: ZipDirectory;
   try {
     directory = readZipDirectory(bytes, XLSX_IMPORT_BOUNDS);
@@ -619,11 +651,12 @@ async function readXlsx(bytes: Buffer): Promise<ImportFile> {
 
   if (/macroEnabled/iu.test(text("[content_types].xml") ?? "")) throw new ImportFileRefusal("IMPORT_MACRO_WORKBOOK");
 
-  // The sheet the reader reads is the one held to the bounds; a first sheet that cannot be resolved is refused.
-  const first = firstSheetPart(text("xl/workbook.xml"), text("xl/_rels/workbook.xml.rels"));
-  const sheet = first === undefined ? undefined : text(first);
+  // The sheet the reader reads is the one held to the bounds: the first, or the one named for the import (18-08); a
+  // sheet that cannot be resolved is refused.
+  const target = importSheetPart(text("xl/workbook.xml"), text("xl/_rels/workbook.xml.rels"), sheetName);
+  const sheet = target === undefined ? undefined : text(target.part);
   parts.clear();
-  if (first === undefined || sheet === undefined) throw new ImportFileRefusal("IMPORT_FILE_TYPE");
+  if (target === undefined || sheet === undefined) throw new ImportFileRefusal("IMPORT_FILE_TYPE");
   // The reader is given the checked sheet with its valued cells alone; the caps apply to those (BE3-01).
   const valued = valuedSheet(sheet);
   if (valued.columns > XLSX_IMPORT_MAX_COLUMNS || !Number.isSafeInteger(valued.rows)) throw new ImportFileRefusal("IMPORT_WORKBOOK_TOO_LARGE");
@@ -631,8 +664,12 @@ async function readXlsx(bytes: Buffer): Promise<ImportFile> {
 
   let rows: XlsxCell[][];
   try {
-    rows = await readFirstSheet(bytes, { maxInflated: XLSX_IMPORT_MAX_UNCOMPRESSED_BYTES, sheetPart: first, sheetXml: valued.xml });
+    const options = { maxInflated: XLSX_IMPORT_MAX_UNCOMPRESSED_BYTES, sheetPart: target.part, sheetXml: valued.xml };
+    const named = target.name === null ? null : await readNamedSheet(bytes, target.name, options);
+    if (target.name !== null && named === null) throw new ImportFileRefusal("IMPORT_FILE_TYPE");
+    rows = named ?? await readFirstSheet(bytes, options);
   } catch (error) {
+    if (error instanceof ImportFileRefusal) throw error;
     if (error instanceof XlsxReadError) {
       throw new ImportFileRefusal(isImportFileRefusalReason(error.reason) ? error.reason : "IMPORT_FILE_TYPE");
     }
@@ -641,8 +678,12 @@ async function readXlsx(bytes: Buffer): Promise<ImportFile> {
   return shapeRows("xlsx", rows.map((row) => row.map(xlsxImportCell)));
 }
 
-/** Reads an uploaded import file, or throws ImportFileRefusal with its closed reason. */
-export async function readImportFile(input: { bytes: Uint8Array; fileName: string; mimeType?: string | null }): Promise<ImportFile> {
+/**
+ * Reads an uploaded import file, or throws ImportFileRefusal with its closed reason. `sheetName` (18-08; an assessment's
+ * risk import) reads an XLSX file's sheet of that name, matched without regard to case, else its first sheet, under the
+ * same bounds; a CSV ignores it. The reference-list imports never pass it.
+ */
+export async function readImportFile(input: { bytes: Uint8Array; fileName: string; mimeType?: string | null; sheetName?: string }): Promise<ImportFile> {
   const bytes = Buffer.isBuffer(input.bytes) ? input.bytes : Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength);
   const named = extensionFormat(input.fileName ?? "");
   if (named === null) throw new ImportFileRefusal("IMPORT_FILE_TYPE");
@@ -652,7 +693,7 @@ export async function readImportFile(input: { bytes: Uint8Array; fileName: strin
 
   if (startsWith(bytes, ZIP_SIGNATURE)) {
     if (named !== "xlsx") throw new ImportFileRefusal("IMPORT_FILE_TYPE");
-    return readXlsx(bytes);
+    return readXlsx(bytes, input.sheetName);
   }
   if (startsWith(bytes, CFB_SIGNATURE)) {
     throw new ImportFileRefusal(bytes.includes(ENCRYPTED_PACKAGE) ? "IMPORT_ENCRYPTED_WORKBOOK" : "IMPORT_LEGACY_XLS");

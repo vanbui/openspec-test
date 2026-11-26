@@ -97,6 +97,14 @@ function specificationProperties(schema: string): string[] {
   return Object.keys(properties);
 }
 
+/** One published schema's property and whether the schema requires it. */
+function specificationProperty(schema: string, key: string): { property: Json | undefined; required: boolean } {
+  const specificationPath = path.resolve(__dirname, "..", "..", "..", "..", "..", "docs", "references", "specification.json");
+  const specification = JSON.parse(readFileSync(specificationPath, "utf8")) as { components: { schemas: Record<string, { properties?: Record<string, Json>; required?: string[] }> } };
+  const published = specification.components.schemas[schema];
+  return { property: published?.properties?.[key], required: published?.required?.includes(key) ?? false };
+}
+
 /** The workflow fixtures' assessments, every one written before Phase 17.1 had a review fact or a decision: the legacy set. */
 function legacyAssessmentIds(fixtures: WorkflowFixtures): string[] {
   return [...new Set([...Object.values(fixtures.releaseFacts), fixtures.aggregate.assessment, fixtures.concurrency.assessment])];
@@ -362,6 +370,16 @@ test("legacy: every existing assessment reads with null review, peer and accepta
     const detail = (await response.json() as { data: Json }).data;
     const keys = specificationProperties(schema);
     assert.deepEqual(Object.keys(detail).filter((key) => !keys.includes(key)), [], `LEGACY_RELEASED_READ_GAINED_A_KEY_${identity}`);
+    // 17.2-PLAN-CHECK ruling 31: both details publish and serve the raise vocabulary; on the analyst detail it is null
+    // exactly when viewerContestActs is (an analyst who takes no part).
+    assert.ok(keys.includes("contestTargetVocabulary"), `CONTEST_VOCABULARY_NOT_PUBLISHED_${schema}`);
+    assert.ok("contestTargetVocabulary" in detail, `CONTEST_VOCABULARY_NOT_SERVED_${identity}`);
+    if (schema === "AnalystAssessmentDetail") {
+      assert.equal(detail.contestTargetVocabulary === null, detail.viewerContestActs === null, "ANALYST_VOCABULARY_NULL_EXACTLY_WITH_ITS_ACTS");
+      const published = specificationProperty(schema, "contestTargetVocabulary");
+      assert.ok(published.required, "ANALYST_VOCABULARY_NOT_REQUIRED");
+      assert.deepEqual(published.property?.anyOf, [{ $ref: "#/components/schemas/ContestTargetVocabulary" }, { type: "null" }], "ANALYST_VOCABULARY_NOT_THE_NULLABLE_PARTICIPANT_SCHEMA");
+    }
   }
 });
 

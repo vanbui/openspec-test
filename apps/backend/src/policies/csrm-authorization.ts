@@ -31,6 +31,28 @@ const NOTE_AI_INPUT_OPERATION: string = CSRM_REQUEST_NOTE_OPERATIONS.setAiInput;
 const ATTACHMENT_AI_INPUT_OPERATION: string = CSRM_REQUEST_ATTACHMENT_OPERATIONS.setAiInput;
 const ATTACHMENT_AI_OPERATIONS: ReadonlySet<string> = new Set([CSRM_REQUEST_ATTACHMENT_OPERATIONS.setAiInput, CSRM_REQUEST_ATTACHMENT_OPERATIONS.getAiText]);
 const ANALYST_INSIGHT_OPERATIONS: ReadonlySet<string> = new Set(Object.values(CSRM_ANALYST_INSIGHT_OPERATIONS));
+/*
+ * Phase 18 (D-13, D-25; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "Functions, Grants and Reasons"):
+ * the risk table's operations, human Security Analyst work, which refuse automation in their own words.
+ */
+const RISK_TABLE_OPERATIONS: ReadonlySet<string> = new Set([
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+  // 18-09 (D-23, D-25): the import's preview, commit, template and error report (function.risk_table.import_api).
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+  "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+]);
+/*
+ * Phase 18 (D-09, D-25; 18-10; docs/contract-gaps/phase-18-saved-views.md "Operations, Grants and Ownership"): the saved
+ * views, a human Security Analyst's own, which refuse automation in their own words (function.saved_views.manage_api).
+ */
+const SAVED_VIEW_OPERATIONS: ReadonlySet<string> = new Set([
+  "GET:/api/v1/saved_views",
+  "POST:/api/v1/saved_views",
+  "PATCH:/api/v1/saved_views/{viewId}",
+  "DELETE:/api/v1/saved_views/{viewId}",
+]);
 /* Phase 13 (G-1, D-30): the request assignment operations, which refuse automation in their own words. */
 const REQUEST_ASSIGNMENT_OPERATIONS: ReadonlySet<string> = new Set(Object.values(CSRM_REQUEST_ASSIGNMENT_OPERATIONS));
 /* Phase 12 (D-24, D-25, D-32): starting, following and retrying a draft, reading an AI run and deciding on its proposals. */
@@ -108,6 +130,9 @@ export const HUMAN_ONLY_EXPORT_OPERATIONS: ReadonlySet<string> = new Set([
   "GET:/api/v1/controls/export?format={format}",
   "GET:/api/v1/information_systems/export?format={format}",
   "GET:/api/v1/information_assets/export?format={format}",
+  // Phase 18 (18-09; D-24, D-25): the risk table's current view (exportRiskTable), granted to role.security_analyst alone
+  // (function.risk_table.export_api), with the analyst assessment read as its underlying read.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
 ]);
 
 /*
@@ -244,7 +269,20 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers",
   // Phase 17.1 (D-19 to D-25, D-59; 17.1-07): the acceptance rounds (ACCEPTANCE_ROUND_OPERATIONS above).
   ...ACCEPTANCE_ROUND_OPERATIONS,
+  // Phase 17.2 (D-08, D-20; 17.2-04): answering a contest point (answerContestPoint), granted to role.security_analyst
+  // alone (function.contest_points.answer_api) and refused to automation here again, in its own sentence.
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers",
+  // Phase 18 (D-13, D-25; 18-07): the risk table's bulk save (saveRiskChanges), granted to role.security_analyst alone
+  // (function.risk_table.changes_api) and refused to automation here again, in its own sentence; 18-09 (D-23): the
+  // import's four operations (function.risk_table.import_api) with it.
+  ...RISK_TABLE_OPERATIONS,
+  // Phase 18 (D-09, D-25; 18-10): the saved views (SAVED_VIEW_OPERATIONS above), granted to role.security_analyst alone
+  // (function.saved_views.manage_api) and refused to automation here again, in their own sentence.
+  ...SAVED_VIEW_OPERATIONS,
 ]);
+
+/* Phase 17.2 (17.2-04): answering a contest point, which refuses automation in its own sentence. */
+const CONTEST_POINT_ANSWER_OPERATION = "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers";
 
 /* Phase 17 (17-PLAN-CHECK decision 5): risk owner nomination, which refuses automation in its own sentence. */
 const RISK_OWNER_NOMINATION_OPERATION = CSRM_RESPONSE_OPERATIONS.nominateRiskOwners;
@@ -263,6 +301,29 @@ export const RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS: ReadonlySet<string> = n
   "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
   // 17.1-08: each named decider's decisions, never the service identity's, whatever it holds (recordRiskDecisions).
   "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
+]);
+
+/*
+ * Phase 17.2 (D-02, D-20; docs/contract-gaps/phase-17.2-contest-points.md "Operations, Functions, Reasons and Bounds"):
+ * the contest point operations of function.contest_points.read_api and function.contest_points.raise_api, granted
+ * through the Requestor birthright (and the read to the analyst role), every person's and never the service identity's
+ * (G-3: automation needs no first-line challenge text): SERVICE_IDENTITY_REFUSED_OPERATIONS spreads this set, refused in
+ * its own sentence. Listed as literals, each with the handler it guards.
+ */
+export const CONTEST_POINT_SERVICE_REFUSED_OPERATIONS: ReadonlySet<string> = new Set([
+  // 17.2-04: raising a point in the open acceptance round (raiseContestPoint).
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+  // 17.2-04: the points list (listContestPoints), one point with its thread (getContestPoint) and a reply
+  // (replyToContestPoint).
+  "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+  "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+  // 17.2-04: the raiser's resolve (resolveContestPoint), withdraw (withdrawContestPoint) and undo (undoContestPointAct).
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+  // 17.2-05: a risk owner's or executive approver's send back of the open acceptance round (returnAcceptanceRound).
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
 ]);
 
 /*
@@ -315,7 +376,17 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: ReadonlySet<string> = new Set(
   ...RESPONSE_READ_OPERATIONS,
   // Phase 17.1 (D-59; 17.1-07): the risk acceptance operations (RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS above).
   ...RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS,
+  // Phase 17.2 (D-20; 17.2-04): the contest point operations (CONTEST_POINT_SERVICE_REFUSED_OPERATIONS above).
+  ...CONTEST_POINT_SERVICE_REFUSED_OPERATIONS,
+  // Phase 17.2 (D-15, D-19, D-20; 17.2-08): the assessment history (getHistory), granted through the Requestor birthright
+  // and the Security Analyst role (function.contest_points.read_api): every person's, never the service identity's.
+  "GET:/api/v1/risk_assessments/{assessmentId}/history",
+  // Phase 18 (18-09; D-24, D-25): the risk table's current view (exportRiskTable), as every analyst export is.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
 ]);
+
+/* Phase 17.2 (the approved record's sentence; 17.2-08): the assessment history, which refuses automation in its own sentence. */
+const ASSESSMENT_HISTORY_OPERATIONS: ReadonlySet<string> = new Set(["GET:/api/v1/risk_assessments/{assessmentId}/history"]);
 
 /* Phase 19.1 (pilot ruling 1 on lane B B1): the notification operations, which refuse automation in their own sentence. */
 const NOTIFICATION_OPERATION_URLS: ReadonlySet<string> = new Set(Object.values(CSRM_NOTIFICATION_OPERATIONS));
@@ -334,6 +405,10 @@ function serviceIdentityDenialMessage(operation: string): string {
   if (RESPONSE_READ_OPERATIONS.has(operation)) return "CSRM responses are refused to automation identities.";
   // Phase 17.1 (record 2's approved sentence; 17.1-07): risk acceptance, never the exports' wording.
   if (RISK_ACCEPTANCE_SERVICE_REFUSED_OPERATIONS.has(operation)) return "CSRM risk acceptance is refused to automation identities.";
+  // Phase 17.2 (the approved record's sentence; 17.2-04): contest points, never the exports' wording.
+  if (CONTEST_POINT_SERVICE_REFUSED_OPERATIONS.has(operation)) return "CSRM contest points are refused to automation identities.";
+  // Phase 17.2 (the approved record's sentence; 17.2-08): the assessment history, never the exports' wording.
+  if (ASSESSMENT_HISTORY_OPERATIONS.has(operation)) return "CSRM assessment history is refused to automation identities.";
   return "CSRM exports are refused to automation identities.";
 }
 
@@ -372,6 +447,12 @@ function humanAnalystDenialMessage(operation: string): string {
   if (operation === EXECUTIVE_APPROVER_NAMING_OPERATION) return "CSRM executive approver naming requires a human Security Analyst.";
   // Phase 17.1 (record 2's approved sentence; 17.1-07): submitting and recalling, never the governance fallback.
   if (ACCEPTANCE_ROUND_OPERATIONS.has(operation)) return "CSRM acceptance rounds require a human Security Analyst.";
+  // Phase 17.2 (the approved record's sentence; 17.2-04): answering a contest point, never the governance fallback.
+  if (operation === CONTEST_POINT_ANSWER_OPERATION) return "CSRM contest point answers require a human Security Analyst.";
+  // Phase 18 (D-25; 18-07): the risk table's operations, never the governance fallback.
+  if (RISK_TABLE_OPERATIONS.has(operation)) return "CSRM risk table changes require a human Security Analyst.";
+  // Phase 18 (D-09, D-25; 18-10): the saved views, never the governance fallback.
+  if (SAVED_VIEW_OPERATIONS.has(operation)) return "CSRM saved views require a human Security Analyst.";
   return "CSRM questionnaire governance requires a human Security Analyst.";
 }
 

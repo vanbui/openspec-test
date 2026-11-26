@@ -8,7 +8,7 @@ import { sanitizeSpreadsheetCell } from "../src/csrm/spreadsheets/neutralise";
 import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
 import csrmAuthorization from "../src/policies/csrm-authorization";
 import { captureSecurityEvents, readExportCsv, readExportWorkbook, readSheetXml, type CapturedSecurityEvent } from "./helpers/export-files";
-import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 19 exports over HTTP (19-05; D-02, D-05, D-11, D-13, D-16 to D-18). The Risk register export is the first one
@@ -1123,8 +1123,16 @@ function seedAlertExportFixture(harness: AuthorizationHttpHarness): Promise<{ to
     const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
       assessmentNumber: "ASM-2026-EXPALERT", assessmentStatus: "draft", assessmentRequest: requestId,
     });
-    await harness.createRiskRegisterFixture(assessmentId, { riskNumber: ALERT_OVERDUE_RISK, riskStatement: "Export alert overdue treatment", targetDate: alertDay(today, -3), treatmentStatus: "In Progress", residualRating: "High" });
-    await harness.createRiskRegisterFixture(assessmentId, { riskNumber: "RSK-EXPALERT-002", riskStatement: "Export alert treatment due soon", targetDate: alertDay(today, 5), treatmentStatus: "Not Started", residualRating: "Moderate" });
+    // Phase 20 D-04, D-09: only a tracked treatment (released, Treat) is due, so the two treatment alerts sit on a released parent.
+    const releasedRequestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+      requestNumber: "REQ-EXPALERT-REL", title: "Export alert released request", requestStatus: "approved", requestor: harness.users.owner,
+    });
+    const releasedId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: "ASM-2026-EXPALERT-REL", assessmentStatus: "approved", assessmentRequest: releasedRequestId,
+      approvalDate: `${alertDay(today, -10)}T00:00:00.000Z`, approvedBy: harness.users.analyst, reviewedBy: harness.users.analyst,
+    });
+    await harness.createRiskRegisterFixture(releasedId, { riskNumber: ALERT_OVERDUE_RISK, riskStatement: "Export alert overdue treatment", targetDate: alertDay(today, -3), treatmentStatus: "In Progress", residualRating: "High", treatmentAction: "Treat" });
+    await harness.createRiskRegisterFixture(releasedId, { riskNumber: "RSK-EXPALERT-002", riskStatement: "Export alert treatment due soon", targetDate: alertDay(today, 5), treatmentStatus: "Not Started", residualRating: "Moderate", treatmentAction: "Treat" });
     await harness.createRiskRegisterFixture(assessmentId, { riskNumber: "RSK-EXPALERT-003", riskStatement: "Export alert untreated Critical Risk", residualRating: "Critical", treatmentStatus: "Not Started", identifiedDate: alertDay(today, -20) });
     const withdrawn = await harness.createRiskRegisterFixture(assessmentId, { riskNumber: ALERT_WITHDRAWN_RISK, riskStatement: "Export alert withdrawn Risk", targetDate: alertDay(today, -2), treatmentStatus: "In Progress", residualRating: "High" });
     const response = await harness.request({
@@ -1660,7 +1668,9 @@ const RELEASED_WITHDRAWN_RISK = `RSK-${RELEASED_PREFIX}-003`;
 /** Phase 12 §10.1's notice, the About sheet's AI assistance row when the released read says AI assisted. */
 const RELEASED_AI_NOTICE = "AI helped prepare the first draft of this assessment. A Security Analyst reviewed it before releasing it to you.";
 const RELEASED_SUMMARY_LABELS = ["Assessment", "Request", "Request title", "Released", "Released by", "Overall rating", "Overall control effectiveness", "Summary", "Overall rationale", "Recommendations", "Next review date"];
-const RELEASED_RISK_LABELS = ["Risk", "Risk statement", "Inherent rating", "Residual rating", "Treatment", "Treatment plan", "Risk owner", "Treatment owner", "Target date", "Treatment status"];
+/* Phase 17.1 (17.1-12; D-51; 17.1-UI-SPEC §9): the decision columns, empty for a risk released before this flow. */
+const RELEASED_DECISION_LABELS = ["Decision", "Decided by", "Decider part", "Authority", "Approved by", "Decision rationale", "Decision date", "Review by", "Time-limited exception"];
+const RELEASED_RISK_LABELS = ["Risk", "Risk statement", "Inherent rating", "Residual rating", "Treatment", "Treatment plan", "Risk owner", "Treatment owner", "Target date", "Treatment status", ...RELEASED_DECISION_LABELS];
 const RELEASED_MITIGATION_LABELS = ["Risk", "Control number", "Control", "Status", "Effectiveness"];
 
 type ReleasedFixture = { assessmentId: string; unreleasedId: string; withdrawnRiskId: string };
@@ -1774,6 +1784,8 @@ async function releasedTablesAsRead(harness: AuthorizationHttpHarness, assessmen
     risks: [RELEASED_RISK_LABELS, ...risks.map((risk) => [
       text(risk.riskNumber), text(risk.riskStatement), text(risk.inherentRating), text(risk.residualRating), text(risk.treatmentAction),
       text(risk.treatmentPlan), person(risk.riskOwner), person(risk.treatmentOwner), text(risk.targetDate), text(risk.treatmentStatus),
+      // The fixture is released before this flow: no decision rows, so every decision column is empty.
+      ...RELEASED_DECISION_LABELS.map(() => ""),
     ])],
     mitigation,
   };
@@ -2568,4 +2580,83 @@ test("my-risk-assessments: the risk owner's export holds exactly their list's ro
   assert.ok(filtered.some((row) => row[0] === "ASM-2026-MYEXP3"), "THE_RELEASED_FILE_LOST_A_RELEASED_ROW");
   assert.deepEqual(filtered, [MY_RISK_ASSESSMENT_LABELS, ...released.items.map(myRiskAssessmentRow)], "MY_RISK_ASSESSMENTS_RELEASED_NOT_THE_LIST");
   assert.equal(released.items.some((item) => item.documentId === assessmentId), false, "AN_UNRELEASED_PARTICIPATION_IN_THE_RELEASED_FILE");
+});
+
+/*
+ * Phase 17.1 (17.1-12; D-51; Phase 19 D-21, D-24; 17.1-UI-SPEC §9): a request released and closed through the acceptance
+ * flow exports each risk's decision in the Risks sheet's nine decision columns: an Accept by the risk owner on a Moderate
+ * risk, a Treat on a High risk approved by the executive approver, and a Critical risk decided by the executive approver
+ * as a time-limited exception. The legacy release above keeps the columns empty.
+ */
+type ClosedExportFixture = { assessmentId: string; riskIds: { moderate: string; high: string; critical: string } };
+let closedExportFixture: Promise<ClosedExportFixture> | null = null;
+
+function seedClosedExportFixture(harness: AuthorizationHttpHarness): Promise<ClosedExportFixture> {
+  closedExportFixture ??= (async () => {
+    const library = await harness.seedUatALikeFixture();
+    const requestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+      requestNumber: "REQ-EXPDEC-001", title: "Export decisions request", requestStatus: "under-review", requestor: harness.users.owner, assignedAnalyst: harness.users.analyst,
+    });
+    const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: "ASM-2026-EXPDEC1", assessmentStatus: "in-review", assessmentRequest: requestId,
+      summary: "Export decisions summary", overallRating: "Critical", overallRiskRationale: "Internet-facing payroll",
+    });
+    const risk = (index: number, residual: Json, extra: Json = {}) => harness.createRiskRegisterFixture(assessmentId, {
+      riskNumber: `RSK-EXPDEC-00${index}`, riskStatement: `Export decision risk ${index}`, issueStatement: `Issue ${index}`,
+      residualRatingRationale: `Residual rationale ${index}`, inherentLikelihood: "Likely", highestInherentConsequence: "Major", inherentRating: "High",
+      riskOwner: harness.users.riskOwner, treatmentAction: "Treat", treatmentPlan: "Apply the recommended treatment.", ...residual, ...extra,
+    });
+    const moderate = await risk(1, { residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate" });
+    const high = await risk(2, { residualLikelihood: "Likely", highestResidualConsequence: "Major", residualRating: "High" }, { executiveApprover: harness.users.executiveApprover });
+    const critical = await risk(3, { residualLikelihood: "Almost certain", highestResidualConsequence: "Severe", residualRating: "Critical" }, { executiveApprover: harness.users.executiveApprover });
+    // A planned control counts in the High risk's residual rating, so its owner treats it.
+    await harness.createRiskRegisterMitigationFixture(high, library.controlIds[0], "Planned");
+    await releaseThroughAcceptance(harness, {
+      assessmentDocumentId: assessmentId,
+      analyst: harness.identities.analyst,
+      deciders: [{ identity: harness.identities.riskOwner, documentId: harness.users.riskOwner }, { identity: harness.identities.executiveApprover, documentId: harness.users.executiveApprover }],
+    });
+    return { assessmentId, riskIds: { moderate, high, critical } };
+  })();
+  return closedExportFixture;
+}
+
+/* The decision rows of one released risk, oldest first, as stored. */
+async function decisionRowsOfRisk(harness: AuthorizationHttpHarness, riskId: string): Promise<Json[]> {
+  return harness.withBackendFixture(async (backend) => (backend.documents("api::csrm-risk-decision.csrm-risk-decision") as unknown as {
+    findMany: (input: Json) => Promise<Json[]>;
+  }).findMany({ filters: { risk: { documentId: { $eq: riskId } } }, sort: ["recordedAt:asc", "id:asc"] }));
+}
+
+const dayOf = (value: unknown) => (value === null || value === undefined ? "" : new Date(String(value)).toISOString().slice(0, 10));
+
+test("released-assessment: a request closed through the acceptance flow exports each risk's decision in the Risks sheet's nine decision columns, as XLSX and CSV (17.1-12; D-51)", async () => {
+  const harness = await harnessPromise;
+  const fixture = await seedClosedExportFixture(harness);
+  const owner = await displayNameOf(harness, harness.users.riskOwner);
+  const executive = await displayNameOf(harness, harness.users.executiveApprover);
+  const rows = { moderate: await decisionRowsOfRisk(harness, fixture.riskIds.moderate), high: await decisionRowsOfRisk(harness, fixture.riskIds.high), critical: await decisionRowsOfRisk(harness, fixture.riskIds.critical) };
+  const ownerDecide = (list: Json[]) => list.find((row) => row.act === "decide" && row.part === "risk-owner");
+  const moderate = ownerDecide(rows.moderate);
+  const high = ownerDecide(rows.high);
+  const approval = rows.high.find((row) => row.act === "approve");
+  const exception = rows.critical.find((row) => row.act === "decide" && row.part === "executive-approver");
+  assert.ok(moderate && high && approval && exception, "THE_FIXTURE_DID_NOT_DECIDE_EVERY_RISK");
+  assert.equal(high.choice, "Treat", "THE_HIGH_RISK_IS_TREATED");
+  const expected = [
+    RELEASED_DECISION_LABELS,
+    ["Accept", owner, "Risk owner", "Risk owner", "", String(moderate.rationale ?? ""), dayOf(moderate.recordedAt), dayOf(moderate.reviewDate), "No"],
+    ["Treat", owner, "Risk owner", "Risk owner, approved by the executive approver", executive, String(high.rationale ?? ""), dayOf(high.recordedAt), dayOf(approval.reviewDate), "No"],
+    [String(exception.choice), executive, "Executive approver", "Executive approver, as a time-limited exception", "", String(exception.rationale ?? ""), dayOf(exception.recordedAt), dayOf(exception.reviewDate), "Yes"],
+  ];
+
+  const response = await exportReleasedAs(harness, fixture.assessmentId, "format=xlsx&timeZone=UTC", harness.identities.owner);
+  const sheets = await readExportWorkbook(await fileOf(response, "CLOSED_RELEASED_XLSX"));
+  const risks = sheetText(sheets[1]);
+  assert.deepEqual(risks[0], RELEASED_RISK_LABELS, "CLOSED_RELEASED_RISKS_HEADER");
+  const decisionColumns = (table: string[][]) => table.map((row) => row.slice(RELEASED_RISK_LABELS.length - RELEASED_DECISION_LABELS.length));
+  assert.deepEqual(decisionColumns(risks).map((row) => row.map((cell) => (cell === "TRUE" ? "Yes" : cell === "FALSE" ? "No" : cell))), expected, "CLOSED_RELEASED_DECISION_COLUMNS");
+
+  const csv = readExportCsv(await fileOf(await exportReleasedAs(harness, fixture.assessmentId, "format=csv&table=risks&timeZone=UTC", harness.identities.owner), "CLOSED_RELEASED_CSV"));
+  assert.deepEqual(decisionColumns(csv), expected, "CLOSED_RELEASED_CSV_DECISION_COLUMNS");
 });

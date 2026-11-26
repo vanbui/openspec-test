@@ -944,3 +944,98 @@ test("every acceptance table, link table and column the pending-act SQL reads is
     }
   });
 });
+
+/*
+ * Phase 17.2 (17.2-06; D-13; ruling 10, carried item 3; F-W4): a returned round leaves the request with the Security
+ * Analyst, as a recall does, and counts as a closed acceptance round; the Requestor reads who sent it back. An
+ * outstanding responder with no display name keeps the response round with the participants: the holder reads the
+ * count, not the names, so the SQL holder, which joins no name, and the lifecycle over the same round facts agree.
+ */
+test("a returned request is the analyst's and reads who sent it back, and a nameless outstanding responder keeps the round with the participants, by SQL and by the lifecycle alike (D-13; ruling 10; F-W4)", async () => {
+  const harness = await harnessPromise;
+  await fixtures();
+  const { analyst, owner, riskOwner } = harness.users;
+  const at = (minute: number) => `2026-11-16T06:${String(minute).padStart(2, "0")}:00.000Z`;
+  const nameless = await harness.createUserFixture({
+    email: `nameless-responder-${process.pid}@example.test`, username: `nameless-responder-${process.pid}`, displayName: "   ", accountStatus: "active",
+  });
+  const request = async (label: string) => {
+    const documentId = await harness.createAssessmentRequestFixture({
+      requestNumber: `MYR-CONTEST-${label}`, title: `My requests contest ${label}`, requestStatus: "under-review", requestor: "owner",
+      submittedDate: "2026-06-03T00:00:00.000Z",
+    });
+    await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: documentId, released: true, answerState: "submitted" });
+    const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `ASM-MYR-CONTEST-${label}`, summary: `My requests contest ${label} assessment`, assessmentRequest: documentId,
+      assessmentStatus: "in-review", reviewedBy: analyst, sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst,
+    });
+    return { documentId, assessment };
+  };
+
+  // The risk owner sent round 1 back with their point open.
+  const returned = await request("RETURNED");
+  const round = await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+    assessment: returned.assessment, kind: "acceptance", number: 1, openedAt: at(1), openedBy: analyst,
+    closedAt: at(8), closedBy: riskOwner, closedByParts: { schemaVersion: 1, parts: ["risk-owner"] }, outcome: "returned", outcomeReason: "Point 1 needs the plan owner changed.",
+  });
+  await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: "RSK-MYR-CONTEST-RETURNED-1", riskStatement: "My requests contest returned risk", assessment: returned.assessment,
+    inherentRating: "Moderate", residualRating: "Moderate", riskOwner, acceptanceState: "awaiting-owner",
+  });
+  await harness.createFixtureDocument("api::csrm-contest-point.csrm-contest-point", {
+    assessment: returned.assessment, round, number: 1, raisedBy: riskOwner, raiserParts: ["risk-owner"], raisedAt: at(4), targetKind: "assessment-field",
+    targetField: "summary", targetSnapshot: {}, reason: "The plan owner is wrong", status: "open",
+  });
+  // A response round: Jane submitted; the other responder, who has no display name, has not (and then has).
+  const responding = async (label: string, status: string) => {
+    const created = await request(label);
+    const roundId = await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+      assessment: created.assessment, kind: "response", number: 1, openedAt: at(1), openedBy: analyst,
+    });
+    for (const [responder, state] of [[owner, "submitted"], [nameless, status]] as const) {
+      await harness.createFixtureDocument("api::csrm-round-response.csrm-round-response", {
+        round: roundId, assessment: created.assessment, responder, status: state, ...(state === "submitted" ? { submittedAt: at(3) } : {}),
+      });
+    }
+    return created;
+  };
+  const awaited = await responding("NAMELESS", "requested");
+  const answered = await responding("ANSWERED", "submitted");
+  const cases: Array<{ label: string; documentId: string; holder: RequestHolder; key: LifecycleKey }> = [
+    { label: "RETURNED", documentId: returned.documentId, holder: "analyst", key: "assessment-drafted" },
+    { label: "NAMELESS", documentId: awaited.documentId, holder: "participants", key: "released-for-response" },
+    { label: "ANSWERED", documentId: answered.documentId, holder: "analyst", key: "released-for-response" },
+  ];
+
+  const rounds = await harness.withBackendFixture((backend) => loadLifecycleRoundFacts(backend, cases.map((entry) => entry.documentId)));
+  const acceptance = rounds.get(returned.documentId)?.acceptance as Record<string, unknown> | undefined;
+  assert.deepEqual([acceptance?.closedCount, acceptance?.openNumber, acceptance?.openContestPointCount, acceptance?.latestAcceptanceRound],
+    [1, null, 1, { number: 1, outcome: "returned", closedByName: "Risk Owner", closedByPart: "risk-owner" }], "THE_RETURNED_ROUND_FACTS");
+  const namelessFacts = rounds.get(awaited.documentId) as Record<string, unknown> | undefined;
+  assert.deepEqual([namelessFacts?.requestorSubmitted, namelessFacts?.outstandingNames, namelessFacts?.outstandingCount], [true, [], 1], "THE_NAMELESS_RESPONDER_IS_COUNTED");
+  assert.equal((rounds.get(answered.documentId) as Record<string, unknown> | undefined)?.outstandingCount, 0, "EVERY_RESPONSE_SUBMITTED");
+
+  const page = await ownerList([["q", "MYR-CONTEST-"]]);
+  const byId = new Map(page.rows.map((row) => [String(row.documentId), row]));
+  for (const entry of cases) {
+    const document = await harness.getRequestLifecycleDocument(entry.documentId);
+    assert.ok(document, `CONTEST_DOCUMENT_MISSING_${entry.label}`);
+    const facts = rounds.get(entry.documentId);
+    const lifecycle = deriveRequestLifecycle({
+      requestStatus: document.requestStatus, questionnaireExists: true, questionnaireReleased: true, questionnaireSubmitted: true,
+      assessmentExists: true, reviewCurrent: reviewIsCurrent(facts?.review), assessmentReleased: false, responseRounds: facts,
+    });
+    assert.equal(lifecycle.currentKey, entry.key, `CONTEST_ORACLE_KEY_${entry.label}`);
+    assert.equal(holderFor(lifecycle), entry.holder, `CONTEST_ORACLE_HOLDER_${entry.label}`);
+    const row = byId.get(entry.documentId);
+    assert.ok(row, `CONTEST_REQUEST_MISSING_${entry.label}`);
+    assert.equal(row.holder, holderFor(lifecycle), `CONTEST_SERVED_HOLDER_${entry.label}`);
+    // The SQL holder filter holds the request exactly when the lifecycle says so.
+    for (const holder of ["requestor", "participants", "analyst", "none"] as const) {
+      const members = idsOf(await ownerList([["q", "MYR-CONTEST-"], ["holder", holder]]));
+      assert.equal(members.includes(entry.documentId), holder === entry.holder, `CONTEST_HOLDER_FILTER_${entry.label}_${holder}`);
+    }
+  }
+  assert.equal(byId.get(returned.documentId)?.nextAction?.summary, "Risk Owner sent the assessment back. The Security Analyst is reworking it.", "THE_REQUESTOR_READS_WHO_SENT_IT_BACK");
+  assert.equal(byId.get(awaited.documentId)?.nextAction?.summary, "Waiting for the participants to respond to round 1.", "THE_NAMELESS_RESPONDER'S_LINE");
+});

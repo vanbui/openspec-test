@@ -211,6 +211,8 @@ export async function nominateRiskOwners(input: {
   if (input.owners.length < 1 || input.owners.length > NOMINATION_BATCH_MAX) invalid();
   const requestDocumentId = await assessmentRequestId(input.strapi, input.assessmentDocumentId);
   return withRequestLock(input.strapi, requestDocumentId, () => withMutableAssessmentMutation<RiskOwnerNominationResult>({
+    // 18-REVIEW BB-03: the request lock is taken above, before the assessment queue.
+    requestLock: "held",
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.actor.documentId,

@@ -37,6 +37,11 @@ export function studentCapabilityEligible(access: EffectiveAccess, membership: M
   return hasStudentNavigation(membership) && hasCapability(access, capability);
 }
 
+/** P10: a Tutor without Student enrolment. Student-only pages and reads are labelled or skipped for them (UX only). */
+export function isTutorWithoutEnrolment(access: EffectiveAccess, membership: MembershipResult): boolean {
+  return hasCapability(access, markingCapability) && !hasStudentNavigation(membership);
+}
+
 export function navigationFor(access: EffectiveAccess, membership: MembershipResult = { status: 'unavailable' }): NavigationEntry[] {
   return routeRegistry.filter(route => 'studentOnly' in route ? studentCapabilityEligible(access, membership, route) : hasCapability(access, route));
 }

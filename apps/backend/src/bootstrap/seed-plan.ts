@@ -59,7 +59,7 @@ export function describeSeedPlan(env: NodeJS.ProcessEnv = process.env): string[]
       loads: "lms.student.one, lms.student.two, lms.tutor and lms.tutor.analyst, and LMS Development Class A (English Grade 3) and Class B (Maths Grade 3) for 2026 Term 1",
       skipped: flag("IDAMBOX_SEED_LMS") },
     { name: "LMS UAT scenario", enabled: lmsUatScenarioEnabled(env),
-      loads: "a submitted Class A narrative for lms.tutor with its criteria and writing AI settings, and a module test and an entrance test",
+      loads: "a submitted Class A narrative for lms.tutor with its criteria and writing AI settings, a module test and an entrance test, and a Class A announcement and PDF material",
       skipped: !on("IDAMBOX_SEED_LMS") ? flag("IDAMBOX_SEED_LMS")
         : on("IDAMBOX_SEED_LMS_UAT") ? `NODE_ENV=production outside the showcase and Demo stacks (IDAMBOX_STACK=${env.IDAMBOX_STACK ?? "(unset)"})`
           : flag("IDAMBOX_SEED_LMS_UAT") },

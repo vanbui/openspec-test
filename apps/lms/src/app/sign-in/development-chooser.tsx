@@ -1,19 +1,21 @@
 'use client';
+import { ExternalLink } from 'lucide-react';
 import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { beginSignIn, chooseDevelopmentActor } from './actions';
+import { LiveMessage } from '@/features/shell/states';
 
 function Submit({ children, variant }: { children: React.ReactNode; variant?: 'outline' }) {
   const { pending } = useFormStatus();
-  return <Button type="submit" variant={variant} disabled={pending} className="w-full h-control-h" aria-disabled={pending}>{pending ? <><span aria-hidden="true">↗</span>Opening sign-in…</> : children}</Button>;
+  return <Button type="submit" variant={variant} disabled={pending} className="w-full h-control-h" aria-disabled={pending}>{pending ? <><ExternalLink aria-hidden="true" className="size-4" />Opening sign-in…</> : children}</Button>;
 }
 
 export function SignInHandoff({ returnTo, failed = false }: { returnTo: string; failed?: boolean }) {
   const [state, action] = useActionState(beginSignIn, failed ? { error: 'We couldn’t open sign-in. Please try again.' } : {});
   return <form action={action} className="lms-sign-in-actions">
     <input type="hidden" name="returnTo" value={returnTo} />
-    {state.error && <p role="alert" className="lms-sign-in-error">{state.error}</p>}
+    {state.error && <LiveMessage urgent className="lms-sign-in-error">{state.error}</LiveMessage>}
     <Submit>{state.error ? 'Try sign-in again' : 'Continue to sign in'}</Submit>
   </form>;
 }

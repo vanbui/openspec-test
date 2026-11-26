@@ -12,6 +12,8 @@ const actions = vi.hoisted(() => ({
 const successToast = vi.hoisted(() => vi.fn());
 const routerRefresh = vi.hoisted(() => vi.fn());
 vi.mock('./response-actions', () => actions);
+/* Phase 17.1 (17.1-14): Participants names executive approvers through the acceptance actions. */
+vi.mock('@/features/acceptance/acceptance-actions', () => ({ readAcceptanceRoundsAction: vi.fn(), recallAcceptanceRoundAction: vi.fn(), setExecutiveApproversAction: vi.fn() }));
 vi.mock('@/components/ui/success-toast', () => ({ successToast }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/review/assessments/a1',
@@ -88,6 +90,7 @@ function card(props: Partial<ReleaseForResponseCardProps> = {}) {
       release={{ viewerMayAct: true, assignedAnalyst: bob }}
       requestId="req1"
       riskNumbers={{ r1: 'RSK-0042' }}
+      readinessLinks={{ assessmentId: 'a1', risks: [{ documentId: 'r1', riskNumber: 'RSK-0042', withdrawal: null }], scale: null }}
       {...props}
     />,
   );
@@ -107,7 +110,8 @@ describe('the release for response readiness card (§3.1)', () => {
     expect(screen.getByText('The Requestor and the risk owners read the whole assessment and respond on their risks. Nothing is final. We check every requirement again when you release.')).toBeInTheDocument();
     expect(screen.getByText('3 of 5 requirements met')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'No AI request running' })).toHaveAttribute('href', '#ai-proposals');
-    expect(screen.getByRole('link', { name: /RSK-0042/ })).toHaveAttribute('href', '#risk-r1');
+    // 18-17 (18-UI-SPEC §1.2): the risk's row opens Risks with its first outstanding field's cell active.
+    expect(screen.getByRole('link', { name: /RSK-0042/ })).toHaveAttribute('href', '/app/review/assessments/a1/risks?cell=RSK-0042.riskOwner');
     expect(screen.getByText('Missing: Eligible risk owner')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Release for response' })).not.toBeInTheDocument();
   });

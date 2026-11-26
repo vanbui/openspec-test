@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { reviewProgressOf } from "../src/csrm/acceptance/review-currency";
 import {
+  acceptanceFactsOf,
   deriveRequestLifecycle,
   holderFor,
   LEGACY_RELEASED_STEP,
@@ -271,7 +272,9 @@ test("a closed request has no next action and no holder", () => {
 const sharedRequest = request({ requestStatus: "under-review", questionnaire: submittedQuestionnaire, assessment: { ...reviewedAssessment, sharedWithParticipantsAt: at } });
 const draftedRequest = request({ requestStatus: "risk-assessment-drafted", questionnaire: submittedQuestionnaire, assessment: draftAssessment });
 const releasedRequest = request({ requestStatus: "approved", questionnaire: submittedQuestionnaire, assessment: releasedAssessment });
-const openRound = (facts: Partial<LifecycleRoundFacts>): LifecycleRoundFacts => ({ ...NO_RESPONSE_ROUNDS, openNumber: 1, ...facts });
+/* Ruling 10: the holder reads the count of outstanding responders; here every outstanding responder is named unless a case says otherwise. */
+const openRound = (facts: Partial<LifecycleRoundFacts>): LifecycleRoundFacts =>
+  ({ ...NO_RESPONSE_ROUNDS, openNumber: 1, outstandingCount: facts.outstandingNames?.length ?? 0, ...facts }) as unknown as LifecycleRoundFacts;
 type RoundCase = {
   name: string; document: Record<string, unknown>; rounds: LifecycleRoundFacts; key: string; holder: string; responseState: string;
   requestor: string | null; requestorHref?: string; analyst: string | null; analystHref?: string;
@@ -474,6 +477,48 @@ test("an open acceptance round is held by whoever still has to decide, then by t
     "A Security Analyst will release the assessment and close the request.", "UNPICKED_RELEASE");
 });
 
+/*
+ * Code review BA-06 (17.1-PLAN-CHECK ruling 41; 17.1-UI-SPEC amendment 9): a waiting line never renders an empty name.
+ * When no pending person has a display name it reads `the participants`; when only some do, it lists the names it has.
+ * Phase 17's response-round line (17 §14.5) shares the shape and follows the same rule.
+ */
+test("code review BA-06: the waiting lines list only the names that exist and read the participants when none does, for the acceptance round and the response round (ruling 41; 17.1-UI-SPEC amendment 9)", () => {
+  // The facts: a pending person with no display name (missing, empty or blank, or no relation) adds no name.
+  const awaiting = (owner: unknown) => ({ withdrawnAt: null, acceptanceState: "awaiting-owner", residualRating: "Moderate", riskOwner: owner });
+  const factsOf = (risks: unknown[]) => acceptanceFactsOf({ openNumber: 1, closedCount: 0, requestorId: "jane", risks: risks as Record<string, unknown>[] });
+  const nameless = [awaiting({ documentId: "ana", displayName: "" }), awaiting({ documentId: "sam", displayName: "   " }), awaiting({ documentId: "lee" }), awaiting(null)];
+  const allMissing = factsOf(nameless);
+  assert.deepEqual([allMissing.pendingNames, allMissing.allRisksDecided], [[], false], "ALL_MISSING_FACTS");
+  const someMissing = factsOf([...nameless, awaiting({ documentId: "riley", displayName: " Riley Chen " })]);
+  assert.deepEqual(someMissing.pendingNames, ["Riley Chen"], "SOME_MISSING_FACTS");
+  const noneMissing = factsOf([awaiting({ documentId: "riley", displayName: "Riley Chen" }), awaiting({ documentId: "ana", displayName: "Ana Li" })]);
+  assert.deepEqual(noneMissing.pendingNames, ["Ana Li", "Riley Chen"], "NONE_MISSING_FACTS");
+
+  // The acceptance round's line (17.1-UI-SPEC §11.4), held by the participants, for both viewers.
+  for (const actor of ["requestor", "analyst"] as const) {
+    const line = (pendingNames: string[]) => read(sharedRequest, actor, acceptanceOpen({ requestorDecideCount: 0, pendingNames })).nextAction;
+    assert.deepEqual(line([...allMissing.pendingNames]), { actor, holder: "participants", summary: "Waiting for the participants to decide." }, `ACCEPTANCE_ALL_MISSING_${actor}`);
+    assert.deepEqual(line([...someMissing.pendingNames]), { actor, holder: "participants", summary: "Waiting for Riley Chen to decide." }, `ACCEPTANCE_SOME_MISSING_${actor}`);
+    assert.deepEqual(line([...noneMissing.pendingNames]), { actor, holder: "participants", summary: "Waiting for Ana Li and Riley Chen to decide." }, `ACCEPTANCE_NONE_MISSING_${actor}`);
+  }
+  // Held by a Requestor with no display name: the analyst's line still names nobody empty.
+  assert.equal(read(sharedRequest, "analyst", acceptanceOpen({ pendingNames: [] })).nextAction?.summary, "Waiting for the participants to decide.", "ACCEPTANCE_NAMELESS_REQUESTOR");
+
+  // The response round's line (17 §14.5): the analyst's while the Requestor holds it, and both while the participants do.
+  const responding = (requestorSubmitted: boolean, outstandingNames: string[]) => openRound({ requestorSubmitted, outstandingNames });
+  assert.equal(read(sharedRequest, "analyst", responding(false, [])).nextAction?.summary, "Waiting for the participants to respond to round 1.", "RESPONSE_ALL_MISSING");
+  assert.equal(read(sharedRequest, "analyst", responding(false, ["Riley Chen"])).nextAction?.summary, "Waiting for Riley Chen to respond to round 1.", "RESPONSE_SOME_MISSING");
+  assert.equal(read(sharedRequest, "analyst", responding(false, ["Jane Doe", "Riley Chen"])).nextAction?.summary, "Waiting for Jane Doe and Riley Chen to respond to round 1.", "RESPONSE_NONE_MISSING");
+  for (const actor of ["requestor", "analyst"] as const) {
+    assert.deepEqual(read(sharedRequest, actor, responding(true, ["Riley Chen"])).nextAction, { actor, holder: "participants", summary: "Waiting for Riley Chen to respond to round 1." }, `RESPONSE_PARTICIPANTS_${actor}`);
+  }
+  for (const actor of ["requestor", "analyst"] as const) {
+    for (const rounds of [acceptanceOpen({ pendingNames: [] }), acceptanceOpen({ requestorDecideCount: 0, pendingNames: [] }), responding(false, [])]) {
+      assert.doesNotMatch(read(sharedRequest, actor, rounds).nextAction?.summary ?? "", /Waiting for {2}/u, `NO_EMPTY_NAME_${actor}`);
+    }
+  }
+});
+
 test("a request closed under this flow ends at Closed, and one released before it at Assessment released (D-45, D-53; W10)", () => {
   const closedRequest = request({ requestStatus: "closed", questionnaire: submittedQuestionnaire, assessment: releasedAssessment });
   const ranAcceptance = { ...NO_RESPONSE_ROUNDS, review: reviewedFacts, acceptance: { ...NO_ACCEPTANCE_ROUND, closedCount: 1 } };
@@ -516,4 +561,78 @@ test("a recalled acceptance round leaves the acceptance step to come and the rev
   assert.equal(analyst.currentKey, "assessment-drafted", "RECALLED_CURRENT");
   assert.equal(stateOf(analyst, "awaiting-acceptance"), "future", "RECALLED_ACCEPTANCE_FUTURE");
   assert.equal(analyst.nextAction?.summary, "Mark the assessment reviewed.", "RECALLED_MARK_REVIEWED");
+});
+
+/*
+ * Phase 17.2 (D-13; 17.2-UI-SPEC §11 next action rows; pilot amendment 3): after a return with contest points open the
+ * analyst answers them before 17.1's Mark reviewed and Submit rows, and the Requestor reads who sent the assessment back;
+ * with a round open, every risk decided and points open, the analyst answers them before releasing. The holder is the
+ * analyst in both, and no stepper step or stage is added. Riley Chen is the risk owner who sent the assessment back.
+ */
+type AcceptanceFacts = NonNullable<LifecycleRoundFacts["acceptance"]>;
+const RETURNED_ROUND = { number: 1, outcome: "returned", closedByName: "Riley Chen", closedByPart: "risk-owner" };
+const returnedRounds = (facts: Record<string, unknown> = {}, rounds: Partial<LifecycleRoundFacts> = {}): LifecycleRoundFacts =>
+  ({ ...NO_RESPONSE_ROUNDS, ...rounds, acceptance: { ...NO_ACCEPTANCE_ROUND, closedCount: 1, openContestPointCount: 1, latestAcceptanceRound: RETURNED_ROUND, ...facts } as AcceptanceFacts }) as LifecycleRoundFacts;
+const contestHref = "/app/review/assessments/assessment-1#contest-points";
+
+test("after a return with a contest point open the analyst answers it, then marks the assessment reviewed and submits; the Requestor reads who sent it back; the analyst holds it (D-13)", () => {
+  const analyst = read(sharedRequest, "analyst", returnedRounds());
+  assert.equal(analyst.currentKey, "assessment-drafted", "RETURNED_CURRENT");
+  assert.equal(holderFor(analyst), "analyst", "RETURNED_HOLDER");
+  assert.deepEqual(analyst.nextAction, { actor: "analyst", holder: "analyst", summary: "Answer 1 contest point.", href: contestHref }, "ANSWER_ONE");
+  assert.deepEqual(analyst.steps.map((step) => step.key), REQUEST_LIFECYCLE_STEPS.map((step) => step.key), "NO_NEW_STEP");
+  assert.deepEqual(read(sharedRequest, "requestor", returnedRounds()).nextAction,
+    { actor: "requestor", holder: "analyst", summary: "Riley Chen sent the assessment back. The Security Analyst is reworking it." }, "REQUESTOR_READS_THE_RETURN");
+  assert.equal(read(sharedRequest, "analyst", returnedRounds({ openContestPointCount: 2 })).nextAction?.summary, "Answer 2 contest points.", "ANSWER_TWO");
+  // Once every point is answered, 17.1's rows follow: Mark reviewed, then Submit.
+  assert.equal(read(sharedRequest, "analyst", returnedRounds({ openContestPointCount: 0 })).nextAction?.summary, "Mark the assessment reviewed.", "THEN_MARK_REVIEWED");
+  assert.equal(read(sharedRequest, "analyst", returnedRounds({ openContestPointCount: 0 }, { review: reviewedFacts })).nextAction?.summary, "Submit the final assessment.", "THEN_SUBMIT");
+});
+
+test("pilot amendment 3: with no name to show, the Requestor reads the nameless sent-back line, never an empty name (D-13; ruling 41)", () => {
+  for (const closedByName of [null, " ", ""]) {
+    const rounds = returnedRounds({ latestAcceptanceRound: { ...RETURNED_ROUND, closedByName } });
+    assert.deepEqual(read(sharedRequest, "requestor", rounds).nextAction,
+      { actor: "requestor", holder: "analyst", summary: "The assessment was sent back. The Security Analyst is reworking it." }, `NAMELESS_${JSON.stringify(closedByName)}`);
+    assert.equal(read(sharedRequest, "analyst", rounds).nextAction?.summary, "Answer 1 contest point.", `NAMELESS_ANALYST_${JSON.stringify(closedByName)}`);
+  }
+  assert.equal(read(sharedRequest, "requestor", returnedRounds({ latestAcceptanceRound: { ...RETURNED_ROUND, closedByName: "  Riley Chen " } })).nextAction?.summary,
+    "Riley Chen sent the assessment back. The Security Analyst is reworking it.", "TRIMMED_NAME");
+});
+
+test("with a round open, every risk decided and contest points open, the analyst answers them before releasing, and holds the request (D-12, D-13)", () => {
+  const decided = (count: number) => acceptanceOpen({ requestorDecideCount: 0, pendingNames: [], allRisksDecided: true, openContestPointCount: count } as Partial<AcceptanceFacts>);
+  const analyst = read(sharedRequest, "analyst", decided(1));
+  assert.equal(analyst.currentKey, "awaiting-acceptance", "STILL_AWAITING_ACCEPTANCE");
+  assert.equal(holderFor(analyst), "analyst", "POINTS_OPEN_HOLDER");
+  assert.deepEqual(analyst.nextAction, { actor: "analyst", holder: "analyst", summary: "Answer 1 contest point, then release and close.", href: contestHref }, "ANSWER_THEN_RELEASE");
+  assert.equal(read(sharedRequest, "analyst", decided(3)).nextAction?.summary, "Answer 3 contest points, then release and close.", "ANSWER_THREE_THEN_RELEASE");
+  assert.deepEqual(read(sharedRequest, "requestor", decided(1)).nextAction,
+    { actor: "requestor", holder: "analyst", summary: "The Security Analyst is answering contest points before releasing the assessment." }, "REQUESTOR_WAITS_ON_THE_ANSWERS");
+  // With no point open, 17.1's release row stands.
+  assert.equal(read(sharedRequest, "analyst", decided(0)).nextAction?.summary, "Release and close.", "RELEASE_WITH_NO_POINT_OPEN");
+  // While a decision still waits, the points change nobody's turn.
+  const pending = acceptanceOpen({ requestorDecideCount: 0, pendingNames: ["Riley Chen"], openContestPointCount: 2 } as Partial<AcceptanceFacts>);
+  assert.equal(holderFor(read(sharedRequest, "analyst", pending)), "participants", "POINTS_DO_NOT_MOVE_THE_DECIDERS_TURN");
+});
+
+test("ruling 10: an outstanding responder with no display name keeps the response round with the participants; with every response submitted it is the analyst's", () => {
+  const nameless = openRound({ requestorSubmitted: true, outstandingNames: [], outstandingCount: 1 } as Partial<LifecycleRoundFacts>);
+  for (const actor of ["requestor", "analyst"] as const) {
+    const lifecycle = read(sharedRequest, actor, nameless);
+    assert.equal(holderFor(lifecycle), "participants", `NAMELESS_RESPONDER_HOLDER_${actor}`);
+    assert.deepEqual(lifecycle.nextAction, { actor, holder: "participants", summary: "Waiting for the participants to respond to round 1." }, `NAMELESS_RESPONDER_LINE_${actor}`);
+  }
+  assert.equal(holderFor(read(sharedRequest, "analyst", openRound({ requestorSubmitted: true, outstandingNames: [], outstandingCount: 0 } as Partial<LifecycleRoundFacts>))), "analyst", "EVERY_RESPONSE_SUBMITTED");
+});
+
+test("F-W4: a returned acceptance round counts as closed exactly as a recalled one does", () => {
+  const recalled = returnedRounds({ openContestPointCount: 0, latestAcceptanceRound: { ...RETURNED_ROUND, outcome: "recalled", closedByName: "Bob Doe", closedByPart: null } });
+  const returned = returnedRounds({ openContestPointCount: 0 });
+  for (const actor of ["requestor", "analyst"] as const) {
+    const [left, right] = [read(sharedRequest, actor, recalled), read(sharedRequest, actor, returned)];
+    assert.deepEqual([right.currentKey, right.steps, holderFor(right)], [left.currentKey, left.steps, holderFor(left)], `RETURNED_READS_AS_RECALLED_${actor}`);
+  }
+  const facts = acceptanceFactsOf({ openNumber: null, closedCount: 2, risks: [], requestorId: "jane" });
+  assert.equal(facts.closedCount, 2, "CLOSED_COUNT_KEPT");
 });

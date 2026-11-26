@@ -297,7 +297,7 @@ test('closure actual Strapi composes persisted writing, practice, progress and c
   const save = await captureStudentAction(page, () => editor.getByRole('button', { name: 'Save draft', exact: true }).click());
   await expect(editor.getByRole('status')).toContainText('Draft saved');
   await page.goto(`/classes/${fixture.classId}`); await page.goto(`/homework/${fixture.homeworkId}`);
-  await page.getByRole('link', { name: 'View draft 1', exact: true }).click();
+  await page.getByRole('link', { name: 'View your draft', exact: true }).click();
   await expect(editor.getByLabel('Your writing', { exact: true })).toHaveValue('Private closure draft survives navigation.');
   await editor.getByRole('button', { name: 'Submit writing', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Submit writing', exact: true }).click();

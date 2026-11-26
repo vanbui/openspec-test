@@ -1216,6 +1216,363 @@
         }
       },
       "after": "/v1/risk_assessments/status_summary"
+    },
+    {
+      "pointer": "/components/schemas/RiskDetail",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "riskNumber": {
+            "type": "string"
+          },
+          "parentLock": {
+            "type": "string",
+            "enum": [
+              "mutable",
+              "released"
+            ]
+          },
+          "issueStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskSubCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCause": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "potentialImpact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataClassification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ]
+          },
+          "inherentLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestInherentConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inherentRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherentRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestResidualConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "residualRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "controlEffectiveness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              null
+            ]
+          },
+          "riskVelocity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Very High",
+              null
+            ]
+          },
+          "identifiedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "targetDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "closureDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "isExempted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "exemptionReviewDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "escalationDetails": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comments": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCommunicationDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Accept",
+              "Treat",
+              null
+            ]
+          },
+          "treatmentPlan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "treatmentResolveDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              null
+            ]
+          },
+          "riskType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailRiskType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "riskOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "treatmentOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "informationSystemImpacted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailNamedRelation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "informationAssetImpacted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailNamedRelation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/RiskDetailAssessment"
+          },
+          "controlImplementations": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/RiskDetailControlImplementation"
+            }
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on an active Risk. Who withdrew the Risk, when and why; a withdrawn Risk is listed only under the register's withdrawn state and counts in no figure (Phase 16 D-08, D-45)."
+          }
+        },
+        "required": [
+          "documentId",
+          "riskNumber",
+          "parentLock",
+          "issueStatement",
+          "riskStatement",
+          "riskCategory",
+          "riskSubCategory",
+          "riskCause",
+          "potentialImpact",
+          "dataClassification",
+          "inherentLikelihood",
+          "highestInherentConsequence",
+          "inherentRating",
+          "inherentRatingRationale",
+          "residualLikelihood",
+          "highestResidualConsequence",
+          "residualRating",
+          "residualRatingRationale",
+          "controlEffectiveness",
+          "riskVelocity",
+          "identifiedDate",
+          "targetDate",
+          "closureDate",
+          "isExempted",
+          "exemptionReviewDate",
+          "escalationDetails",
+          "comments",
+          "riskCommunicationDate",
+          "treatmentAction",
+          "treatmentPlan",
+          "treatmentResolveDate",
+          "treatmentStatus",
+          "riskType",
+          "riskOwner",
+          "treatmentOwner",
+          "informationSystemImpacted",
+          "informationAssetImpacted",
+          "assessment",
+          "controlImplementations",
+          "withdrawal"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskDetailControlImplementation"
     }
   ],
   "catalogue": [

@@ -6,6 +6,7 @@ import { listAssessmentRequests, parseAssessmentRequestReviewQuery } from '@/fea
 import { exportReviewRequestsAction } from '@/features/exports/export-actions';
 import { exportViewColumns } from '@/features/exports/export-vocabulary';
 import { ListExportButton } from '@/features/exports/list-export-button';
+import { COLUMN_CHOICE_LISTS } from '@/components/csrm/column-choice-storage';
 import { E2eUiStateBoundary, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
 import { pageHeadings, routeTitle } from '@/config/navigation/page-headings';
 import { canViewerReviewAssessments } from '@/lib/capabilities/analyst-review-gate';
@@ -38,7 +39,7 @@ export async function AssignedRequestListContent({ searchParams }: { searchParam
   if (fixtureState === 'loading') return <><AssignedRequestListHeader /><E2eUiStateBoundary state={fixtureState}><AssessmentRequestListSkeleton view="assigned" /></E2eUiStateBoundary></>;
   const substituted = Boolean(fixtureState && fixtureState !== 'populated');
   const exportButton = !substituted && can('assessment-requests:export', await viewerCapabilities())
-    ? <ListExportButton action={exportReviewRequestsAction} chips={reviewQueueFilterChips({ ...query, assignee: undefined })} heading={pageHeadings.assignedToMe} pagination={result.data.pagination} query={query} view="requests" visibleColumns={assignedVisibleColumns} />
+    ? <ListExportButton columnChoiceKey={COLUMN_CHOICE_LISTS.assigned} action={exportReviewRequestsAction} chips={reviewQueueFilterChips({ ...query, assignee: undefined })} heading={pageHeadings.assignedToMe} pagination={result.data.pagination} query={query} view="requests" visibleColumns={assignedVisibleColumns} />
     : undefined;
   const list = <AssessmentRequestList pagination={substituted ? { page: query.page, pageSize: query.pageSize, pageCount: 0, total: 0 } : result.data?.pagination} query={query} requests={substituted ? [] : result.data?.records ?? []} state={fixtureState === 'empty' || fixtureState === 'populated' ? undefined : fixtureState} view="assigned" viewer={result.data?.viewer ?? null} />;
   return <><AssignedRequestListHeader action={exportButton} />{fixtureState ? <E2eUiStateBoundary state={fixtureState}>{list}</E2eUiStateBoundary> : list}</>;

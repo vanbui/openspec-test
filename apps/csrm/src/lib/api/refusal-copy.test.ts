@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { closeResponseRoundRefusal, myResponseRefusal, responseDecisionRefusal, riskOwnerRefusal } from '@/features/responses/response-refusal-copy';
 import { CONFLICT_REASONS, type ConflictReason } from './conflict-reasons';
-import { aiDecisionRefusalCopy, aiPolicyRefusalCopy, answerSaveRefusal, assessmentDraftJobFailureCopy, questionnaireJobFailureCopy, attachmentAddRefusal, attachmentAiRefusal, attachmentFileRefusal, assessmentEditRefusalMessage, releaseAndCloseRefusalMessage, downloadCheckFailedMessage, downloadFailureTitle, assignmentRefusal, noteAiInputRefusal, noteRefusal, refusalMessage, requestConflictMessage, type RefusalFamily } from './refusal-copy';
+import { aiDecisionRefusalCopy, aiPolicyRefusalCopy, contestRefusal, type ContestRefusalContext, answerSaveRefusal, assessmentDraftJobFailureCopy, questionnaireJobFailureCopy, attachmentAddRefusal, attachmentAiRefusal, attachmentFileRefusal, assessmentEditRefusalMessage, releaseAndCloseRefusal, releaseAndCloseRefusalMessage, executiveApproverRefusal, decisionRefusal, downloadCheckFailedMessage, downloadFailureTitle, assignmentRefusal, noteAiInputRefusal, noteRefusal, refusalMessage, requestConflictMessage, reviewRefusal, type RefusalFamily } from './refusal-copy';
 
 const modulePath = resolve(process.cwd(), 'src/lib/api/refusal-copy.ts');
 
@@ -955,5 +955,390 @@ describe('myResponseRefusal (family U3)', () => {
   it('keeps family U3 in the response stage’s own module, so the Requestor’s request page does not grow (B-1; 17-17)', () => {
     const source = readFileSync(modulePath, 'utf8');
     for (const sentence of ['your response can’t be', 'Your response changed in another tab', 'You can respond only on the risks you own', 'Only the Requestor and the risk owners respond']) expect(source).not.toContain(sentence);
+  });
+});
+
+/*
+ * Phase 17.1 (17.1-UI-SPEC §12 V1; D-05 to D-14): the review and peer approval refusals, each reason with its sentence
+ * and its kind (10 §10.2: field, blocked, retryable).
+ */
+describe('family V1: review and peer approval (17.1-13)', () => {
+  const facts = { assignedAnalystName: 'Bob Doe', approverName: 'Riley Chen', outstandingLabels: ['Summary', 'Eligible risk owner'], roundNumber: 2 };
+  const rows: Array<[Parameters<typeof reviewRefusal>[0], number | undefined, ConflictReason | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    ['mark-reviewed', 409, 'REVIEW_NOT_READY', 'This assessment can’t be marked reviewed yet: Summary and Eligible risk owner. The checklist shows what’s outstanding.', 'blocked'],
+    ['approve', 409, 'REVIEW_NOT_CURRENT', 'The review has changed since this page loaded. Refresh the page to see where it stands.', 'blocked'],
+    ['ask-peer', 409, 'PEER_APPROVER_NOT_ELIGIBLE', 'Riley Chen can’t approve this assessment. Choose another Security Analyst.', 'field'],
+    ['approve', 403, 'NOT_PEER_APPROVER', 'Only Riley Chen, the Security Analyst asked to approve, can approve this review.', 'blocked'],
+    ['mark-reviewed', 403, 'OWN_REQUEST', 'You raised this request, so another Security Analyst reviews its assessment.', 'blocked'],
+    ['approve', 403, 'OWN_REQUEST', 'You raised this request, so another Security Analyst approves its assessment.', 'blocked'],
+    ['ask-peer', 403, 'NOT_ASSIGNED_ANALYST', 'Only Bob Doe, the Security Analyst assigned to this request, can ask for peer approval.', 'blocked'],
+    ['ask-peer', 409, 'REQUEST_UNASSIGNED', 'This request isn’t picked up. Pick it up, then ask for peer approval.', 'blocked'],
+    ['mark-reviewed', 409, 'ACCEPTANCE_ROUND_OPEN', 'Acceptance round 2 is open. Recall it to change the review.', 'blocked'],
+    ['mark-reviewed', undefined, undefined, 'We couldn’t mark it reviewed. Try again.', 'retryable'],
+    ['ask-peer', 503, undefined, 'We couldn’t ask Riley Chen. Try again.', 'retryable'],
+    ['approve', undefined, undefined, 'We couldn’t record your approval. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('%s %s %s reads its V1 sentence', (act, status, reason, message, kind) => {
+    expect(reviewRefusal(act, { ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }) }, facts)).toEqual({ message, kind });
+  });
+
+  /*
+   * 17.1-UI-SPEC §12 V1 holds only the `{name}` forms of these two rows; without a name each reads 10 §10.2's
+   * assessment-family fallback, keeping its kind (the worker's review of 17.1-13).
+   */
+  it('reads the approved fallback for the two named rows when no name is known, keeping each kind', () => {
+    const fallback = 'This can’t be done in the assessment’s current state.';
+    expect(reviewRefusal('ask-peer', { status: 409, reason: 'PEER_APPROVER_NOT_ELIGIBLE' })).toEqual({ message: fallback, kind: 'field' });
+    expect(reviewRefusal('approve', { status: 403, reason: 'NOT_PEER_APPROVER' })).toEqual({ message: fallback, kind: 'blocked' });
+  });
+
+  it('holds no unapproved no-name sentence anywhere in the web source', () => {
+    const sources = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      const full = resolve(directory, entry.name);
+      return entry.isDirectory() ? sources(full) : /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [full] : [];
+    });
+    for (const file of sources(resolve(process.cwd(), 'src'))) {
+      const text = readFileSync(file, 'utf8');
+      for (const sentence of ['That person can’t approve this assessment', 'Only the Security Analyst asked to approve can approve this review']) {
+        expect(text.includes(sentence), `${file}: ${sentence}`).toBe(false);
+      }
+    }
+  });
+
+  it('holds a sentence for every V1 reason in the module', () => {
+    const source = readFileSync(modulePath, 'utf8');
+    for (const reason of ['REVIEW_NOT_READY', 'REVIEW_NOT_CURRENT', 'PEER_APPROVER_NOT_ELIGIBLE', 'NOT_PEER_APPROVER', 'OWN_REQUEST', 'NOT_ASSIGNED_ANALYST', 'REQUEST_UNASSIGNED', 'ACCEPTANCE_ROUND_OPEN']) {
+      expect(source).toContain(`case '${reason}'`);
+    }
+  });
+});
+
+/* Phase 17.1 (17.1-UI-SPEC §12 V3; D-21): the submission's refusals, each with its sentence and kind. */
+describe('family V3: submit (17.1-13)', () => {
+  const facts = { assignedAnalystName: 'Bob Doe', outstandingLabels: ['Marked reviewed', 'Eligible risk owner'], roundNumber: 2 };
+  const rows: Array<[number | undefined, ConflictReason | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    [409, 'SUBMISSION_NOT_READY', 'This assessment isn’t ready to submit: Marked reviewed and Eligible risk owner. The checklist shows what’s outstanding.', 'blocked'],
+    [409, 'PEER_APPROVAL_REQUIRED', 'A second Security Analyst must approve this review before you submit.', 'blocked'],
+    [409, 'ACCEPTANCE_ROUND_OPEN', 'Acceptance round 2 is already open. Refresh the page to see it.', 'blocked'],
+    [403, 'NOT_ASSIGNED_ANALYST', 'Only Bob Doe, the Security Analyst assigned to this request, can submit the final assessment.', 'blocked'],
+    [403, 'OWN_REQUEST', 'You raised this request, so another Security Analyst submits its assessment.', 'blocked'],
+    [400, undefined, 'Keep the message to 2,000 characters or fewer.', 'field'],
+    [undefined, undefined, 'We couldn’t submit the final assessment. Try again.', 'retryable'],
+    [502, undefined, 'We couldn’t submit the final assessment. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('submit %s %s reads its V3 sentence', (status, reason, message, kind) => {
+    expect(reviewRefusal('submit', { ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }) }, facts)).toEqual({ message, kind });
+  });
+
+  it('holds a sentence for the submit reasons in the module', () => {
+    const source = readFileSync(modulePath, 'utf8');
+    for (const reason of ['SUBMISSION_NOT_READY', 'PEER_APPROVAL_REQUIRED']) expect(source).toContain(`case '${reason}'`);
+  });
+});
+
+/* 17.1-UI-SPEC §12 V5 and V6 (17.1-14): release and close from the round panel, each row with the values the page or the refusal holds. */
+describe("family V5: release and close (17.1-14)", () => {
+  const facts = {
+    assignedAnalystName: "Bob Doe",
+    roundNumber: 1,
+    waitingRisks: [
+      { riskId: "r-2", riskNumber: "R-2", waitingOn: ["Riley Chen"] },
+      { riskId: "r-3", riskNumber: "R-3", waitingOn: ["Riley Chen", "Jane Doe"] },
+    ],
+  };
+  const rows: Array<[number | undefined, ConflictReason | undefined, string, "blocked" | "retryable"]> = [
+    [409, "RELEASE_NOT_READY", "Not every risk has a valid decision yet: R-2 waits on Riley Chen; R-3 waits on Riley Chen and Jane Doe. Refresh the page to see the latest.", "blocked"],
+    [409, "ACCEPTANCE_ROUND_CHANGED", "A decision changed since this page loaded. Refresh the page and check it before releasing.", "blocked"],
+    [409, "DECISION_CHANGED", "A decision changed since this page loaded. Refresh the page and check it before releasing.", "blocked"],
+    [403, "NOT_ASSIGNED_ANALYST", "Only Bob Doe, the Security Analyst assigned to this request, can release and close.", "blocked"],
+    [403, "OWN_REQUEST", "You raised this request, so another Security Analyst releases its assessment.", "blocked"],
+    [409, "ACCEPTANCE_ROUND_OPEN", "Acceptance round 1 is open, so the assessment can’t change until you recall it.", "blocked"],
+    [409, "RELEASE_NOT_CONFIRMED", "We couldn’t confirm the release and close. Refresh the page to see where the request stands.", "blocked"],
+    [404, undefined, "This assessment is no longer available.", "blocked"],
+    [undefined, undefined, "We couldn’t release and close. Nothing changed. Try again.", "retryable"],
+    [503, undefined, "We couldn’t release and close. Nothing changed. Try again.", "retryable"],
+  ];
+
+  it.each(rows)("release %s %s reads its V5 sentence", (status, reason, message, kind) => {
+    expect(releaseAndCloseRefusal({ ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }) }, facts)).toEqual({ message, kind });
+  });
+
+  it("reads approved fallbacks when the refusal or the page holds no value", () => {
+    /* The release action keeps 17.1-10's sentence for these, which this module never holds (it asks for no reload). */
+    expect(releaseAndCloseRefusal({ status: 409, reason: "RELEASE_NOT_READY" }, {})).toBeNull();
+    expect(releaseAndCloseRefusal({ status: 409 }, facts)).toBeNull();
+    expect(releaseAndCloseRefusal({ status: 403, reason: "NOT_ASSIGNED_ANALYST" }, {})?.message).toBe("Only the Security Analyst assigned to this request can release and close.");
+    expect(releaseAndCloseRefusal({ status: 409, reason: "ACCEPTANCE_ROUND_OPEN" }, {})?.message).toBe("An acceptance round is open, so the assessment can’t change until you recall it.");
+  });
+
+  it("holds V5’s sentences in the module", () => {
+    const source = readFileSync(modulePath, "utf8");
+    expect(source).toContain("Not every risk has a valid decision yet:");
+    expect(source).toContain("A decision changed since this page loaded. Refresh the page and check it before releasing.");
+  });
+});
+
+/* 17.1-UI-SPEC §12 V3, the recall rows (17.1-14 Task 2). */
+describe('family V3: recall (17.1-14)', () => {
+  const facts = { assignedAnalystName: 'Bob Doe', roundNumber: 1 };
+  const rows: Array<[number | undefined, ConflictReason | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    [409, 'ACCEPTANCE_ROUND_NOT_OPEN', 'Acceptance round 1 has already ended. Refresh the page to see where it stands.', 'blocked'],
+    [403, 'NOT_ASSIGNED_ANALYST', 'Only Bob Doe, the Security Analyst assigned to this request, can recall the round.', 'blocked'],
+    [400, undefined, 'Give a reason for recalling the round.', 'field'],
+    [undefined, undefined, 'We couldn’t recall the round. Try again.', 'retryable'],
+    [502, undefined, 'We couldn’t recall the round. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('recall %s %s reads its V3 sentence', (status, reason, message, kind) => {
+    expect(reviewRefusal('recall', { ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }) }, facts)).toEqual({ message, kind });
+  });
+
+  it('reads 10 §10.2’s fallback for an ended round the page cannot number', () => {
+    expect(reviewRefusal('recall', { status: 409, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' })).toEqual({ message: 'This can’t be done in the assessment’s current state.', kind: 'blocked' });
+  });
+});
+
+/* 17.1-UI-SPEC §12 V2 (17.1-14 Task 3; new decision 18): each sentence worded with the values the form or the sheet holds. */
+describe('family V2: executive approvers (17.1-14)', () => {
+  const facts = { approverName: 'Sam Reyes', riskNumber: 'R-2' };
+  const rows: Array<[number | undefined, ConflictReason | undefined, string | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    [409, 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', 'is-risk-owner', 'Sam Reyes can’t approve R-2: risk owner of this risk. Choose someone else.', 'field'],
+    [409, 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', 'is-assigned-analyst', 'Sam Reyes can’t approve R-2: assigned Security Analyst. Choose someone else.', 'field'],
+    [409, 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', 'is-reviewer', 'Sam Reyes can’t approve R-2: reviewed this assessment. Choose someone else.', 'field'],
+    [409, 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', 'is-peer-approver', 'Sam Reyes can’t approve R-2: peer approver. Choose someone else.', 'field'],
+    [409, 'EXECUTIVE_APPROVER_NOT_NEEDED', undefined, 'R-2 is no longer High or Critical, so it doesn’t need an executive approver. Refresh the page.', 'blocked'],
+    [409, 'ACTOR_IS_EXECUTIVE_APPROVER', undefined, 'You’re an executive approver on this assessment, so another Security Analyst makes this change.', 'blocked'],
+    [409, 'ACCEPTANCE_ROUND_OPEN', undefined, 'An acceptance round is open, so the assessment can’t change until you recall it.', 'blocked'],
+    [409, 'RESPONSE_ROUND_OPEN', undefined, 'A response round is open, so the assessment can’t change until it’s closed.', 'blocked'],
+    [undefined, undefined, undefined, 'We couldn’t set the executive approver. Try again.', 'retryable'],
+    [503, undefined, undefined, 'We couldn’t set the executive approver. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('%s %s (%s) reads its V2 sentence, every value filled', (status, reason, eligibility, message, kind) => {
+    const refusal = executiveApproverRefusal({ ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }), ...(eligibility === undefined ? {} : { eligibility: eligibility as 'is-reviewer' }) }, facts);
+    expect(refusal).toEqual({ message, kind });
+    expect(refusal.message).not.toContain('{');
+  });
+
+  it('reads approved fallbacks where the refusal or the page holds no value', () => {
+    expect(executiveApproverRefusal({ status: 409, reason: 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', eligibility: 'inactive' }, facts)).toEqual({ message: 'That person can’t be named here. Choose someone else.', kind: 'field' });
+    expect(executiveApproverRefusal({ status: 409, reason: 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', eligibility: 'is-reviewer' }, {})).toEqual({ message: 'That person can’t be named here. Choose someone else.', kind: 'field' });
+    expect(executiveApproverRefusal({ status: 409, reason: 'EXECUTIVE_APPROVER_NOT_NEEDED' }, {})).toEqual({ message: 'This can’t be done in the assessment’s current state.', kind: 'blocked' });
+  });
+});
+
+/*
+ * 17.1-15 (17.1-UI-SPEC §12 V4; decision 18; new decision 23): a refused decision batch. Every sentence reads with its
+ * values filled from the refusal (the item it names, why) or the page (the batch's round, the item's risk number and
+ * prepared treatment owner), and none keeps a placeholder.
+ */
+describe('family V4: decisions', () => {
+  const facts = { roundNumber: 1, riskNumber: 'RSK-0042', treatmentOwnerName: 'Jane Doe' };
+  const cases: [string, { status?: number; reason?: ConflictReason; because?: 'owner-has-not-decided' | 'executive-has-decided' | 'owner-proposal-missing' | 'not-this-rating' | 'revision-limit' }, string, string][] = [
+    ['DECISION_NOT_PERMITTED', { status: 403, reason: 'DECISION_NOT_PERMITTED' }, 'You can decide only the risks you’re named on. Refresh the page to see them.', 'blocked'],
+    ['NOT_A_PARTICIPANT', { status: 403, reason: 'NOT_A_PARTICIPANT' }, 'Only the people named on this assessment’s risks decide them.', 'blocked'],
+    ['a 403 naming no reason', { status: 403 }, 'You can’t record decisions on this assessment.', 'blocked'],
+    ['ACCEPT_NOT_AVAILABLE', { status: 409, reason: 'ACCEPT_NOT_AVAILABLE' }, 'Accept isn’t available for RSK-0042, because a planned control counts in its residual rating. Choose Treat.', 'field'],
+    ['DECISION_NOT_AVAILABLE', { status: 409, reason: 'DECISION_NOT_AVAILABLE', because: 'owner-has-not-decided' }, 'RSK-0042 can’t take this decision now: its risk owner hasn’t decided yet. Refresh the page.', 'blocked'],
+    ['DECISION_CHANGED', { status: 409, reason: 'DECISION_CHANGED' }, 'RSK-0042’s decision changed while you were preparing yours. Refresh the page; your prepared decisions are kept.', 'blocked'],
+    ['ACCEPTANCE_ROUND_CHANGED', { status: 409, reason: 'ACCEPTANCE_ROUND_CHANGED' }, 'Acceptance round 1 has ended, so nothing was recorded. Your prepared decisions are kept for when you’re asked again.', 'blocked'],
+    ['ACCEPTANCE_ROUND_NOT_OPEN', { status: 409, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' }, 'Acceptance round 1 has ended, so nothing was recorded. Your prepared decisions are kept for when you’re asked again.', 'blocked'],
+    ['RISK_WITHDRAWN', { status: 409, reason: 'RISK_WITHDRAWN' }, 'RSK-0042 is no longer on this assessment, so it takes no decision.', 'blocked'],
+    ['OWNER_NOT_ELIGIBLE', { status: 409, reason: 'OWNER_NOT_ELIGIBLE' }, 'Jane Doe can’t be the treatment owner. Choose someone else.', 'field'],
+    ['a 404', { status: 404 }, 'This risk assessment is no longer available to you.', 'blocked'],
+    ['a network failure', {}, 'We couldn’t record your decisions. They’re kept here. Try again.', 'retryable'],
+  ];
+
+  it.each(cases)('words %s with its values filled and no placeholder left', (_label, failure, message, kind) => {
+    const refusal = decisionRefusal(failure, facts);
+    expect(refusal).toEqual({ message, kind });
+    expect(refusal.message).not.toContain('{');
+  });
+
+  it('reads the words new decision 23 gives each because code', () => {
+    const words = {
+      'owner-has-not-decided': 'its risk owner hasn’t decided yet',
+      'executive-has-decided': 'its executive approver has already decided it',
+      'owner-proposal-missing': 'its risk owner hasn’t proposed a decision yet',
+      'not-this-rating': 'its rating doesn’t take this decision',
+      'revision-limit': 'it has had as many revisions as a round allows',
+    } as const;
+    for (const [because, phrase] of Object.entries(words)) {
+      expect(decisionRefusal({ status: 409, reason: 'DECISION_NOT_AVAILABLE', because: because as keyof typeof words }, facts).message).toBe(`RSK-0042 can’t take this decision now: ${phrase}. Refresh the page.`);
+    }
+  });
+
+  it('reads an approved fallback, never a placeholder, where the page holds no value', () => {
+    for (const reason of ['ACCEPT_NOT_AVAILABLE', 'DECISION_NOT_AVAILABLE', 'DECISION_CHANGED', 'RISK_WITHDRAWN', 'OWNER_NOT_ELIGIBLE', 'ACCEPTANCE_ROUND_CHANGED'] as const) {
+      const refusal = decisionRefusal({ status: 409, reason }, {});
+      expect(refusal.message, reason).not.toContain('{');
+      expect(refusal.message, reason).not.toContain('undefined');
+      expect(refusal.message, reason).not.toContain('null');
+    }
+  });
+});
+
+/*
+ * Phase 17.2 (17.2-10; 17.2-UI-SPEC §12 W1; D-05, D-19): raising a contest point. Each refusal reads its sentence and
+ * kind with the round, the target and the point from the page, keeps the typed text, and never leaves a placeholder.
+ */
+describe('family W1: raising a contest point (17.2-10)', () => {
+  const raise: ContestRefusalContext = { act: 'raise', roundNumber: 2, targetLabel: 'R-002 · Treatment plan' };
+  const rows: Array<[number | undefined, ConflictReason | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    [409, 'ACCEPTANCE_ROUND_NOT_OPEN', 'Acceptance round 2 has ended, so your point wasn’t raised. Your text is kept.', 'blocked'],
+    [409, 'ACCEPTANCE_ROUND_CHANGED', 'Acceptance round 2 has ended, so your point wasn’t raised. Your text is kept.', 'blocked'],
+    [403, 'NOT_A_PARTICIPANT', 'Only the people taking part in this assessment raise contest points.', 'blocked'],
+    [400, undefined, 'That can’t be contested. Choose another target.', 'field'],
+    [404, undefined, 'R-002 · Treatment plan is no longer part of this assessment. Refresh the page.', 'blocked'],
+    [409, 'ASSESSMENT_NOT_MUTABLE', 'The assessment is released, so contest points are closed.', 'blocked'],
+    [undefined, undefined, 'We couldn’t raise your contest point. Your text is kept. Try again.', 'retryable'],
+    [503, undefined, 'We couldn’t raise your contest point. Your text is kept. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('reads %s %s as its W1 sentence', (status, reason, message, kind) => {
+    expect(contestRefusal(reason, status, raise)).toEqual({ message, kind });
+  });
+
+  it('reads 17.1 V4’s 404 copy when the page names no target, and the fallback when it names no round', () => {
+    expect(contestRefusal(undefined, 404, { act: 'raise' })).toEqual({ message: 'This risk assessment is no longer available to you.', kind: 'blocked' });
+    expect(contestRefusal('ACCEPTANCE_ROUND_NOT_OPEN', 409, { act: 'raise' })).toEqual({ message: 'This can’t be done in the assessment’s current state.', kind: 'blocked' });
+  });
+
+  /* 17.2-UI-SPEC pilot amendment 5 (17.2-PLAN-CHECK ruling 24): the limit rows read by the served details.limit. */
+  it('reads the point limits by the served limit, keeping the text, and drops a number the page does not hold', () => {
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { ...raise, limit: 'per-person' })).toEqual({
+      message: 'You’ve raised the most contest points one person can in acceptance round 2 (20). Your text is kept. Add it as a reply to one of your points.',
+      kind: 'blocked',
+    });
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { ...raise, limit: 'per-round' })).toEqual({
+      message: 'Acceptance round 2 already has the most contest points it can hold (100). Your text is kept. Add it as a reply to an existing point.',
+      kind: 'blocked',
+    });
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { act: 'raise', limit: 'per-person' })).toEqual({
+      message: 'You’ve raised the most contest points one person can in this acceptance round (20). Your text is kept. Add it as a reply to one of your points.',
+      kind: 'blocked',
+    });
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { act: 'raise', limit: 'per-round' })).toEqual({
+      message: 'This acceptance round already has the most contest points it can hold (100). Your text is kept. Add it as a reply to an existing point.',
+      kind: 'blocked',
+    });
+  });
+
+  it('reads the approved fallback for a point limit the page cannot name, keeping the text', () => {
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, raise)).toEqual({ message: 'This can’t be done in the assessment’s current state.', kind: 'blocked' });
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { ...raise, limit: 'replies' })).toEqual({ message: 'This can’t be done in the assessment’s current state.', kind: 'blocked' });
+  });
+
+  it('numbers a round in the en-AU form and leaves no placeholder in any W1 sentence', () => {
+    for (const [status, reason] of rows) {
+      const { message } = contestRefusal(reason, status, raise);
+      expect(message).not.toMatch(/[{}]|undefined|null/);
+      expect(message).not.toContain("'");
+    }
+  });
+});
+
+/* Phase 17.2 (17.2-10; 17.2-UI-SPEC §12 W2; pilot amendment 3): the thread, answers, resolve, withdraw and undo. */
+describe('family W2: the thread, answers and the raiser’s acts (17.2-10)', () => {
+  const point = { pointNumber: 2, roundNumber: 2 };
+  const rows: Array<[ContestRefusalContext, number | undefined, ConflictReason | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    [{ act: 'reply', ...point, pointStatus: 'resolved' }, 409, 'CONTEST_POINT_CLOSED', 'Point 2 is resolved, so nothing was added. Your text is kept below.', 'blocked'],
+    [{ act: 'answer', ...point, pointStatus: 'withdrawn' }, 409, 'CONTEST_POINT_CLOSED', 'Point 2 is withdrawn, so nothing was added. Your text is kept below.', 'blocked'],
+    [{ act: 'reply', ...point }, 409, 'CONTEST_POINT_CHANGED', 'Point 2 changed while you were writing. Refresh the page; your text is kept.', 'blocked'],
+    [{ act: 'resolve', ...point }, 409, 'CONTEST_POINT_NOT_ANSWERED', 'Point 2 hasn’t been answered yet, so it can’t be resolved. You can withdraw it.', 'blocked'],
+    [{ act: 'resolve', ...point, raiserName: 'Riley Chen' }, 403, 'CONTEST_POINT_NOT_RAISER', 'Only Riley Chen, who raised Point 2, can resolve or withdraw it.', 'blocked'],
+    [{ act: 'withdraw', ...point, raiserName: ' ' }, 403, 'CONTEST_POINT_NOT_RAISER', 'Only the person who raised Point 2 can resolve or withdraw it.', 'blocked'],
+    [{ act: 'undo', ...point, undoneKind: 'resolved' }, 409, 'UNDO_NOT_AVAILABLE', 'It’s too late to undo that. Point 2 stays resolved.', 'blocked'],
+    [{ act: 'undo', ...point, undoneKind: 'withdrawn' }, 409, 'UNDO_NOT_AVAILABLE', 'It’s too late to undo that. Point 2 stays withdrawn.', 'blocked'],
+    [{ act: 'answer', ...point }, 409, 'ACCEPTANCE_ROUND_OPEN', 'Acceptance round 2 is open, so the assessment can’t change yet. Answer Kept, or answer once the round is returned or recalled.', 'field'],
+    [{ act: 'answer', ...point }, 403, 'OWN_REQUEST', 'You raised this request, so another Security Analyst answers its contest points.', 'blocked'],
+    [{ act: 'answer', ...point }, 409, 'ACTOR_IS_RISK_OWNER', 'You’re a risk owner on this assessment, so another Security Analyst answers its contest points.', 'blocked'],
+    [{ act: 'answer', ...point }, 409, 'ACTOR_IS_EXECUTIVE_APPROVER', 'You’re an executive approver on this assessment, so another Security Analyst answers its contest points.', 'blocked'],
+    [{ act: 'reply', ...point }, 409, 'ASSESSMENT_NOT_MUTABLE', 'The assessment is released, so contest points are closed.', 'blocked'],
+    [{ act: 'answer', ...point }, 403, undefined, 'You can’t answer contest points on this assessment.', 'blocked'],
+    [{ act: 'reply', ...point }, 403, undefined, 'You can’t reply to contest points on this assessment.', 'blocked'],
+    [{ act: 'reply', ...point }, undefined, undefined, 'We couldn’t post your reply. Your text is kept. Try again.', 'retryable'],
+    [{ act: 'answer', ...point }, 500, undefined, 'We couldn’t post your answer. Your text is kept. Try again.', 'retryable'],
+    [{ act: 'resolve', ...point }, undefined, undefined, 'We couldn’t resolve Point 2. Try again.', 'retryable'],
+    [{ act: 'withdraw', ...point }, 504, undefined, 'We couldn’t withdraw Point 2. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('reads %o %s %s as its W2 sentence', (context, status, reason, message, kind) => {
+    expect(contestRefusal(reason, status, context)).toEqual({ message, kind });
+  });
+
+  it('reads an approved sentence, never a placeholder or an empty name, where the page holds no value', () => {
+    for (const reason of ['CONTEST_POINT_CLOSED', 'CONTEST_POINT_CHANGED', 'CONTEST_POINT_NOT_ANSWERED', 'CONTEST_POINT_NOT_RAISER', 'UNDO_NOT_AVAILABLE', 'ACCEPTANCE_ROUND_OPEN', 'CONTEST_POINT_LIMIT'] as const) {
+      for (const act of ['reply', 'answer', 'resolve', 'withdraw', 'undo'] as const) {
+        const { message } = contestRefusal(reason, 409, { act });
+        expect(message, `${act} ${reason}`).not.toMatch(/[{}]|undefined|null|Only ,|Point  /);
+      }
+    }
+    expect(contestRefusal('UNDO_NOT_AVAILABLE', 409, { act: 'withdraw', pointNumber: 2, viaUndo: true }).message).toBe('This can’t be done in the assessment’s current state.');
+  });
+
+  /* 17.2-UI-SPEC pilot amendment 5 (17.2-PLAN-CHECK ruling 24): a reply refused by the point's reply limit. */
+  it('reads the reply limit by the served limit, keeping the text, and drops the point number the page does not hold', () => {
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { act: 'reply', ...point, limit: 'replies' })).toEqual({
+      message: 'Point 2 already has the most replies it can hold (100). Your text is kept. Raise a follow-up point instead.',
+      kind: 'blocked',
+    });
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { act: 'reply', limit: 'replies' })).toEqual({
+      message: 'This point already has the most replies it can hold (100). Your text is kept. Raise a follow-up point instead.',
+      kind: 'blocked',
+    });
+    for (const limit of ['per-person', 'per-round'] as const) {
+      expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { act: 'reply', ...point, limit }).message).toBe('This can’t be done in the assessment’s current state.');
+    }
+    expect(contestRefusal('CONTEST_POINT_LIMIT', 409, { act: 'answer', ...point, limit: 'replies' }).message).toBe('This can’t be done in the assessment’s current state.');
+  });
+});
+
+/* Phase 17.2 (17.2-10; 17.2-UI-SPEC §12 W3; D-11): sending the assessment back. */
+describe('family W3: send back (17.2-10)', () => {
+  const context: ContestRefusalContext = { act: 'send-back', roundNumber: 1 };
+  const rows: Array<[number | undefined, ConflictReason | undefined, string, 'field' | 'blocked' | 'retryable']> = [
+    [409, 'SEND_BACK_NEEDS_OPEN_POINT', 'Raise a contest point first. You can send the assessment back once you have an open point in this round.', 'blocked'],
+    [403, 'SEND_BACK_NOT_PERMITTED', 'Only risk owners and executive approvers can send the assessment back.', 'blocked'],
+    [403, 'NOT_A_PARTICIPANT', 'Only risk owners and executive approvers can send the assessment back.', 'blocked'],
+    [409, 'ACCEPTANCE_ROUND_NOT_OPEN', 'Acceptance round 1 has already ended. Refresh the page to see where it stands.', 'blocked'],
+    [409, 'ACCEPTANCE_ROUND_CHANGED', 'Acceptance round 1 has already ended. Refresh the page to see where it stands.', 'blocked'],
+    [400, undefined, 'Keep the message to 2,000 characters or fewer.', 'field'],
+    [undefined, undefined, 'We couldn’t send the assessment back. Nothing changed. Try again.', 'retryable'],
+    [502, undefined, 'We couldn’t send the assessment back. Nothing changed. Try again.', 'retryable'],
+  ];
+
+  it.each(rows)('reads %s %s as its W3 sentence', (status, reason, message, kind) => {
+    expect(contestRefusal(reason, status, context)).toEqual({ message, kind });
+  });
+});
+
+/* Phase 17.2 (17.2-10; 17.2-UI-SPEC §12 W4; D-12): the additions to family V. */
+describe('family W4: the contest items in V3 and V5 (17.2-10)', () => {
+  it('lists Every contest point answered among V3’s outstanding labels, unchanged in form', () => {
+    expect(reviewRefusal('submit', { status: 409, reason: 'SUBMISSION_NOT_READY' }, { outstandingLabels: ['Every contest point answered', 'Marked reviewed'] })).toEqual({
+      message: 'This assessment isn’t ready to submit: Every contest point answered and Marked reviewed. The checklist shows what’s outstanding.',
+      kind: 'blocked',
+    });
+  });
+
+  it('appends the open contest points to V5’s RELEASE_NOT_READY, in the singular and the plural', () => {
+    const waitingRisks = [{ riskId: 'r-1', riskNumber: 'R-001', waitingOn: ['Riley Chen'] }];
+    expect(releaseAndCloseRefusal({ status: 409, reason: 'RELEASE_NOT_READY' }, { waitingRisks, contestPoints: [4, 3] })).toEqual({
+      message: 'Not every risk has a valid decision yet: R-001 waits on Riley Chen; 2 contest points are open: Point 3, Point 4. Refresh the page to see the latest.',
+      kind: 'blocked',
+    });
+    expect(releaseAndCloseRefusal({ status: 409, reason: 'RELEASE_NOT_READY' }, { waitingRisks, contestPoints: [3] })?.message).toBe(
+      'Not every risk has a valid decision yet: R-001 waits on Riley Chen; 1 contest point is open: Point 3. Refresh the page to see the latest.',
+    );
+    expect(releaseAndCloseRefusal({ status: 409, reason: 'RELEASE_NOT_READY' }, { waitingRisks })?.message).toBe(
+      'Not every risk has a valid decision yet: R-001 waits on Riley Chen. Refresh the page to see the latest.',
+    );
+  });
+
+  it('keeps the release action’s own sentence when only contest points are open, as for a refusal naming no risk', () => {
+    expect(releaseAndCloseRefusal({ status: 409, reason: 'RELEASE_NOT_READY' }, { waitingRisks: [], contestPoints: [3] })).toBeNull();
   });
 });

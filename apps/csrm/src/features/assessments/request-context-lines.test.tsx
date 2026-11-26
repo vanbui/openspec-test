@@ -128,7 +128,7 @@ describe('RequestContextLines (13-UI-SPEC §11)', () => {
     expect(source).toContain('included in the AI inputs');
     expect(source).toContain('No files');
     expect(importersOf('request-context-lines')).toEqual([
-      'app/(app)/app/review/assessments/[documentId]/page.tsx',
+      'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx',
       'app/(app)/app/review/questionnaires/[documentId]/page.tsx',
     ]);
   });

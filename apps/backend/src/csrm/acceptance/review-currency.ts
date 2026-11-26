@@ -19,10 +19,15 @@ export type PeerApprovalState = (typeof PEER_APPROVAL_STATES)[number];
 export const REVIEW_LOG_ACTIONS = Object.freeze(["reviewed", "withdrawn", "undone", "peer-approval-requested", "peer-approval-given"] as const);
 export type ReviewLogAction = (typeof REVIEW_LOG_ACTIONS)[number];
 
-/** The edit kinds a `withdrawn` entry's risk descriptor names (record 1, "The reviewLog envelope v1"). */
+/**
+ * The edit kinds a `withdrawn` entry's risk descriptor names (record 1, "The reviewLog envelope v1"). Phase 18 (ruling
+ * 11; the record's Phase 18 amendment): a risk table save and an import commit name themselves, with their first
+ * changed risk, so the log says truthfully what withdrew the review.
+ */
 export const REVIEW_EDIT_RISK_KINDS = Object.freeze([
   "fields", "created", "withdrawn", "reinstated", "owner", "executive-approver", "control-added", "control-updated", "control-removed",
   "ai-accepted", "response-accepted",
+  "table-saved", "import-committed",
 ] as const);
 export type ReviewEditRiskKind = (typeof REVIEW_EDIT_RISK_KINDS)[number];
 

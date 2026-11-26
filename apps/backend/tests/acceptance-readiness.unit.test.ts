@@ -58,8 +58,9 @@ function facts(fields: Partial<SubmissionReadinessFacts> = {}): SubmissionReadin
     reviewState: "current",
     peerApprovalState: "not-required",
     risks: [risk()],
+    openContestPoints: [],
     ...fields,
-  };
+  } as SubmissionReadinessFacts;
 }
 
 const RISK_ANCHOR = "risk-risk-1";
@@ -71,10 +72,12 @@ function outstanding(result: { requirements: Array<{ key: string; state: string 
 test("the keys are 17.1-01's, in order", () => {
   assert.deepEqual(SUBMISSION_ASSESSMENT_KEYS, [
     "assignedAnalyst", "assessmentEditable", "noResponseRoundOpen", "noAcceptanceRoundOpen", "noAiJobRunning", "summary", "overallRating",
-    "overallRiskRationale", "risks", "aiProposalsReviewed", "aiProposalsDecided", "responsesDecided", "reviewCurrent", "peerApproval",
+    "overallRiskRationale", "risks", "aiProposalsReviewed", "aiProposalsDecided", "responsesDecided", "contestPointsAnswered", "reviewCurrent",
+    "peerApproval",
   ]);
-  assert.deepEqual(SUBMISSION_RISK_KEYS, ["riskStatement", "inherentRating", "residualRating", "riskOwner", "recommendation", "executiveApprover"]);
-  assert.deepEqual(RELEASE_AND_CLOSE_KEYS, { assessment: ["acceptanceRoundOpen"], risk: ["decision"] });
+  // Phase 18 (F-W6; D-21): ratingsFollowScale after residualRating.
+  assert.deepEqual(SUBMISSION_RISK_KEYS, ["riskStatement", "inherentRating", "residualRating", "ratingsFollowScale", "riskOwner", "recommendation", "executiveApprover"]);
+  assert.deepEqual(RELEASE_AND_CLOSE_KEYS, { assessment: ["acceptanceRoundOpen", "noContestPointOpen"], risk: ["decision"] });
 });
 
 test("submission readiness with every fact met is ready, with the UI-SPEC labels in order", () => {
@@ -96,8 +99,10 @@ test("submission readiness with every fact met is ready, with the UI-SPEC labels
     { scope: "risk", key: "riskStatement", label: "Risk statement", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
     { scope: "risk", key: "inherentRating", label: "Inherent risk rating", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
     { scope: "risk", key: "residualRating", label: "Residual risk rating", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
+    { scope: "risk", key: "ratingsFollowScale", label: "Ratings follow the scale", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
     { scope: "risk", key: "riskOwner", label: "Eligible risk owner", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
     { scope: "risk", key: "recommendation", label: "Recommended treatment", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
+    { scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "met", destination: "contest-points" },
     { scope: "assessment", key: "reviewCurrent", label: "Marked reviewed", state: "met", destination: "review-and-submit" },
   ]);
   assert.equal(JSON.stringify(result).includes("targetDate"), false, "targetDate is never required (D-20)");
@@ -144,7 +149,9 @@ test("each risk fact flips its own key alone, with the risk's number and anchor"
   ];
   for (const [key, change] of cases) {
     const result = projectSubmissionReadiness(facts({ risks: [risk(change)] }));
-    assert.deepEqual(outstanding(result), [key], `${key} ${JSON.stringify(change)}`);
+    // Phase 18 (D-21): a rating off the scale is also not following the scale.
+    const expected = change.inherentRating === "Extreme" ? [key, "ratingsFollowScale"] : [key];
+    assert.deepEqual(outstanding(result), expected, `${key} ${JSON.stringify(change)}`);
     const row = result.requirements.find((requirement) => requirement.key === key);
     assert.equal(row?.riskNumber, "RSK-0001");
     assert.equal(row?.destination, RISK_ANCHOR);
@@ -192,6 +199,68 @@ test("forReview omits reviewCurrent and peerApproval and is ready when everythin
   assert.equal(projectSubmissionReadiness(facts({ summary: null, reviewState: "not-reviewed" }), { forReview: true }).ready, false);
 });
 
+/*
+ * Phase 17.2 (D-12; 17.2-06): one predicate, "no contest point of the assessment is open", in submission readiness as
+ * `contestPointsAnswered`, right before `reviewCurrent`, so Mark reviewed (forReview, without the last two items) waits
+ * for it too. An answered point that was not resolved never blocks; the item is met, and so never in the outstanding
+ * list, while no point is open (F-I6).
+ */
+type ContestFact = { number: number; status: "open" | "answered" | "resolved" | "withdrawn"; targetLabel: string | null };
+const withPoints = (points: ContestFact[], fields: Partial<SubmissionReadinessFacts> = {}): SubmissionReadinessFacts =>
+  ({ ...facts(fields), openContestPoints: points }) as SubmissionReadinessFacts;
+const contestItemOf = (result: { requirements: unknown[] }) =>
+  result.requirements.find((requirement) => (requirement as { key?: unknown }).key === "contestPointsAnswered");
+
+test("an open contest point holds back submission and Mark reviewed, listed with its number and target right before reviewCurrent (D-12)", () => {
+  const open: ContestFact = { number: 1, status: "open", targetLabel: "R-002 · Treatment plan" };
+  const result = projectSubmissionReadiness(withPoints([open]));
+  assert.equal(result.ready, false);
+  assert.deepEqual(outstanding(result), ["contestPointsAnswered"]);
+  assert.deepEqual(contestItemOf(result), {
+    scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "outstanding", destination: "contest-points",
+    contestPoints: [{ number: 1, targetLabel: "R-002 · Treatment plan" }],
+  });
+  const keys = result.requirements.map((requirement) => requirement.key);
+  assert.equal(keys.indexOf("contestPointsAnswered") + 1, keys.indexOf("reviewCurrent"), "CONTEST_ITEM_RIGHT_BEFORE_REVIEW_CURRENT");
+
+  // Mark reviewed reads the projection without its last two items, and still waits for the point.
+  const forReview = projectSubmissionReadiness(withPoints([open], { reviewState: "not-reviewed" }), { forReview: true });
+  assert.equal(forReview.ready, false, "MARK_REVIEWED_WAITS_FOR_THE_POINT");
+  assert.deepEqual(outstanding(forReview), ["contestPointsAnswered"]);
+
+  // Several open points, listed by number; answered, resolved and withdrawn ones are never listed.
+  const several = projectSubmissionReadiness(withPoints([
+    { number: 3, status: "open", targetLabel: "Summary" }, { number: 2, status: "answered", targetLabel: "Overall rating" },
+    open, { number: 4, status: "resolved", targetLabel: "R-001" }, { number: 5, status: "withdrawn", targetLabel: "R-003" },
+  ]));
+  assert.deepEqual((contestItemOf(several) as { contestPoints?: unknown }).contestPoints,
+    [{ number: 1, targetLabel: "R-002 · Treatment plan" }, { number: 3, targetLabel: "Summary" }], "OPEN_POINTS_BY_NUMBER");
+});
+
+test("an answered point never blocks, and with no point open the contest item is met and out of the outstanding list (D-12; F-I6)", () => {
+  for (const status of ["answered", "resolved", "withdrawn"] as const) {
+    const result = projectSubmissionReadiness(withPoints([{ number: 1, status, targetLabel: "R-002 · Treatment plan" }]));
+    assert.equal(result.ready, true, `A_${status.toUpperCase()}_POINT_BLOCKS`);
+    assert.deepEqual(contestItemOf(result), { scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "met", destination: "contest-points" });
+  }
+  const none = projectSubmissionReadiness(withPoints([]));
+  assert.equal(none.ready, true);
+  assert.deepEqual(contestItemOf(none), { scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "met", destination: "contest-points" });
+  // An assessment whose only unmet item is the review reads exactly that, as the release e2e helpers expect.
+  const onlyReview = projectSubmissionReadiness(withPoints([{ number: 1, status: "answered", targetLabel: "Summary" }], { reviewState: "withdrawn" }));
+  assert.deepEqual(onlyReview.requirements.filter((requirement) => requirement.state === "outstanding").map((requirement) => requirement.label), ["Marked reviewed"]);
+});
+
+test("17.2-02 decision 12: an open point whose stored snapshot gave no target label still blocks, and is left out of the list rather than failing the read", () => {
+  const unreadable: ContestFact = { number: 2, status: "open", targetLabel: null };
+  const mixed = projectSubmissionReadiness(withPoints([{ number: 1, status: "open", targetLabel: "Summary" }, unreadable]));
+  assert.equal(mixed.ready, false, "AN_UNREADABLE_POINT_STILL_BLOCKS");
+  assert.deepEqual((contestItemOf(mixed) as { contestPoints?: unknown }).contestPoints, [{ number: 1, targetLabel: "Summary" }], "ONLY_THE_LABELLED_POINT_LISTED");
+  const alone = projectSubmissionReadiness(withPoints([unreadable, { ...unreadable, number: 3, targetLabel: "  " }]));
+  assert.equal(alone.ready, false, "UNREADABLE_POINTS_STILL_BLOCK");
+  assert.deepEqual(contestItemOf(alone), { scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "outstanding", destination: "contest-points" });
+});
+
 const FP = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 function decide(id: string): DecisionRowFacts {
   return {
@@ -205,35 +274,91 @@ const releaseRisk = (fields: Record<string, unknown> = {}) => ({
   currentFingerprint: () => FP, ownerName: "Riley Chen", executiveApproverName: null, ...fields,
 });
 
+/* Release-and-close facts (D-41) with Phase 17.2's required points (D-12): none unless a case names them. */
+type ReleaseFacts = Parameters<typeof projectReleaseAndCloseReadiness>[0];
+const release = (fields: { openAcceptanceRoundNumber: number | null; risks: ReleaseFacts["risks"]; openContestPoints?: ContestFact[] }) =>
+  projectReleaseAndCloseReadiness({ openContestPoints: [], ...fields } as ReleaseFacts);
+
 test("release-and-close readiness: the round open and every active risk with a valid decision (D-41)", () => {
-  const ready = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: 1, risks: [releaseRisk()] });
+  const ready = release({ openAcceptanceRoundNumber: 1, risks: [releaseRisk()] });
   assert.deepEqual(ready, {
     ready: true,
     requirements: [
       { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: "met", destination: "acceptance-round" },
+      { scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "met", destination: "contest-points" },
       { scope: "risk", key: "decision", label: "Valid decision", state: "met", riskNumber: "RSK-0001", destination: RISK_ANCHOR },
     ],
   });
 
-  const noRound = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: null, risks: [releaseRisk()] });
+  const noRound = release({ openAcceptanceRoundNumber: null, risks: [releaseRisk()] });
   assert.equal(noRound.ready, false);
   assert.deepEqual(outstanding(noRound), ["acceptanceRoundOpen"]);
 
-  const awaitingOwner = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: 1, risks: [releaseRisk({ rows: [] })] });
+  const awaitingOwner = release({ openAcceptanceRoundNumber: 1, risks: [releaseRisk({ rows: [] })] });
   assert.equal(awaitingOwner.ready, false);
-  assert.deepEqual(awaitingOwner.requirements[1], {
+  assert.deepEqual(awaitingOwner.requirements[2], {
     scope: "risk", key: "decision", label: "Valid decision", state: "outstanding", riskNumber: "RSK-0001", destination: RISK_ANCHOR, waitingOn: ["Riley Chen"],
   });
 
-  const awaitingExecutive = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: 1, risks: [releaseRisk({ residualRating: "High", executiveApproverName: "Morgan Lee" })] });
-  assert.deepEqual(awaitingExecutive.requirements[1].waitingOn, ["Morgan Lee"]);
+  const awaitingExecutive = release({ openAcceptanceRoundNumber: 1, risks: [releaseRisk({ residualRating: "High", executiveApproverName: "Morgan Lee" })] });
+  assert.deepEqual(awaitingExecutive.requirements[2].waitingOn, ["Morgan Lee"]);
 
-  const changedSince = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: 1, risks: [releaseRisk({ currentFingerprint: () => "sha256:changed" })] });
-  assert.deepEqual(changedSince.requirements[1].waitingOn, ["Riley Chen"], "a fingerprint-changed decision is not valid");
+  const changedSince = release({ openAcceptanceRoundNumber: 1, risks: [releaseRisk({ currentFingerprint: () => "sha256:changed" })] });
+  assert.deepEqual(changedSince.requirements[2].waitingOn, ["Riley Chen"], "a fingerprint-changed decision is not valid");
 
-  const withdrawn = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: 1, risks: [releaseRisk(), releaseRisk({ documentId: "risk-2", riskNumber: "RSK-0002", rows: [], withdrawnAt: "2026-11-01T00:00:00.000Z" })] });
+  const withdrawn = release({ openAcceptanceRoundNumber: 1, risks: [releaseRisk(), releaseRisk({ documentId: "risk-2", riskNumber: "RSK-0002", rows: [], withdrawnAt: "2026-11-01T00:00:00.000Z" })] });
   assert.equal(withdrawn.ready, true, "a withdrawn risk has no row");
-  assert.equal(withdrawn.requirements.length, 2);
+  assert.equal(withdrawn.requirements.length, 3);
 
-  assert.equal(projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: 1, risks: [] }).ready, false, "no active risk is never ready");
+  assert.equal(release({ openAcceptanceRoundNumber: 1, risks: [] }).ready, false, "no active risk is never ready");
+});
+
+test("release-and-close readiness lists noContestPointOpen outstanding with the open points, met once every point is answered, resolved or withdrawn (D-12)", () => {
+  const open = release({ openAcceptanceRoundNumber: 2, risks: [releaseRisk()], openContestPoints: [
+    { number: 3, status: "open", targetLabel: "Overall rating" }, { number: 1, status: "answered", targetLabel: "R-002 · Treatment plan" },
+  ] });
+  assert.equal(open.ready, false, "AN_OPEN_POINT_BLOCKS_RELEASE");
+  assert.deepEqual(outstanding(open), ["noContestPointOpen"]);
+  assert.deepEqual(open.requirements[1], {
+    scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "outstanding", destination: "contest-points",
+    contestPoints: [{ number: 3, targetLabel: "Overall rating" }],
+  });
+  for (const status of ["answered", "resolved", "withdrawn"] as const) {
+    const closed = release({ openAcceptanceRoundNumber: 2, risks: [releaseRisk()], openContestPoints: [{ number: 3, status, targetLabel: "Overall rating" }] });
+    assert.equal(closed.ready, true, `A_${status.toUpperCase()}_POINT_BLOCKS_RELEASE`);
+    assert.equal(closed.requirements[1].state, "met");
+  }
+  // 17.2-02 decision 12: an unreadable label still blocks, and is left out of the list.
+  const unreadable = release({ openAcceptanceRoundNumber: 2, risks: [releaseRisk()], openContestPoints: [{ number: 4, status: "open", targetLabel: null }] });
+  assert.equal(unreadable.ready, false, "AN_UNREADABLE_POINT_BLOCKS_RELEASE");
+  assert.deepEqual(unreadable.requirements[1], { scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "outstanding", destination: "contest-points" });
+});
+
+test("Phase 18 (F-W6; D-21): ratingsFollowScale is outstanding for a value off the scale or an unexplained override, and a released assessment is not evaluated", () => {
+  const legacy = projectSubmissionReadiness(facts({ risks: [risk({ highestResidualConsequence: "Low" })] }));
+  // A consequence off the scale also leaves the residual rating incomplete (17.1's own key).
+  assert.deepEqual(outstanding(legacy), ["residualRating", "ratingsFollowScale"]);
+  const row = legacy.requirements.find((requirement) => requirement.key === "ratingsFollowScale");
+  assert.deepEqual(row, { scope: "risk", key: "ratingsFollowScale", label: "Ratings follow the scale", state: "outstanding", riskNumber: "RSK-0001", destination: RISK_ANCHOR });
+  assert.deepEqual(outstanding(projectSubmissionReadiness(facts({ risks: [risk({ highestResidualConsequence: "Major", residualRating: "Moderate" })] }))), [], "fixing the consequence and its rating clears it");
+  // Unlikely × Minor derives Low; a stored Moderate departs from it (and needs no executive approver).
+  const unexplained = projectSubmissionReadiness(facts({ risks: [risk({ residualRating: "Moderate" })] }));
+  assert.deepEqual(outstanding(unexplained), ["ratingsFollowScale"], "a stored rating that departs from the derived one with no reason");
+  const explained = projectSubmissionReadiness(facts({ risks: [risk({ residualRating: "Moderate", residualRatingOverrideReason: "Board-level exposure" })] }));
+  assert.deepEqual(outstanding(explained), [], "an override with its reason follows the scale");
+  const released = projectSubmissionReadiness(facts({ assessmentEditable: false, risks: [risk({ highestResidualConsequence: "Low" })] }));
+  assert.equal(released.requirements.some((requirement) => requirement.key === "ratingsFollowScale"), false, "a released assessment's risks are evaluated");
+  const withdrawn = projectSubmissionReadiness(facts({ risks: [risk(), risk({ documentId: "risk-2", riskNumber: "RSK-0002", highestResidualConsequence: "Low", withdrawnAt: "2026-10-20T00:00:00.000Z" })] }));
+  assert.deepEqual(outstanding(withdrawn), [], "a withdrawn risk is evaluated");
+});
+
+test("18-REVIEW BS-02: a stored case or space variant reads through readScaleValue, so the rating items, ratingsFollowScale and the approver need agree", () => {
+  const variant = risk({
+    inherentLikelihood: "likely", highestInherentConsequence: " Major", inherentRating: "high",
+    residualLikelihood: "likely", highestResidualConsequence: "Major", residualRating: "high",
+  });
+  const result = projectSubmissionReadiness(facts({ overallRating: "High", risks: [variant] }));
+  assert.deepEqual(outstanding(result), ["executiveApprover"], "THE_RATING_ITEMS_DISAGREE_WITH_RATINGS_FOLLOW_THE_SCALE");
+  const met = projectSubmissionReadiness(facts({ overallRating: "High", risks: [{ ...variant, executiveApproverEligible: true }] }));
+  assert.equal(met.ready, true, "A_NAMED_APPROVER_DID_NOT_MEET_THE_VARIANT_RISK");
 });

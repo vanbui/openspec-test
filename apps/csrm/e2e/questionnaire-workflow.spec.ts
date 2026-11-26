@@ -355,6 +355,9 @@ test('Requestor completes a questionnaire and Security Analyst reviews the submi
   await signInAs(page, 'Security Analyst');
   await page.getByRole('link', { name: 'Questionnaires', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Questionnaires', exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search questionnaires' }).fill(seededQuestionnaireTitle);
+  await page.getByRole('searchbox', { name: 'Search questionnaires' }).press('Enter');
+  await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe(seededQuestionnaireTitle);
   await page.getByRole('link', { name: seededQuestionnaireTitle }).click();
 
   await expect(page).toHaveURL(/\/app\/review\/questionnaires\/[^/]+$/);

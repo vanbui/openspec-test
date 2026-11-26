@@ -1,5 +1,7 @@
 import { isActiveRisk } from "../active-risk";
-import { executiveApproverRequired, isConsequence, isLikelihood, isRiskRating, riskAppetite, type RiskAppetite } from "../risk-scale";
+import type { ContestPointStatus } from "../contest-point-status";
+import { hasOpenContestPoint, openContestPointItems, type OpenContestPointItem } from "../contest-readiness";
+import { executiveApproverRequired, isRiskRating, ratingsFollowScale, riskAppetite, scaleLabel, type RiskAppetite } from "../risk-scale";
 import { peerApprovalRequirement, reviewPolicy, type ReviewPolicy } from "../review-policy";
 import { deriveAcceptanceState, type DecisionRowFacts } from "./decision-sequence";
 import type { PeerApprovalState, ReviewState } from "./review-currency";
@@ -23,21 +25,26 @@ export type ReadinessRequirement = {
   riskNumber?: string;
   /** Release and close only: who an outstanding risk's decision waits on, by display name. */
   waitingOn?: string[];
+  /** Phase 17.2 (D-12): the contest items only, while outstanding: each open point by number with its target label. */
+  contestPoints?: OpenContestPointItem[];
 };
 
 export type ProjectedReadiness = { ready: boolean; requirements: ReadinessRequirement[] };
 
 export const SUBMISSION_ASSESSMENT_KEYS = Object.freeze([
   "assignedAnalyst", "assessmentEditable", "noResponseRoundOpen", "noAcceptanceRoundOpen", "noAiJobRunning", "summary", "overallRating",
-  "overallRiskRationale", "risks", "aiProposalsReviewed", "aiProposalsDecided", "responsesDecided", "reviewCurrent", "peerApproval",
+  "overallRiskRationale", "risks", "aiProposalsReviewed", "aiProposalsDecided", "responsesDecided", "contestPointsAnswered", "reviewCurrent",
+  "peerApproval",
 ] as const);
 export type SubmissionAssessmentKey = (typeof SUBMISSION_ASSESSMENT_KEYS)[number];
 
-export const SUBMISSION_RISK_KEYS = Object.freeze(["riskStatement", "inherentRating", "residualRating", "riskOwner", "recommendation", "executiveApprover"] as const);
+// Phase 18 (F-W6; D-21; the Phase 18 amendment to phase-17.1-acceptance-rounds-and-decisions.md): ratingsFollowScale
+// after residualRating.
+export const SUBMISSION_RISK_KEYS = Object.freeze(["riskStatement", "inherentRating", "residualRating", "ratingsFollowScale", "riskOwner", "recommendation", "executiveApprover"] as const);
 export type SubmissionRiskKey = (typeof SUBMISSION_RISK_KEYS)[number];
 
 export const RELEASE_AND_CLOSE_KEYS = Object.freeze({
-  assessment: Object.freeze(["acceptanceRoundOpen"] as const),
+  assessment: Object.freeze(["acceptanceRoundOpen", "noContestPointOpen"] as const),
   risk: Object.freeze(["decision"] as const),
 });
 
@@ -55,11 +62,13 @@ const SUBMISSION_LABELS: Readonly<Record<SubmissionAssessmentKey | SubmissionRis
   aiProposalsReviewed: "Review of AI proposals",
   aiProposalsDecided: "Decisions on AI proposals",
   responsesDecided: "Responses decided",
+  contestPointsAnswered: "Every contest point answered",
   reviewCurrent: "Marked reviewed",
   peerApproval: "Peer approval",
   riskStatement: "Risk statement",
   inherentRating: "Inherent risk rating",
   residualRating: "Residual risk rating",
+  ratingsFollowScale: "Ratings follow the scale",
   riskOwner: "Eligible risk owner",
   recommendation: "Recommended treatment",
   executiveApprover: "Executive approver",
@@ -67,6 +76,29 @@ const SUBMISSION_LABELS: Readonly<Record<SubmissionAssessmentKey | SubmissionRis
 
 /* The editor's section anchors (v1's destinations, plus the two Phase 17.1 panels). */
 const REVIEW_AND_SUBMIT = "review-and-submit";
+/* Phase 17.2: the points panel's anchor (17.2-UI-SPEC §7, §11). */
+const CONTEST_POINTS = "contest-points";
+
+/**
+ * Phase 17.2 (D-12): one point of the assessment as both readiness projections read it, from its cached status and
+ * the target label its stored snapshot holds; `targetLabel` is null when the stored snapshot cannot be read.
+ */
+export type ReadinessContestPointFacts = Readonly<{ number: number; status: ContestPointStatus; targetLabel: string | null }>;
+
+/**
+ * The contest item's state and points (D-12): outstanding while any point of the assessment is open, whichever round
+ * raised it (hasOpenContestPoint, the one predicate). 17.2-02 decision 12: `openContestPointItems` throws on a missing
+ * label, which stored data can reach (a snapshot the closed parser refuses), so a point with no readable label is left
+ * out of the list instead. It still blocks: the predicate reads every point, so the gate fails closed and the read
+ * never fails. With no labelled open point the item carries no list.
+ */
+function contestItem(scope: "assessment", key: string, label: string, points: readonly ReadinessContestPointFacts[]): ReadinessRequirement {
+  if (!hasOpenContestPoint(points)) return { scope, key, label, state: "met", destination: CONTEST_POINTS };
+  const labelled = points.filter((point) => typeof point.targetLabel === "string" && point.targetLabel.trim().length > 0);
+  const labels: Record<number, string> = Object.fromEntries(labelled.map((point) => [point.number, point.targetLabel as string]));
+  const contestPoints = openContestPointItems(labelled, labels);
+  return { scope, key, label, state: "outstanding", destination: CONTEST_POINTS, ...(contestPoints.length > 0 ? { contestPoints } : {}) };
+}
 
 export type SubmissionRiskFacts = {
   documentId: unknown;
@@ -79,6 +111,9 @@ export type SubmissionRiskFacts = {
   residualLikelihood: unknown;
   highestResidualConsequence: unknown;
   residualRating: unknown;
+  /** Phase 18 (D-22): why each stored rating departs from the matrix, read by ratingsFollowScale. */
+  inherentRatingOverrideReason?: unknown;
+  residualRatingOverrideReason?: unknown;
   /** The risk has an owner who is an eligible person (Phase 17 D-16, D-17, D-20). */
   riskOwnerEligible: boolean;
   /** The analyst's recommendation (D-20): the action and its advice text. */
@@ -111,6 +146,8 @@ export type SubmissionReadinessFacts = {
   reviewState: ReviewState;
   peerApprovalState: PeerApprovalState;
   risks: readonly SubmissionRiskFacts[];
+  /** Phase 17.2 (D-12): every contest point of the assessment, every round's (loadContestPointsForAssessment). */
+  openContestPoints: readonly ReadinessContestPointFacts[];
 };
 
 function isText(value: unknown): boolean {
@@ -180,16 +217,23 @@ export function projectSubmissionReadiness(
     const item = (key: SubmissionRiskKey, met: boolean): ReadinessRequirement => ({ scope: "risk", key, label: SUBMISSION_LABELS[key], state: stateOf(met), riskNumber, destination });
     requirements.push(
       item("riskStatement", isText(risk.riskStatement)),
-      item("inherentRating", isLikelihood(risk.inherentLikelihood) && isConsequence(risk.highestInherentConsequence) && isRiskRating(risk.inherentRating)),
-      item("residualRating", isLikelihood(risk.residualLikelihood) && isConsequence(risk.highestResidualConsequence) && isRiskRating(risk.residualRating)),
+      // 18-REVIEW BS-02: each rating fact through readScaleValue (scaleLabel), as ratingsFollowScale and the grid read it.
+      item("inherentRating", scaleLabel("likelihood", risk.inherentLikelihood) !== null && scaleLabel("consequence", risk.highestInherentConsequence) !== null && scaleLabel("rating", risk.inherentRating) !== null),
+      item("residualRating", scaleLabel("likelihood", risk.residualLikelihood) !== null && scaleLabel("consequence", risk.highestResidualConsequence) !== null && scaleLabel("rating", risk.residualRating) !== null),
+      // Phase 18 (D-21, decision 9): a value off the scale or an override without its reason; a released assessment's
+      // risks keep their stored values and are not evaluated.
+      ...(facts.assessmentEditable ? [item("ratingsFollowScale", ratingsFollowScale(risk as unknown as Readonly<Record<string, unknown>>).follows)] : []),
       item("riskOwner", risk.riskOwnerEligible),
       item("recommendation", recommendationMet(risk)),
     );
-    if (isRiskRating(risk.residualRating) && executiveApproverRequired(risk.residualRating, appetite)) {
+    const residualRating = scaleLabel("rating", risk.residualRating);
+    if (residualRating !== null && executiveApproverRequired(residualRating, appetite)) {
       requirements.push(item("executiveApprover", risk.executiveApproverEligible));
     }
   }
 
+  // Phase 17.2 (D-12): right before reviewCurrent, so the forReview projection, without the last two items, keeps it.
+  requirements.push(contestItem("assessment", "contestPointsAnswered", SUBMISSION_LABELS.contestPointsAnswered, facts.openContestPoints));
   if (!options.forReview) {
     requirements.push(assessmentItem("reviewCurrent", facts.reviewState === "current", REVIEW_AND_SUBMIT));
     const peer = peerApprovalRequirement(
@@ -217,21 +261,26 @@ export type ReleaseAndCloseRiskFacts<T extends DecisionRowFacts = DecisionRowFac
 /**
  * Release-and-close readiness (D-41): an acceptance round open, and every active risk with a valid decision under the
  * authority its rating needs, its acts matching the risk's current fingerprints (deriveAcceptanceState, the single
- * definition). An outstanding risk names who it waits on. An assessment with no active risk is never ready.
+ * definition). An outstanding risk names who it waits on. An assessment with no active risk is never ready. Phase 17.2
+ * (D-12): no contest point of the assessment open, whichever round raised it (`noContestPointOpen`), from the same
+ * predicate submission readiness reads.
  */
 export function projectReleaseAndCloseReadiness<T extends DecisionRowFacts>(
-  facts: { openAcceptanceRoundNumber: number | null; risks: readonly ReleaseAndCloseRiskFacts<T>[] },
+  facts: { openAcceptanceRoundNumber: number | null; risks: readonly ReleaseAndCloseRiskFacts<T>[]; openContestPoints: readonly ReadinessContestPointFacts[] },
   options: { appetite?: RiskAppetite } = {},
 ): ProjectedReadiness {
   const risks = facts.risks.filter((risk) => isActiveRisk(risk));
   const requirements: ReadinessRequirement[] = [
     { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: stateOf(facts.openAcceptanceRoundNumber !== null), destination: "acceptance-round" },
+    contestItem("assessment", "noContestPointOpen", "No contest point open", facts.openContestPoints),
   ];
   for (const risk of risks) {
     const destination = riskDestination(risk.documentId);
     const riskNumber = riskNumberOf(risk.riskNumber);
-    const state = isRiskRating(risk.residualRating)
-      ? deriveAcceptanceState({ rating: risk.residualRating, rows: risk.rows, currentFingerprint: risk.currentFingerprint, appetite: options.appetite })
+    // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it at submission.
+    const rating = scaleLabel("rating", risk.residualRating);
+    const state = rating !== null
+      ? deriveAcceptanceState({ rating, rows: risk.rows, currentFingerprint: risk.currentFingerprint, appetite: options.appetite })
       : null;
     const base: ReadinessRequirement = { scope: "risk", key: "decision", label: "Valid decision", state: stateOf(state === "decided"), riskNumber, destination };
     if (state === "decided") {

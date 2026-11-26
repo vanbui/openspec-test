@@ -2848,6 +2848,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk_assessments/{assessmentId}/risk_changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save the risk table's changes to an unreleased risk assessment
+         * @description Human Security Analyst only (Phase 18 D-13, D-14, D-25; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md). Applies every update, new risk and planned mitigation control of one save in one transaction, under the assessment's serialisation, row lock and editable guard (409 ASSESSMENT_NOT_MUTABLE, RESPONSE_ROUND_OPEN, ACCEPTANCE_ROUND_OPEN, ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER), all or nothing. Every refusal is decided before any write: a risk absent or of another assessment refuses the whole save with 404, a withdrawn one with 409 RISK_WITHDRAWN, creates beyond the assessment's 1,000 risks with 409 ASSESSMENT_RISK_LIMIT, a stale base with 409 RISK_CHANGES_CONFLICT and every conflicting cell, who changed it and when, and an invalid cell with 400 RISK_CHANGES_INVALID and every invalid cell and its reason. Each entry is applied through the single risk and control implementation writes, so the risk history, the scale rules and every eligibility rule apply unchanged; every history row of the save carries source table and one batchId. A save that changes something takes the accepted-edit transition once, withdrawing a standing review with the edit kind table-saved and its first changed risk; one that changes nothing writes nothing. A JSON body over 1,048,576 bytes is refused 413 before the handler.
+         */
+        post: operations["risk-table/save-risk-changes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview an import of an unreleased risk assessment's risks or mitigation controls
+         * @description Human Security Analyst only (Phase 18 D-23, D-25; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "Import of an Assessment's Risks and Mitigation Controls"; docs/contract-gaps/phase-19-import-tolerance.md, its Phase 18 amendment). Runs the analyst's assessment scope and the one editable guard for the caller first (409 with the one editable guard's reasons (ASSESSMENT_NOT_MUTABLE once released, RESPONSE_ROUND_OPEN, ACCEPTANCE_ROUND_OPEN, ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER)), then reads one CSV or .xlsx file under Phase 19's bounds and refusals (an .xlsx from the sheet named for the table, Risks or Mitigation controls, else its first sheet), matches its headers by label, API name or alias, skips the template's example row, converts each cell (the scales' other spellings and scores, local dates, people, systems, assets, Risk Types and controls by name) and applies the one rating rule, and classifies every row as create, update (each field's old and new value), unchanged or rejected (its closed issue codes). Creates beyond the assessment's 1,000 risks are refused 409 ASSESSMENT_RISK_LIMIT, and a controls file past the bulk bounds 400 RISK_CHANGES_TOO_LARGE. The preview is kept for five minutes, bound to the caller, the assessment and the table, with the file's SHA-256; previewDigest names it. Nothing is written and no event is logged.
+         */
+        post: operations["risk-table/preview-risk-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a reviewed import to an unreleased risk assessment, all together or nothing
+         * @description Human Security Analyst only (Phase 18 D-23, D-25; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md). Takes the same file, its previewDigest and confirmed true. The preview must be the caller's own for this assessment and table and still live (else 409 IMPORT_REVIEW_EXPIRED), and the file's SHA-256 must equal the previewed one (else 409 IMPORT_PREVIEW_CHANGED, the status Phase 19 serves it); either way the preview is used once. The valid rows are applied all together through the risk table's one bulk write, with source import and one batchId on every history row, under the assessment's serialisation, row lock and editable guard (409 with the one editable guard's reasons (ASSESSMENT_NOT_MUTABLE once released, RESPONSE_ROUND_OPEN, ACCEPTANCE_ROUND_OPEN, ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER)). Drift is decided under the lock: a target risk or control implementation that changed or was withdrawn after the preview refuses the whole commit with 409 RISK_IMPORT_DRIFTED and details.driftedRiskNumbers, and the analyst previews again. Unchanged and rejected rows are never applied. A commit that changes something takes the accepted-edit transition once, withdrawing a standing review with the edit kind import-committed and its first changed risk; one that changes nothing withdraws nothing. One import.committed security event line is written, naming the assessment and the counts, never a cell value.
+         */
+        post: operations["risk-table/commit-risk-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the import template of a risk assessment's risks or mitigation controls (human Security Analyst only)
+         * @description Phase 18 (D-23; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md; 19 D-31). The table's import template, generated on request from the import columns: their display labels and one example row whose reserved risk number the import skips, every cell text (the @ format in a workbook). An .xlsx names its first sheet Risks or Mitigation controls and adds a Notes sheet naming each column's label, other accepted headers, whether it is required, its format and allowed values and what a blank cell does, then Phase 19's six rules and, for the risks table, the published risk scale. A template is not an export of records and writes no event.
+         */
+        get: operations["risk-table/download-risk-import-template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download the rows of a risk import that were not imported, with their issues (human Security Analyst only)
+         * @description Phase 18 (D-23; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md; 19 D-32). Rebuilt by the server from the uploaded file and its own record of that file for the same analyst, assessment and table: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not imported, its cells as typed and neutralised, and a last Issues column of Row {n}: messages separated by "; ". The format follows the upload. Issues are never accepted from the client. An error report is not an export of records and writes no event.
+         */
+        post: operations["risk-table/download-risk-import-error-report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/risks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export a risk assessment's risk table view as a CSV or XLSX file (human Security Analyst only)
+         * @description Human Security Analyst only (Phase 18 D-24, D-25; 19 D-13, D-15; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "The Risk Table Export"), at any stage of the assessment, with the analyst assessment read GET /api/v1/risk_assessments/{assessmentId} as its underlying read; the service identity is refused whatever it holds. The rows are the analyst read's risks with the view's filters, sort, search and show applied by the same module the risk table runs: withdrawn risks only under show withdrawn. Each column comes from one named source in the analyst read, the contest points, response items and AI provenance it already discloses. CSV holds the risks with the view's columns in order; XLSX holds Risks, Mitigation controls (one row per control implementation of the exported risks) and About this export (the assessment, the view's name, its filters and search in words, the time zone and the export time). A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text. One export.completed line (or export.refused) is written through Phase 19's export log, never an exported value.
+         */
+        post: operations["risk-table/export-risk-table"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/saved_views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the caller's saved views of a table and the views other analysts share (human Security Analyst only)
+         * @description Human Security Analyst only (Phase 18 D-09, D-25; docs/contract-gaps/phase-18-saved-views.md), through function.saved_views.manage_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. The caller's own views of the table, by name, then the views other analysts share with the analysts, by owner then name, each with its owner's documentId and display name and its definition read fail safe. Another analyst's personal view is never listed. Writes nothing. The only query parameter is viewKey; any other key or an unknown table is 400.
+         */
+        get: operations["saved-views/list-saved-views"];
+        put?: never;
+        /**
+         * Save a new view of a table (human Security Analyst only)
+         * @description Human Security Analyst only (Phase 18 D-09, D-25; docs/contract-gaps/phase-18-saved-views.md), through function.saved_views.manage_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. The caller owns the new view. Its name is trimmed and unique for the caller and the table ignoring case (409 SAVED_VIEW_NAME_TAKEN); a person keeps at most 50 views of a table (409 SAVED_VIEW_LIMIT); the definition must read back as itself under the closed parser (400 SAVED_VIEW_INVALID, as is an invalid name or visibility or an unknown body key) and is stored in its canonical form. Sharing with the analysts that the share policy refuses is 403.
+         */
+        post: operations["saved-views/create-saved-view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/saved_views/{viewId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one of the caller's saved views (human Security Analyst only)
+         * @description Human Security Analyst only (Phase 18 D-09, D-25; docs/contract-gaps/phase-18-saved-views.md), through function.saved_views.manage_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. Only the view's owner deletes it: another analyst's shared view is 403 NOT_VIEW_OWNER, and another analyst's personal view or an unknown id is 404. The view is configuration, so the row is removed; the web's Undo saves it again under a new id.
+         */
+        delete: operations["saved-views/delete-saved-view"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename, share, unshare or change one of the caller's saved views (human Security Analyst only)
+         * @description Human Security Analyst only (Phase 18 D-09, D-25; docs/contract-gaps/phase-18-saved-views.md), through function.saved_views.manage_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. Only the view's owner changes it: another analyst's shared view is 403 NOT_VIEW_OWNER, and another analyst's personal view or an unknown id is 404, so personal views are never enumerable. Then the same rules as a new view apply to each field sent; at least one is sent. Refusals leave the view as it was.
+         */
+        patch: operations["saved-views/update-saved-view"];
+        trace?: never;
+    };
     "/v1/risks/{riskId}/history": {
         parameters: {
             query?: never;
@@ -3160,6 +3328,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the open acceptance round back
+         * @description For a current risk owner or executive approver of the risk assessment with an open contest point of their own in the open acceptance round (Phase 17.2 D-11, D-18, D-19). In one transaction under the assessment's serialisation and row lock it closes the open acceptance round as returned with who sent it back, the participant parts they hold, when, and the optional message, on the closing path the recall uses. No decision and no risk's decision state changes: a recorded decision stands at the next submission only while its risk is unchanged. Every participant's unread request to decide in the round is read. Editing reopens for the assigned Security Analyst, and the next submission needs a fresh review. The message is optional plain text of at most 2,000 characters after trimming, which participants and the analyst see; a blank message is none; any other body, or a round number that is not a whole number from 1, is 400. Anyone who may not read the assessment is 404. A Security Analyst who takes no part is 403 NOT_A_PARTICIPANT, and a participant who owns and approves no risk of it 403 SEND_BACK_NOT_PERMITTED. A released assessment is 409 ASSESSMENT_NOT_MUTABLE, no open acceptance round 409 ACCEPTANCE_ROUND_NOT_OPEN, a round number that is not the open round's 409 ACCEPTANCE_ROUND_CHANGED, and a sender with no open contest point of their own in the round 409 SEND_BACK_NEEDS_OPEN_POINT. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["assessment-workflow/return-acceptance-round"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a risk assessment's history, round by round
+         * @description For human Security Analysts and the participants of the assessment (Phase 17.2 D-15, D-19, D-20; ASSESS-26 criterion 4). One read of the whole acceptance story as structured events of a closed kind vocabulary (HistoryEventKind), each with who acted (a name the server resolves), the parts they acted in and when: response rounds opened, responses submitted and rounds closed; acceptance rounds opened with the analyst's message, recalled with the reason, returned with the sender's message and parts, and completed by release and close; decisions, revisions and voids, each void with the comparison the acceptance read serves; and contest points raised, replied to, answered, resolved, withdrawn and undone, every text whole. Events are grouped in time windows: the rounds of both kinds, by their opening, partition time, so an act between rounds reads as the end of its round's story. Windows come newest first and events oldest first within a window. A participant reads the history from the gate on and through the released record, one group per round, and never receives the review log, a decision or void on a risk withdrawn now, a withdrawal's void or Phase 16's risk history; a contest point on a withdrawn risk or a removed control implementation stays, with the label its snapshot holds and no withdrawal fact. A human Security Analyst also reads the review log's events and, split at each round's close into a 'between' group, each rework period's changed risks. rounds selects the two newest windows (recent, the default) or every window (all); show selects every event (everything, the default), the contest point events or the round and decision events. One response holds whole windows, newest first, up to 5,000 events and at least one window, never splitting a window, and earlierWindowCount counts the windows it left out. Any other query key or value is 400. Anyone who may not read the assessment is 404, Maya and a former participant included. After release the history stays readable and read-only. The service identity is 403 whatever it holds.
+         */
+        get: operations["assessment-workflow/get-risk-assessment-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk_assessments/{assessmentId}/risk_decisions": {
         parameters: {
             query?: never;
@@ -3174,6 +3382,150 @@ export interface paths {
          * @description For the person named on each risk, through the Requestor birthright (Phase 17.1 D-26 to D-36, D-54, D-55, D-59). Records 1 to 200 decisions of one risk assessment in its open acceptance round, one per Risk, all or nothing, in one transaction under the request's lock then the assessment's serialisation, each by the person named on its Risk, within the authority its residual rating needs: for Low and Moderate the risk owner decides; for High the risk owner decides, then the executive approver approves that exact decision (approvesDecisionId), with no other choice; for Critical the risk owner proposes, then only the executive approver decides as a time-limited exception, with a rationale. Accept needs a rationale and is not available while a control implementation is planned; Treat needs a plan, an eligible treatment owner and a resolve date after today's UTC date and no later than five years from it. Each item carries the acceptance round number the decider saw, and an item revising the decider's standing act names it (revisesDecisionId). Each act is a new decision record with the authority, residual rating, review date (on the act that completes the authority) and the content it was made on; nothing recorded is changed or deleted, a revision adds a record and an item that restates the decider's standing act is unchanged. The risk's decision state is written with its records. The assigned analyst is told once per call, the executive approver when a decision waits for them, and the decider's own requests in the round are read. Any other body is 400. A reader who may not read the assessment as a participant, or an item naming a Risk the assessment does not hold, is 404 for the whole call. A human Security Analyst who takes no part in the assessment is 403 NOT_A_PARTICIPANT, and anyone deciding a Risk they are not named on 403 DECISION_NOT_PERMITTED. A released assessment is 409 ASSESSMENT_NOT_MUTABLE. Each refused item is 409 naming its Risk (RiskDecisionRefusalErrorResponse): ACCEPTANCE_ROUND_NOT_OPEN, ACCEPTANCE_ROUND_CHANGED, RISK_WITHDRAWN, DECISION_NOT_AVAILABLE with why, DECISION_CHANGED, ACCEPT_NOT_AVAILABLE or OWNER_NOT_ELIGIBLE. A refusal writes nothing. The service identity and every caller without the grant are 403.
          */
         post: operations["assessment-workflow/record-risk-decisions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the contest points of a risk assessment
+         * @description For the assessment's participants and human Security Analysts (Phase 17.2 D-05, D-16, D-19). Lists every point of the assessment, open first, then answered, then resolved or withdrawn, each by number, with each point's target, status, raiser, round, latest answer and reply count, and whether its target is no longer part of the assessment; a point on a withdrawn risk or a removed control implementation stays listed, never with the withdrawal's reason, actor or time. The filters narrow the list (status, round, risk, target and the viewer's own points), and the counts by status cover every filter but status. Any other query key, a repeated or malformed value is 400. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        get: operations["contest-points/list-contest-points"];
+        put?: never;
+        /**
+         * Raise a contest point in the open acceptance round
+         * @description For a current participant of the risk assessment, through the Requestor birthright (Phase 17.2 D-04, D-06, D-19). While an acceptance round is open, raises a point on an assessment field, a whole risk, a risk field or a control implementation the raiser can read, with a reason of 1 to 2,000 characters after trimming and the round number they saw, optionally following up an earlier point of the assessment. In one transaction under the assessment's serialisation and row lock: the point is numbered one more than the assessment's highest, opens, records the raiser's parts and keeps a snapshot of the target cut from the raiser's participant projection. Any other body, a target outside the vocabulary, or executiveApprover on a risk without one, is 400. A target the raiser's projection does not show, or an unknown follow-up point, is 404. A human Security Analyst who takes no part is 403 NOT_A_PARTICIPANT at every stage. A released assessment is 409 ASSESSMENT_NOT_MUTABLE; no open round 409 ACCEPTANCE_ROUND_NOT_OPEN; another round number 409 ACCEPTANCE_ROUND_CHANGED; the 21st point by one person or the 101st in a round 409 CONTEST_POINT_LIMIT with its limit. A refusal writes nothing. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        post: operations["contest-points/raise-contest-point"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one contest point with its thread
+         * @description For the assessment's participants and human Security Analysts (Phase 17.2 D-05, D-10, D-14, D-16, D-19). Reads one point with the snapshot of its target as raised, its comparison with the content participants read now (null when the target left the assessment or is masked as being prepared), a page of its thread oldest first with how many earlier entries remain, and the acts the viewer may take now, each from the decision the write uses. entriesBefore pages back through the thread by sequence; entriesPageSize is 1 to 50, 20 by default. Any other query key, a repeated or malformed value is 400; an unknown point is 404. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        get: operations["contest-points/get-contest-point"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply to a contest point
+         * @description For the assessment's participants and human Security Analysts (Phase 17.2 D-07, D-19). Appends a reply of plain text of 1 to 5,000 characters after trimming to an open or answered point of an unreleased assessment, whether or not an acceptance round is open, in the caller's parts (a requesting analyst replies in the requestor part), as the last entry the caller saw (expectedSequence). The point's status does not change. Any other body is 400; an unknown point is 404. A released assessment is 409 ASSESSMENT_NOT_MUTABLE; a resolved or withdrawn point 409 CONTEST_POINT_CLOSED; another last entry 409 CONTEST_POINT_CHANGED; the 101st reply 409 CONTEST_POINT_LIMIT with its limit. A refusal writes nothing. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        post: operations["contest-points/reply-to-contest-point"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a contest point
+         * @description Human Security Analyst only (Phase 17.2 D-08, D-19). Any human Security Analyst who may act on the assessment answers an open or answered point of an unreleased assessment changed, saying what changed, or kept, with why, in 1 to 2,000 characters after trimming, as the last entry they saw (expectedSequence). changed needs no acceptance round open; kept may be given at any time before release. Answering again supersedes the earlier answer and both stay. An answer is not a content edit: it never withdraws the review, writes no risk history and changes no assessment status. Any other body is 400; an unknown point is 404. The request's requestor is 403 OWN_REQUEST. A released assessment is 409 ASSESSMENT_NOT_MUTABLE; a named risk owner or executive approver of the assessment 409 ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER; a resolved or withdrawn point 409 CONTEST_POINT_CLOSED; another last entry 409 CONTEST_POINT_CHANGED; changed while a round is open 409 ACCEPTANCE_ROUND_OPEN. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         */
+        post: operations["contest-points/answer-contest-point"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve an answered contest point
+         * @description For the point's raiser, through the Requestor birthright (Phase 17.2 D-09, D-19). Resolves an answered point of an unreleased assessment, round open or not, as the last entry the raiser saw (expectedSequence). Only the point's raiser: another participant is 403 CONTEST_POINT_NOT_RAISER and a human Security Analyst who takes no part 403 NOT_A_PARTICIPANT, at every stage. Any other body is 400; an unknown point is 404. A released assessment is 409 ASSESSMENT_NOT_MUTABLE; a resolved or withdrawn point 409 CONTEST_POINT_CLOSED; another last entry 409 CONTEST_POINT_CHANGED; an open point 409 CONTEST_POINT_NOT_ANSWERED. A refusal writes nothing. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        post: operations["contest-points/resolve-contest-point"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw a contest point
+         * @description For the point's raiser, through the Requestor birthright (Phase 17.2 D-06, D-09, D-19). Withdraws an open or answered point of an unreleased assessment, round open or not, as the last entry the raiser saw (expectedSequence). With viaUndo true it is the raise's Undo: accepted only with expectedSequence 0, on a point with no entry, within two minutes of raising, and recorded as a withdrawal written by the Undo; otherwise 409 UNDO_NOT_AVAILABLE. Only the point's raiser: another participant is 403 CONTEST_POINT_NOT_RAISER and a human Security Analyst who takes no part 403 NOT_A_PARTICIPANT, at every stage. Any other body is 400; an unknown point is 404. A released assessment is 409 ASSESSMENT_NOT_MUTABLE; a resolved or withdrawn point 409 CONTEST_POINT_CLOSED; another last entry 409 CONTEST_POINT_CHANGED. A refusal writes nothing. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        post: operations["contest-points/withdraw-contest-point"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo the raiser's last resolution or withdrawal
+         * @description For the point's raiser, through the Requestor birthright (Phase 17.2 D-09, D-19). Undoes the raiser's own resolution or withdrawal while it is the point's last entry (expectedSequence), within two minutes of it, on an unreleased assessment, restoring the status before it; an undo is never itself undone. Only the point's raiser: another participant is 403 CONTEST_POINT_NOT_RAISER and a human Security Analyst who takes no part 403 NOT_A_PARTICIPANT, at every stage. Any other body is 400; an unknown point is 404. A released assessment is 409 ASSESSMENT_NOT_MUTABLE; anything else 409 UNDO_NOT_AVAILABLE. A refusal writes nothing. The service identity and every caller without the grant are 403; anyone else who may not read the assessment is 404.
+         */
+        post: operations["contest-points/undo-contest-point-act"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4157,12 +4509,12 @@ export interface components {
         RiskHistoryEvent: {
             id: string;
             /** @enum {string} */
-            kind: "created" | "updated" | "withdrawn" | "reinstated" | "control-implementation-added" | "control-implementation-updated" | "control-implementation-removed";
+            kind: "created" | "updated" | "withdrawn" | "reinstated" | "control-implementation-added" | "control-implementation-updated" | "control-implementation-removed" | "release-baseline" | "progress-set" | "progress-noted" | "treatment-completed" | "treatment-reopened" | "treatment-changed" | "status-derived" | "evidence-added" | "evidence-removed" | "evidence-restored" | "residual-reviewed" | "risk-closed" | "risk-reopened" | "decision-reviewed" | "unrecognised";
             /** Format: date-time */
             occurredAt: string | null;
             actor: components["schemas"]["ActiveUserSummary"] | null;
             /** @enum {string} */
-            sourceKind: "analyst" | "ai-run" | "nomination" | "response" | "decision";
+            sourceKind: "analyst" | "ai-run" | "nomination" | "response" | "decision" | "table" | "import" | "analyst-agent" | "post-release" | "scheduled-run" | "unrecognised";
             aiRunId: string | null;
             proposalItem: string | null;
             reason: string | null;
@@ -5477,10 +5829,10 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID";
                     /** @description The scanner's name for the malware it found. Served only beside ATTACHMENT_MALWARE_FOUND (422), and shown to the person as data. */
                     detection?: string;
                     /** @description The number of rows the refused export would hold. Served only beside EXPORT_ROW_LIMIT (422). */
@@ -5570,19 +5922,24 @@ export interface components {
                 details: {
                     /** @enum {string} */
                     reason: "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY";
-                    /** @description The submission readiness requirements not yet met, each named once: 14 assessment keys and 6 per risk at most, under the assessment's 1,000-risk limit. */
+                    /** @description The submission readiness requirements not yet met, each named once: 15 assessment keys and 6 per risk at most, under the assessment's 1,000-risk limit. */
                     outstanding: components["schemas"]["AcceptanceReadinessOutstandingItem"][];
                 };
             };
         };
-        /** @description One outstanding submission readiness requirement (Phase 17.1): its scope and key, and on a risk item the risk's number. */
+        /** @description One outstanding submission readiness requirement (Phase 17.1): its scope and key, and on a risk item the risk's number; Phase 17.2: on contestPointsAnswered, the open contest points. */
         AcceptanceReadinessOutstandingItem: {
             /** @enum {string} */
             scope: "assessment" | "risk";
             /** @enum {string} */
-            key: "assignedAnalyst" | "assessmentEditable" | "noResponseRoundOpen" | "noAcceptanceRoundOpen" | "noAiJobRunning" | "summary" | "overallRating" | "overallRiskRationale" | "risks" | "aiProposalsReviewed" | "aiProposalsDecided" | "responsesDecided" | "reviewCurrent" | "peerApproval" | "riskStatement" | "inherentRating" | "residualRating" | "riskOwner" | "recommendation" | "executiveApprover";
+            key: "assignedAnalyst" | "assessmentEditable" | "noResponseRoundOpen" | "noAcceptanceRoundOpen" | "noAiJobRunning" | "summary" | "overallRating" | "overallRiskRationale" | "risks" | "aiProposalsReviewed" | "aiProposalsDecided" | "responsesDecided" | "contestPointsAnswered" | "reviewCurrent" | "peerApproval" | "riskStatement" | "inherentRating" | "residualRating" | "ratingsFollowScale" | "riskOwner" | "recommendation" | "executiveApprover";
             /** @description Present exactly when scope is risk. */
             riskNumber?: string;
+            /** @description Phase 17.2 (D-12): on contestPointsAnswered only, each open contest point by number with its target label, as submission readiness lists them; absent when no listed point remains. */
+            contestPoints?: {
+                number: number;
+                targetLabel: string;
+            }[];
         };
         /** @description 409 RELEASE_NOT_READY: the assessment cannot be released and its request closed yet, with the assessment requirements still outstanding and the risks whose valid decision is still awaited (Phase 17.1). */
         ReleaseNotReadyErrorResponse: {
@@ -5594,14 +5951,18 @@ export interface components {
                 details: {
                     /** @constant */
                     reason: "RELEASE_NOT_READY";
-                    /** @description The release-and-close assessment requirements not yet met, each named once; empty when only risks wait. */
-                    outstanding: ("acceptanceRoundOpen" | "noResponseRoundOpen" | "responsesDecided")[];
+                    /** @description The release-and-close assessment requirements not yet met, each named once; empty when only risks wait. Phase 17.2: noContestPointOpen while a contest point is open, with the points in contestPoints. */
+                    outstanding: ("acceptanceRoundOpen" | "noResponseRoundOpen" | "responsesDecided" | "noContestPointOpen")[];
                     /** @description Each active risk without a valid decision, at most the assessment's 1,000 risks; empty when only an assessment requirement is outstanding. */
                     risks: {
                         riskId: string;
                         riskNumber: string;
                         /** @description Who the risk's decision waits on, by display name: its risk owner or its executive approver; empty when nobody named can act. */
                         waitingOn: string[];
+                    }[];
+                    /** @description Phase 17.2: the open contest points that block release and close, by number, each named once; absent when none is open. At most 100 points in each of the assessment's 20 acceptance rounds. */
+                    contestPoints?: {
+                        number: number;
                     }[];
                 };
             };
@@ -5625,6 +5986,1121 @@ export interface components {
                     eligibility: "is-risk-owner" | "is-assigned-analyst" | "is-reviewer" | "is-peer-approver" | "inactive" | "service-identity" | "not-found";
                 };
             };
+        };
+        /** @description 409 CONTEST_POINT_LIMIT: a contest point limit refused the act, with which limit (Phase 17.2): per-person, the raiser's 20 points in the round; per-round, the assessment's 100 points in the round; replies, the point's 100 replies. */
+        ContestPointLimitErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "CONTEST_POINT_LIMIT";
+                    /**
+                     * @description Which limit refused the act: per-person (points per person per round), per-round (points per round per assessment) or replies (replies per point).
+                     * @enum {string}
+                     */
+                    limit: "per-person" | "per-round" | "replies";
+                };
+            };
+        };
+        /**
+         * @description Phase 18 (D-03 item 8): why one cell of a risk change set is invalid, the reason of each RISK_CHANGES_INVALID cell. Closed list.
+         * @enum {string}
+         */
+        RiskCellReason: "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "DATE_INVALID" | "VALUE_REQUIRED" | "VALUE_TOO_LONG" | "VALUE_NOT_ALLOWED" | "RECORD_NOT_FOUND" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "DECISION_FIELD_NOT_WRITABLE" | "CONTROL_ALREADY_ON_RISK";
+        /** @description Phase 18 (D-14): one stale cell of a risk change set: the base the editor changed it from and the value stored now, both normalised as stored (text trimmed, blank text as null, a relation as its documentId, a date as YYYY-MM-DD), with who last changed that field and when, read from the risk history, or null when the history names no change of it. */
+        RiskCellConflict: {
+            /** @description The Risk documentId. */
+            riskId: string;
+            /** @description The risk or control implementation field whose base is stale. */
+            field: string;
+            /** @description The value the editor changed the cell from. */
+            base: string | number | boolean | null;
+            /** @description The value stored now. */
+            current: string | number | boolean | null;
+            /** @description Who last changed the field, from the risk history; null when the history names no change of it. */
+            changedBy: {
+                documentId: string;
+                displayName: string;
+            } | null;
+            /**
+             * Format: date-time
+             * @description When the field was last changed, from the risk history; null when the history names no change of it.
+             */
+            changedAt: string | null;
+        };
+        /** @description 409 RISK_CHANGES_CONFLICT: a base in the change set differs from the stored value, with the first 5,000 stale cells, in the order checked (Phase 18). Nothing is saved; the editor keeps or drops each edit and saves again. */
+        RiskChangesConflictErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "RISK_CHANGES_CONFLICT";
+                    /** @description The first 5,000 stale cells, in the order checked, of the change set; nothing was saved. */
+                    conflicts: components["schemas"]["RiskCellConflict"][];
+                };
+            };
+        };
+        /** @description 400 RISK_CHANGES_INVALID: a cell of the change set is invalid, with the first 5,000 invalid cells, in the order checked, and their closed reasons (Phase 18). Nothing is saved. */
+        RiskChangesInvalidErrorResponse: {
+            error: {
+                /** @constant */
+                status: 400;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "RISK_CHANGES_INVALID";
+                    /** @description The first 5,000 invalid cells, in the order checked, of the change set; nothing was saved. */
+                    cells: {
+                        /** @description The Risk documentId, for a cell of an existing risk. */
+                        riskId?: string;
+                        /** @description The create's key, for a cell of a new row. */
+                        newRowKey?: string;
+                        field: string;
+                        reason: components["schemas"]["RiskCellReason"];
+                    }[];
+                };
+            };
+        };
+        /** @description Phase 18 (D-05): whether the risk table may edit the assessment for the reading analyst, as the one guard decides it, and if not why: the guard's first refusal in its fixed order, with the open round's number where the refusal is a round. Every write re-runs the guard. */
+        RiskTableMode: {
+            /** @description True when the guard admits the reading analyst now. */
+            editable: boolean;
+            /**
+             * @description Null when editable; else the guard's first refusal: 409 ASSESSMENT_NOT_MUTABLE, RESPONSE_ROUND_OPEN, ACCEPTANCE_ROUND_OPEN, ACTOR_IS_RISK_OWNER or ACTOR_IS_EXECUTIVE_APPROVER.
+             * @enum {string|null}
+             */
+            reason: "ASSESSMENT_NOT_MUTABLE" | "RESPONSE_ROUND_OPEN" | "ACCEPTANCE_ROUND_OPEN" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | null;
+            /** @description The open round's number when the reason is RESPONSE_ROUND_OPEN or ACCEPTANCE_ROUND_OPEN; null otherwise. */
+            roundNumber: number | null;
+        };
+        /** @description Phase 18 (D-13, D-14; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "The Bulk Change Operation" and "Bounds"): every unsaved change of the risk table in one save. `updates` change existing risks of the path's assessment, `creates` add new risks and `controls` add or update planned mitigation controls by control. At most 1,000 updates plus creates and 1,000 control entries, 50 per row (400 RISK_CHANGES_TOO_LARGE); a duplicate riskId or key is 400 RISK_CHANGES_INVALID. Nothing in the body removes a risk or an implementation. */
+        RiskChangesRequest: {
+            /** @description Existing risks of this assessment, each named once. */
+            updates?: {
+                /** @description The Risk documentId. */
+                riskId: string;
+                /** @description The risk's writable fields this row changes, each as the risk update takes it (RiskMutationRequest without bases). */
+                fields: {
+                    issueStatement?: string | null;
+                    riskStatement?: string | null;
+                    riskCategory?: string | null;
+                    riskSubCategory?: string | null;
+                    riskCause?: string | null;
+                    potentialImpact?: string | null;
+                    riskType?: string | null;
+                    riskOwner?: string | null;
+                    /** @description Phase 17.1 (D-15 to D-17): the IdamBox User documentId of the risk's executive approver, or null for none. Named only on a Risk whose residual rating needs one (else 409 EXECUTIVE_APPROVER_NOT_NEEDED) and only an eligible person (else 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE: never the risk's owner, the assigned analyst, the reviewer of record, the named peer approver, an inactive user or the service identity); an edit that leaves the residual rating below High clears it. */
+                    executiveApprover?: string | null;
+                    informationSystemImpacted?: string | null;
+                    informationAssetImpacted?: string | null;
+                    /** @enum {string|null} */
+                    dataClassification?: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
+                    inherentLikelihood?: string | null;
+                    highestInherentConsequence?: string | null;
+                    inherentRating?: components["schemas"]["AssessmentRating"] | null;
+                    inherentRatingRationale?: string | null;
+                    residualLikelihood?: string | null;
+                    highestResidualConsequence?: string | null;
+                    residualRating?: components["schemas"]["AssessmentRating"] | null;
+                    residualRatingRationale?: string | null;
+                    /** @enum {string|null} */
+                    controlEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | null;
+                    /** @enum {string|null} */
+                    riskVelocity?: "Low" | "Moderate" | "High" | "Very High" | null;
+                    /** Format: date */
+                    identifiedDate?: string | null;
+                    /** Format: date */
+                    targetDate?: string | null;
+                    /** Format: date */
+                    closureDate?: string | null;
+                    isExempted?: boolean | null;
+                    /** Format: date-time */
+                    exemptionReviewDate?: string | null;
+                    escalationDetails?: string | null;
+                    comments?: string | null;
+                    /** Format: date */
+                    riskCommunicationDate?: string | null;
+                    /** @enum {string|null} */
+                    treatmentAction?: "Accept" | "Treat" | null;
+                    treatmentPlan?: string | null;
+                    treatmentOwner?: string | null;
+                    /** Format: date */
+                    treatmentResolveDate?: string | null;
+                    /** @enum {string|null} */
+                    treatmentStatus?: "Not Started" | "In Progress" | "Overdue" | "Complete" | null;
+                    /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from the inherent likelihood and consequence, 1 to 500 characters after trimming. A rating that differs from the derived one needs it in the same write or already stored (else 400 RATING_OVERRIDE_REASON_REQUIRED); setting the derived rating, or changing the likelihood or consequence, writes it null. */
+                    inherentRatingOverrideReason?: string | null;
+                    /** @description Phase 18 (D-22): the same fact for the residual rating. */
+                    residualRatingOverrideReason?: string | null;
+                };
+                /** @description The value the editor changed each risk field from, keyed by field, normalised as stored (text trimmed, blank text as null, a relation as its documentId, a date as YYYY-MM-DD). A base may name a field the row does not change; a base that differs from the stored value refuses the whole save with 409 RISK_CHANGES_CONFLICT. */
+                bases?: {
+                    [key: string]: string | number | boolean | null;
+                };
+            }[];
+            /** @description New risks, each with a key unique in the body that names it in the response and in `controls`. */
+            creates?: {
+                /** @description The new row's key, 1 to 64 characters, unique in the body. */
+                key: string;
+                /** @description The risk's writable fields this row changes, each as the risk update takes it (RiskMutationRequest without bases). */
+                fields: {
+                    issueStatement?: string | null;
+                    riskStatement?: string | null;
+                    riskCategory?: string | null;
+                    riskSubCategory?: string | null;
+                    riskCause?: string | null;
+                    potentialImpact?: string | null;
+                    riskType?: string | null;
+                    riskOwner?: string | null;
+                    /** @description Phase 17.1 (D-15 to D-17): the IdamBox User documentId of the risk's executive approver, or null for none. Named only on a Risk whose residual rating needs one (else 409 EXECUTIVE_APPROVER_NOT_NEEDED) and only an eligible person (else 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE: never the risk's owner, the assigned analyst, the reviewer of record, the named peer approver, an inactive user or the service identity); an edit that leaves the residual rating below High clears it. */
+                    executiveApprover?: string | null;
+                    informationSystemImpacted?: string | null;
+                    informationAssetImpacted?: string | null;
+                    /** @enum {string|null} */
+                    dataClassification?: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
+                    inherentLikelihood?: string | null;
+                    highestInherentConsequence?: string | null;
+                    inherentRating?: components["schemas"]["AssessmentRating"] | null;
+                    inherentRatingRationale?: string | null;
+                    residualLikelihood?: string | null;
+                    highestResidualConsequence?: string | null;
+                    residualRating?: components["schemas"]["AssessmentRating"] | null;
+                    residualRatingRationale?: string | null;
+                    /** @enum {string|null} */
+                    controlEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | null;
+                    /** @enum {string|null} */
+                    riskVelocity?: "Low" | "Moderate" | "High" | "Very High" | null;
+                    /** Format: date */
+                    identifiedDate?: string | null;
+                    /** Format: date */
+                    targetDate?: string | null;
+                    /** Format: date */
+                    closureDate?: string | null;
+                    isExempted?: boolean | null;
+                    /** Format: date-time */
+                    exemptionReviewDate?: string | null;
+                    escalationDetails?: string | null;
+                    comments?: string | null;
+                    /** Format: date */
+                    riskCommunicationDate?: string | null;
+                    /** @enum {string|null} */
+                    treatmentAction?: "Accept" | "Treat" | null;
+                    treatmentPlan?: string | null;
+                    treatmentOwner?: string | null;
+                    /** Format: date */
+                    treatmentResolveDate?: string | null;
+                    /** @enum {string|null} */
+                    treatmentStatus?: "Not Started" | "In Progress" | "Overdue" | "Complete" | null;
+                    /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from the inherent likelihood and consequence, 1 to 500 characters after trimming. A rating that differs from the derived one needs it in the same write or already stored (else 400 RATING_OVERRIDE_REASON_REQUIRED); setting the derived rating, or changing the likelihood or consequence, writes it null. */
+                    inherentRatingOverrideReason?: string | null;
+                    /** @description Phase 18 (D-22): the same fact for the residual rating. */
+                    residualRatingOverrideReason?: string | null;
+                };
+            }[];
+            /** @description Planned mitigation controls by control, at most 50 per row: with no implementation of the control on the risk, one is created with status Planned unless the entry sets one; with one, it is updated under its bases. */
+            controls?: {
+                /** @description The Risk documentId. */
+                riskId?: string;
+                /** @description A create's key in the same body. */
+                newRowKey?: string;
+                /** @description The Control documentId. */
+                controlId: string;
+                /** @description The implementation's writable fields this entry sets; its control is the entry's controlId. */
+                fields?: {
+                    controlOwner?: string | null;
+                    /** @enum {string|null} */
+                    controlStatus?: "Existing" | "Planned" | "Implemented" | "Retired" | null;
+                    /** @enum {string|null} */
+                    effectivenessRating?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | null;
+                    evidence?: string | null;
+                    /** Format: date */
+                    implementationDueDate?: string | null;
+                    /** Format: date */
+                    implementedDate?: string | null;
+                    /** Format: date */
+                    reviewDate?: string | null;
+                };
+                /** @description The value the editor changed each implementation field from, keyed by field, normalised as stored (text trimmed, blank text as null, a relation as its documentId, a date as YYYY-MM-DD). A base may name a field the row does not change; a base that differs from the stored value refuses the whole save with 409 RISK_CHANGES_CONFLICT. */
+                bases?: {
+                    [key: string]: string | number | boolean | null;
+                };
+            }[];
+        };
+        /** @description Phase 18 (D-13, D-15): what one save did, so the table shows the saved state at once. Every history row it wrote carries source table and batchId; a save that changed nothing (`changed` false) wrote nothing and withdrew no review. */
+        RiskChangesResult: {
+            /**
+             * Format: uuid
+             * @description The act's one batch id, on every history row the save wrote.
+             */
+            batchId: string;
+            changed: boolean;
+            /** @description The first risk the save changed, in the order applied (updates, then creates, then control entries), which a withdrawn review names; null when nothing changed. */
+            firstChangedRiskId: string | null;
+            /** @description Each existing risk the save changed, with the fields it changed. */
+            updated: {
+                riskId: string;
+                fields: string[];
+            }[];
+            /** @description Each created risk by its row's key. */
+            created: {
+                key: string;
+                riskId: string;
+                riskNumber: string;
+            }[];
+            /** @description Each implementation the save created or changed. */
+            controls: {
+                riskId: string;
+                controlImplementationId: string;
+                controlNumber: string | null;
+                created: boolean;
+            }[];
+            /** @description Each rating override the save cleared because it changed that stage's likelihood or consequence (D-22 step 6). */
+            overridesCleared: {
+                riskId: string;
+                /** @enum {string} */
+                stage: "inherent" | "residual";
+                reason: string;
+            }[];
+            /** @description Every risk the save named or created, in the order applied, as stored after it: the analyst risk's own fields, its withdrawal and its control summary. Its AI provenance and acceptance facts are read from the analyst assessment read. */
+            risks: {
+                documentId: string;
+                riskNumber: string;
+                issueStatement: string | null;
+                riskStatement: string | null;
+                riskCategory: string | null;
+                riskSubCategory: string | null;
+                riskCause: string | null;
+                potentialImpact: string | null;
+                riskType: string | null;
+                riskOwner: string | null;
+                informationSystemImpacted: string | null;
+                informationAssetImpacted: string | null;
+                /** @enum {string|null} */
+                dataClassification: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
+                inherentLikelihood: string | null;
+                highestInherentConsequence: string | null;
+                inherentRating: components["schemas"]["AssessmentRating"] | null;
+                inherentRatingRationale: string | null;
+                residualLikelihood: string | null;
+                highestResidualConsequence: string | null;
+                residualRating: components["schemas"]["AssessmentRating"] | null;
+                residualRatingRationale: string | null;
+                /** @enum {string|null} */
+                controlEffectiveness: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | null;
+                /** @enum {string|null} */
+                riskVelocity: "Low" | "Moderate" | "High" | "Very High" | null;
+                /** Format: date */
+                identifiedDate: string | null;
+                /** Format: date */
+                targetDate: string | null;
+                /** Format: date */
+                closureDate: string | null;
+                isExempted: boolean | null;
+                /** Format: date-time */
+                exemptionReviewDate: string | null;
+                escalationDetails: string | null;
+                comments: string | null;
+                /** Format: date */
+                riskCommunicationDate: string | null;
+                /** @enum {string|null} */
+                treatmentAction: "Accept" | "Treat" | null;
+                treatmentPlan: string | null;
+                treatmentOwner: string | null;
+                /** Format: date */
+                treatmentResolveDate: string | null;
+                /** @enum {string|null} */
+                treatmentStatus: "Not Started" | "In Progress" | "Overdue" | "Complete" | null;
+                /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+                inherentRatingOverrideReason: string | null;
+                /** @description Phase 18 (D-22): why the residual rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+                residualRatingOverrideReason: string | null;
+                /** @description Null on an active Risk. A withdrawn Risk stays on the analyst's assessment, out of its release readiness and counts, and never reaches a Requestor. */
+                withdrawal: components["schemas"]["RiskWithdrawal"] | null;
+                /** @description Phase 18 (D-27): the risk's control implementations as the risk table's mitigation summary. */
+                controlImplementations: components["schemas"]["RiskControlSummary"][];
+            }[];
+        };
+        RiskChangesResponse: {
+            data: components["schemas"]["RiskChangesResult"];
+        };
+        /** @description Phase 18 (D-23): one CSV or .xlsx file of the table's rows. */
+        RiskImportPreviewRequest: {
+            /**
+             * Format: binary
+             * @description One CSV (UTF-8) or .xlsx file, at most 5 MB and 5,000 data rows
+             */
+            file: string;
+            /** @description The viewer's IANA time zone; optional. */
+            timeZone?: string;
+        };
+        /** @description Phase 18 (D-23): the reviewed file again, with its preview and the analyst's confirmation. */
+        RiskImportCommitRequest: {
+            /**
+             * Format: binary
+             * @description The same file that was previewed
+             */
+            file: string;
+            /** @description The preview's token */
+            previewDigest: string;
+            /**
+             * @description The analyst confirmed applying the valid rows, all together
+             * @enum {string}
+             */
+            confirmed: "true";
+        };
+        /** @description Phase 18 (D-23): every row of the file as the commit would apply it; the preview's record stays in Strapi. */
+        RiskImportPreviewResponse: {
+            data: {
+                /** @description The preview's token, for the commit and the error report; live five minutes, used once at the commit. */
+                previewDigest: string;
+                fileName: string;
+                /** @enum {string} */
+                table: "risks" | "mitigation_controls";
+                /** @description The rows in each state. */
+                summary: {
+                    create: number;
+                    update: number;
+                    unchanged: number;
+                    rejected: number;
+                };
+                rows: {
+                    /** @description The row's number as a spreadsheet shows it (the header is row 1). */
+                    rowNumber: number;
+                    /** @enum {string} */
+                    state: "create" | "update" | "unchanged" | "rejected";
+                    /** @description The risk the row updates or names; null for a new risk or an unmatched row. */
+                    riskId: string | null;
+                    /** @description The risk's number, or the number as typed on a rejected row. */
+                    riskNumber: string | null;
+                    /** @description The control number as typed (the mitigation controls table); null for the risks table. */
+                    controlNumber: string | null;
+                    /** @description Each field the row changes, from old to new, as the commit writes it (the rating rule's writes included). */
+                    changes: {
+                        field: string;
+                        label: string;
+                        old: string | boolean | null;
+                        new: string | boolean | null;
+                        oldText?: string | null;
+                        newText?: string | null;
+                    }[];
+                    /** @description A rejected row's closed issues, each with its column's label and Strapi's own message; never a cell value beyond what the row typed. */
+                    issues: {
+                        /** @description The column's label, or null for the whole row. */
+                        column: string | null;
+                        code: string;
+                        message: string;
+                    }[];
+                }[];
+                /** @description Headers CSRM does not recognise, as typed, ignored. */
+                warnings: string[];
+                /** @description What the read noted: Phase 19's header notes, and example-row when the template's example row was skipped. */
+                notes: string[];
+                limits: {
+                    /** @constant */
+                    maxBytes: 5242880;
+                    /** @constant */
+                    maxRows: 5000;
+                };
+            };
+        };
+        /** @description Phase 18 (D-23): what the commit applied, all together. */
+        RiskImportCommitResponse: {
+            data: {
+                /** @description The commit's result, for the error report at Results; live five minutes. */
+                resultToken: string;
+                /**
+                 * Format: uuid
+                 * @description The act's one batch id, on every history row the commit wrote.
+                 */
+                batchId: string;
+                /** @description The rows by outcome. */
+                counts: {
+                    created: number;
+                    updated: number;
+                    unchanged: number;
+                    rejected: number;
+                };
+            };
+        };
+        /** @description 409 RISK_IMPORT_DRIFTED: a risk or control implementation the commit would change was saved, withdrawn or removed after the preview (Phase 18 D-23). Nothing is applied; the analyst previews the file again. */
+        RiskImportDriftedErrorResponse: {
+            error: {
+                /** @constant */
+                status: 409;
+                name: string;
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "RISK_IMPORT_DRIFTED";
+                    /** @description The drifted risks' numbers, sorted. */
+                    driftedRiskNumbers: string[];
+                };
+            };
+        };
+        /** @description Phase 18 (D-24; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "The Risk Table Export"): the risk table's current view, in the saved-view definition's terms (docs/contract-gaps/phase-18-saved-views.md), parsed closed and refused rather than dropped (400 for an unknown key, kind or column). Unsaved changes are never exported: the file holds saved records only. */
+        RiskTableExportRequest: {
+            /**
+             * @description csv (UTF-8 with a BOM, the risks only) or xlsx (the sheets Risks, Mitigation controls and About this export).
+             * @enum {string}
+             */
+            format: "csv" | "xlsx";
+            /** @description The viewer's IANA time zone, for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400. */
+            timeZone?: string;
+            /** @description The view's columns, in order. */
+            columns: ("riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status")[];
+            /** @description The view's sort keys, applied in order. */
+            sort: {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @enum {string} */
+                direction: "asc" | "desc";
+            }[];
+            /** @description The view's filters, all of which a risk must meet. */
+            filters: ({
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @constant */
+                kind: "contains";
+                value: string;
+            } | {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @constant */
+                kind: "oneOf";
+                value: string[];
+            } | {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @constant */
+                kind: "dateRange";
+                value: {
+                    /** Format: date */
+                    from?: string;
+                    /** Format: date */
+                    to?: string;
+                };
+            } | {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @enum {string} */
+                kind: "isEmpty" | "present";
+            })[];
+            /**
+             * @description The risks shown: the active ones, or only the withdrawn ones (Phase 16 seam S-8).
+             * @enum {string}
+             */
+            show: "active" | "withdrawn";
+            /** @description The table's search, as typed. */
+            search?: string;
+            /** @description The saved view's name, for the About sheet; absent for a view not saved. */
+            viewName?: string;
+        };
+        /** @description Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md "The View Definition"): a view of a CSRM table, envelope version 1: its columns in display order with their widths, its sort and its filters, in the risk table's own filter-and-sort terms. The keys are the table's columns (for assessment-risks, the risk table's columns). Parsed closed on write: a definition that does not read back as itself (an unknown key, kind or field, a bound exceeded, a duplicate column, more than 16,384 bytes) is refused with 400 SAVED_VIEW_INVALID. Read fail safe: a key the table no longer offers drops, and a definition that cannot be read is served as null. A view never grants data: the rows always come from the table's read. */
+        SavedViewDefinition: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @description The view's columns, in display order, each key at most once. */
+            columns: {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @description The column's width in CSS pixels. */
+                width?: number;
+            }[];
+            /** @description The view's sort keys, applied in order. */
+            sort: {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @enum {string} */
+                direction: "asc" | "desc";
+            }[];
+            /** @description The view's filters, all of which a risk must meet. */
+            filters: ({
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @constant */
+                kind: "contains";
+                value: string;
+            } | {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @constant */
+                kind: "oneOf";
+                value: string[];
+            } | {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @constant */
+                kind: "dateRange";
+                value: {
+                    /** Format: date */
+                    from?: string;
+                    /** Format: date */
+                    to?: string;
+                };
+            } | {
+                /** @enum {string} */
+                key: "riskNumber" | "riskStatement" | "riskType" | "riskCategory" | "inherentLikelihood" | "highestInherentConsequence" | "inherentRating" | "residualLikelihood" | "highestResidualConsequence" | "residualRating" | "treatmentAction" | "treatmentPlan" | "riskOwner" | "treatmentOwner" | "targetDate" | "treatmentResolveDate" | "treatmentStatus" | "mitigationControls" | "informationSystemImpacted" | "informationAssetImpacted" | "dataClassification" | "issueStatement" | "riskSubCategory" | "riskCause" | "potentialImpact" | "inherentRatingRationale" | "inherentRatingOverrideReason" | "residualRatingRationale" | "residualRatingOverrideReason" | "controlEffectiveness" | "riskVelocity" | "identifiedDate" | "closureDate" | "isExempted" | "exemptionReviewDate" | "escalationDetails" | "comments" | "riskCommunicationDate" | "executiveApprover" | "decision" | "contestPoints" | "responsesAwaitingDecision" | "aiValuesToConfirm" | "notOnScale" | "status";
+                /** @enum {string} */
+                kind: "isEmpty" | "present";
+            })[];
+        };
+        /** @description Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): one saved view, as its owner or another human Security Analyst reads it. */
+        SavedView: {
+            /** @description The view's Strapi documentId. */
+            id: string;
+            /**
+             * @description The table the view applies to.
+             * @enum {string}
+             */
+            viewKey: "assessment-risks";
+            /** @description The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case. */
+            name: string;
+            /**
+             * @description personal: only the owner reads the view; analysts: every human Security Analyst reads it, and only its owner changes it.
+             * @enum {string}
+             */
+            visibility: "personal" | "analysts";
+            /** @description The analyst who saved the view: their documentId and display name only. */
+            owner: {
+                documentId: string;
+                displayName: string;
+            };
+            /** @description True when the caller owns the view, and so may rename, share, unshare, change or delete it. */
+            mine: boolean;
+            /** @description The view's definition read fail safe; null when it cannot be read, so the table opens on its default view. */
+            definition: components["schemas"]["SavedViewDefinition"] | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The caller's views of the table by name, then the views other analysts share, by owner then name. */
+        SavedViewListResponse: {
+            data: components["schemas"]["SavedView"][];
+        };
+        SavedViewResponse: {
+            data: components["schemas"]["SavedView"];
+        };
+        /** @description Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): a new view of the caller's. The owner is always the caller, never a body field. */
+        SavedViewCreateRequest: {
+            /**
+             * @description The table the view applies to (a closed vocabulary).
+             * @enum {string}
+             */
+            viewKey: "assessment-risks";
+            /** @description The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case. */
+            name: string;
+            /**
+             * @description personal (the default) or analysts; sharing with the analysts is allowed by the share policy, today to every human Security Analyst.
+             * @default personal
+             * @enum {string}
+             */
+            visibility: "personal" | "analysts";
+            definition: components["schemas"]["SavedViewDefinition"];
+        };
+        /** @description Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): any of the view's name, visibility and definition, changed by its owner under the same rules as a new view. The table and the owner never change. */
+        SavedViewUpdateRequest: {
+            /** @description The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case. */
+            name?: string;
+            /**
+             * @description personal: only the owner reads the view; analysts: every human Security Analyst reads it, and only its owner changes it.
+             * @enum {string}
+             */
+            visibility?: "personal" | "analysts";
+            definition?: components["schemas"]["SavedViewDefinition"];
+        };
+        /** @description Phase 18 (D-20, D-27; docs/contract-gaps/phase-18-risk-scales-and-rating-override.md "The Published Scale"): the scale in use, published on the analyst assessment detail so the web labels and derives only from it: the five likelihoods and five consequences in score order with their default descriptions, and the four rating bands of likelihood score times consequence score. Phase 22 replaces its source with the Admin's configuration. */
+        RiskScale: {
+            /** @constant */
+            schemaVersion: 1;
+            likelihoods: {
+                /** @enum {string} */
+                label: "Rare" | "Unlikely" | "Possible" | "Likely" | "Almost certain";
+                score: number;
+                description: string;
+            }[];
+            consequences: {
+                /** @enum {string} */
+                label: "Insignificant" | "Minor" | "Moderate" | "Major" | "Severe";
+                score: number;
+                /** @description The level's description in each of decision 8's six areas. */
+                descriptions: {
+                    financial: string;
+                    operational: string;
+                    regulatoryLegal: string;
+                    reputational: string;
+                    privacy: string;
+                    safety: string;
+                };
+            }[];
+            bands: {
+                rating: components["schemas"]["AssessmentRating"];
+                minScore: number;
+                maxScore: number;
+            }[];
+        };
+        /** @description Phase 18 (D-27): one control implementation of a risk as the risk table's mitigation column names it: the implementation's documentId, its control's number and title (null when the control cannot be read), and its status. */
+        RiskControlSummary: {
+            documentId: string;
+            controlNumber: string | null;
+            title: string | null;
+            /** @enum {string|null} */
+            status: "Existing" | "Planned" | "Implemented" | "Retired" | null;
+        };
+        /** @description Phase 17.2 (D-04): what a contest point is raised on: an assessment field, a whole risk, one field of a risk, or a control implementation of a risk. A target outside the vocabulary, a missing or unexpected key is 400; a target the raiser's participant projection does not show (a withdrawn risk, a risk being prepared, a record of another assessment, an unknown id) is 404. */
+        ContestTargetInput: {
+            /** @enum {string} */
+            kind: "assessment-field" | "risk" | "risk-field" | "control-implementation";
+            /**
+             * @description The field of an assessment-field or risk-field target, from the participant field vocabulary; absent or null for a whole risk or a control implementation. executiveApprover is offered only on a risk that has one.
+             * @enum {string|null}
+             */
+            field?: "summary" | "overallRating" | "overallControlEffectiveness" | "recommendationsSummary" | "nextReviewDate" | "issueStatement" | "riskStatement" | "riskCause" | "potentialImpact" | "informationSystemImpacted" | "informationAssetImpacted" | "inherentRating" | "residualRating" | "riskOwner" | "executiveApprover" | "treatmentAction" | "treatmentPlan" | "treatmentOwner" | "treatmentResolveDate" | "targetDate" | null;
+            riskId?: string | null;
+            controlImplementationId?: string | null;
+        };
+        /** @description Phase 17.2 (D-04, D-06): a contest point to raise in the open acceptance round. */
+        RaiseContestPointRequest: {
+            /** @description The open acceptance round the raiser saw. */
+            roundNumber: number;
+            target: components["schemas"]["ContestTargetInput"];
+            /** @description Plain text of 1 to 2,000 characters after trimming. */
+            reason: string;
+            /** @description An earlier point of the same assessment this one follows up. */
+            followsUpPointNumber?: number | null;
+        };
+        /** @description Phase 17.2 (D-04, D-10): a point's target, named from its snapshot, which keeps every id after the target leaves the assessment. */
+        ContestTargetView: {
+            /** @enum {string} */
+            kind: "assessment-field" | "risk" | "risk-field" | "control-implementation";
+            field: string | null;
+            /** @description The per-target key the markers and the target filter use (assessment:{field}, risk:{riskId}, risk:{riskId}:{field} or control:{controlImplementationId}); null only when the stored snapshot cannot be read. */
+            key: string | null;
+            /** @description The target as the raiser saw it; null only when the stored snapshot cannot be read. */
+            label: string | null;
+            riskId: string | null;
+            riskNumber: string | null;
+            controlImplementationId: string | null;
+            controlName: string | null;
+        };
+        /** @description Phase 17.2 (D-05, D-16): one contest point as listed. */
+        ContestPointSummary: {
+            /** @description The point's number in its assessment, never reused. */
+            number: number;
+            /** @enum {string} */
+            status: "open" | "answered" | "resolved" | "withdrawn";
+            target: components["schemas"]["ContestTargetView"];
+            /** @description The target is no longer part of the assessment: a removed control implementation, or a withdrawn risk. Derived when read; the withdrawal's reason, actor and time are never served here. */
+            leftAssessment: boolean;
+            reason: string;
+            raisedBy: {
+                name: string | null;
+            };
+            raiserParts: ("requestor" | "risk-owner" | "executive-approver" | "security-analyst")[];
+            roundNumber: number | null;
+            /** Format: date-time */
+            raisedAt: string;
+            latestAnswer: {
+                /** @enum {string} */
+                outcome: "changed" | "kept";
+                byName: string | null;
+                /** Format: date-time */
+                at: string;
+            } | null;
+            replyCount: number;
+            followsUpNumber: number | null;
+        };
+        /** @description Phase 17.2 (D-05): one append-only entry of a point's thread: a reply, an answer, a resolution, a withdrawal or an undo, with its author's parts and the server's time. */
+        ContestEntryView: {
+            sequence: number;
+            /** @enum {string} */
+            kind: "reply" | "answer" | "resolved" | "withdrawn" | "undo";
+            authorName: string | null;
+            authorParts: ("requestor" | "risk-owner" | "executive-approver" | "security-analyst")[];
+            body: string | null;
+            /** @enum {string|null} */
+            answerOutcome: "changed" | "kept" | null;
+            /** @description A withdrawal written by the raise's Undo. */
+            viaUndo: boolean;
+            /** Format: date-time */
+            postedAt: string;
+            /**
+             * Format: date-time
+             * @description On an answer, when a later answer superseded it; both stay.
+             */
+            replacedAt: string | null;
+        };
+        /** @description Phase 17.2 (D-04, D-14): the target as the raiser read it when raising, in the current participant field set. */
+        ContestSnapshotView: {
+            fields: {
+                key: string;
+                /** @description A value as the participant read it: text exactly as projected, a date as YYYY-MM-DD, a rating or enumeration as stored, or a person, system, asset or control by id with the label shown (a label is null only on a normalised decision snapshot whose lookup missed it). */
+                value: (string | number | boolean | null) | {
+                    documentId: string;
+                    label: string | null;
+                };
+            }[];
+            controlImplementations: {
+                id: string;
+                controlNumber: string | null;
+                controlName: string | null;
+                fields: {
+                    key: string;
+                    /** @description A value as the participant read it: text exactly as projected, a date as YYYY-MM-DD, a rating or enumeration as stored, or a person, system, asset or control by id with the label shown (a label is null only on a normalised decision snapshot whose lookup missed it). */
+                    value: (string | number | boolean | null) | {
+                        documentId: string;
+                        label: string | null;
+                    };
+                }[];
+            }[];
+        };
+        /** @description Phase 17.2 (D-14): the stored snapshot against the participant-visible content now, per field and per control implementation matched by id. */
+        SnapshotComparison: {
+            fields: {
+                key: string;
+                /** @enum {string} */
+                state: "unchanged" | "changed" | "not-recorded";
+                /** @description A value as the participant read it: text exactly as projected, a date as YYYY-MM-DD, a rating or enumeration as stored, or a person, system, asset or control by id with the label shown (a label is null only on a normalised decision snapshot whose lookup missed it). */
+                before: (string | number | boolean | null) | {
+                    documentId: string;
+                    label: string | null;
+                };
+                /** @description A value as the participant read it: text exactly as projected, a date as YYYY-MM-DD, a rating or enumeration as stored, or a person, system, asset or control by id with the label shown (a label is null only on a normalised decision snapshot whose lookup missed it). */
+                after: (string | number | boolean | null) | {
+                    documentId: string;
+                    label: string | null;
+                };
+            }[];
+            controlImplementations: {
+                id: string;
+                controlNumber: string | null;
+                controlName: string | null;
+                /** @enum {string} */
+                state: "added" | "removed" | "changed" | "unchanged";
+                fields: {
+                    key: string;
+                    /** @enum {string} */
+                    state: "unchanged" | "changed" | "not-recorded";
+                    /** @description A value as the participant read it: text exactly as projected, a date as YYYY-MM-DD, a rating or enumeration as stored, or a person, system, asset or control by id with the label shown (a label is null only on a normalised decision snapshot whose lookup missed it). */
+                    before: (string | number | boolean | null) | {
+                        documentId: string;
+                        label: string | null;
+                    };
+                    /** @description A value as the participant read it: text exactly as projected, a date as YYYY-MM-DD, a rating or enumeration as stored, or a person, system, asset or control by id with the label shown (a label is null only on a normalised decision snapshot whose lookup missed it). */
+                    after: (string | number | boolean | null) | {
+                        documentId: string;
+                        label: string | null;
+                    };
+                }[];
+            }[];
+            /** @description Every field and control implementation unchanged; a not-recorded field is never claimed unchanged. */
+            nothingChanged: boolean;
+        };
+        /** @description Phase 17.2 (D-16): the acts the viewer may take on the point now, each from the decision the write uses; the undo is the raise's Undo while the point has no entry. */
+        ContestViewerActs: {
+            reply: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+            };
+            answer: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+                outcomes: ("changed" | "kept")[];
+            };
+            resolve: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+            };
+            withdraw: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+            };
+            undo: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+                /**
+                 * Format: date-time
+                 * @description When the undo window closes, while it is open.
+                 */
+                until?: string;
+            };
+        };
+        /** @description Phase 17.2 (D-04): what a contest point may target, served from the one vocabulary, so the raise form's options and labels are the server's: the assessment's fields, one risk's fields, and the fields a control implementation target covers. */
+        ContestTargetVocabulary: {
+            assessmentFields: {
+                key: string;
+                label: string;
+                covers: string[];
+            }[];
+            riskFields: {
+                key: string;
+                label: string;
+                covers: string[];
+            }[];
+            controlImplementationCovers: string[];
+        };
+        /** @description Phase 17.2 (D-16; X-48): the points on one target by status (closed is resolved or withdrawn), keyed as the points read keys targets (assessment:{field}, risk:{riskId}, risk:{riskId}:{field} or control:{controlImplementationId}). */
+        ContestTargetCount: {
+            key: string;
+            open: number;
+            answered: number;
+            closed: number;
+        };
+        /** @description Phase 17.2 (D-10, D-16; X-48): the assessment's contest points counted by status: in total, per target, and per risk rolled up over the risk, its fields and its control implementations. A point whose target is no longer part of the assessment counts in the totals only. */
+        ContestFacts: {
+            counts: {
+                open: number;
+                answered: number;
+                closed: number;
+            };
+            byTarget: components["schemas"]["ContestTargetCount"][];
+            byRisk: {
+                riskId: string;
+                open: number;
+                answered: number;
+                closed: number;
+            }[];
+        };
+        /** @description Phase 17.2 (D-11, D-13): the latest closed acceptance round's outcome: its number, how it closed, when, who closed it, the participant parts a returned round was sent back in, and the recall reason or the send-back message, which every participant reads. */
+        LatestRoundOutcome: {
+            number: number;
+            /** @enum {string} */
+            outcome: "recalled" | "returned" | "completed";
+            /** Format: date-time */
+            closedAt: string;
+            closedByName: string | null;
+            closedByParts: components["schemas"]["ParticipantPart"][] | null;
+            message: string | null;
+        };
+        /** @description Phase 17.2 (D-06, D-11, D-16): whether the viewer may raise a contest point and send the assessment back now, each from the decision the write uses, with its reason when not, and how many open points of their own the open round holds. */
+        ViewerContestActs: {
+            raise: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+            };
+            sendBack: {
+                allowed: boolean;
+                /**
+                 * @description The closed reason the act is refused with, when it has one.
+                 * @enum {string}
+                 */
+                reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+                ownOpenPointCount: number;
+            };
+        };
+        /** @description Phase 17.2 (D-08, D-19): whether the viewer may answer a contest point of the assessment now, from the decision the answer uses: never the request's requestor (OWN_REQUEST) and never a named risk owner or executive approver of the assessment (ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER). */
+        ViewerContestAnswer: {
+            allowed: boolean;
+            /**
+             * @description The closed reason the answer is refused with, when it has one.
+             * @enum {string}
+             */
+            reason?: "NOT_A_PARTICIPANT" | "SEND_BACK_NOT_PERMITTED" | "OWN_REQUEST" | "CONTEST_POINT_NOT_RAISER" | "ASSESSMENT_NOT_MUTABLE" | "ACTOR_IS_RISK_OWNER" | "ACTOR_IS_EXECUTIVE_APPROVER" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_OPEN" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE";
+        };
+        /**
+         * @description Phase 17.2 (D-15): the history's closed event kinds. review-logged and rework-risks-changed are served to human Security Analysts only.
+         * @enum {string}
+         */
+        HistoryEventKind: "response-round-opened" | "response-submitted" | "response-round-closed" | "acceptance-round-opened" | "acceptance-round-recalled" | "acceptance-round-returned" | "acceptance-round-completed" | "decision-recorded" | "decision-voided" | "contest-point-raised" | "contest-point-replied" | "contest-point-answered" | "contest-point-resolved" | "contest-point-withdrawn" | "contest-point-undone" | "review-logged" | "rework-risks-changed";
+        /** @description Phase 17.2 (D-15): one history event, a closed union by kind: the common facts, then exactly the keys its kind carries. response-round-opened and acceptance-round-opened carry message; acceptance-round-recalled carries reason; acceptance-round-returned carries message (the sender's); decision-recorded carries riskId, riskNumber and decision; decision-voided carries riskId, riskNumber, decision (the act it voided, by that act's decider), voidCause and comparison; contest-point-raised, -replied and -answered carry pointNumber, targetLabel and text (the reason, the reply or the answer), and an answer its answerOutcome; contest-point-resolved and -withdrawn carry pointNumber, targetLabel and viaUndo; contest-point-undone carries pointNumber, targetLabel and undoneKind; review-logged carries reviewAction, riskId and riskNumber (the risk whose edit withdrew the review, or null) and, on a withdrawal naming a risk, reviewEditKind (Phase 18); rework-risks-changed carries changedRisks. No event carries a decision's fingerprint or snapshot, or a withdrawal's reason, actor or time. */
+        HistoryEventView: {
+            kind: components["schemas"]["HistoryEventKind"];
+            /**
+             * Format: date-time
+             * @description The server's instant of the act.
+             */
+            at: string;
+            /** @description Who acted, as the server resolves them; null only when nobody is named (a rework row). */
+            actorName: string | null;
+            /** @description The parts the person acted in: security-analyst for the analyst's acts. */
+            parts: ("requestor" | "risk-owner" | "executive-approver" | "security-analyst")[];
+            /** @description The round the act belongs to: a void's is the round whose opening recorded it. */
+            roundNumber: number | null;
+            message?: string | null;
+            reason?: string | null;
+            riskId?: string | null;
+            riskNumber?: string | null;
+            /** @description The act recorded, or on a void the act it voided. */
+            decision?: {
+                /** @enum {string} */
+                act: "decide" | "propose" | "approve" | "void";
+                /** @enum {string|null} */
+                choice: "Accept" | "Treat" | null;
+                revision: number | null;
+                roundNumber: number | null;
+                /** @description On an approval, the risk owner whose decision it approved. */
+                approvesOwnerName: string | null;
+            };
+            voidCause?: string | null;
+            /** @description The voided act's stored decision snapshot against the participant-visible risk now, as the acceptance read serves it. */
+            comparison?: components["schemas"]["SnapshotComparison"] | null;
+            pointNumber?: number;
+            /** @description The label the point's stored snapshot holds; null when the snapshot cannot be read. */
+            targetLabel?: string | null;
+            text?: string | null;
+            /** @enum {string|null} */
+            answerOutcome?: "changed" | "kept" | null;
+            /** @enum {string|null} */
+            undoneKind?: "resolved" | "withdrawn" | null;
+            /** @description A withdrawal written by the raise's Undo. */
+            viaUndo?: boolean;
+            /** @enum {string} */
+            reviewAction?: "reviewed" | "withdrawn" | "undone" | "peer-approval-requested" | "peer-approval-given";
+            /**
+             * @description Phase 18 (the re-check at 17.2's close, ruling 2): on a withdrawn review-logged event whose edit names a risk, the review log's edit kind, so the history says a risk table save (table-saved) or an import commit (import-committed) withdrew the review; null on every other review-logged event.
+             * @enum {string|null}
+             */
+            reviewEditKind?: "fields" | "created" | "withdrawn" | "reinstated" | "owner" | "executive-approver" | "control-added" | "control-updated" | "control-removed" | "ai-accepted" | "response-accepted" | "table-saved" | "import-committed" | null;
+            /** @description The risks changed in the rework period, each linked to its Phase 16 history. */
+            changedRisks?: {
+                riskId: string;
+                riskNumber: string | null;
+            }[];
+        };
+        /** @description Phase 17.2 (D-15): one group of the history: a round's window (round), or for a human Security Analyst the period between a round's close and the next round's opening (between), served only when it holds an event. Events oldest first. */
+        HistoryWindowView: {
+            /** @enum {string} */
+            kind: "round" | "between";
+            round: {
+                /** @enum {string} */
+                kind: "response" | "acceptance";
+                number: number;
+                /** @description closed for a response round; recalled, returned or completed for an acceptance round; null while open. */
+                outcome: string | null;
+                /** Format: date-time */
+                openedAt: string;
+                /** Format: date-time */
+                closedAt: string | null;
+            };
+            /** @description On a between group, the period after round {fromRoundNumber} closed, named by the round it follows; toRoundNumber is that round's number plus one, a sequence position, not a promise that a round of that kind and number exists or will exist (the 17.2 record's amendment of 2026-11-18). Null on a round's group. */
+            between: {
+                fromRoundNumber: number;
+                toRoundNumber: number;
+            } | null;
+            events: components["schemas"]["HistoryEventView"][];
+        };
+        /** @description Phase 17.2 (D-15): the history's selected windows, newest first, at most 5,000 events in all unless one window alone holds more, and how many earlier windows the read left out. */
+        AssessmentHistory: {
+            windows: components["schemas"]["HistoryWindowView"][];
+            earlierWindowCount: number;
+        };
+        AssessmentHistoryResponse: {
+            data: components["schemas"]["AssessmentHistory"];
+        };
+        /** @description Phase 17.2 (D-05, D-14, D-16): one contest point with its snapshot, its comparison, a page of its thread oldest first and the viewer's acts. */
+        ContestPointDetail: {
+            /** @description The point's number in its assessment, never reused. */
+            number: number;
+            /** @enum {string} */
+            status: "open" | "answered" | "resolved" | "withdrawn";
+            target: components["schemas"]["ContestTargetView"];
+            /** @description The target is no longer part of the assessment: a removed control implementation, or a withdrawn risk. Derived when read; the withdrawal's reason, actor and time are never served here. */
+            leftAssessment: boolean;
+            reason: string;
+            raisedBy: {
+                name: string | null;
+            };
+            raiserParts: ("requestor" | "risk-owner" | "executive-approver" | "security-analyst")[];
+            roundNumber: number | null;
+            /** Format: date-time */
+            raisedAt: string;
+            latestAnswer: {
+                /** @enum {string} */
+                outcome: "changed" | "kept";
+                byName: string | null;
+                /** Format: date-time */
+                at: string;
+            } | null;
+            replyCount: number;
+            followsUpNumber: number | null;
+            snapshot: components["schemas"]["ContestSnapshotView"] | null;
+            /** @description Null when the target left the assessment or is masked as being prepared. */
+            comparison: components["schemas"]["SnapshotComparison"] | null;
+            thread: {
+                entries: components["schemas"]["ContestEntryView"][];
+                earlierCount: number;
+            };
+            viewerActs: components["schemas"]["ContestViewerActs"];
+        };
+        ContestPointResponse: {
+            data: components["schemas"]["ContestPointDetail"];
+        };
+        ContestPointListResponse: {
+            data: components["schemas"]["ContestPointSummary"][];
+            meta: {
+                pagination: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+                /** @description The points matching every filter but status, by status: closed counts the resolved and withdrawn. */
+                counts: {
+                    open: number;
+                    answered: number;
+                    closed: number;
+                };
+            };
+        };
+        /** @description Phase 17.2 (D-07): a reply on a point. */
+        ContestReplyRequest: {
+            /** @description Plain text of 1 to 5,000 characters after trimming, never rendered as HTML or Markdown. */
+            body: string;
+            /** @description The point's last entry sequence the caller saw (0 for none). */
+            expectedSequence: number;
+        };
+        ContestEntryResponse: {
+            data: components["schemas"]["ContestEntryView"];
+        };
+        /** @description Phase 17.2 (D-08): a Security Analyst's answer to a point. */
+        ContestAnswerRequest: {
+            /** @enum {string} */
+            outcome: "changed" | "kept";
+            /** @description What changed, or why the content is kept: 1 to 2,000 characters after trimming. */
+            body: string;
+            /** @description The point's last entry sequence the analyst saw (0 for none). */
+            expectedSequence: number;
+        };
+        /** @description Phase 17.2 (D-06, D-09): the raiser resolves or withdraws a point. */
+        ContestClosingActRequest: {
+            /** @description The point's last entry sequence the raiser saw (0 for none). */
+            expectedSequence: number;
+            /** @description Withdraw only: the raise's Undo, accepted with expectedSequence 0 within two minutes of raising. Resolve refuses the key. */
+            viaUndo?: boolean;
+        };
+        /** @description Phase 17.2 (D-09): the raiser undoes their last resolution or withdrawal. */
+        ContestUndoRequest: {
+            /** @description The sequence of the raiser's own resolution or withdrawal being undone, the point's last entry. */
+            expectedSequence: number;
         };
         /** @description The analyst's review block (Phase 17.1 D-05, D-08, D-09, D-11 to D-14): the explicit review and whether it is current, who withdrew it and by which edit, what changed since the latest review, and the peer approval with the review policy's requirement. Analyst-only working facts; people are a documentId and a display name only. */
         AssessmentReviewState: {
@@ -5655,7 +7131,7 @@ export interface components {
                     riskId: string;
                     riskNumber: string;
                     /** @enum {string} */
-                    kind: "fields" | "created" | "withdrawn" | "reinstated" | "owner" | "executive-approver" | "control-added" | "control-updated" | "control-removed" | "ai-accepted" | "response-accepted";
+                    kind: "fields" | "created" | "withdrawn" | "reinstated" | "owner" | "executive-approver" | "control-added" | "control-updated" | "control-removed" | "ai-accepted" | "response-accepted" | "table-saved" | "import-committed";
                 } | null;
             } | null;
             /** @description Null when the review history cannot be read (history unavailable). */
@@ -5733,7 +7209,7 @@ export interface components {
         SubmitFinalAssessmentRequest: {
             message?: string | null;
         };
-        /** @description Phase 17.1 (D-22, D-25): one numbered acceptance round of an assessment, with who opened and closed it, its message, its outcome (recalled, or completed by release and close) and the recall reason, which every reader of the round sees. */
+        /** @description Phase 17.1 (D-22, D-25) and Phase 17.2 (D-11, D-13): one numbered acceptance round of an assessment, with who opened and closed it, its message, its outcome (recalled by the assigned analyst; returned by a risk owner or executive approver, with the participant parts they sent it back in; or completed by release and close) and the recall reason or the send-back message, which every reader of the round sees. */
         AcceptanceRound: {
             number: number;
             /** Format: date-time */
@@ -5744,8 +7220,9 @@ export interface components {
             closedAt: string | null;
             closedBy: components["schemas"]["ActiveUserSummary"] | null;
             /** @enum {string|null} */
-            outcome: "recalled" | "completed" | null;
+            outcome: "recalled" | "returned" | "completed" | null;
             outcomeReason: string | null;
+            closedByParts: ("requestor" | "risk-owner" | "executive-approver")[] | null;
         };
         AcceptanceRoundResponse: {
             data: components["schemas"]["AcceptanceRound"];
@@ -5753,6 +7230,10 @@ export interface components {
         /** @description Phase 17.1 (D-25): why the assigned analyst recalls the open acceptance round: plain text of 1 to 500 characters after trimming, which every participant sees. */
         RecallAcceptanceRoundRequest: {
             reason: string;
+        };
+        /** @description Phase 17.2 (D-11): the optional message a risk owner or executive approver sends the acceptance round back with: plain text of at most 2,000 characters after trimming, which participants and the analyst see; absent, null or blank is none. */
+        ReturnAcceptanceRoundRequest: {
+            message?: string | null;
         };
         /** @description Phase 17.1 (D-26 to D-36, D-38, D-39): one act on one risk, as a decider recorded it or as a void row: the act and its part, the decider, what they chose and why, with its revision, the act it supersedes or approves, the acts a void voids, the void's cause and round, and when the server recorded it. Never the fingerprint or the snapshot. */
         RiskDecisionView: {
@@ -5787,6 +7268,8 @@ export interface components {
             voidRoundNumber: number | null;
             /** Format: date-time */
             recordedAt: string | null;
+            /** @description Phase 17.2 (D-14): served by the acceptance read only, on each of its rows: on a void row, the voided act's stored decision snapshot against the participant-visible risk now; on a standing act whose risk changed since it was recorded, its snapshot against the risk now; null otherwise. Built by the server; never the fingerprint or the snapshot itself. */
+            comparison?: components["schemas"]["SnapshotComparison"] | null;
         };
         /** @description Phase 17.1 (D-22, D-47 as amended): every acceptance round of an assessment, newest first, and every risk decision recorded on it, oldest first, as the viewer may read them. */
         AcceptanceView: {
@@ -5890,6 +7373,8 @@ export interface components {
             plannedControlLabel: string | null;
             revisesDecisionId: string | null;
             approvesDecisionId: string | null;
+            /** @description Phase 17.2 (D-14; 17.1 D-35): the round the viewer's standing act this act would revise was recorded in, when it stands into a later open round; null otherwise. */
+            standsFromRound: number | null;
         };
         /** @description Phase 17.1 (record 2, "What Participants Read"; Phase 12's participant disclosure): only that a Security Analyst reviewed the assessment and that a second approved that review. Who, when, the review's currency, what changed and the peer approval's request stay analyst-only. */
         ParticipantReviewDisclosure: {
@@ -5927,10 +7412,10 @@ export interface components {
             decidedBy: components["schemas"]["ActiveUserSummary"] | null;
             roundNumber: number | null;
         };
-        /** @description Phase 17.1 (D-41, D-42; research Pitfall 26): releasing and closing names the open acceptance round and the newest decision of that round the analyst saw, as the analyst detail serves them (acceptanceRound.current.number and acceptanceRound.lastDecisionId). */
+        /** @description Phase 17.1 (D-41, D-42; research Pitfall 26): releasing and closing names the open acceptance round and the newest decision of that round the analyst saw, as the analyst detail serves them (acceptanceRound.current.number and acceptanceRound.lastDecisionId). Amended 2026-11-15 (code review BW-01; docs/contract-gaps/phase-17.1-release-and-close.md, Release and Close): lastDecisionId is null when the open round holds no decision row, as the analyst detail serves it, and the key stays required; null passes only while the round holds no row, a string only when it is the round's newest row, and any other combination is 409 DECISION_CHANGED. */
         ReleaseAndCloseRequest: {
             roundNumber: number;
-            lastDecisionId: string;
+            lastDecisionId: string | null;
         };
         /** @enum {string} */
         AssessmentRating: "Low" | "Moderate" | "High" | "Critical";
@@ -6541,6 +8026,8 @@ export interface components {
             stage: components["schemas"]["AssessmentStage"];
             /** @description Phase 17.1 (UI-D14; D-49): true when an acceptance round is open and every active Risk is decided, so the assessment is ready to release and close; false otherwise. */
             readyToReleaseAndClose: boolean;
+            /** @description Phase 17.2 (D-16): how many of the assessment's contest points are open. */
+            openContestPointCount: number;
         };
         AssessmentListResponse: {
             data: components["schemas"]["AssessmentSummary"][];
@@ -6586,6 +8073,20 @@ export interface components {
             pendingDecideCount: number;
             /** @description Phase 17.1 (D-50; UI-D13): how many risk owners' decisions the viewer approves in the open acceptance round: the High risks they are the executive approver of awaiting their approval; 0 when no acceptance round is open. */
             pendingApproveCount: number;
+            /** @description Phase 17.2 (D-16): how many of the assessment's contest points are open. */
+            openContestPointCount: number;
+            /** @description Phase 17.2 (D-16): how many of the viewer's own contest points are answered and not yet resolved or withdrawn. Never a reason the assessment waits on the viewer: resolving is optional. */
+            viewerAnsweredPointCount: number;
+            /** @description Phase 17.2 (17.2-PLAN-CHECK ruling 7): the open acceptance round, its number and when it was submitted; null when no acceptance round is open. */
+            acceptanceRound?: {
+                number: number;
+                /** Format: date-time */
+                submittedAt: string;
+            } | null;
+            /** @description Phase 17.2 (ruling 7): of pendingDecideCount, the risks the viewer decides again because their earlier decision was voided. */
+            pendingRedecideCount?: number;
+            /** @description Phase 17.2 (ruling 7): how many of the assessment's non-withdrawn risks name the viewer executive approver. */
+            executiveApproverRiskCount?: number;
         };
         MyRiskAssessmentListResponse: {
             data: components["schemas"]["MyRiskAssessmentSummary"][];
@@ -6689,11 +8190,11 @@ export interface components {
             menuPath: string;
         };
         /**
-         * @description What happened (Phase 19.1 D-11; Phase 17 D-57; Phase 17.1 D-54), a closed vocabulary.
+         * @description What happened (Phase 19.1 D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17), a closed vocabulary.
          * @enum {string}
          */
-        NotificationKind: "request-assigned" | "questionnaire-released" | "questionnaire-submitted" | "assessment-released" | "note-added" | "response-requested" | "response-submitted" | "acceptance-requested" | "decision-voided" | "executive-approval-requested" | "decision-recorded" | "acceptance-round-recalled" | "peer-approval-requested" | "peer-approval-given";
-        /** @description One of the caller's own notifications, worded for them by the server when it is read. sentence names the record by its number and title; recordNumber and recordTitle repeat them for layout. destination is the in-app page the caller's part opens: a request, questionnaire or assessment page, optionally at a note on a request page, or at the caller's response (#your-response), the participants (#participants), the caller's decisions (#your-decisions), the acceptance round (#acceptance-round), the peer approval (#peer-approval) or review and submit (#review-and-submit) on an assessment page; never an outside link. readAt is null while the notification is unread. */
+        NotificationKind: "request-assigned" | "questionnaire-released" | "questionnaire-submitted" | "assessment-released" | "note-added" | "response-requested" | "response-submitted" | "acceptance-requested" | "decision-voided" | "executive-approval-requested" | "decision-recorded" | "acceptance-round-recalled" | "peer-approval-requested" | "peer-approval-given" | "contest-point-raised" | "contest-point-answered" | "contest-point-replied" | "assessment-returned";
+        /** @description One of the caller's own notifications, worded for them by the server when it is read. sentence names the record by its number and title; recordNumber and recordTitle repeat them for layout. destination is the in-app page the caller's part opens: a request, questionnaire or assessment page, optionally at a note on a request page, or at the caller's response (#your-response), the participants (#participants), the caller's decisions (#your-decisions), the acceptance round (#acceptance-round), the peer approval (#peer-approval), review and submit (#review-and-submit) or a contest point by its number (#point-{k}) on an assessment page; never an outside link. readAt is null while the notification is unread. */
         Notification: {
             documentId: string;
             kind: components["schemas"]["NotificationKind"];
@@ -6817,7 +8318,7 @@ export interface components {
             targetDate: string | null;
             treatmentDueState: components["schemas"]["TreatmentDueState"];
         };
-        /** @description Open Risk treatments past their target date or due within the window, over the risk-treatment-overdue and risk-treatment-due-soon alert predicates: overdue and dueSoon each equal the total of that kind's alert list, and total equals the list of both kinds. */
+        /** @description Tracked open Risk treatments past their resolve date (the target date when none is recorded) or due within the window, over the risk-treatment-overdue and risk-treatment-due-soon alert predicates: overdue and dueSoon each equal the total of that kind's alert list and the Risk Register's dueState list, and total equals the list of both kinds. A Risk under assessment is never counted (Phase 20 D-04). */
         DashboardTreatmentsDue: {
             overdue: number;
             dueSoon: number;
@@ -6954,7 +8455,7 @@ export interface components {
             notRated: number;
             total: number;
         };
-        /** @description Risks by the treatment status recorded on each Risk. notProvided counts a Risk with no recorded status. The parts add up to total. */
+        /** @description Risks by treatment status: for a tracked treatment the status derived on the server's today (Phase 20 D-08), for any other Risk the status recorded on it. notProvided counts a Risk with no status. The parts add up to total. */
         TreatmentStatusCounts: {
             notStarted: number;
             inProgress: number;
@@ -6991,7 +8492,7 @@ export interface components {
             closed: number;
             total: number;
         };
-        /** @description Released open Risks by residual rating, each split by recorded treatment status. notRated holds the Risks with no rating on the ladder. */
+        /** @description Released open Risks by residual rating, each split by treatment status (derived for a tracked treatment, Phase 20 D-08). notRated holds the Risks with no rating on the ladder. */
         ResidualByTreatmentStatus: {
             Critical: components["schemas"]["TreatmentStatusCounts"];
             High: components["schemas"]["TreatmentStatusCounts"];
@@ -7014,7 +8515,7 @@ export interface components {
             truncated: boolean;
             risksWithoutSystem: number;
         };
-        /** @description Open treatments that are not Complete, by due state on the server's today: overdue has a target date before today, dueWithinWindow one from today to today plus dueWindowDays inclusive, later one after that, and noTargetDate none. Each part equals the Risk Register filtered by its dueState (overdue, due-soon, later, no-target-date), and overdue and dueWithinWindow equal the risk-treatment-overdue and risk-treatment-due-soon alert lists. The parts add up to total. */
+        /** @description Tracked open treatments (released, Treat, not withdrawn; Phase 20 D-09) that are not Complete, by due state on the server's today: overdue has a resolve date (the target date when none is recorded) before today, dueWithinWindow one from today to today plus dueWindowDays inclusive, later one after that, and noTargetDate none. Each part equals the Risk Register filtered by its dueState (overdue, due-soon, later, no-target-date), and overdue and dueWithinWindow equal the risk-treatment-overdue and risk-treatment-due-soon alert lists. The parts add up to total. */
         TreatmentDueStateCounts: {
             overdue: number;
             dueWithinWindow: number;
@@ -7022,7 +8523,7 @@ export interface components {
             noTargetDate: number;
             total: number;
         };
-        /** @description The risk-treatment-overdue alerts with the oldest target dates, oldest first. total counts every such alert and truncated says rows is capped. */
+        /** @description The risk-treatment-overdue alerts with the oldest resolve dates (the target date when none is recorded), oldest first. total counts every such alert and truncated says rows is capped. */
         MostOverdueTreatments: {
             rows: components["schemas"]["AlertItem"][];
             total: number;
@@ -7066,7 +8567,7 @@ export interface components {
             exposedSystems: components["schemas"]["ExposedSystems"];
             underAssessment: components["schemas"]["RiskExposureUnderAssessment"];
         };
-        /** @description Open treatments by due state, read with the one shared due-state rule over a window of dueWindowDays (the product's due-soon window, the alerts' window), open Risks by recorded treatment status, and the most overdue treatments; every figure includes Risks under assessment as well as released ones. today is the UTC calendar date the report was computed on. */
+        /** @description Tracked open treatments by due state, read with the one shared due-state rule over a window of dueWindowDays (the product's due-soon window, the alerts' window), open Risks by treatment status (derived for a tracked treatment), and the most overdue treatments. The due-state figures and the most overdue hold released tracked treatments only (Phase 20 D-04); the status figure includes Risks under assessment as well as released ones. today is the UTC calendar date the report was computed on. */
         TreatmentPerformanceReport: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -7171,6 +8672,11 @@ export interface components {
             /** @enum {string} */
             state: "met" | "outstanding";
             destination?: string;
+            /** @description Phase 17.2 (D-12): on the contest items only (contestPointsAnswered, noContestPointOpen), while outstanding: each open contest point by number, ascending, with the target label its stored snapshot holds. A point whose snapshot cannot be read still keeps the item outstanding and is left out of this list; the list is absent when no listed point remains. At most 100 points in each of the assessment's 20 acceptance rounds. */
+            contestPoints?: {
+                number: number;
+                targetLabel: string;
+            }[];
         };
         ReleaseReadinessRiskRequirement: {
             /**
@@ -7310,6 +8816,12 @@ export interface components {
             decisionOutlook: components["schemas"]["DecisionOutlook"] | null;
             /** @description Phase 17.1 (D-18, D-31): the viewer's own acts where the analyst is named on the risk; none otherwise. */
             viewerActs: components["schemas"]["ViewerDecisionAct"][];
+            /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+            inherentRatingOverrideReason: string | null;
+            /** @description Phase 18 (D-22): why the residual rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+            residualRatingOverrideReason: string | null;
+            /** @description Phase 18 (D-27): the risk's control implementations as the risk table's mitigation summary. */
+            controlImplementations: components["schemas"]["RiskControlSummary"][];
         };
         AnalystAssessmentDetail: {
             /**
@@ -7364,6 +8876,15 @@ export interface components {
             acceptanceRound: components["schemas"]["AcceptanceRoundSummary"];
             /** @description Phase 17.1 (D-48): the viewer's review and acceptance acts, each allowed or with the reason it would be refused. */
             actions: components["schemas"]["AssessmentAllowedAction"][];
+            /** @description Phase 17.2 (D-16): the assessment's contest points by status, in total, per target and per risk. */
+            contestPoints: components["schemas"]["ContestFacts"];
+            viewerContestAnswer: components["schemas"]["ViewerContestAnswer"];
+            /** @description Phase 17.2 (D-19; ruling 16): null for an analyst who takes no part in the assessment; for one named risk owner or executive approver, or the requesting analyst, the raise and send back the participant detail serves, from the same decisions. */
+            viewerContestActs: components["schemas"]["ViewerContestActs"] | null;
+            /** @description Phase 17.2 (D-04; 17.2-PLAN-CHECK ruling 31): the raise form's target vocabulary, built by the participant projection's own function; null exactly when viewerContestActs is null, for an analyst who takes no part. Strapi decides every raise against it. */
+            contestTargetVocabulary: components["schemas"]["ContestTargetVocabulary"] | null;
+            riskTableMode: components["schemas"]["RiskTableMode"];
+            riskScale: components["schemas"]["RiskScale"];
         };
         /**
          * @description Phase 17 (D-05, D-06): the assessment's derived stage, never stored: released once released; else released for response while a response round is open; Phase 17.1 (D-47): else awaiting acceptance while an acceptance round is open; else with the Security Analyst once shared with its participants; else not shared (analyst views only).
@@ -7457,12 +8978,17 @@ export interface components {
                 /** Format: date-time */
                 closedAt: string | null;
                 /** @enum {string|null} */
-                outcome: "recalled" | "completed" | null;
+                outcome: "recalled" | "returned" | "completed" | null;
                 outcomeReason: string | null;
             } | null;
             review: components["schemas"]["ParticipantReviewDisclosure"];
             /** @description Phase 17.1: how many of the viewer's acts the open acceptance round waits on. */
             viewerPendingActCount: number;
+            contestTargetVocabulary: components["schemas"]["ContestTargetVocabulary"];
+            contestPoints: components["schemas"]["ContestFacts"];
+            /** @description Phase 17.2: null until an acceptance round has closed. */
+            latestRoundOutcome: components["schemas"]["LatestRoundOutcome"] | null;
+            viewerContestActs: components["schemas"]["ViewerContestActs"];
         };
         AssessmentUpdateRequest: {
             summary?: string;
@@ -7510,10 +9036,10 @@ export interface components {
             accepted: boolean;
         };
         /**
-         * @description The server-derived treatment due state on the server's UTC calendar date. complete-or-closed: the treatment is Complete or the Risk has a closure date. no-target-date: an open treatment with no target date. overdue: the target date is before today. due-soon: the target date is today or within the next 14 days. later: the target date is further out. The stored Overdue treatment status is never read.
+         * @description The server-derived treatment due state on the server's UTC calendar date, by the one rule (Phase 20 D-09). Only a tracked treatment has a due state: a released Risk whose treatment action is Treat and that is not withdrawn; every other Risk is not-tracked. complete-or-closed: the Risk has a closure date or its progress is Complete. no-target-date: an open treatment with no resolve date and no target date. overdue: the resolve date (the target date when none is recorded) is before today. due-soon: it is today or within the next 14 days. later: it is further out. The stored Overdue treatment status is never read.
          * @enum {string}
          */
-        TreatmentDueState: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed";
+        TreatmentDueState: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed" | "not-tracked";
         RiskRegisterSelectedLabel: {
             documentId: string;
             label: string;
@@ -7633,9 +9159,16 @@ export interface components {
             controlImplementations: components["schemas"]["RiskDetailControlImplementation"][];
             /** @description Null on an active Risk. Who withdrew the Risk, when and why; a withdrawn Risk is listed only under the register's withdrawn state and counts in no figure (Phase 16 D-08, D-45). */
             withdrawal: components["schemas"]["RiskWithdrawal"] | null;
+            /** @description Phase 17.1 (D-52; docs/contract-gaps/phase-17.1-release-and-close.md, "The Decision's Reach"): the decision a released Risk was released with, as the released record shows it. Null for a Risk under assessment and for a Risk released before risk owners recorded decisions in CSRM. */
+            decision: components["schemas"]["RegisterRiskDecision"] | null;
         };
         RiskDetailResponse: {
             data: components["schemas"]["RiskDetail"];
+        };
+        /** @description Phase 17.1 (D-52; 17.1-UI-SPEC §9): a released Risk's decision group on the Risk Register's risk detail: the authority its residual rating needs and every decision row of the Risk, oldest first, with its revision and void trail, as a Security Analyst reads them. The web reads the decision the Risk was released with from the rows' own links. */
+        RegisterRiskDecision: {
+            authority: components["schemas"]["RiskAuthority"] | null;
+            decisions: components["schemas"]["RiskDecisionView"][];
         };
         RiskDetailErrorResponse: {
             error: {
@@ -7695,6 +9228,14 @@ export interface components {
             treatmentResolveDate?: string | null;
             /** @enum {string|null} */
             treatmentStatus?: "Not Started" | "In Progress" | "Overdue" | "Complete" | null;
+            /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from the inherent likelihood and consequence, 1 to 500 characters after trimming. A rating that differs from the derived one needs it in the same write or already stored (else 400 RATING_OVERRIDE_REASON_REQUIRED); setting the derived rating, or changing the likelihood or consequence, writes it null. */
+            inherentRatingOverrideReason?: string | null;
+            /** @description Phase 18 (D-22): the same fact for the residual rating. */
+            residualRatingOverrideReason?: string | null;
+            /** @description Phase 18 (D-14): the risk update only. The value the editor changed each field from, keyed by the body's own field keys, normalised as stored (text trimmed, blank text as null, a relation as its documentId, a date as YYYY-MM-DD). A base that differs from the stored value refuses the whole update with 409 RISK_CHANGES_CONFLICT and every stale field; a key the body does not carry is 400, and so is bases on the risk create. A request without bases keeps the update as it was. */
+            bases?: {
+                [key: string]: string | number | boolean | null;
+            };
         };
         RiskSummary: {
             documentId: string;
@@ -7705,6 +9246,15 @@ export interface components {
         };
         RiskResponse: {
             data: components["schemas"]["RiskSummary"];
+        };
+        /** @description Phase 18 (D-22 step 6): the updated risk and each override the update cleared because it changed that stage's likelihood or consequence; the history row records the reason going to null. */
+        RiskUpdateResponse: {
+            data: components["schemas"]["RiskSummary"];
+            overridesCleared: {
+                /** @enum {string} */
+                stage: "inherent" | "residual";
+                reason: string;
+            }[];
         };
         /** @description D-34: one Risk in an assessment's risk list, the read both actors' released views render: the statement, the affected system and asset by name, the inherent and residual likelihood, consequence and rating, the treatment action, plan and status, and the risk owner, treatment owner and target date (brief section 8). The Risk create and update responses keep RiskSummary. */
         AssessmentRiskListItem: {
@@ -7734,6 +9284,10 @@ export interface components {
             treatmentOwner: components["schemas"]["ActiveUserSummary"] | null;
             /** Format: date */
             targetDate: string | null;
+            /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+            inherentRatingOverrideReason: string | null;
+            /** @description Phase 18 (D-22): why the residual rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+            residualRatingOverrideReason: string | null;
         };
         /** @description Phase 17 (D-25, D-26; W9): one Risk in a participant's risk list: the released Risk fields of AssessmentRiskListItem, the issue statement, cause, impact and rating rationales, and whether the Security Analyst is still preparing it. Phase 17.1 adds the recommendation and the decision block its deciders read; a Risk being prepared reads none of them. */
         ParticipantRiskListItem: {
@@ -7783,6 +9337,10 @@ export interface components {
             decisions: components["schemas"]["RiskDecisionView"][];
             /** @description Phase 17.1: the viewer's own acts on the risk while an acceptance round is open; none otherwise. */
             viewerActs: components["schemas"]["ViewerDecisionAct"][];
+            /** @description Phase 18 (D-22): why the inherent rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+            inherentRatingOverrideReason: string | null;
+            /** @description Phase 18 (D-22): why the residual rating departs from the rating the matrix derives from its likelihood and consequence; null when it does not. */
+            residualRatingOverrideReason: string | null;
         };
         AssessmentRiskListResponse: {
             data: (components["schemas"]["AssessmentRiskListItem"] | components["schemas"]["ParticipantRiskListItem"])[];
@@ -7878,10 +9436,10 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID";
                 } & {
                     [key: string]: unknown;
                 };
@@ -9997,6 +11555,11 @@ export interface components {
                 enrolmentStatus?: string;
                 "provisionedUser.documentId"?: string;
                 provisionedUser?: components["schemas"]["LmsPersonSafe"];
+                /**
+                 * @description lms-enrolment-approval-amendment-2: what the approval did about the learner's password-setup email; absent on an idempotent replay.
+                 * @enum {string}
+                 */
+                passwordSetup?: "sent" | "failed" | "not-configured";
             };
         };
         LmsPersonSafe: {
@@ -24057,6 +25620,10 @@ export interface operations {
                 approvedTo?: string;
                 /** @description Phase 17.1 (UI-D14; D-50): me reads only the assessments whose peer approval is asked of the signed-in Security Analyst and not yet given: they are the named peer approver, the ask stands for the current review, and no valid approval of it exists. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
                 "filters[peer]"?: "me";
+                /** @description Phase 17.2 (D-16; X-10; 17.2-PLAN-CHECK ruling 15): me reads only the assessments whose request's assigned analyst is the signed-in Security Analyst, as Strapi resolves them, never a query value. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
+                "filters[assigned]"?: "me";
+                /** @description Phase 17.2 (D-16; X-10): open reads only the assessments with at least one open contest point. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
+                "filters[contestPoints]"?: "open";
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 page?: number;
                 pageSize?: number;
@@ -24117,6 +25684,10 @@ export interface operations {
                 approvedTo?: string;
                 /** @description Phase 17.1 (UI-D14; D-50): me reads only the assessments whose peer approval is asked of the signed-in Security Analyst and not yet given: they are the named peer approver, the ask stands for the current review, and no valid approval of it exists. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
                 "filters[peer]"?: "me";
+                /** @description Phase 17.2 (D-16; X-10; 17.2-PLAN-CHECK ruling 15): me reads only the assessments whose request's assigned analyst is the signed-in Security Analyst, as Strapi resolves them, never a query value. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. The export applies it exactly as the list does (ruling 21), so an export started from a filtered list holds exactly its rows. */
+                "filters[assigned]"?: "me";
+                /** @description Phase 17.2 (D-16; X-10): open reads only the assessments with at least one open contest point. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. The export applies it exactly as the list does (ruling 21), so an export started from a filtered list holds exactly its rows. */
+                "filters[contestPoints]"?: "open";
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk assessments sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
@@ -24351,7 +25922,15 @@ export interface operations {
             400: components["responses"]["AssessmentBadRequest"];
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
-            409: components["responses"]["AssessmentConflict"];
+            /** @description The assessment aggregate is not in the required mutable workflow state, or (Phase 18 code review R4) ASSESSMENT_RISK_LIMIT: accepting a suggested risk would take the assessment past 1,000 stored risks, withdrawn ones included */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
         };
     };
     "assessment-workflow/get-assessment-risks": {
@@ -24406,9 +25985,17 @@ export interface operations {
                 };
             };
             400: components["responses"]["AssessmentBadRequest"];
-            403: components["responses"]["AssessmentForbidden"];
+            /** @description The signed-in identity is not authorised for this operation, or (Phase 18 code review R1) a caller without the human Security Analyst Role sets or changes a rating override or its reason: CSRM rating overrides require a human Security Analyst. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
             404: components["responses"]["AssessmentNotFound"];
-            /** @description The risk cannot be saved now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16) */
+            /** @description The risk cannot be saved now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16), or (Phase 18 code review R4) ASSESSMENT_RISK_LIMIT when the assessment already stores 1,000 risks, withdrawn ones included */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -24423,7 +26010,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
-                /** @description none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete. */
+                /** @description The treatment status the row shows (Phase 20 D-08): for a tracked treatment (released, Treat, not withdrawn) the status derived on the server's UTC today, Complete on Complete progress, Overdue once the resolve date (the target date when none is recorded) has passed, else its progress; for any other Risk the recorded status. none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete. */
                 treatmentStatus?: "Not Started" | "In Progress" | "Overdue" | "Complete" | "none";
                 /** @description none: no inherent rating is recorded, or one outside Low, Moderate, High and Critical. */
                 inherentRating?: "Low" | "Moderate" | "High" | "Critical" | "none";
@@ -24438,8 +26025,8 @@ export interface operations {
                 stage?: "released" | "under-assessment";
                 /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. */
                 treatmentAction?: "Accept" | "Treat";
-                /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState: complete-or-closed when a closure date is recorded or the treatment is Complete; otherwise no-target-date without a target date, overdue when the target date is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
-                dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed";
+                /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
+                dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed" | "not-tracked";
                 /** @description Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk. */
                 mitigationEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | "none";
                 /** @description none: Risks with no impacted Information System. A request that also names system is refused. */
@@ -24477,7 +26064,7 @@ export interface operations {
         parameters: {
             query: {
                 q?: string;
-                /** @description none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete. */
+                /** @description The treatment status the row shows (Phase 20 D-08): for a tracked treatment (released, Treat, not withdrawn) the status derived on the server's UTC today, Complete on Complete progress, Overdue once the resolve date (the target date when none is recorded) has passed, else its progress; for any other Risk the recorded status. none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete. */
                 treatmentStatus?: "Not Started" | "In Progress" | "Overdue" | "Complete" | "none";
                 /** @description none: no inherent rating is recorded, or one outside Low, Moderate, High and Critical. */
                 inherentRating?: "Low" | "Moderate" | "High" | "Critical" | "none";
@@ -24492,8 +26079,8 @@ export interface operations {
                 stage?: "released" | "under-assessment";
                 /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. */
                 treatmentAction?: "Accept" | "Treat";
-                /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState: complete-or-closed when a closure date is recorded or the treatment is Complete; otherwise no-target-date without a target date, overdue when the target date is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
-                dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed";
+                /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
+                dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed" | "not-tracked";
                 /** @description Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk. */
                 mitigationEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | "none";
                 /** @description none: Risks with no impacted Information System. A request that also names system is refused. */
@@ -24609,25 +26196,33 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated contextual risk */
+            /** @description Updated contextual risk, with each rating override the update cleared because it changed that stage's likelihood or consequence (Phase 18 D-22) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RiskResponse"];
+                    "application/json": components["schemas"]["RiskUpdateResponse"];
                 };
             };
             400: components["responses"]["AssessmentBadRequest"];
-            403: components["responses"]["AssessmentForbidden"];
+            /** @description The signed-in identity is not authorised for this operation, or (Phase 18 code review R1) a caller without the human Security Analyst Role sets or changes a rating override or its reason: CSRM rating overrides require a human Security Analyst. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
             404: components["responses"]["AssessmentNotFound"];
-            /** @description The risk cannot be saved now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16) */
+            /** @description The risk cannot be saved now: a workflow conflict, or EXECUTIVE_APPROVER_NOT_ELIGIBLE with the Risk and why the person named cannot be its executive approver (Phase 17.1 D-16), or (Phase 18 D-14) RISK_CHANGES_CONFLICT with every field whose base is stale, its stored value and who last changed it and when */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ExecutiveApproverRefusalErrorResponse"];
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ExecutiveApproverRefusalErrorResponse"] | components["schemas"]["RiskChangesConflictErrorResponse"];
                 };
             };
         };
@@ -27632,6 +29227,742 @@ export interface operations {
             409: components["responses"]["AssessmentConflict"];
         };
     };
+    "risk-table/save-risk-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskChangesRequest"];
+            };
+        };
+        responses: {
+            /** @description What the save did, with every risk it named or created as stored after it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskChangesResponse"];
+                };
+            };
+            /** @description The change set is invalid: RISK_CHANGES_INVALID with the first 5,000 invalid cells, in the order checked, RISK_CHANGES_TOO_LARGE, or a body that is not a change set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskChangesInvalidErrorResponse"] | components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The save cannot be applied now: RISK_CHANGES_CONFLICT with the first 5,000 stale cells, in the order checked, or a workflow conflict (the guard's reasons, RISK_WITHDRAWN, ASSESSMENT_RISK_LIMIT) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskChangesConflictErrorResponse"] | components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The JSON body is over koa-body's default 1 MiB (1,048,576 bytes) and was refused before the handler */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "risk-table/preview-risk-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: string;
+                /** @description The table the file holds: risks (matched by risk number; a blank number creates a risk) or mitigation_controls (matched by risk number and control number). Any other segment is 404. */
+                table: "risks" | "mitigation_controls";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["RiskImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Every row as the commit would apply it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskImportPreviewResponse"];
+                };
+            };
+            /** @description The request is invalid: not exactly one file (INVALID_IMPORT_FILE), a query parameter, or a controls file past the bulk bounds (RISK_CHANGES_TOO_LARGE) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            /** @description The assessment is not one the analyst may read, or the table segment is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The import cannot be previewed now: the one editable guard's reasons (ASSESSMENT_NOT_MUTABLE once released, RESPONSE_ROUND_OPEN, ACCEPTANCE_ROUND_OPEN, ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER), or ASSESSMENT_RISK_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_FILE_TOO_LARGE: the file is larger than 5 MB (details.found.bytes) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_FILE_TYPE: not a CSV or .xlsx file, or content that does not match its extension */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description An import file CSRM cannot read: one closed IMPORT_ reason in details.reason, with the safe details.found where the import record names them; never a cell value */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "risk-table/commit-risk-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: string;
+                /** @description The table the file holds: risks (matched by risk number; a blank number creates a risk) or mitigation_controls (matched by risk number and control number). Any other segment is 404. */
+                table: "risks" | "mitigation_controls";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["RiskImportCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description The commit's outcome per state, its batch id and the result token for the error report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskImportCommitResponse"];
+                };
+            };
+            /** @description The request is invalid: no confirmation or a malformed previewDigest (INVALID_IMPORT_CONFIRMATION), not exactly one file (INVALID_IMPORT_FILE), or a row the bulk write refuses with the first 5,000 invalid cells, in the order checked (RISK_CHANGES_INVALID) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskChangesInvalidErrorResponse"] | components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            /** @description The assessment is not one the analyst may read, or the table segment is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The commit cannot be applied: RISK_IMPORT_DRIFTED with the drifted risk numbers, IMPORT_REVIEW_EXPIRED, IMPORT_PREVIEW_CHANGED, ASSESSMENT_RISK_LIMIT, or the one editable guard's reasons (ASSESSMENT_NOT_MUTABLE once released, RESPONSE_ROUND_OPEN, ACCEPTANCE_ROUND_OPEN, ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskImportDriftedErrorResponse"] | components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_FILE_TOO_LARGE: the file is larger than 5 MB (details.found.bytes) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_FILE_TYPE: not a CSV or .xlsx file, or content that does not match its extension */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "risk-table/download-risk-import-template": {
+        parameters: {
+            query: {
+                /** @description The file format: csv (UTF-8 with a BOM) or xlsx (the table's sheet and a Notes sheet). No other query parameter is accepted. */
+                format: "csv" | "xlsx";
+            };
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: string;
+                /** @description The table the file holds: risks (matched by risk number; a blank number creates a risk) or mitigation_controls (matched by risk number and control number). Any other segment is 404. */
+                table: "risks" | "mitigation_controls";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template as a file download, named risks-import-template or mitigation-controls-import-template, .csv or .xlsx, with no date. */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of risks-import-template.csv or .xlsx, or mitigation-controls-import-template.csv or .xlsx */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description The query is invalid: a missing, repeated or unknown format, or any other parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            /** @description The assessment is not one the analyst may read, or the table segment is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "risk-table/download-risk-import-error-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: string;
+                /** @description The table the file holds: risks (matched by risk number; a blank number creates a risk) or mitigation_controls (matched by risk number and control number). Any other segment is 404. */
+                table: "risks" | "mitigation_controls";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The same CSV (UTF-8) or .xlsx file that was previewed or committed
+                     */
+                    file: string;
+                    /** @description The preview's token, at Review. Exactly one of previewDigest and resultToken. */
+                    previewDigest?: string;
+                    /** @description The commit's resultToken, at Results. Exactly one of previewDigest and resultToken. */
+                    resultToken?: string;
+                    /** @description The viewer's IANA time zone, for the file name's local date. Absent: UTC. A zone the server does not know is a 400. */
+                    timeZone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The rows to correct as a file download in the uploaded file's format, named {assessment number}-{risks|mitigation-controls}-import-issues-{local date YYYY-MM-DD}.csv or .xlsx. */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of {assessment number}-{risks|mitigation-controls}-import-issues-{local date YYYY-MM-DD}.csv or .xlsx */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @description The data rows the file holds */
+                    "X-CSRM-Row-Count": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description The request is invalid: not exactly one file, neither or both of previewDigest and resultToken, a malformed token, any other field (issues are never accepted), an unknown time zone (INVALID_IMPORT_ERROR_REPORT), or a file other than the one the record holds (INVALID_IMPORT_FILE) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            /** @description The assessment is not one the analyst may read, or the table segment is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another analyst's or another assessment's or table's */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_FILE_TOO_LARGE: the file is larger than 5 MB (details.found.bytes) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description IMPORT_FILE_TYPE: not a CSV or .xlsx file, or content that does not match its extension */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description An import file CSRM cannot read: one closed IMPORT_ reason in details.reason, with the safe details.found where the import record names them; never a cell value */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "risk-table/export-risk-table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskTableExportRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as a file download, named {assessment number}-risks-{local date YYYY-MM-DD}.csv or .xlsx. */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of {reportKey}-report-{local date YYYY-MM-DD}.xlsx, or {reportKey}-{table slug}-{local date YYYY-MM-DD}.csv for one table */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @description The data rows the file holds */
+                    "X-CSRM-Row-Count": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description The export body is invalid: not a JSON object, an unknown key, a missing or unknown format, a column, sort or filter the view does not offer or take, a show other than active or withdrawn, or an unknown time zone. No reason is named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity may not export the risk table: it is not a human Security Analyst holding the export and the assessment read, or it is an automation identity, which every export refuses */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The assessment is not one the analyst may read */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "saved-views/list-saved-views": {
+        parameters: {
+            query: {
+                /** @description The table whose views are listed */
+                viewKey: "assessment-risks";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's views, then the shared ones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewListResponse"];
+                };
+            };
+            /** @description The query is invalid: a key other than viewKey, or a table that has no saved views. No reason is named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity may not use saved views: it is not a human Security Analyst holding the operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "saved-views/create-saved-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewResponse"];
+                };
+            };
+            /** @description The view is invalid (SAVED_VIEW_INVALID): not a JSON object, an unknown key, an unknown table, a name of no characters or more than 80, a visibility other than personal or analysts, or a definition that does not read back as itself. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity may not use saved views, or the share policy does not let it share with the analysts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description SAVED_VIEW_NAME_TAKEN: the caller already has a view of that name for the table; SAVED_VIEW_LIMIT: the caller already keeps 50 views of the table. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "saved-views/delete-saved-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the saved view */
+                viewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The view is deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description NOT_VIEW_OWNER: the view is another analyst's shared view; or the signed-in identity may not use saved views */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No view of the caller's or shared with the analysts has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "saved-views/update-saved-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the saved view */
+                viewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewResponse"];
+                };
+            };
+            /** @description The change is invalid (SAVED_VIEW_INVALID): not a JSON object, no field or an unknown key, or a field that a new view would refuse. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description NOT_VIEW_OWNER: the view is another analyst's shared view; or the signed-in identity may not use saved views, or the share policy does not let it share with the analysts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No view of the caller's or shared with the analysts has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description SAVED_VIEW_NAME_TAKEN: the caller already has another view of that name for the table. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
     "risk-curation/get-risk-history": {
         parameters: {
             query?: {
@@ -28244,6 +30575,78 @@ export interface operations {
             };
         };
     };
+    "assessment-workflow/return-acceptance-round": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The number of the open acceptance round the sender saw */
+                roundNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReturnAcceptanceRoundRequest"];
+            };
+        };
+        responses: {
+            /** @description The acceptance round, returned, with who sent it back, their parts and the message */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceRoundResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The round cannot be sent back now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/get-risk-assessment-history": {
+        parameters: {
+            query?: {
+                /** @description recent selects the two newest windows; all selects every window, within the 5,000-event cap. */
+                rounds?: "recent" | "all";
+                /** @description contest-points keeps the contest point events; decisions-and-rounds keeps the round, response and decision events. */
+                show?: "everything" | "contest-points" | "decisions-and-rounds";
+            };
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history's windows, newest first, and how many earlier windows were left out */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentHistoryResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
     "assessment-workflow/record-risk-decisions": {
         parameters: {
             query?: never;
@@ -28279,6 +30682,321 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["RiskDecisionRefusalErrorResponse"];
+                };
+            };
+        };
+    };
+    "contest-points/list-contest-points": {
+        parameters: {
+            query?: {
+                /** @description closed selects the resolved and withdrawn points. */
+                status?: "open" | "answered" | "closed" | "all";
+                /** @description The acceptance round the points were raised in. */
+                round?: number;
+                /** @description The points on one risk, its fields and its control implementations. */
+                riskId?: string;
+                /** @description One target's key, as ContestTargetView.key serves it. */
+                target?: string;
+                /** @description Only the points the viewer raised. */
+                mine?: "true";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the assessment's points with the counts by status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestPointListResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
+    "contest-points/raise-contest-point": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RaiseContestPointRequest"];
+            };
+        };
+        responses: {
+            /** @description The point raised, with its snapshot and the raiser's acts */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestPointResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The point cannot be raised now: a workflow conflict with its reason, or CONTEST_POINT_LIMIT with its limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ContestPointLimitErrorResponse"];
+                };
+            };
+        };
+    };
+    "contest-points/get-contest-point": {
+        parameters: {
+            query?: {
+                /** @description Only entries with a lower sequence. */
+                entriesBefore?: number;
+                entriesPageSize?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The point's number in its assessment */
+                pointNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The point with a page of its thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestPointResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+        };
+    };
+    "contest-points/reply-to-contest-point": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The point's number in its assessment */
+                pointNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description The reply appended */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestEntryResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The reply cannot be posted now: a workflow conflict with its reason, or CONTEST_POINT_LIMIT with its limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["ContestPointLimitErrorResponse"];
+                };
+            };
+        };
+    };
+    "contest-points/answer-contest-point": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The point's number in its assessment */
+                pointNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer appended */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestEntryResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The point cannot be answered now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "contest-points/resolve-contest-point": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The point's number in its assessment */
+                pointNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestClosingActRequest"];
+            };
+        };
+        responses: {
+            /** @description The point resolved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestPointResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The point cannot be resolved now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "contest-points/withdraw-contest-point": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The point's number in its assessment */
+                pointNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestClosingActRequest"];
+            };
+        };
+        responses: {
+            /** @description The point withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestPointResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The point cannot be withdrawn now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "contest-points/undo-contest-point-act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the assessment */
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description The point's number in its assessment */
+                pointNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description The point with the act undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestPointResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The act cannot be undone now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
         };

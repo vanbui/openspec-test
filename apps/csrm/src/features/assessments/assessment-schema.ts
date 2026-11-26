@@ -6,7 +6,7 @@ import { chooseRelationMessage, enterFieldMessage, maxCharactersMessage } from '
 
 import { assessmentRatings, assessmentStatuses } from './assessment-domain';
 // Type-only (erased at build): the analyst detail's response stage is parsed in server-only code (17-09).
-import type { AnalystAcceptanceFacts, AnalystResponseStage, ParticipantAssessmentRead, ParticipantRiskRead } from './assessment-server-schema';
+import type { AnalystAcceptanceFacts, AnalystResponseStage, ParticipantAssessmentRead, ParticipantRiskRead, RiskTableMode } from './assessment-server-schema';
 
 // These live in the zod-free assessment-domain.ts, so the editors and the review list run in the browser without zod.
 export { assessmentRatings, assessmentStatuses, controlImplementationWritableFields, riskWritableFields } from './assessment-domain';
@@ -243,6 +243,8 @@ export const assessmentSummarySchema = z.object({
   stage: assessmentStageSchema,
   // Phase 17.1 (UI-D14): an open acceptance round with every risk decided, the analyst list's caption fact.
   readyToReleaseAndClose: z.boolean(),
+  // Phase 17.2 (17.2-07; D-16): the assessment's open contest points, the analyst list's Contest points column.
+  openContestPointCount: z.number().int().nonnegative(),
 }).strict();
 export type AssessmentSummary = z.infer<typeof assessmentSummarySchema>;
 
@@ -257,6 +259,13 @@ export type MyRiskAssessmentFacts = {
   /** Phase 17.1 (D-50; UI-D13): the viewer's pending acts in the open acceptance round. */
   pendingDecideCount: number;
   pendingApproveCount: number;
+  /** Phase 17.2 (17.2-07; D-16): the assessment's open contest points and the viewer's own answered ones. */
+  openContestPointCount: number;
+  viewerAnsweredPointCount: number;
+  /** Phase 17.2 (ruling 7; 17.2-14's Home): the open acceptance round, the re-decides and the approver's risks. */
+  acceptanceRound?: { number: number; submittedAt: string } | null;
+  pendingRedecideCount?: number;
+  executiveApproverRiskCount?: number;
 };
 
 /*
@@ -284,12 +293,19 @@ export function releasedAssessmentListItem(assessment: ReleasedAssessmentSummary
  * the round's instant and draft flag, which only Home reads.
  */
 export type MyRiskAssessmentListItem = Pick<ReleasedAssessmentSummary,
-  'documentId' | 'assessmentNumber' | 'requestTitle' | 'stage' | 'parts' | 'ownRiskCount' | 'roundNumber' | 'awaitingYourResponse' | 'overallRating' | 'approvalDate'>;
+  'documentId' | 'assessmentNumber' | 'requestTitle' | 'stage' | 'parts' | 'ownRiskCount' | 'roundNumber' | 'awaitingYourResponse' | 'overallRating' | 'approvalDate'
+  /* Plan 17.1-16 (D-50): the viewer's acts in the open acceptance round, which the Stage cell's link counts. */
+  | 'pendingDecideCount' | 'pendingApproveCount'
+  /* Phase 17.2 (17.2-14; D-16; ruling 7): the contest captions under the Stage badge, and Your part's approved risks. */
+  | 'openContestPointCount' | 'viewerAnsweredPointCount'> & Partial<Pick<ReleasedAssessmentSummary, 'executiveApproverRiskCount'>>;
 
 export function myRiskAssessmentListItem(assessment: MyRiskAssessmentListItem): MyRiskAssessmentListItem {
-  const { documentId, assessmentNumber, requestTitle, stage, parts, ownRiskCount, roundNumber, awaitingYourResponse, overallRating, approvalDate } = assessment;
+  const { documentId, assessmentNumber, requestTitle, stage, parts, ownRiskCount, roundNumber, awaitingYourResponse, overallRating, approvalDate, pendingDecideCount, pendingApproveCount, openContestPointCount, viewerAnsweredPointCount, executiveApproverRiskCount } = assessment;
   /* UL-11 (routed item 6): the rating shows only once released, so the client list carries it only then. */
-  return { documentId, assessmentNumber, requestTitle, stage, parts, ownRiskCount, roundNumber, awaitingYourResponse, overallRating: stage === 'released' ? overallRating : null, approvalDate };
+  return {
+    documentId, assessmentNumber, requestTitle, stage, parts, ownRiskCount, roundNumber, awaitingYourResponse, overallRating: stage === 'released' ? overallRating : null, approvalDate, pendingDecideCount, pendingApproveCount,
+    openContestPointCount, viewerAnsweredPointCount, ...(executiveApproverRiskCount !== undefined ? { executiveApproverRiskCount } : {}),
+  };
 }
 
 export const assessmentRequestSummarySchema = z.object({
@@ -405,6 +421,18 @@ export const riskCreateInputSchema = riskUpdateInputSchema.extend({
 }).strict();
 export type RiskCreateInput = z.infer<typeof riskCreateInputSchema>;
 export type RiskUpdateInput = z.infer<typeof riskUpdateInputSchema>;
+/*
+ * Phase 17.1 (17.1-14; 17.1-UI-SPEC §2.6; D-15 to D-17; X-40): the Risk save's input, the risk's own fields and its
+ * executive approver (an IdamBox User documentId, or null to clear), which the analyst detail serves as a person, so it
+ * is not one of the risk's writable fields. Strapi names one only where the rating needs one.
+ */
+/*
+ * Phase 18 (18-15; D-22): the Risk form's matrix picker also saves each stage's override reason, which the PATCH takes
+ * (RiskMutationRequest); they are not risk-writable fields elsewhere, so they ride on the save input only.
+ */
+const overrideReason = z.string().trim().min(1).max(500).nullable().optional();
+export const riskSaveInputSchema = riskUpdateInputSchema.extend({ executiveApprover: optionalNullableId, inherentRatingOverrideReason: overrideReason, residualRatingOverrideReason: overrideReason }).strict();
+export type RiskSaveInput = z.infer<typeof riskSaveInputSchema>;
 
 export const analystRiskSchema = riskUpdateInputSchema.required().extend({
   documentId: documentIdSchema,
@@ -454,6 +482,30 @@ export const assessmentRiskListItemSchema = z.object({
   targetDate: nullableDateSchema,
 }).strict();
 export type AssessmentRiskListItem = z.infer<typeof assessmentRiskListItemSchema>;
+/*
+ * Phase 18 (D-20, D-22, D-27): the read additions, typed here and parsed only in the server-only
+ * assessment-server-schema.ts, so this client-loaded module gains no runtime code (form 15, the editor's budget).
+ */
+/** Why each rating departs from the matrix, on every risk read. */
+export type RatingOverrideReasons = Readonly<{ inherentRatingOverrideReason: string | null; residualRatingOverrideReason: string | null }>;
+/** One control implementation of a risk as the table's mitigation column names it (RiskControlSummary). */
+export type RiskControlSummary = Readonly<{
+  documentId: string;
+  controlNumber: string | null;
+  title: string | null;
+  status: 'Existing' | 'Planned' | 'Implemented' | 'Retired' | null;
+}>;
+/** The scale in use, from the analyst detail's riskScale (RiskScale). */
+export type PublishedRiskScale = Readonly<{
+  schemaVersion: 1;
+  likelihoods: ReadonlyArray<Readonly<{ label: 'Rare' | 'Unlikely' | 'Possible' | 'Likely' | 'Almost certain'; score: number; description: string }>>;
+  consequences: ReadonlyArray<Readonly<{
+    label: 'Insignificant' | 'Minor' | 'Moderate' | 'Major' | 'Severe';
+    score: number;
+    descriptions: Readonly<{ financial: string; operational: string; regulatoryLegal: string; reputational: string; privacy: string; safety: string }>;
+  }>>;
+  bands: ReadonlyArray<Readonly<{ rating: AssessmentRating; minScore: number; maxScore: number }>>;
+}>;
 export const assessmentRiskListResponseSchema = z.object({
   data: z.array(assessmentRiskListItemSchema).max(1_000),
 }).strict();
@@ -464,10 +516,21 @@ const releaseReadinessRequirementBase = {
   state: z.enum(['met', 'outstanding']),
 };
 
+/*
+ * Phase 17.2 (17.2-06; D-12): an assessment requirement's open contest points, which the two contest items carry while
+ * outstanding (contestPointsAnswered, noContestPointOpen). The contract's key is a free string, so this parser does not
+ * narrow which key may carry them; a risk requirement never does (strict).
+ */
+const readinessContestPointsSchema = z.array(z.object({
+  number: z.number().int().min(1),
+  targetLabel: z.string().trim().min(1).max(65_535),
+}).strict()).min(1).max(2_000).refine((points) => new Set(points.map((point) => point.number)).size === points.length, 'Contest points repeat.');
+
 const assessmentReleaseReadinessRequirementSchema = z.object({
   ...releaseReadinessRequirementBase,
   scope: z.literal('assessment'),
   destination: z.string().trim().min(1).max(65_535).optional(),
+  contestPoints: readinessContestPointsSchema.optional(),
 }).strict();
 
 const riskReleaseReadinessRequirementSchema = z.object({
@@ -590,10 +653,14 @@ export const analystAssessmentDetailSchema = assessmentDetailSchema.extend({
  * record-read check. Only server-only code parses it (assessment-server-schema.ts): client modules of the tight-budget
  * routes load this module, whose top-level schemas are not tree-shaken, so the flag is typed here and parsed there.
  * Phase 17 (17-09) adds the response stage the same way: its stage, participants, responseRounds,
- * releaseForResponseReadiness, releaseForResponse and viewerParticipation (AnalystResponseStage).
+ * releaseForResponseReadiness, releaseForResponse and viewerParticipation (AnalystResponseStage). Phase 18 (18-04; D-05)
+ * adds the risk table's mode the same way, a type here (RiskTableMode) and a parse there.
  */
 export type AnalystAssessmentDetail = Omit<z.infer<typeof analystAssessmentDetailSchema>, 'risks'> & { released: boolean } & AnalystResponseStage
-  & AnalystAcceptanceFacts;
+  & AnalystAcceptanceFacts & { riskTableMode: RiskTableMode }
+  // Phase 18 (18-06; D-20, D-27): the scale in use, parsed server-side and typed here only.
+  & { riskScale: PublishedRiskScale };
+export type { RiskTableMode };
 /*
  * Phase 17.1 (17.1-09; D-08, D-09, D-40, D-48): the analyst detail's review, submissionReadiness, acceptanceRound and
  * actions, and each risk's executiveApprover, acceptanceState, authority, decisions, decisionOutlook and viewerActs,

@@ -52,6 +52,17 @@ export type DecisionRowFacts = {
 
 export type DecisionActor = { isOwner: boolean; isExecutive: boolean };
 
+/*
+ * Whether an act in `part` completes the authority, and so carries the review date (D-36): the owner's decide under
+ * owner authority, the executive approver's approval (High) and the executive approver's decide (Critical). Callers
+ * read it here and never restate it (code review BW-07).
+ */
+export function completesAuthority(authority: AcceptanceAuthority, part: DecisionPart, act: DecisionAct): boolean {
+  if (authority === "risk-owner") return part === "risk-owner" && act === "decide";
+  if (authority === "risk-owner-with-executive-approval") return act === "approve";
+  return part === "executive-approver" && act === "decide";
+}
+
 export type AllowedAct =
   | { allowed: true }
   | { allowed: false; reason: "DECISION_NOT_PERMITTED"; because: null }
@@ -161,10 +172,8 @@ function counts(row: DecisionRowFacts, currentFingerprint: (version: number) => 
     && row.fingerprint === currentFingerprint(row.fingerprintVersion);
 }
 
-/* How far the authority's sequence is complete: the number of leading steps whose acts stand and still match the risk. */
-function progressOf<T extends DecisionRowFacts>(input: DecisionInput<T>): { authority: AcceptanceAuthority; steps: T[] } {
-  const authority = acceptanceAuthority(input.rating, input.appetite ?? riskAppetite());
-  const counted = standingActs(input.rows).filter((row) => counts(row, input.currentFingerprint));
+/* The leading steps of `authority`'s sequence that `counted` holds, in order, each approval naming the step before it. */
+function stepsOf<T extends DecisionRowFacts>(counted: readonly T[], authority: AcceptanceAuthority): T[] {
   const steps: T[] = [];
   for (const step of SEQUENCES[authority]) {
     const previous = steps[steps.length - 1];
@@ -172,15 +181,22 @@ function progressOf<T extends DecisionRowFacts>(input: DecisionInput<T>): { auth
     if (!found) break;
     steps.push(found);
   }
-  return { authority, steps };
+  return steps;
 }
 
-/**
- * The valid decision (D-26): every act of the authority's sequence standing, matching the risk's current fingerprint
- * under its own version, and an approval naming the owner's standing decide; null otherwise.
- */
-export function validDecisionOf<T extends DecisionRowFacts>(input: DecisionInput<T>): ValidDecision<T> | null {
-  const { authority, steps } = progressOf(input);
+/* How far the authority's sequence is complete: the number of leading steps whose acts stand and still match the risk. */
+function progressOf<T extends DecisionRowFacts>(input: DecisionInput<T>): { authority: AcceptanceAuthority; steps: T[] } {
+  // The Phase 22 seam (code review BW-08): record 2 judges an open round by the authority recorded when it opened, but
+  // the round stores none, so every rule here (and allowedActFor and release-mapping.ts) reads the appetite in force.
+  // That is the same while the appetite is the code default; once Phase 22 makes it Admin-maintained, the authority
+  // must be stored per risk at submission and passed through `appetite`.
+  const authority = acceptanceAuthority(input.rating, input.appetite ?? riskAppetite());
+  const counted = standingActs(input.rows).filter((row) => counts(row, input.currentFingerprint));
+  return { authority, steps: stepsOf(counted, authority) };
+}
+
+/* The completed sequence as the valid decision: the choice-carrying act, the approval behind it and the review date. */
+function decisionOfSteps<T extends DecisionRowFacts>(authority: AcceptanceAuthority, steps: readonly T[]): ValidDecision<T> | null {
   const sequence = SEQUENCES[authority];
   if (steps.length < sequence.length) return null;
   const completing = steps[steps.length - 1];
@@ -189,7 +205,32 @@ export function validDecisionOf<T extends DecisionRowFacts>(input: DecisionInput
   return { decision, approval, authority, reviewDate: completing.reviewDate };
 }
 
-/** The risk's decision state (D-33): `decided` with a valid decision, else who the sequence waits on. */
+/**
+ * The valid decision (D-26): every act of the authority's sequence standing, matching the risk's current fingerprint
+ * under its own version, and an approval naming the owner's standing decide; null otherwise.
+ */
+export function validDecisionOf<T extends DecisionRowFacts>(input: DecisionInput<T>): ValidDecision<T> | null {
+  const { authority, steps } = progressOf(input);
+  return decisionOfSteps(authority, steps);
+}
+
+/**
+ * Phase 17.1 (17.1-12; D-44, D-46, D-51, D-52): the decision a released risk was released with. Release took the valid
+ * decision (validDecisionOf) and froze the risk and its rows (ASSESSMENT_NOT_MUTABLE), so the acts standing now are the
+ * acts release found valid. They are read in the sequence of `authority`, the authority the acts recorded, never the
+ * appetite in force now, and without the fingerprint, which a later fingerprint version may no longer compute. Null
+ * when the sequence is incomplete (a risk released before this flow has no rows).
+ */
+export function releasedDecisionOf<T extends DecisionRowFacts>(rows: readonly T[], authority: AcceptanceAuthority): ValidDecision<T> | null {
+  return decisionOfSteps(authority, stepsOf(standingActs(rows), authority));
+}
+
+/**
+ * The risk's decision state (D-33): `decided` with a valid decision, else who the sequence waits on. Only for a risk
+ * of an unreleased assessment (code review BW-10): release writes the decision's treatment fields, which are in the
+ * decision scope, so over a released risk the fingerprints no longer match and this reads `awaiting-owner`. A released
+ * risk's decision is releasedDecisionOf's.
+ */
 export function deriveAcceptanceState<T extends DecisionRowFacts>(input: DecisionInput<T>): AcceptanceState {
   const { authority, steps } = progressOf(input);
   const sequence = SEQUENCES[authority];

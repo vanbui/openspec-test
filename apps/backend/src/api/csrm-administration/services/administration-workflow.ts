@@ -164,13 +164,13 @@ function uploadFrom(value: unknown): MultipartUpload {
   return candidate;
 }
 
-type ImportUpload = { bytes: Uint8Array; fileName: string; mimeType: string; digest: string };
+export type ImportUpload = { bytes: Uint8Array; fileName: string; mimeType: string; digest: string };
 
 /**
  * One uploaded file (D-25, D-26): a malformed multipart shape stays 400; a file over 5 MiB is refused before it is
  * read; the reader (readImportFile) decides the type by extension and signature. The digest is SHA-256 of the bytes.
  */
-async function readImportUpload(value: unknown): Promise<ImportUpload> {
+export async function readImportUpload(value: unknown): Promise<ImportUpload> {
   const upload = uploadFrom(value);
   if (typeof upload.filepath !== "string" || typeof upload.originalFilename !== "string") {
     importError(400, "INVALID_IMPORT_FILE", "Select one CSV or Excel file to import.");

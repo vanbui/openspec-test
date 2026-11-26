@@ -1,3 +1,4 @@
+import { formatDuration, utcDateText } from '@/lib/format';
 import { z } from 'zod';
 import { documentIdSchema as id, paginationSchema } from '@/features/classes/classes-schema';
 import { questionSchema } from '@/features/practice/practice-schema';
@@ -33,9 +34,22 @@ export const submittedResponseSchema = resultResponseSchema.transform(({ data })
 export type TestDefinition = z.infer<typeof definitionSchema>;
 export type TestSummary = z.infer<typeof testSchema>;
 export type StartInput = z.infer<typeof startInputSchema>;
-export type PlayerAdmission = { definition: TestDefinition; attemptId: string; answers: { questionId: string; selectedOptionIndices: number[] }[]; startedAt: string; elapsedSeconds: number; receivedAt: number };
+/** linkExpiresAt is set only for exam-link admissions (the redeemed window's end); Student admissions never carry it. */
+export type PlayerAdmission = { definition: TestDefinition; attemptId: string; answers: { questionId: string; selectedOptionIndices: number[] }[]; startedAt: string; elapsedSeconds: number; receivedAt: number; linkExpiresAt?: string };
 export type AttemptReceipt = { documentId: string; attemptStatus: 'IN_PROGRESS' | 'SUBMITTED'; startedAt?: string; elapsedSeconds?: number; admission?: PlayerAdmission };
-export function introMetadata(value: TestSummary) {
-  const date = (raw: string | undefined) => raw ? new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(raw)) + ' UTC' : 'Not provided';
-  return [['Test type', value.testType === 'MODULE' ? 'Module' : 'Entrance'], ['Delivery', value.deliveryMode === 'ONLINE' ? 'Online' : 'Offline'], ['Duration', value.durationSeconds === undefined ? 'No time limit' : `${value.durationSeconds} seconds`], ['Starts', date(value.startDate)], ['Ends', date(value.endDate)], ['Due', date(value.dueDate)]];
+export function introMetadata(value: TestSummary): [string, string][] {
+  // Empty fields are hidden, not printed as "Not provided"; durations read like "10 min" (P13-12).
+  const date = (raw: string | undefined) => raw ? utcDateText(raw) : undefined;
+  const rows: [string, string | undefined][] = [['Test type', value.testType === 'MODULE' ? 'Module' : 'Entrance'], ['Delivery', value.deliveryMode === 'ONLINE' ? 'Online' : 'Offline'], ['Duration', value.durationSeconds === undefined ? 'No time limit' : formatDuration(value.durationSeconds)], ['Starts', date(value.startDate)], ['Ends', date(value.endDate)], ['Due', date(value.dueDate)]];
+  return rows.filter((row): row is [string, string] => row[1] !== undefined);
+}
+export type TestWindow = 'open' | 'upcoming' | 'closed' | 'offline';
+/** Online tests are open inside startDate..endDate; a missing bound is open on that side (P13-04). */
+export function testWindow(value: Pick<TestSummary, 'deliveryMode' | 'startDate' | 'endDate'>, now: Date): TestWindow {
+  if (value.deliveryMode !== 'ONLINE') return 'offline';
+  const start = value.startDate ? Date.parse(value.startDate) : Number.NaN;
+  const end = value.endDate ? Date.parse(value.endDate) : Number.NaN;
+  if (Number.isFinite(start) && now.getTime() < start) return 'upcoming';
+  if (Number.isFinite(end) && now.getTime() > end) return 'closed';
+  return 'open';
 }

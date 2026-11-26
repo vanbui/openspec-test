@@ -86,4 +86,31 @@ export const CSRM_ACCEPTANCE_OPERATIONS = {
    * birthright (function.risk_decisions.record_api; routes/csrm-assessment.ts).
    */
   recordRiskDecisions: "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
+  /*
+   * 17.2-05 (D-11; docs/contract-gaps/phase-17.2-contest-points.md "Sending Back and Readiness"): "Send back", a current
+   * risk owner's or executive approver's with an open contest point of their own in the open round, through the
+   * Requestor birthright (function.contest_points.raise_api; routes/csrm-assessment.ts).
+   */
+  returnAcceptanceRound: "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+  /*
+   * 17.2-08 (D-15; docs/contract-gaps/phase-17.2-contest-points.md "Comparisons and History"): the assessment history,
+   * round by round, for participants and human Security Analysts (function.contest_points.read_api; routes/csrm-assessment.ts).
+   */
+  getAssessmentHistory: "GET:/api/v1/risk_assessments/{assessmentId}/history",
+} as const;
+
+/*
+ * Phase 18 (D-13, D-25; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "The Bulk Change Operation"): the risk
+ * table's operations, each served by routes/risk-table.ts and granted through an API-only, human-only Function.
+ */
+export const CSRM_RISK_TABLE_OPERATIONS = {
+  /* 18-07: every unsaved change of the table in one all-or-nothing call (function.risk_table.changes_api). */
+  saveRiskChanges: "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+  /* 18-09 (D-23): an assessment's risks or mitigation controls from a spreadsheet (function.risk_table.import_api). */
+  previewRiskImport: "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+  commitRiskImport: "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+  downloadRiskImportTemplate: "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+  downloadRiskImportErrorReport: "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+  /* 18-09 (D-24): the table's current view as a CSV or XLSX file (function.risk_table.export_api). */
+  exportRiskTable: "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
 } as const;

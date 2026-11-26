@@ -12,6 +12,12 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/features/request-assignment/assignment-actions', () => ({ changeAssigneeAction: assignmentMocks.changeAssigneeAction }));
 vi.mock('@/components/ui/success-toast', () => ({ successToast: assignmentMocks.successToast }));
 vi.mock('sonner', () => ({ toast: { error: assignmentMocks.toastError } }));
+/* 18-03: the lists' column chooser loads through next/dynamic, the App Router's as the app bundles it. */
+vi.mock('next/dynamic', async () => {
+  const appDynamic = await import('next/dist/shared/lib/app-dynamic') as unknown as { default: { default?: unknown } | unknown };
+  const loadable = appDynamic.default as { default?: unknown };
+  return { default: loadable.default ?? loadable };
+});
 
 afterEach(() => {
   assignmentMocks.changeAssigneeAction.mockReset();
@@ -56,6 +62,7 @@ const assessment: AssessmentSummary = {
   highestResidualRating: null,
   stage: 'not-shared',
   readyToReleaseAndClose: false,
+  openContestPointCount: 0,
 };
 
 /* W-3: a refused list is the page header (the route's) and the permission state alone, as the Risk Register's is. */
@@ -143,8 +150,9 @@ describe('assessment review list record navigation', () => {
     );
 
     const headers = container.querySelectorAll('th');
-    // Nine triage columns and Assigned to on the request queue (D-29; 13-12), seven on the risk assessment list (D-31).
-    expect(headers).toHaveLength(17);
+    // Nine triage columns and Assigned to on the request queue (D-29; 13-12), eight on the risk assessment list (D-31;
+    // 17.2-PLAN-CHECK ruling 36: Contest points always last).
+    expect(headers).toHaveLength(18);
     for (const header of headers) {
       expect(header).toHaveClass(
         'font-mono',
@@ -695,6 +703,7 @@ describe('the risk assessment list columns', () => {
     highestResidualRating: 'Critical',
     stage: 'released',
     readyToReleaseAndClose: false,
+    openContestPointCount: 0,
   };
   const bare: AssessmentSummary = {
     ...rated,
@@ -723,13 +732,18 @@ describe('the risk assessment list columns', () => {
 
   const cellTexts = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent);
 
-  it('heads the seven columns in order, Request title in place of Summary', () => {
-    const { container } = render(<AssessmentList assessments={[rated]} />);
+  /* 17.2-PLAN-CHECK ruling 36; 17.2-UI-SPEC pilot amendment 7: Contest points is always the last column, on every page. */
+  it('heads the eight columns in order, Request title in place of Summary and Contest points last, on a page with or without an open point', () => {
+    const headers = [
+      'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released', 'Contest points',
+    ];
+    const plain = render(<AssessmentList assessments={[rated]} />);
+    expect(within(plain.container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(headers);
+    plain.unmount();
+    const { container } = render(<AssessmentList assessments={[rated, { ...rated, documentId: 'contested-id', openContestPointCount: 2 }]} />);
     const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
 
-    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released',
-    ]);
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(headers);
     expect(screen.queryByText('Summary no longer shown in the list.')).not.toBeInTheDocument();
   });
 
@@ -742,7 +756,7 @@ describe('the risk assessment list columns', () => {
     const [row] = desktopRows(container);
 
     expect(cellTexts(row)).toEqual([
-      'ASM-2026-2XX26G', 'UAT-A: Brightwage People cloud HR and payroll platform', 'Released', '4', 'Critical', 'Bob Doe', '27 Sept 2026',
+      'ASM-2026-2XX26G', 'UAT-A: Brightwage People cloud HR and payroll platform', 'Released', '4', 'Critical', 'Bob Doe', '27 Sept 2026', '',
     ]);
     const cells = within(row).getAllByRole('cell');
     const rating = within(cells[4]).getByLabelText('Severity: critical (4 of 4)');
@@ -764,7 +778,7 @@ describe('the risk assessment list columns', () => {
     const { container } = render(<AssessmentList assessments={[bare]} />);
     const [row] = desktopRows(container);
 
-    expect(cellTexts(row)).toEqual(['ASM-2026-BARE', 'Not recorded', 'Draft', '0', 'Not rated', 'Not recorded', 'Not released']);
+    expect(cellTexts(row)).toEqual(['ASM-2026-BARE', 'Not recorded', 'Draft', '0', 'Not rated', 'Not recorded', 'Not released', '']);
   });
 
   it('shows the number with its status, the request title, the Risks with the highest residual rating, who drafted it and when it was released on each card', () => {
@@ -826,6 +840,131 @@ describe('the risk assessment list’s stage line (17-18)', () => {
     const status = within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[2];
 
     expect([...status.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(['In review']);
+  });
+});
+
+/*
+ * Plan 17.1-16 (D-50, UI-D14; 17.1-UI-SPEC §11.3): while an acceptance round is open the Status cell and the card add
+ * the Awaiting acceptance stage badge, and once every risk is decided the caption Ready to release and close.
+ */
+describe('the risk assessment list’s acceptance stage and ready caption (17.1-16)', () => {
+  const accepting = (readyToReleaseAndClose: boolean): AssessmentSummary => ({ ...assessment, documentId: 'id-accepting', assessmentNumber: 'ASM-0050', assessmentStatus: 'in-review', stage: 'awaiting-acceptance', readyToReleaseAndClose });
+
+  it('adds the Awaiting acceptance badge under the status in the cell and on the card, with no caption while risks wait', () => {
+    const { container } = render(<AssessmentList assessments={[accepting(false)]} />);
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
+    const status = within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[2];
+
+    expect([...status.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(['In review', 'Awaiting acceptance']);
+    expect(status).toHaveTextContent(/^In reviewAwaiting acceptance$/);
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"] article') as HTMLElement;
+    expect([...(card.children[0] as HTMLElement).querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(['In review', 'Awaiting acceptance']);
+    expect(screen.queryByText('Ready to release and close')).not.toBeInTheDocument();
+  });
+
+  it('adds the caption Ready to release and close under the badge when every risk is decided, in the cell and on the card', () => {
+    const { container } = render(<AssessmentList assessments={[accepting(true)]} />);
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
+    const status = within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[2];
+
+    expect(status).toHaveTextContent(/^In reviewAwaiting acceptanceReady to release and close$/);
+    const caption = within(status).getByText('Ready to release and close');
+    expect(caption.closest('[data-slot="badge"]')).toBeNull();
+    expect(caption).toHaveClass('text-xs', 'text-muted-foreground');
+    const card = container.querySelector<HTMLElement>('[data-slot="data-table-mobile"] article') as HTMLElement;
+    expect(within(card).getByText('Ready to release and close')).toBeInTheDocument();
+  });
+});
+
+/*
+ * Plan 17.1-16 (UI-D14; 17.1-UI-SPEC §11.3): peer=me, which the analyst Home's Peer approvals for you opens, narrows the
+ * list to the assessments whose peer approval is asked of the viewer. It has no control: it shows only as its chip.
+ */
+describe('the risk assessment list’s peer approval filter (17.1-16)', () => {
+  const asked = { q: '', sort: 'generatedDate:desc' as const, page: 1, pageSize: 25 as const, peer: 'me' as const };
+
+  it('shows the chip Peer approval: Asked of you, keeps peer=me on every navigation, and is removed alone or with the others', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentList assessments={[assessment]} pagination={{ page: 1, pageSize: 25, pageCount: 2, total: 26 }} query={asked} />);
+
+    expect(screen.getByRole('button', { name: 'Remove Peer approval filter' }).parentElement).toHaveTextContent('Peer approval: Asked of you');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next page' })[0]);
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?peer=me&sort=generatedDate%3Adesc&page=2&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Peer approval filter' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('treats an empty list narrowed only by peer=me as filtered', () => {
+    render(<AssessmentList assessments={[]} query={asked} />);
+    expect(screen.getByText('No risk assessments match these filters')).toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 17.2 (17.2-14; D-16; 17.2-UI-SPEC §11 and pilot amendments 1 and 4; rulings 15 and 20): the analyst list's
+ * Contest points column, its contestPoints=open filter and the assigned=me chip, which the Home row's address carries.
+ */
+describe('the risk assessment list’s contest points (17.2-14)', () => {
+  const contested: AssessmentSummary = { ...assessment, documentId: 'contested-id', assessmentNumber: 'ASM-0050', stage: 'awaiting-acceptance', openContestPointCount: 1 };
+  const base = { q: '', sort: 'generatedDate:desc' as const, page: 1, pageSize: 25 as const };
+
+  it('shows {o} open in the Contest points column, tabular, and a blank cell at zero', () => {
+    const { container } = render(<AssessmentList assessments={[contested, assessment]} />);
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!;
+    const [first, second] = within(table).getAllByRole('row').slice(1);
+    const firstCells = within(first!).getAllByRole('cell');
+    expect(firstCells.at(-1)).toHaveTextContent(/^1 open$/);
+    expect(within(firstCells.at(-1)!).getByText('1 open')).toHaveClass('tabular-nums');
+    expect(within(second!).getAllByRole('cell').at(-1)).toHaveTextContent(/^$/);
+  });
+
+  it('shows the chip Contest points: Open for contestPoints=open, keeps it on every navigation and removes it', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentList assessments={[contested]} pagination={{ page: 1, pageSize: 25, pageCount: 2, total: 26 }} query={{ ...base, contestPoints: 'open' }} />);
+    expect(screen.getByRole('button', { name: 'Remove Contest points filter' }).parentElement).toHaveTextContent('Contest points: Open');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next page' })[0]!);
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?contestPoints=open&sort=generatedDate%3Adesc&page=2&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Contest points filter' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('shows Assigned to: Me beside Contest points: Open for the Home row’s address, with no control, and Clear filters removes both', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentList assessments={[contested]} pagination={{ page: 1, pageSize: 25, pageCount: 2, total: 26 }} query={{ ...base, assigned: 'me', contestPoints: 'open' }} />);
+    const chips = screen.getAllByRole('button', { name: /^Remove .+ filter$/ }).map((button) => button.parentElement?.textContent?.trim());
+    expect(chips).toEqual(['Assigned to: Me', 'Contest points: Open']);
+    expect(screen.queryByRole('combobox', { name: /Assigned to/ })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next page' })[0]!);
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assigned=me&contestPoints=open&sort=generatedDate%3Adesc&page=2&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  /* 17.2-PLAN-CHECK ruling 36: a table's columns never depend on the page's contents. */
+  it('heads eight columns with Contest points last on a page without an open point, its cells blank, filtered or not', () => {
+    for (const query of [base, { ...base, contestPoints: 'open' as const }]) {
+      const view = render(<AssessmentList assessments={[assessment, { ...assessment, documentId: 'second-id', assessmentNumber: 'ASM-0051' }]} query={query} />);
+      const table = view.container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!;
+      const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent);
+      expect(headers).toHaveLength(8);
+      expect(headers.at(-1)).toBe('Contest points');
+      for (const row of within(table).getAllByRole('row').slice(1)) {
+        const cells = within(row).getAllByRole('cell');
+        expect(cells).toHaveLength(8);
+        expect(cells.at(-1)).toHaveTextContent(/^$/);
+      }
+      view.unmount();
+    }
+  });
+
+  it('reads as filtered when narrowed only by assigned=me, and shows no Assigned to chip without it', () => {
+    const { unmount } = render(<AssessmentList assessments={[]} query={{ ...base, assigned: 'me' }} />);
+    expect(screen.getByText('No risk assessments match these filters')).toBeInTheDocument();
+    unmount();
+    render(<AssessmentList assessments={[contested]} query={base} />);
+    expect(screen.queryByRole('button', { name: 'Remove Assigned to filter' })).toBeNull();
   });
 });
 
@@ -972,5 +1111,101 @@ describe('the Assigned to me view (13-13)', () => {
     expect(within(layout).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted',
     ]);
+  });
+});
+
+/*
+ * 18-PLAN-CHECK ruling 14 (17.2's ruling 22's form): the queues' loading boundaries render their headers and skeleton
+ * from the server module, which sends no client code, under the queue's default columns.
+ */
+describe('the review queues’ server skeleton (18-03)', () => {
+  it('heads the Requests skeleton with the ten default columns, Assigned to after Status, under the queue’s loading name', async () => {
+    const { AssessmentRequestListSkeleton: ServerSkeleton } = await import('./assessment-list-skeleton');
+    const { container } = render(<ServerSkeleton />);
+    expect(screen.getByRole('status', { name: 'Loading assessment requests for review' })).toBeInTheDocument();
+    const layout = container.querySelector<HTMLElement>('[data-slot="data-table-loading-desktop"]') as HTMLElement;
+    expect(within(layout).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'Submitted',
+    ]);
+  });
+
+  it('heads the Assigned to me skeleton with the nine columns, without Assigned to', async () => {
+    const { AssessmentRequestListSkeleton: ServerSkeleton } = await import('./assessment-list-skeleton');
+    const { container } = render(<ServerSkeleton view="assigned" />);
+    expect(screen.getByRole('status', { name: 'Loading assessment requests for review' })).toBeInTheDocument();
+    const layout = container.querySelector<HTMLElement>('[data-slot="data-table-loading-desktop"]') as HTMLElement;
+    expect(within(layout).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted',
+    ]);
+  });
+
+  it('renders the two queue headers from the server module', async () => {
+    const { AssessmentRequestListHeader: RequestsHeader, AssignedRequestListHeader: AssignedHeader } = await import('./assessment-list-skeleton');
+    const { unmount } = render(<RequestsHeader />);
+    expect(screen.getByText('Submitted requests across the team. Pick up a request to make it yours.')).toBeInTheDocument();
+    unmount();
+    render(<AssignedHeader />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Assigned to me' })).toBeInTheDocument();
+  });
+});
+
+/*
+ * 18-03 (D-10, X-61; 18-UI-SPEC §5.4, pilot amendment 6; ruling 20; the re-check's ruling 11): the review lists gain
+ * `Columns` beside the density toggle. On Requests `Assigned to` is offered after Status and checked by default; on Assigned
+ * to me it is not offered. On Risk assessments `Contest points` is offered last, checked by default and hideable.
+ * `Reset to default` restores each list's default.
+ */
+describe('the review lists’ column chooser (18-03)', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => window.localStorage.clear());
+
+  const queueItem: AssessmentRequestQueueItem = { ...assessmentRequest, assignee: { documentId: 'sam-id', displayName: 'Sam Analyst' }, pickUp: 'not-offered' };
+  const headersOf = (container: HTMLElement) => within(container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement)
+    .getAllByRole('columnheader').map((header) => header.textContent);
+  const chooserLabels = () => Array.from(document.querySelectorAll<HTMLLabelElement>('[data-slot="column-chooser"] label')).map((label) => label.textContent);
+
+  it('offers Assigned to on Requests after Status, checked by default, and Reset to default restores it', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<AssessmentRequestList requests={[queueItem]} viewer={viewer} />);
+    const columnsButton = await screen.findByRole('button', { name: 'Columns' });
+    expect(columnsButton.parentElement).toBe(screen.getByRole('button', { name: 'Use compact density' }).parentElement);
+
+    await user.click(columnsButton);
+    const assignedTo = await screen.findByRole('checkbox', { name: 'Assigned to' });
+    expect(assignedTo).toBeChecked();
+    expect(chooserLabels()).toEqual(['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'Submitted']);
+
+    await user.click(assignedTo);
+    expect(headersOf(container)).not.toContain('Assigned to');
+    await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+    expect(screen.getByRole('checkbox', { name: 'Assigned to' })).toBeChecked();
+    expect(headersOf(container)).toContain('Assigned to');
+  });
+
+  it('offers no Assigned to on Assigned to me, and keeps its choice apart from Requests’', async () => {
+    window.localStorage.setItem('csrm:data-table-columns:review-requests', JSON.stringify({ visible: ['requestNumber', 'title'], order: ['requestNumber', 'title'] }));
+    const user = userEvent.setup();
+    const { container } = render(<AssessmentRequestList query={{ q: '', queue: 'open', sort: 'submittedDate:desc', page: 1, pageSize: 25 }} requests={[queueItem]} view="assigned" viewer={viewer} />);
+    await user.click(await screen.findByRole('button', { name: 'Columns' }));
+    await screen.findByRole('checkbox', { name: 'Request' });
+    expect(screen.queryByRole('checkbox', { name: 'Assigned to' })).not.toBeInTheDocument();
+    expect(headersOf(container)).toEqual(['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted']);
+  });
+
+  it('offers Contest points last on Risk assessments, checked by default and hideable, and Reset to default restores it', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<AssessmentList assessments={[assessment]} />);
+    const columnsButton = await screen.findByRole('button', { name: 'Columns' });
+    expect(columnsButton.parentElement).toBe(screen.getByRole('button', { name: 'Use compact density' }).parentElement);
+
+    await user.click(columnsButton);
+    const contestPoints = await screen.findByRole('checkbox', { name: 'Contest points' });
+    expect(contestPoints).toBeChecked();
+    expect(chooserLabels().at(-1)).toBe('Contest points');
+
+    await user.click(contestPoints);
+    expect(headersOf(container)).not.toContain('Contest points');
+    await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+    expect(headersOf(container).at(-1)).toBe('Contest points');
   });
 });

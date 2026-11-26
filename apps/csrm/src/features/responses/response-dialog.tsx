@@ -29,7 +29,10 @@ export type ResponseStageDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  /** The Close control's accessible name on a phone, when it should say what it closes. */
+  /**
+   * The phone's Close control's words, when it should say what it closes. It is the control's visible text, so its label
+   * and its name are one (17.2-UI-SPEC pilot amendment 8, R10; WCAG 2.5.3); `Close` without it.
+   */
   closeName?: string;
   /** `form`: 640px from 768px; `confirm`: 480px. */
   size: 'form' | 'confirm';
@@ -83,7 +86,7 @@ export function ResponseStageDialog({ actions, children, closeName, onCloseAutoF
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2">
             <DialogTitle className="text-heading-sm text-foreground">{title}</DialogTitle>
             <DialogClose asChild>
-              <Button aria-label={closeName} className="min-h-11" type="button" variant="outline">Close</Button>
+              <Button className="min-h-11" type="button" variant="outline">{closeName ?? 'Close'}</Button>
             </DialogClose>
           </div>
         ) : (

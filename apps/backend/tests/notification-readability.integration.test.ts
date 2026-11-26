@@ -439,8 +439,10 @@ test("readability matrix: each person's ids, order, total and unread equal the o
   ], "INITIAL_MAYA");
   assert.equal((await scopeFor(jane)).analystKinds.length, 0, "JANE_HOLDS_AN_ANALYST_KIND");
   // Phase 17 adds response-submitted, read through CSRM_ASSESSMENT_OPERATIONS.findOne, which the human role holds, and
-  // Phase 17.1 decision-recorded and the two peer approval kinds, read through the same operation.
+  // Phase 17.1 decision-recorded and the two peer approval kinds, read through the same operation, and Phase 17.2 the
+  // three contest kinds told in the analyst part (a raise, a reply and a return), read through it too.
   assert.deepEqual([...(await scopeFor(second)).analystKinds].sort(), [
+    "assessment-returned", "contest-point-raised", "contest-point-replied",
     "decision-recorded", "note-added", "peer-approval-given", "peer-approval-requested", "questionnaire-submitted", "request-assigned", "response-submitted",
   ], "SECOND_ANALYST_KINDS");
 

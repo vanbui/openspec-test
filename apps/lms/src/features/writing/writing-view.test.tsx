@@ -31,13 +31,13 @@ describe('writing discovery presentation', () => {
     render(<HomeworkDetailView result={{ status }} retry={retry} />);
     expect(screen.getByText('This homework is not available to you.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View my classes' })).toHaveAttribute('href', '/classes');
-    expect(screen.queryByText('You have no writing homework yet.')).toBeNull();
+    expect(screen.queryByText('You have no writing homework yet')).toBeNull();
   });
   it('keeps valid empty and stale collections separate', () => {
     const { rerender } = render(<HomeworkListView result={{ status: 'available', data: { homeworks: [], stale: false } }} retry={retry} />);
-    expect(screen.getByText('You have no writing homework yet.')).toBeInTheDocument();
+    expect(screen.getByText('You have no writing homework yet')).toBeInTheDocument();
     rerender(<HomeworkListView result={{ status: 'available', data: { homeworks: [], stale: true, classId: id } }} retry={retry} />);
-    expect(screen.queryByText('You have no writing homework yet.')).toBeNull();
+    expect(screen.queryByText('You have no writing homework yet')).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to first page' })).toHaveAttribute('href', `/homework?classId=${id}`);
   });
   it('keeps failed membership separate from confirmed no enrolment', () => {
@@ -48,6 +48,13 @@ describe('writing discovery presentation', () => {
     rerender(<HomeworkListView result={{ status: 'unenrolled' }} retry={retry} />);
     expect(screen.getByText('You are not enrolled in a class yet.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View profile' })).toHaveAttribute('href', '/profile');
+  });
+  it('points a Tutor on a Student homework URL to Marking, never to enrolment (P10-06)', () => {
+    const { container } = render(<HomeworkListView result={{ status: 'for-students' }} retry={retry} />);
+    expect(screen.getByText('This page is for Students.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open marking' })).toHaveAttribute('href', '/marking');
+    expect(container.textContent).not.toMatch(/enrol/i);
+    expect(screen.queryByRole('button')).toBeNull();
   });
   it('announces one bounded loading region', () => {
     const { container } = render(<WritingSkeleton />);
@@ -67,6 +74,6 @@ describe('writing discovery presentation', () => {
     render(<HomeworkListView result={{ status: 'rate-limited', retryAt: Date.now() + 120000 }} retry={retry} />);
     expect(screen.getByText('Please wait before trying again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry homework' })).toBeNull();
-    expect(screen.queryByText('You have no writing homework yet.')).toBeNull();
+    expect(screen.queryByText('You have no writing homework yet')).toBeNull();
   });
 });

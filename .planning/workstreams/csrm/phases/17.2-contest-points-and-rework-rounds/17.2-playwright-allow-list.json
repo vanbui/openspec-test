@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "description": "Phase 17.2's interim Playwright allow-list (17.2-PLAN-CHECK iteration 2, ruling 4; canonical form 12, in the form of 17.1's list). It is committed empty before PHASE_17_2_BASE and no entry is predicted (17.2-UI-SPEC pilot amendment 1, ruling 3). The full runs at the end of 17.2-11, 17.2-12, 17.2-13 and 17.2-14 compare their failures with it, matched by file, title path and project; any failure not listed stops the plan and is fixed at its source, never listed. Entries are only ever removed, never added, and the phase gate requires the list empty. file is relative to apps/csrm/e2e; titlePath is the test's describe titles, then its own title, exactly as Playwright reports them.",
+  "entries": [],
+  "skippedWhileListed": []
+}

@@ -195,6 +195,11 @@ if (require.main === module) {
           } });
           process.send?.({ id: message.id, ok: true, data: { homeworkId: homework.documentId, announcementId: announcement.documentId, classId: journey.classId, knowledgePointId: point.documentId } }); return;
         }
+        if (message.action === "prepareMilestoneHomework") {
+          // A complete writing context in Class A with no submission: the Student submits it in the browser (09-01).
+          const scenario = await (await writingFeedbackFixtures(runtime!.strapi)).scenario(undefined, { submit: false });
+          process.send?.({ id: message.id, ok: true, data: { homeworkId: scenario.homework.documentId, homeworkTitle: String(scenario.homework.title) } }); return;
+        }
         if (message.action === "prepareTutorMarking") {
           // A complete writing context (type, tiers, settings) in Class A, written as seed data only.
           const fixtures = await writingFeedbackFixtures(runtime!.strapi);

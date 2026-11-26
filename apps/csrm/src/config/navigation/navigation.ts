@@ -45,8 +45,9 @@ export type NavigationCountKey =
   | 'assignedToMeNeedingAction'
   | 'requestsWaitingForPickUp'
   | 'overdueAlerts'
-  // Plan 17-18 (D-28): the responses awaited from the viewer, the total of My risk assessments with awaiting=me.
-  | 'myRiskAssessmentsAwaitingResponse';
+  // Plan 17-18 (D-28), widened by 17.1-16 (UI-D13): the assessments waiting for the viewer, a response or a decision,
+  // the total of My risk assessments with awaiting=me.
+  | 'myRiskAssessmentsAwaitingYou';
 
 /**
  * The figures behind the counts, by key. A key is absent while its read is refused or failed, and a zero is
@@ -61,6 +62,11 @@ export interface NavigationItem {
   icon: LucideIcon;
   /** The count this item shows beside its label, when it holds work (D-10). */
   count?: NavigationCountKey;
+  /**
+   * Where the item opens while its count shows, when the count is a filter of its destination (X-10: every figure opens
+   * its records); `href` stays its destination at zero and the page it is current on.
+   */
+  countHref?: string;
 }
 
 /**
@@ -79,8 +85,8 @@ export function navigationCountMeaning(key: NavigationCountKey, count: number): 
       return 'waiting for pick-up';
     case 'overdueAlerts':
       return 'overdue';
-    case 'myRiskAssessmentsAwaitingResponse':
-      return count === 1 ? 'needs your response' : 'need your response';
+    case 'myRiskAssessmentsAwaitingYou':
+      return count === 1 ? 'needs you' : 'need you';
   }
 }
 
@@ -147,8 +153,8 @@ export const requestorNavigationProfile: NavigationProfile = {
       items: [
         myRequests,
         { href: '/app/questionnaires', label: pageHeadings.myQuestionnaires, capability: 'assessment-request:read', icon: ClipboardListIcon, count: 'questionnairesToAnswer' },
-        // 17-UI-SPEC §14.2: the responses awaited from the viewer ("My risk assessments, 1 needs your response").
-        { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon, count: 'myRiskAssessmentsAwaitingResponse' },
+        // 17.1-UI-SPEC §11.2: the assessments waiting for the viewer ("My risk assessments, 1 needs you"), opening the list it counts.
+        { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon, count: 'myRiskAssessmentsAwaitingYou', countHref: '/app/assessments?awaiting=me' },
       ],
     },
   ],

@@ -497,7 +497,8 @@ describe('Supporting files on the draft’s edit form (§2.3; UI-D4)', () => {
     await renderEditForm([attachment('vendor-security-pack.pdf')]);
     const section = screen.getByRole('group', { name: 'Supporting files' });
     expect(section).toHaveAccessibleDescription('Files are added as soon as you choose them, and stay with the draft whether or not you save your other changes.');
-    const table = within(section).getByRole('table', { name: 'Files' });
+    // 18-PLAN-CHECK ruling E-1 (T-a): the Files table loads on demand, behind its loading state.
+    const table = await within(section).findByRole('table', { name: 'Files' });
     expect(within(table).getByText('vendor-security-pack.pdf')).toBeInTheDocument();
     expect(within(table).getByRole('button', { name: 'Download vendor-security-pack.pdf' })).toBeInTheDocument();
     expect(within(table).getByRole('button', { name: 'Remove vendor-security-pack.pdf' })).toBeInTheDocument();

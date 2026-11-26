@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import type { ActiveUser } from './assessment-schema';
@@ -28,6 +28,8 @@ export type OwnerComboboxProps = {
   notEligible?: (person: ActiveUser) => string | null;
   /** The selected line's noun: `Selected {noun}: {name}`. Defaults to `owner` (10 §13.2's shipped copy). */
   selectedLabel?: string;
+  /** Phase 17.2 (WC-07; 17.2-UI-SPEC §2): content after the label, such as a contest marker, outside the label itself. */
+  labelSuffix?: ReactNode;
   /** X-40: the people the context suggests, listed first under their group label, each with their part when known. */
   suggested?: { label: string; people: readonly SuggestedPerson[] };
 };
@@ -150,8 +152,12 @@ export function OwnerCombobox({
   notEligible,
   selectedLabel = 'owner',
   suggested,
+  labelSuffix = null,
 }: OwnerComboboxProps) {
   const listboxId = useId();
+  const inputId = useId();
+  /* With a suffix the field is a group whose label names the input, so the suffix's own control stays out of the label. */
+  const Field = labelSuffix ? 'div' : 'label';
   const hintId = useId();
   const suggestedLabelId = useId();
   const [query, setQuery] = useState('');
@@ -250,12 +256,13 @@ export function OwnerCombobox({
 
   return (
     <div className="grid min-w-0 gap-2">
-      <label className="grid gap-2">
-        <span className="text-sm font-medium">{label}</span>
+      <Field className="grid gap-2">
+        {labelSuffix ? <span className="flex flex-wrap items-center gap-2"><label className="text-sm font-medium" htmlFor={inputId}>{label}</label>{labelSuffix}</span> : <span className="text-sm font-medium">{label}</span>}
         <Popover open={isOpen} onOpenChange={setIsOpen}>
           <PopoverAnchor asChild>
             <input
               className="h-9 min-w-0 rounded-md border border-input bg-surface px-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+              id={labelSuffix ? inputId : undefined}
               role="combobox"
               aria-autocomplete="list"
               aria-controls={listboxShown ? listboxId : undefined}
@@ -320,7 +327,7 @@ export function OwnerCombobox({
             {fullPage ? <p className="px-2 py-3 text-sm text-muted-foreground" role="status">Showing the first 20 matches. Keep typing to narrow the list.</p> : null}
           </PopoverContent>
         </Popover>
-      </label>
+      </Field>
       {hint ? <p className="text-xs text-muted-foreground" id={hintId}>{hint}</p> : null}
       {value ? <div className="flex flex-wrap items-center gap-2 text-sm"><span>Selected {selectedLabel}: {value.displayName}</span>{clearable ? <button className="text-primary underline-offset-4 hover:underline" type="button" onClick={() => onValueChange(null)} aria-label={`Clear ${label}`}>Clear</button> : null}</div> : null}
     </div>

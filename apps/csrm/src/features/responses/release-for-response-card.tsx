@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/
 import { successToast } from '@/components/ui/success-toast';
 import { Textarea } from '@/components/ui/textarea';
 import type { ReleaseReadinessRequirement } from '@/features/assessments/assessment-schema';
-import { missingCaption, summarizeReleaseReadiness } from '@/features/assessments/release-readiness-summary';
+import { missingCaption, summarizeReleaseReadiness, type ReadinessLinks } from '@/features/assessments/release-readiness-summary';
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from '@/lib/session-drafts/session-drafts';
 
 import { releaseForResponseAction } from './response-actions';
@@ -54,6 +54,8 @@ export type ReleaseForResponseCardProps = {
   release: ReleaseForResponseFacts;
   /** Each active Risk's number by id, so a per-Risk requirement names its Risk. */
   riskNumbers: Readonly<Record<string, string>>;
+  /** 18-17 (18-UI-SPEC §1.2): what a row needs to open Risks with its cell active, or the risk’s sheet. */
+  readinessLinks: ReadinessLinks;
   /** The release succeeded: the editor moves focus to the round panel once the page shows it. */
   onReleased: (round: ResponseRound) => void;
 };
@@ -69,8 +71,8 @@ function readinessRequirements(readiness: ReleaseForResponseReadiness, riskNumbe
     : { scope: 'risk', key: requirement.key, label: requirement.label, state: requirement.state, destination: requirement.destination, riskNumber: riskNumbers[requirement.riskId] ?? 'Risk' });
 }
 
-export function ReleaseForResponseCard({ assessmentId, assessmentNumber, latestRound, onReleased, ownerKey, participants, readiness, release, requestId, riskNumbers }: ReleaseForResponseCardProps) {
-  const summary = summarizeReleaseReadiness({ ready: readiness.ready, requirements: readinessRequirements(readiness, riskNumbers) });
+export function ReleaseForResponseCard({ assessmentId, assessmentNumber, latestRound, onReleased, ownerKey, participants, readiness, readinessLinks, release, requestId, riskNumbers }: ReleaseForResponseCardProps) {
+  const summary = summarizeReleaseReadiness({ ready: readiness.ready, requirements: readinessRequirements(readiness, riskNumbers) }, readinessLinks);
   const roundNumber = nextRoundNumber({ latest: latestRound });
   const listId = useId();
   const lastClosed = latestRound?.closedAt ? latestRound : null;

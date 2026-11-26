@@ -18,6 +18,43 @@ export function isFeatureFile(file) {
     && !/\.(?:test|spec)\.[^.]+$|\.d\.(?:ts|mts|cts)$/.test(file);
 }
 
+// LMS design contract (UIX-17, 11-UI-SPEC "Guard"). These checks apply to apps/lms/src only, so CSRM's result
+// cannot change. Each exception names its file and the reason it may break the rule.
+export const lmsContractRoot = 'apps/lms/src/';
+export const lmsHeadingOwners = Object.freeze({
+  'apps/lms/src/components/page/page-header.tsx': 'PageHeader renders the one h1 of every application route.',
+  'apps/lms/src/components/shell/public-frame.tsx': 'PublicFrame owns the h1 of public pages that have no PageHeader.',
+});
+export const lmsStateOwners = Object.freeze({
+  'apps/lms/src/features/shell/states.tsx': 'The server-safe StatePanel family members and LiveMessage.',
+  'apps/lms/src/features/shell/state-panel.tsx': 'The interactive StatePanel family members.',
+  'apps/lms/src/components/form/field.tsx': 'Field announces a submit-time error on its own message.',
+  'apps/lms/src/app/(protected)/error.tsx': 'MembershipNotice is the shell banner for a failed enrolment check, not a page state.',
+  'apps/lms/src/features/enrolment/enrolment-form.tsx': 'The enrolment confirmation is a success message that takes focus, not a failure state.',
+});
+// Primitives (Alert and the form controls) own their roles too.
+const lmsPrimitiveRoot = 'apps/lms/src/components/ui/';
+// Inherited Phase 5 geometry that has no token. Empty at 2026-11-26: no LMS file uses an arbitrary px utility.
+export const lmsPxAllowlist = Object.freeze({});
+const lmsWeight = /(?:^|[\s:!])(font-(?:semibold|bold|extrabold|black)|font-\[[^\]]*\])(?=$|[\s!])/g;
+const lmsSize = /(?:^|[\s:!])(text-(?:xs|sm|base|lg|xl|[2-9]xl)|text-\[[^\]]*\])(?=$|[\s!])/g;
+const lmsPx = /(?:^|[\s:!])(-?[a-z][\w-]*-\[-?[\d.]+px\])(?=$|[\s!])/g;
+function lmsUtilities(text) {
+  const matches = [];
+  for (const [pattern, rule] of [[lmsWeight, 'lms-font-weight'], [lmsSize, 'lms-text-size'], [lmsPx, 'lms-arbitrary-px']]) {
+    for (const match of text.matchAll(pattern)) matches.push({ literal: match[1], rule });
+  }
+  return matches;
+}
+function lmsDeclaration(property, value) {
+  const name = property.toLowerCase();
+  if (name !== 'font-size' && name !== 'font-weight') return null;
+  const trimmed = value.trim();
+  if (name === 'font-weight' && /(?:^|\s)(?:bold|bolder|[6-9]\d\d)(?:\s|$)/.test(trimmed)) return 'lms-font-weight';
+  if (/var\(--/.test(trimmed) || /^(?:inherit|initial|unset|revert)$/.test(trimmed)) return null;
+  return name === 'font-size' ? 'lms-css-font-size' : 'lms-css-font-weight';
+}
+
 const palette = '(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)';
 const utility = '(?:bg|text|decoration|border(?:-[xysetblr])?|divide|outline|ring(?:-offset)?|shadow|inset-shadow|inset-ring|accent|caret|fill|stroke|from|via|to)';
 const paletteUtility = new RegExp(`(?:^|[\\s:!])(${utility}-(?:${palette}-(?:50|[1-9]00|950)|black|white)(?:/[^\\s]+)?)(?=$|[\\s!])`, 'g');
@@ -82,10 +119,17 @@ export function checkSemanticStyles(files, ts) {
       if (!seen.has(key)) diagnostics.push({ file, line, literal, rule });
       seen.add(key);
     };
+    const contract = file.startsWith(lmsContractRoot);
     const inspect = (text, offset, end = offset + text.length + 2) => {
       for (const literal of forbidden(text)) {
         const actual = source.indexOf(literal, offset);
         report(actual >= offset && actual < end ? actual : offset, literal);
+      }
+      if (!contract) return;
+      for (const { literal, rule } of lmsUtilities(text)) {
+        if (rule === 'lms-arbitrary-px' && Object.hasOwn(lmsPxAllowlist, `${file}:${literal}`)) continue;
+        const actual = source.indexOf(literal, offset);
+        report(actual >= offset && actual < end ? actual : offset, literal, rule);
       }
     };
     if (file.endsWith('.css') || file.endsWith('.html')) {
@@ -104,6 +148,8 @@ export function checkSemanticStyles(files, ts) {
         if (colourProperty.test(match[1])) {
           for (const literal of namedColours(match[2])) report(offset + match[2].indexOf(literal), literal);
         }
+        const rule = contract && file.endsWith('.css') ? lmsDeclaration(match[1], match[2]) : null;
+        if (rule) report(offset, `${match[1]}: ${match[2].trim()}`, rule);
       }
       continue;
     }
@@ -166,6 +212,17 @@ export function checkSemanticStyles(files, ts) {
       return ['${dynamic}'];
     };
     const visit = node => {
+      if (contract && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
+        if (node.tagName.getText(tree) === 'h1' && !Object.hasOwn(lmsHeadingOwners, file)) report(node.getStart(tree), '<h1>', 'lms-h1-owner');
+        for (const attribute of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attribute) || attribute.name.getText(tree) !== 'role' || !attribute.initializer) continue;
+          const roles = ts.isStringLiteral(attribute.initializer) ? [attribute.initializer.text]
+            : ts.isJsxExpression(attribute.initializer) && attribute.initializer.expression ? values(attribute.initializer.expression) : [];
+          if (roles.some(role => role === 'alert' || role === 'status') && !Object.hasOwn(lmsStateOwners, file) && !file.startsWith(lmsPrimitiveRoot)) {
+            report(attribute.getStart(tree), `role="${roles.find(role => role === 'alert' || role === 'status')}"`, 'lms-state-owner');
+          }
+        }
+      }
       if ((ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) && node.initializer) {
         const name = (node.name.text ?? '').replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
         if (colourProperty.test(name)) for (const value of values(node.initializer)) {

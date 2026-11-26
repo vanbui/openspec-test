@@ -98,4 +98,41 @@ describe('SegmentedControl', () => {
       expect(radio).toHaveClass('rounded-full', 'text-button', 'h-11', 'md:h-8', 'data-[state=checked]:bg-primary');
     }
   });
+
+  /* 17.1-14 (ruling 31): long segments stack below md, one per row, so the group never widens a phone page. */
+  it('stacks its segments below md when asked, and lays them in a row from md', () => {
+    render(<SegmentedControl label="Period" onValueChange={vi.fn()} options={periodOptions} stackBelowMd value="6" />);
+    const group = screen.getByRole('radiogroup');
+    expect(group).toHaveClass('grid-flow-row', 'md:grid-flow-col', 'rounded-lg', 'md:rounded-full');
+    expect(group).not.toHaveClass('rounded-full');
+    for (const radio of screen.getAllByRole('radio')) expect(radio).toHaveClass('whitespace-normal', 'md:whitespace-nowrap');
+  });
+
+  it('keeps one row at every width by default', () => {
+    render(<SegmentedControl label="Period" onValueChange={vi.fn()} options={periodOptions} value="6" />);
+    expect(screen.getByRole('radiogroup')).toHaveClass('grid-flow-col');
+    expect(screen.getByRole('radiogroup')).not.toHaveClass('grid-flow-row');
+  });
+});
+
+/* Phase 17.2 (17.2-11; WL-10; 17.2-PLAN-CHECK ruling 8): a stacked segment grows with a wrapped label. */
+describe('SegmentedControl stacked segments (WL-10)', () => {
+  const options = [{ value: 'a', label: 'A long label that wraps on a phone' }, { value: 'b', label: 'B' }] as const;
+  it('gives each stacked item a minimum height, never the fixed one, and keeps md:h-8', () => {
+    render(<SegmentedControl label="Stacked" onValueChange={() => undefined} options={options} stackBelowMd value="a" />);
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.className).toContain('min-h-11');
+      expect(radio.className.split(/\s+/)).not.toContain('h-11');
+      expect(radio.className).toContain('md:h-8');
+      expect(radio.className).toContain('whitespace-normal');
+    }
+  });
+  it('keeps the fixed height and no wrapping without stackBelowMd', () => {
+    render(<SegmentedControl label="Row" onValueChange={() => undefined} options={options} value="a" />);
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.className.split(/\s+/)).toContain('h-11');
+      expect(radio.className).toContain('whitespace-nowrap');
+      expect(radio.className).not.toContain('min-h-11');
+    }
+  });
 });

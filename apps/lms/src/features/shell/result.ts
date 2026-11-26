@@ -34,6 +34,14 @@ export function responseFailure(response: Response, now = Date.now()): Failure |
   }
 }
 
+/**
+ * P10-07: Retry only what repeating the same request can fix: network and service outages and rate limits.
+ * Missing or malformed input, refusals, missing records and ended sessions need a different next step.
+ */
+export function canRetryFailure(failure: Failure): boolean {
+  return failure.status === 'rate-limited' || (failure.status === 'unavailable' && failure.reason !== 'malformed');
+}
+
 /** Shared optional-field copy; zero is supplied data. */
 export function suppliedText(value: string | number | null | undefined): string {
   return typeof value === 'number' ? String(value) : value?.trim() || 'Not provided';

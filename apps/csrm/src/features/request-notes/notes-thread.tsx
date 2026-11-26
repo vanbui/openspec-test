@@ -1,10 +1,11 @@
 'use client';
 
-import { Loader2, Lock } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useLeaveGuard } from '@/components/csrm/navigation-guard';
+import { ThreadClosedLine, ThreadList } from '@/components/csrm/thread';
 import { landOn, useHashLanding } from '@/components/csrm/use-hash-landing';
 import { EmptyState, ErrorState } from '@/components/states/states';
 import { Button } from '@/components/ui/button';
@@ -371,9 +372,13 @@ export function NotesThread({ accepting, attach = null, canMarkAiInputs = false,
         <ErrorState density="compact" headingLevel="h3" noun="the notes" retry={() => router.refresh()} />
       ) : null}
       {shown.length > 0 ? (
-        <ol aria-label={notesThreadName(requestNumber)} className="grid">
-          {ordered.map((note) => (
-            <NoteItem
+        /* 17.2-11 (D-25): X-16's list, shared with the contest point thread. */
+        <ThreadList
+          entries={shown}
+          label={notesThreadName(requestNumber)}
+          renderEntry={(note) => (note === pending?.note
+            ? <NoteItem key="pending" leaving={pending.leaving} note={pending.note} pending pendingFiles={pending.files} unread={false} />
+            : <NoteItem
               canMarkAiInputs={canMarkAiInputs}
               fileQueue={draftOwnerKey ? { ownerKey: draftOwnerKey, remaining: attach?.remaining ?? 0, fresh: freshNotes.has(note.documentId) } : null}
               files={filesByNote[note.documentId] ?? []}
@@ -381,10 +386,8 @@ export function NotesThread({ accepting, attach = null, canMarkAiInputs = false,
               note={note}
               requestId={requestId}
               unread={unread.has(note.documentId)}
-            />
-          ))}
-          {pending ? <NoteItem key="pending" leaving={pending.leaving} note={pending.note} pending pendingFiles={pending.files} unread={false} /> : null}
-        </ol>
+            />)}
+        />
       ) : notes !== null ? (
         /* §8.5: the composer is the call to action, so the empty state carries none. */
         <EmptyState density="compact" headingLevel="h3" noun="notes" {...(empty.description ? { kind: 'first-use' as const, description: empty.description } : { kind: 'cleared' as const })} />
@@ -392,10 +395,7 @@ export function NotesThread({ accepting, attach = null, canMarkAiInputs = false,
       {accepting ? <NoteComposer attach={attach} canMarkAiInputs={canMarkAiInputs} draftOwnerKey={draftOwnerKey} hint={composerHint(viewer, viewerPart)} onSubmit={submit} requestId={requestId} /> : null}
       {!accepting && closedReason ? (
         /* §8.4 (D-22): one line in place of the composer; the notes above stay readable. */
-        <p className="flex items-start gap-2 text-sm text-foreground-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring" ref={closedLine} tabIndex={-1}>
-          <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {notesClosedLine(closedReason, viewer)}
-        </p>
+        <ThreadClosedLine ref={closedLine}>{notesClosedLine(closedReason, viewer)}</ThreadClosedLine>
       ) : null}
       {!accepting && (unsent || composerFiles.length > 0 || wellDiscarded) ? (
         <UnsentNoteWell files={composerFiles.map((file) => file.file.name)} key={unsent ?? 'files'} onDiscard={discardUnsent} onRestore={restoreUnsent} text={unsent ?? ''} />

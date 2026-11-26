@@ -51,6 +51,8 @@ const detail = {
     implementationDueDate: '2026-09-30', implementedDate: null, reviewDate: null,
   }],
   withdrawal: null,
+  // Phase 17.1 (D-52): no decision group under assessment.
+  decision: null,
 };
 
 describe('Risk Register generated-client boundary', () => {
@@ -81,6 +83,28 @@ describe('Risk Register generated-client boundary', () => {
       { data: { ...detail, withdrawal: { ...block, undo: false } } },
       { data: { ...detail, withdrawal: { ...block, reason: '' } } },
       { data: { ...detail, withdrawal: { ...block, at: 'yesterday' } } },
+    ]) expect(() => parse(hostile)).toThrow();
+  });
+
+  /* Phase 17.1 (17.1-12; D-52): RegisterRiskDecision, null or a released Risk's authority and rows, closed. */
+  it('parses the Risk detail decision group, null or its authority and decision rows, and refuses anything else', () => {
+    const parse = (riskSchema as unknown as { parseRiskDetailPayload: (payload: unknown) => unknown }).parseRiskDetailPayload;
+    const row = {
+      id: 'd-1', riskId: 'risk-1', riskNumber: 'RSK-1', roundNumber: 1, act: 'decide', part: 'risk-owner', actor: { documentId: 'owner-1', displayName: 'Riley Chen' },
+      choice: 'Accept', rationale: 'Within appetite.', comment: null, treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null,
+      reviewDate: '2027-11-02', authority: 'risk-owner', residualRating: 'Moderate', revision: 1, supersedesId: null, approvesId: null, voidsIds: [],
+      voidCause: null, voidRoundNumber: null, recordedAt: '2026-11-02T03:00:00.000Z',
+    };
+    const decision = { authority: { kind: 'risk-owner', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false }, decisions: [row] };
+    expect(parse({ data: { ...detail, parentLock: 'released', decision } })).toEqual({ ...detail, parentLock: 'released', decision });
+    expect(parse({ data: { ...detail, decision: { authority: null, decisions: [] } } })).toEqual({ ...detail, decision: { authority: null, decisions: [] } });
+    const { decision: _decision, ...withoutDecision } = detail;
+    for (const hostile of [
+      { data: withoutDecision },
+      { data: { ...detail, decision: { ...decision, fingerprint: 'sha256:1' } } },
+      { data: { ...detail, decision: { ...decision, decisions: [{ ...row, fingerprint: 'sha256:1' }] } } },
+      { data: { ...detail, decision: { ...decision, decisions: [{ ...row, act: 'sign-off' }] } } },
+      { data: { ...detail, decision: { decisions: [row] } } },
     ]) expect(() => parse(hostile)).toThrow();
   });
 
@@ -126,7 +150,7 @@ describe('Risk Register generated-client boundary', () => {
 
   it('uses existing generated inventory paths and fails closed on cap overflow', async () => {
     get
-      .mockResolvedValueOnce(response({ data: [{ documentId: 'assessment-1', assessmentNumber: 'ASM-0001', assessmentStatus: 'draft', summary: null, overallRating: null, generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: null, riskCount: 0, highestResidualRating: null, stage: 'not-shared', readyToReleaseAndClose: false }] }))
+      .mockResolvedValueOnce(response({ data: [{ documentId: 'assessment-1', assessmentNumber: 'ASM-0001', assessmentStatus: 'draft', summary: null, overallRating: null, generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: null, riskCount: 0, highestResidualRating: null, stage: 'not-shared', readyToReleaseAndClose: false, openContestPointCount: 0 }] }))
       .mockResolvedValueOnce(response({ data: [{ documentId: 'type-1', name: 'Access', description: null }] }))
       .mockResolvedValueOnce(response({ data: [{ documentId: 'control-1', controlNumber: 'AC-1', name: 'Access control', description: null }] }))
       .mockResolvedValueOnce(response({ data: [{ documentId: 'user-1', displayName: 'Alex Analyst' }] }))
@@ -181,7 +205,7 @@ describe('the Related assessment picker search', () => {
   const assessment = (overrides: Record<string, unknown> = {}) => ({
     documentId: 'assessment-1', assessmentNumber: 'ASM-2026-2XX26G', assessmentStatus: 'approved', summary: null,
     overallRating: 'High', generatedDate: null, generatedBy: null, approvalDate: '2026-09-27T00:30:00.000Z',
-    requestTitle: 'UAT-A: Brightwage People cloud HR and payroll platform', riskCount: 4, highestResidualRating: 'Critical', stage: 'released', readyToReleaseAndClose: false,
+    requestTitle: 'UAT-A: Brightwage People cloud HR and payroll platform', riskCount: 4, highestResidualRating: 'Critical', stage: 'released', readyToReleaseAndClose: false, openContestPointCount: 0,
     ...overrides,
   });
   const page = (data: unknown[]) => ({ data, meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: data.length } } });

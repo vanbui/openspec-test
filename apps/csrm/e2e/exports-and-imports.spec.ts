@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
 import { strapiHealthUrl } from './harness-urls';
+import { assessmentIdOf, openRiskSheet, riskNumbersOf, sheetRiskForm } from './helpers/assessment-release';
 import { signInAs, type SignInRole } from './helpers/navigation';
 import { expectNoSeriousViolations } from './helpers/request-collaboration';
 import { createSubmittedRequest } from './helpers/requests';
@@ -92,7 +93,11 @@ test.describe('the Risk register export', () => {
     await test.step('Bob sets one drafted Risk’s statement to a formula-like value', async () => {
       await page.goto(editorPath);
       await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
-      const riskForm = page.getByRole('region', { name: 'Identified Risks' }).locator('form').first();
+      // 18-16 (D-06): the risk is reached through the assessment's Risks route and its detail sheet.
+      const assessmentDocumentId = assessmentIdOf(page);
+      const [firstRisk] = await riskNumbersOf(page, assessmentDocumentId);
+      expect(firstRisk, 'the drafted assessment lists a risk').toBeTruthy();
+      const riskForm = sheetRiskForm(await openRiskSheet(page, { assessmentDocumentId, riskNumber: firstRisk! }));
       // A fill that lands while the editor hydrates loses its select-all and appends to the drafted text, so it is repeated until the field holds the formula alone.
       const statementBox = riskForm.getByRole('textbox', { name: 'Risk statement' });
       await expect(async () => {

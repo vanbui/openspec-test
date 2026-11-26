@@ -7,6 +7,7 @@ import type { LmsRuleContext, LmsRow } from "../model/rules";
 import { runEnrolmentUserCreate } from "../../iam/identity/write-context";
 import { KeycloakProvisioningError } from "../../keycloak/admin-client";
 import { isApplicationEnabled } from "../../platform/application-config";
+import { claimPasswordSetupAttempt, sendEnrolmentPasswordSetup, type PasswordSetupOutcome } from "./password-setup";
 
 const LEAD = "api::lms-enrolment.lms-enrolment";
 const USER = "api::idambox-user.idambox-user";
@@ -61,8 +62,9 @@ export async function consumeEnrolmentIdentityCreate(host: Core.Strapi) {
     || (await host.db.transaction()).get() !== cap.trx) throw new Error("IAM_IDENTITY_FORBIDDEN");
   cap.consumed = true;
   const email = cap.lead.contactEmail.trim().toLowerCase();
-  return Object.freeze({ username: email, email, displayName: `${cap.lead.firstName} ${cap.lead.lastName}`,
-    accountStatus: "active" as const, protected: false });
+  // Amendment 1, section 1: the lead's names, so Keycloak does not ask for them at first sign-in.
+  return Object.freeze({ username: email, email, firstName: String(cap.lead.firstName).trim(), lastName: String(cap.lead.lastName).trim(),
+    displayName: `${cap.lead.firstName} ${cap.lead.lastName}`, accountStatus: "active" as const, protected: false });
 }
 
 type Capability = {
@@ -103,8 +105,10 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
   if (!isApplicationEnabled("lms")) return fail(403, "LMS application behavior is disabled.");
   const { enrolmentId } = valid.params as { enrolmentId: string };
   let remoteSubject: string | null = null;
+  type ApprovalData = { documentId: string; enrolmentStatus: "APPROVED"; provisionedUser: { documentId: string }; passwordSetup?: PasswordSetupOutcome };
+  let outcome: { body: { data: ApprovalData }; transition?: { userDocumentId: string; externalSubject: string | null } };
   try {
-    return await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
+    outcome = await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
       const meta = host.db.metadata.get(LEAD);
       const column = (meta.attributes.documentId as { columnName: string }).columnName;
       // First statement reserves SQLite's writer and locks the matching PostgreSQL row before deciding reads.
@@ -113,9 +117,9 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
       if (!count) return fail(404, "LMS enrolment was not found.");
       const lead = await host.db.query(LEAD).findOne({ where: { documentId: enrolmentId }, populate: ["provisionedUser", "campus"] });
       if (!lead) return fail(404, "LMS enrolment was not found.");
-      const result = (userDocumentId: string) => ({ data: {
+      const result = (userDocumentId: string): { body: { data: ApprovalData } } => ({ body: { data: {
         documentId: enrolmentId, enrolmentStatus: "APPROVED", provisionedUser: { documentId: userDocumentId },
-      } });
+      } } });
       if (lead.enrolmentStatus === "APPROVED" && lead.provisionedUser) {
         const profile = await host.db.query(PROFILE).findOne({ where: { idamboxUser: { documentId: lead.provisionedUser.documentId }, enrolmentSource: "ENROL" } });
         const event = await host.db.query("api::lms-event-log.lms-event-log").findOne({ where: { dedupeKey: `enrolment:${enrolmentId}:APPROVED` } });
@@ -140,7 +144,7 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
       await appendLmsEvent(host, { eventType: "APPROVED", occurredAt: new Date(), userDocumentId: user.documentId,
         actorRole: "Admin", sourceType: "enrolment", sourceId: lead.id, sourceDocumentId: enrolmentId,
         dedupeKey: `enrolment:${enrolmentId}:APPROVED`, payload: { adminId } });
-      return result(user.documentId);
+      return { ...result(user.documentId), transition: { userDocumentId: user.documentId, externalSubject: (user.externalSubject as string | null) ?? null } };
     });
   } catch (error) {
     if (remoteSubject) host.log.error("LMS_ENROLMENT_RECONCILIATION_REQUIRED", {
@@ -148,4 +152,10 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
     });
     throw error;
   }
+  // Amendment 1, section 2: only after commit and only for this call's transition; a replay sends nothing.
+  if (!outcome.transition) return outcome.body;
+  claimPasswordSetupAttempt(enrolmentId);
+  // Amendment 2, question 2 (A): the documented response carries the outcome; a replay omits it.
+  const passwordSetup = await sendEnrolmentPasswordSetup(host, { enrolmentDocumentId: enrolmentId, ...outcome.transition }, "approval");
+  return { data: { ...outcome.body.data, passwordSetup } satisfies ApprovalData };
 }

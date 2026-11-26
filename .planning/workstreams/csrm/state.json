@@ -4,9 +4,9 @@
   "milestone": "v2.0 — Assessment Lifecycle and Oversight",
   "phases": [],
   "next": {
-    "command": "/gsd:progress --next",
-    "label": "Phase 17.1's fresh plan check, then /gsd-execute-phase 17.1 --ws csrm",
-    "reason": "Phase 17 complete on the pilot's verification ruling (2026-11-08); the execution order continues with Phase 17.1 (18 plans), which needs a fresh plan check against today's tree"
+    "command": "/gsd-execute-phase 20 --ws csrm",
+    "label": "Continue Phase 20: 20-05",
+    "reason": "20-04 complete (2026-11-23): G-16's one switch, the due state and the derived status from the resolve date for tracked treatments only in the function and its SQL, proven equal by the parity oracle, every consumer on the one rule and not-tracked published with nine before-images, every verify EXIT=0 (SUMMARY 823aea04); finding F-1 on the Phase 7 E2E seed awaits the pilot"
   },
-  "updated_at": "2026-11-07T18:54:48.819Z"
+  "updated_at": "2026-11-23T02:41:05.000Z"
 }

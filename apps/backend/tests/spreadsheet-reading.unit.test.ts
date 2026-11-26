@@ -16,7 +16,7 @@ import {
   XLSX_IMPORT_MAX_UNCOMPRESSED_BYTES,
   ZIP_ERROR_REASONS,
 } from "../src/csrm/spreadsheets/import-file";
-import { readFirstSheet, xlsxCellText, XlsxReadError } from "../src/csrm/spreadsheets/xlsx-reader";
+import { readFirstSheet, readNamedSheet, xlsxCellText, XlsxReadError } from "../src/csrm/spreadsheets/xlsx-reader";
 import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
 import { buildEncryptedFlagZip, buildZip, buildZip64Archive } from "./helpers/attachment-fixtures";
 import {
@@ -598,4 +598,65 @@ test("an unterminated cell tag filling the 5 MiB upload bound is refused at once
   const result = await settle(bytes);
   assert.equal(result.outcome, "IMPORT_FILE_TYPE");
   assert.ok(result.ms < 2_000, `the refusal took ${Math.round(result.ms)} ms`);
+});
+
+/*
+ * Phase 18 (18-08; D-23; F-W8; phase-19-import-tolerance.md, its Phase 18 amendment "The named sheet"): an assessment's
+ * risk import reads the sheet named for its table, case-insensitively, else the first sheet, under the same bounds and
+ * refusals. readNamedSheet is built on readWorkbookSheets; the reference-list imports never pass a sheet name.
+ */
+
+async function summaryAndRisks(riskSheetName = "Risks"): Promise<Buffer> {
+  return writeWorkbook([
+    { name: "Summary", header: ["Assessment"], widths: [20], rows: [[{ kind: "text", value: "RA-2026-000001" }]] },
+    {
+      name: riskSheetName,
+      header: ["Risk number", "Target date"],
+      widths: [20, 14],
+      rows: [[{ kind: "text", value: "RSK-2026-000001" }, { kind: "date", value: new Date(Date.UTC(2026, 10, 30)) }]],
+    },
+  ]);
+}
+
+test("readNamedSheet returns the rows of the sheet named, case-insensitively, through readWorkbookSheets, or null", async () => {
+  const bytes = await summaryAndRisks();
+  const rows = await readNamedSheet(bytes, "risks");
+  assert.ok(rows);
+  assert.deepEqual(rows.map((row) => row.map((cell) => xlsxCellText(cell))), [["Risk number", "Target date"], ["RSK-2026-000001", "2026-11-30"]]);
+  assert.equal(await readNamedSheet(bytes, "Mitigation controls"), null);
+  await assert.rejects(readNamedSheet(buildCfbHeader(), "Risks"), (error: unknown) => error instanceof XlsxReadError && error.reason === "IMPORT_LEGACY_XLS");
+});
+
+test("an XLSX with sheets Summary and Risks reads the Risks sheet when the import names it, in any case", async () => {
+  for (const sheetName of ["Risks", "risks", "RISKS"]) {
+    const file = await readImportFile({ bytes: await summaryAndRisks(), fileName: "risks.xlsx", mimeType: XLSX_TYPE, sheetName });
+    assert.deepEqual(file.header, ["Risk number", "Target date"], sheetName);
+    assert.deepEqual(file.rows.map((row) => [row.rowNumber, ...row.cells]), [[2, "RSK-2026-000001", "2026-11-30"]], sheetName);
+  }
+  const lowerCaseSheet = await readImportFile({ bytes: await summaryAndRisks("risks"), fileName: "risks.xlsx", mimeType: XLSX_TYPE, sheetName: "Risks" });
+  assert.deepEqual(lowerCaseSheet.header, ["Risk number", "Target date"]);
+});
+
+test("with no sheet of that name the import reads the first sheet, and without a name it reads the first sheet as before", async () => {
+  const bytes = await summaryAndRisks();
+  const unnamed = await readImportFile({ bytes, fileName: "risks.xlsx", mimeType: XLSX_TYPE, sheetName: "Mitigation controls" });
+  assert.deepEqual(unnamed.header, ["Assessment"]);
+  assert.deepEqual(unnamed.rows.map((row) => row.cells), [["RA-2026-000001"]]);
+  const plain = await xlsx(bytes);
+  assert.deepEqual(plain.header, ["Assessment"]);
+});
+
+test("a CSV ignores the sheet name", async () => {
+  const file = await readImportFile({ bytes: buildCsvBytes(["Risk number", "RSK-2026-000001"]), fileName: "risks.csv", mimeType: "text/csv", sheetName: "Risks" });
+  assert.deepEqual(file.header, ["Risk number"]);
+  assert.deepEqual(file.rows.map((row) => row.cells), [["RSK-2026-000001"]]);
+});
+
+test("the named sheet keeps every bound and refusal: its own rows and columns are counted before the reader reads it", async () => {
+  // The first sheet is within the bounds and the named one is not: the named sheet is the one held to them.
+  const wide = buildXlsxBytes([{ name: "Summary", rows: [["Assessment"]] }, { name: "Risks", rows: [["Risk number"], ...Array.from({ length: 5_001 }, (_, index) => [`R-${index}`])] }]);
+  const tooMany = await assertRefused(readImportFile({ bytes: wide, fileName: "risks.xlsx", mimeType: XLSX_TYPE, sheetName: "Risks" }), "IMPORT_TOO_MANY_ROWS");
+  assert.equal(tooMany.found?.rows, 5_001);
+  await assertRefused(readImportFile({ bytes: buildMacroWorkbook(), fileName: "risks.xlsx", mimeType: XLSX_TYPE, sheetName: "Risks" }), "IMPORT_MACRO_WORKBOOK");
+  await assertRefused(readImportFile({ bytes: buildZipBomb(60), fileName: "risks.xlsx", mimeType: XLSX_TYPE, sheetName: "Risks" }), "IMPORT_WORKBOOK_TOO_LARGE");
 });

@@ -192,6 +192,8 @@ services:
       IDAMBOX_SEED_LMS_UAT: ${IDAMBOX_SEED_LMS_UAT:-false}
       # Empty leaves LMS's public (signed-out) endpoints unavailable; the rest of LMS runs.
       LMS_PUBLIC_RATE_LIMIT_SECRET: ${LMS_PUBLIC_RATE_LIMIT_SECRET:-}
+      # The idambox-lms container's fixed address on this network; empty keys every visitor to that container.
+      LMS_PUBLIC_TRUSTED_PEERS: ${LMS_PUBLIC_TRUSTED_PEERS:-}
       IDAMBOX_MAIL_PROVIDER: stub
       CSRM_ENVIRONMENT: production
       CSRM_DEV_IDENTITY: "false"

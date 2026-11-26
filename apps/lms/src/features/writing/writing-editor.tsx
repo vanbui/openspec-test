@@ -4,10 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
-import { draftAcknowledged, submittedLabel, writingCount, writingTextSchema, type OwnWriting, type WritingOutcome } from './editor-state';
+import { draftAcknowledged, writingCount, writingTextSchema, type OwnWriting, type WritingOutcome } from './editor-state';
 import { saveThenSubmit } from './submit-state';
 import { saveWritingDraft, submitWriting } from './writing-actions';
+import { LiveMessage } from '@/features/shell/states';
+import { LocalTime } from '@/components/page/local-time';
 
 const noSubscription = () => () => {};
 
@@ -73,15 +77,15 @@ export function WritingEditor({ homeworkId, scope, initial }: { homeworkId: stri
     finally { busy.current = false; setPending(false); setSubmitting(false); }
   }
   if (submitted) return <section className="grid min-w-0 content-start gap-4" aria-label="Your submitted writing">
-    <h2 className="lms-section-title">Your writing</h2><p role="status">Submitted</p>
-    {submittedAt && <p>Submitted {submittedLabel(submittedAt)}</p>}
+    <h2 className="lms-section-title">Your writing</h2><LiveMessage>Submitted</LiveMessage>
+    {submittedAt && <p><LocalTime value={submittedAt} prefix="Submitted" /></p>}
     <p className="whitespace-pre-wrap wrap-anywhere rounded-md border border-border bg-card p-4 text-card-foreground">{text}</p><p>Feedback is not available until your Tutor releases it.</p>
   </section>;
   return <AlertDialog open={confirmation} onOpenChange={setConfirmation}><section className="grid min-w-0 content-start gap-4" aria-label="Writing editor">
-    <label htmlFor="writing-text" className="lms-section-title">Your writing</label>
+    <Label htmlFor="writing-text" className="lms-section-title">Your writing</Label>
     {!text.trim() && <p>Start your writing here. Save a draft when you are ready.</p>}
-    <textarea id="writing-text" value={text} disabled={!ready || !media.ready || blocked || submitting || confirmation}
-      aria-invalid={invalid} aria-describedby="writing-count writing-help writing-status" className="min-h-64 w-full min-w-0 resize-y rounded-md border border-input bg-background p-4 text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+    <Textarea id="writing-text" value={text} disabled={!ready || !media.ready || blocked || submitting || confirmation}
+      aria-invalid={invalid || undefined} aria-describedby="writing-count writing-help writing-status" className="min-h-64 p-4"
       onChange={event => { setInvalid(false); setSaveFailed(false); revision.current += 1; setText(event.target.value); setMessage('Editing — changes not saved'); }} />
     <p id="writing-count">{count.words} words · {count.characters.toLocaleString('en-AU')} of 100,000 characters</p>
     <p id="writing-help">Save your draft before leaving. Unsaved edits may be lost if you reload or your session ends.</p>
@@ -89,7 +93,7 @@ export function WritingEditor({ homeworkId, scope, initial }: { homeworkId: stri
       <Button disabled={!ready || !media.ready || pending || blocked || !!recovery} onClick={() => void persist(false)}>{saveFailed ? 'Retry draft save' : 'Save draft'}</Button>
       <AlertDialogTrigger asChild><Button variant="outline" disabled={!ready || !media.ready || pending || blocked || !!recovery}>Submit writing</Button></AlertDialogTrigger>
     </div>
-    <p id="writing-status" ref={statusRef} tabIndex={-1} role="status" aria-live="polite">{message}</p>
+    <LiveMessage id="writing-status" ref={statusRef} tabIndex={-1} aria-live="polite">{message}</LiveMessage>
     {dirty && pending && <p>Newer edits remain unsaved until acknowledged.</p>}
     {recovery && <div className="grid gap-3">
       {recovery.candidates.map((candidate, index) => candidate.submissionStatus === 'DRAFT'

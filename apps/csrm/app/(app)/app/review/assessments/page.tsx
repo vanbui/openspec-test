@@ -5,6 +5,7 @@ import { assessmentCollectionFilterChips } from '@/features/assessments/assessme
 import { listAnalystAssessments, parseAssessmentCollectionQuery } from '@/features/assessments/assessment-service';
 import { exportRiskAssessmentsAction } from '@/features/exports/export-actions';
 import { ListExportButton } from '@/features/exports/list-export-button';
+import { COLUMN_CHOICE_LISTS } from '@/components/csrm/column-choice-storage';
 import { E2eUiStateBoundary, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
 import { pageHeadings, routeTitle } from '@/config/navigation/page-headings';
 import { canViewerReviewAssessments } from '@/lib/capabilities/analyst-review-gate';
@@ -35,7 +36,7 @@ export async function AssessmentListContent({ searchParams }: { searchParams: Pr
     return <><AssessmentListHeader /><E2eUiStateBoundary state={fixtureState}><AssessmentList assessments={[]} query={query} state={fixtureState === 'empty' ? undefined : fixtureState} /></E2eUiStateBoundary></>;
   }
   const exportButton = can('risk-assessments:export', await viewerCapabilities())
-    ? <ListExportButton action={exportRiskAssessmentsAction} chips={assessmentCollectionFilterChips(query)} heading={pageHeadings.reviewAssessments} pagination={result.data.pagination} query={query} view="risk-assessments" />
+    ? <ListExportButton columnChoiceKey={COLUMN_CHOICE_LISTS.assessments} action={exportRiskAssessmentsAction} chips={assessmentCollectionFilterChips(query)} heading={pageHeadings.reviewAssessments} pagination={result.data.pagination} query={query} view="risk-assessments" />
     : undefined;
   const list = <AssessmentList assessments={result.data?.records ?? []} pagination={result.data?.pagination} query={query} />;
   return <><AssessmentListHeader action={exportButton} />{fixtureState ? <E2eUiStateBoundary state={fixtureState}>{list}</E2eUiStateBoundary> : list}</>;

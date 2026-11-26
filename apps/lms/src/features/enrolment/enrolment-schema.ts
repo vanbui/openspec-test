@@ -31,7 +31,7 @@ export const publicCampusesSchema = z.strictObject({
   }) }).optional(),
 });
 export const publicClassesSchema = z.strictObject({
-  data: z.array(z.strictObject({ documentId: documentIdSchema, className: z.string().optional(), campus: z.string().optional() })).max(1000),
+  data: z.array(z.strictObject({ documentId: documentIdSchema, className: z.string().optional(), campus: z.string().optional() })),
   meta: z.unknown().optional(),
 });
 export const enrolmentAcceptedSchema = z.strictObject({ accepted: z.literal(true) });

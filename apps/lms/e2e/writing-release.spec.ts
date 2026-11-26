@@ -51,12 +51,12 @@ for (const failure of ['malformed', 'refused'] as const) {
 }
 test('confirmed submit refreshes sibling draft link without creating or replaying mutations', async ({ page }) => {
   await signIn(page, 'student-one', path);
-  await expect(page.getByRole('link', { name: 'View draft 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View your draft', exact: true })).toBeVisible();
   await page.getByLabel('Your writing', { exact: true }).fill('Confirmed once.');
   await page.getByRole('button', { name: 'Submit writing', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Submit writing', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'View writing submission 1', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'View draft 1', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'View your submission', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View your draft', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Writing feedback', exact: true })).toBeVisible();
   expect(writingState.writes.map(value => value.method)).toEqual(['PUT', 'POST']);
   await page.getByRole('button', { name: 'Refresh feedback' }).click();

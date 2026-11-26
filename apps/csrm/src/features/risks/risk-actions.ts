@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import type { AssessmentServerActionResult } from '../assessments/assessment-actions';
+import { conflictsAlert } from '../../lib/api/risk-table-refusal-copy';
 import {
   createControlImplementation,
   deleteControlImplementation,
@@ -18,6 +19,7 @@ import {
   type ControlImplementation,
   type Risk,
 } from '../assessments/assessment-schema';
+import { basesNameSentFields, riskFieldBasesSchema } from '../assessments/risk-field-bases';
 import { getRiskDetail, listRiskRegisterAssessments, searchRiskRegisterAssets, searchRiskRegisterOwners, searchRiskRegisterSystems } from './risk-service';
 import type { RiskDetail, RiskPickerOption } from './risk-schema';
 
@@ -48,7 +50,9 @@ const nonEmptyControlUpdateSchema = controlImplementationUpdateInputSchema.refin
 const updateRiskDetailInputSchema = z.object({
   riskId: documentIdSchema,
   values: nonEmptyRiskUpdateSchema,
-}).strict();
+  /* Phase 18 (18-15; D-14; 18-REVIEW WD-01): one bound with the sheet's save, each base a field the save sends. */
+  bases: riskFieldBasesSchema.optional(),
+}).strict().refine(basesNameSentFields, { message: 'A base names a field the save does not send.', path: ['bases'] });
 const createMitigationControlInputSchema = z.object({
   riskId: documentIdSchema,
   values: controlImplementationCreateInputSchema,
@@ -149,10 +153,37 @@ async function refreshRiskDetail(riskId: string): Promise<RiskConflictResult> {
   };
 }
 
+/*
+ * WR-08 (X-56; D-34): a conflict's newer value of a person or record is an id the form may not know, and a line never
+ * shows an id. The risk is read again for its names only; every edit stays and no base moves. A failed read names none.
+ */
+async function conflictNamesOf(riskId: string, conflicts: readonly { field: string; current: unknown }[]): Promise<Record<string, string>> {
+  if (!conflicts.some((conflict) => NAMED_FIELDS.has(conflict.field) && typeof conflict.current === 'string')) return {};
+  const read = await getRiskDetail(riskId).catch(() => null);
+  if (!read || read.error || !read.data) return {};
+  const detail = read.data;
+  const names: Record<string, string> = {};
+  const people = [detail.riskOwner, detail.treatmentOwner].filter((person): person is NonNullable<typeof person> => Boolean(person));
+  const records = [detail.informationSystemImpacted, detail.informationAssetImpacted].filter((record): record is NonNullable<typeof record> => Boolean(record));
+  for (const conflict of conflicts) {
+    if (!NAMED_FIELDS.has(conflict.field) || typeof conflict.current !== 'string') continue;
+    const name = people.find((person) => person.documentId === conflict.current)?.displayName ?? records.find((record) => record.documentId === conflict.current)?.name;
+    if (name) names[conflict.current] = name;
+  }
+  return names;
+}
+const NAMED_FIELDS: ReadonlySet<string> = new Set(['riskOwner', 'treatmentOwner', 'informationSystemImpacted', 'informationAssetImpacted']);
+
 export async function updateRiskDetailAction(input: unknown): Promise<RiskDetailServerActionResult<Risk>> {
   const parsed = updateRiskDetailInputSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error, input);
-  const result = await updateRisk(parsed.data.riskId, parsed.data.values);
+  const { bases } = parsed.data;
+  const result = await (bases ? updateRisk(parsed.data.riskId, parsed.data.values, bases) : updateRisk(parsed.data.riskId, parsed.data.values));
+  /* 18-15 (D-14; X-56): a stale field refuses the save; the form shows each conflict under its field. */
+  if (result.error?.reason === 'RISK_CHANGES_CONFLICT') {
+    const conflicts = result.error.conflicts ?? [];
+    return { ok: false, values: parsed.data.values, formError: conflictsAlert(conflicts.length || 1).title ?? '', reason: 'RISK_CHANGES_CONFLICT', conflicts, conflictNames: await conflictNamesOf(parsed.data.riskId, conflicts) };
+  }
   if (result.error?.status === 409) return refreshRiskDetail(parsed.data.riskId);
   if (result.error) return serviceFailure(result.error.status, parsed.data.values);
   revalidateRiskPages(parsed.data.riskId);

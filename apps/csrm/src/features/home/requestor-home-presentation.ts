@@ -1,5 +1,7 @@
 import { FileTextIcon, HourglassIcon, ListChecksIcon, ShieldCheckIcon } from 'lucide-react';
 
+
+import { decisionActsPhrase } from '../acceptance/participant-acceptance-lines';
 import { assessmentRatings } from '../assessments/assessment-domain';
 import type { AssessmentRating, ReleasedAssessmentSummary } from '../assessments/assessment-schema';
 import { formatRequestDate, myRequestNextStep, requestHolderPresentation, type MyRequestItem, type MyRequestList, type NextActionPresentation, type RequestHolder } from '../requests/request-domain';
@@ -32,8 +34,17 @@ export type WithOthersLists = { participants: MyRequestList; analyst: MyRequestL
  * Plan 17-18 (D-28; 17-UI-SPEC §14.2): a response awaited from the viewer, as the full My list serves it with
  * awaiting=me, and the first page of them with their total. Home reads the round's number, its opening instant and
  * whether the viewer's response is a draft; nothing else of the assessment.
+ *
+ * Plan 17.1-16 (D-50; 17.1-UI-SPEC §11.2): the same read (awaiting=me is filters[awaiting]=any) also serves the
+ * assessments whose open acceptance round waits on the viewer, with the served counts of their acts. The round's number
+ * and when the analyst submitted it come from the acceptance read, or null when that read failed.
  */
-export type AwaitedResponse = Pick<ReleasedAssessmentSummary, 'documentId' | 'assessmentNumber' | 'requestTitle' | 'roundNumber' | 'roundOpenedAt' | 'yourResponseDraft'>;
+export type AwaitedAcceptanceRound = { number: number; openedAt: string };
+export type AwaitedResponse = Pick<ReleasedAssessmentSummary, 'documentId' | 'assessmentNumber' | 'requestTitle' | 'roundNumber' | 'roundOpenedAt' | 'yourResponseDraft' | 'awaitingYourResponse' | 'pendingDecideCount' | 'pendingApproveCount'> & {
+  acceptanceRound: AwaitedAcceptanceRound | null;
+  /** 17.2-14 (ruling 7): how many of the pending decide acts decide a voided risk again; 0 where the list serves none. */
+  pendingRedecideCount?: number;
+};
 export type AwaitedResponseList = { records: readonly AwaitedResponse[]; total: number };
 
 export type RequestorHomeData = {
@@ -182,11 +193,14 @@ export function requestsNotAwaited<T extends { readonly nextAction: { readonly h
 
 export type AwaitedResponseItemView = {
   key: string;
-  /** `{assessment number} · {request title}`, linking to the viewer's response. */
+  /** `{assessment number} · {request title}`, linking to the viewer's response, or (17.1-16) to their decisions. */
   title: string;
   href: string;
-  /** Line 2's lead, `Round {n} · Released for response`, before the round's opening date. */
-  caption: string;
+  /**
+   * Line 2's lead, `Round {n} · Released for response` (or, 17.1-16, `Acceptance round {n} · Submitted`), before the
+   * round's opening date; null when the acceptance read failed, and line 2 is then left out.
+   */
+  caption: string | null;
   /** The round's opening instant, which the page shows as a date in the viewer's zone (X-3). */
   openedAt: string | null;
   /** ` · Draft saved` when the viewer's response is a draft, else null. */
@@ -197,7 +211,7 @@ export type AwaitedResponseItemView = {
 
 /** An awaited response (17-UI-SPEC §14.2), or null for an item with no round, which the server never awaits. */
 export function awaitedResponseItemView(item: AwaitedResponse): AwaitedResponseItemView | null {
-  if (item.roundNumber === null) return null;
+  if (!item.awaitingYourResponse || item.roundNumber === null) return null;
   return {
     key: item.documentId,
     title: named(item.assessmentNumber, item.requestTitle),
@@ -207,6 +221,45 @@ export function awaitedResponseItemView(item: AwaitedResponse): AwaitedResponseI
     draftNote: item.yourResponseDraft ? ' · Draft saved' : null,
     nextStep: `Respond to round ${formatCount(item.roundNumber)}.`,
   };
+}
+
+/**
+ * 17.1-UI-SPEC §11.2 line 3: `Decide {k} {risk|risks}.`, `Approve {k} {decision|decisions}.`, or both joined by `and` in
+ * one sentence, `Decide {k} {risk|risks} and approve {k} {decision|decisions}.`, as Strapi's next action words them
+ * (code review WL-01, WD-05).
+ */
+export function awaitedDecisionStep(decide: number, approve: number, redecide = 0): string {
+  /* 17.1-UI-SPEC §11.2 :464 (17.2-14; ruling 7): every pending decide act a re-decide, and nothing to approve. §11.2
+     approves no sentence joining a re-decide with a first decision or an approval, so those keep 17.1's words. */
+  if (decide > 0 && redecide === decide && approve === 0) return `Decide ${formatCount(decide)} ${decide === 1 ? 'risk' : 'risks'} again.`;
+  return `${decisionActsPhrase(decide, approve)}.`;
+}
+
+/**
+ * An assessment whose open acceptance round waits on the viewer (17.1-UI-SPEC §11.2), or null when no act of theirs
+ * waits: line 1 opens their decisions in one step, line 2 is the round and its submission date, line 3 the acts.
+ */
+export function awaitedDecisionItemView(item: AwaitedResponse): AwaitedResponseItemView | null {
+  if (item.awaitingYourResponse || item.pendingDecideCount + item.pendingApproveCount === 0) return null;
+  return {
+    key: item.documentId,
+    title: named(item.assessmentNumber, item.requestTitle),
+    href: `/app/assessments/${encodeURIComponent(item.documentId)}#your-decisions`,
+    caption: item.acceptanceRound ? `Acceptance round ${formatCount(item.acceptanceRound.number)} · Submitted` : null,
+    openedAt: item.acceptanceRound?.openedAt ?? null,
+    draftNote: null,
+    nextStep: awaitedDecisionStep(item.pendingDecideCount, item.pendingApproveCount, item.pendingRedecideCount ?? 0),
+  };
+}
+
+/**
+ * Needs your action's awaited work (17.1-UI-SPEC §11.2): the responses and decisions waiting for the viewer, listed
+ * together, oldest first by when their round opened; an item whose instant is unknown keeps its served place at the end.
+ */
+export function awaitedItemViews(records: readonly AwaitedResponse[]): AwaitedResponseItemView[] {
+  const views = records.flatMap((record) => awaitedResponseItemView(record) ?? awaitedDecisionItemView(record) ?? []);
+  const since = (view: AwaitedResponseItemView) => (view.openedAt === null ? Number.POSITIVE_INFINITY : Date.parse(view.openedAt));
+  return views.map((view, index) => ({ view, index })).sort((a, b) => since(a.view) - since(b.view) || a.index - b.index).map(({ view }) => view);
 }
 
 function named(identifier: string, name: string | null): string {

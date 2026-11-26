@@ -41,6 +41,22 @@ export function readApprovedFeedbackSchemas(): Record<string, unknown> | null {
     { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 }));
   return result.feedback ? result.feedback.schemas : null;
 }
+/**
+ * Amendment 2 (docs/contract-gaps/lms-enrolment-approval-amendment-2.md), question 2 (A): the admin approve response
+ * gains one optional field. Same approval rule and property as scripts/lms/check-phase4-contract.mjs
+ * (`passwordSetupAddition`, `PASSWORD_SETUP_PROPERTY`); null without the operator's approval line.
+ */
+export function readApprovedPasswordSetupSchemas(ledgerSchemas: Record<string, unknown>): Record<string, unknown> | null {
+  const file = path.join(repositoryDir, "docs/contract-gaps/lms-enrolment-approval-amendment-2.md");
+  if (!fs.existsSync(file)) return null;
+  const lines = fs.readFileSync(file, "utf8").split("\n").filter(line => line.startsWith("Operator approval:"));
+  if (lines.length !== 1 || !/^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — .*question 2: A\b/.test(lines[0])) return null;
+  type Schema = { properties: { data: { properties: Record<string, unknown> } } };
+  const schema = ledgerSchemas.LmsAdminApproveEnrolmentResponse as Schema;
+  return { LmsAdminApproveEnrolmentResponse: { ...schema, properties: { ...schema.properties, data: { ...schema.properties.data,
+    properties: { ...schema.properties.data.properties, passwordSetup: { type: "string", enum: ["sent", "failed", "not-configured"],
+      description: "lms-enrolment-approval-amendment-2: what the approval did about the learner's password-setup email; absent on an idempotent replay." } } } } } };
+}
 const testDetailOperation = readApprovedTestDetailOperation();
 export const approvedExamOperations = (JSON.parse(execFileSync(process.execPath,
   [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--contract"],

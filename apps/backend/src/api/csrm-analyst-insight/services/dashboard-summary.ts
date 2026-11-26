@@ -6,13 +6,17 @@ import {
   type UnreadNotesViewer,
 } from "../../csrm-assessment-request/services/review-queue-repository";
 import { activeQuestionnaireGenerationRequestIds } from "../../csrm-questionnaire/services/questionnaire-generation-workflow";
-import { applyActiveRisk, applyReleasedParent, applyUnderAssessmentParent } from "../../csrm-risk/services/risk-register";
-import { DASHBOARD_WIDGET_ROW_LIMIT, RECENT_ACTIVITY_LIMIT } from "../../../csrm/insights/insight-constants";
+import {
+  applyActiveRisk,
+  applyDisclosableParent,
+  applyReleasedParent,
+  applyUnderAssessmentParent,
+} from "../../csrm-risk/services/risk-register";
+import { ALERT_DUE_SOON_WINDOW_DAYS, DASHBOARD_WIDGET_ROW_LIMIT, RECENT_ACTIVITY_LIMIT } from "../../../csrm/insights/insight-constants";
 import { mergeRecentActivity, type RecentActivity } from "../../../csrm/insights/recent-activity";
 import { ratingCounts, type RatingCounts } from "../../../csrm/insights/report-math";
-import { deriveTreatmentDueState, type TreatmentDueState } from "../../../csrm/insights/treatment-due-state";
+import { applyTreatmentDueStatePredicate, deriveTreatmentDueState, type TreatmentDueState } from "../../../csrm/insights/treatment-due-state";
 import { isUtcDate } from "../../../csrm/insights/utc-date";
-import { createAlertRepository } from "./alert-repository";
 import { readRecentActivityCandidates } from "./recent-activity-repository";
 
 /*
@@ -38,7 +42,9 @@ import { readRecentActivityCandidates } from "./recent-activity-repository";
  * - the High and Critical residual Risks from released open Risks only (D-42),
  *   so the list and its total equal the register's released open Critical and
  *   High lists the widget's footer opens;
- * - treatments due from the alert branches the alert list reads;
+ * - treatments due through the one due-state predicate (Phase 20 D-09), over the
+ *   register's open, active Risks in scope, so each equals the register's dueState
+ *   list and the treatment alert list of its kind, and only a tracked treatment counts;
  * - recent activity from one bounded read per kind of workflow event, merged
  *   newest first and capped at RECENT_ACTIVITY_LIMIT with a truncated flag.
  *
@@ -145,10 +151,6 @@ const HIGH_CRITICAL_ORDER: ReadonlyArray<readonly [string, readonly string[]]> =
   ["r.document_id ASC", []],
 ] as const);
 
-/** The treatment kinds the Treatments due counts read, over the alert list's own branches. */
-const TREATMENT_OVERDUE = Object.freeze(["risk-treatment-overdue"] as const);
-const TREATMENT_DUE_SOON = Object.freeze(["risk-treatment-due-soon"] as const);
-const TREATMENT_KINDS = Object.freeze(["risk-treatment-overdue", "risk-treatment-due-soon"] as const);
 
 function isRecord(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -194,6 +196,20 @@ function activeRiskTable(connection: Knex): QueryBuilder {
 }
 
 /** D-40: an open Risk whose risk assessment is released, the register's `stage=released` branch. */
+/** D-14, D-36: an open, active Risk in either stage of the Risk Register scope, the risk-treatment alerts' scope. */
+function openDisclosableRisks(connection: Knex): QueryBuilder {
+  return openRisks(applyDisclosableParent(activeRiskTable(connection)));
+}
+
+/** Treatments due in one state on `today`, read with the one rule over the alerts' due-soon window. */
+function treatmentsDueCount(connection: Knex, state: "overdue" | "due-soon", today: string): Promise<RecordValue> {
+  return readRow(
+    // Phase 20 (G-16) switches the governing date in treatment-due-state.ts; this figure follows it.
+    applyTreatmentDueStatePredicate(openDisclosableRisks(connection), state, { today, windowDays: ALERT_DUE_SOON_WINDOW_DAYS })
+      .countDistinct({ total: "r.id" }),
+  );
+}
+
 function openReleasedRisks(connection: Knex): QueryBuilder {
   return openRisks(applyReleasedParent(activeRiskTable(connection)));
 }
@@ -230,6 +246,7 @@ function highCriticalRating(value: unknown): HighCriticalRating {
   return rating;
 }
 
+/** Each row is a released, active Risk (openHighCriticalRisks), so it is released and not withdrawn by construction. */
 function projectRiskRow(row: RecordValue, today: string): DashboardRiskRow {
   const targetDate = optionalDate(row.target_date);
   return {
@@ -238,10 +255,16 @@ function projectRiskRow(row: RecordValue, today: string): DashboardRiskRow {
     riskStatement: optionalText(row.risk_statement),
     residualRating: highCriticalRating(row.residual_rating),
     targetDate,
+    // Phase 20 D-09: the one rule on the row's tracking facts; the resolve date governs, the target date is its fallback.
     treatmentDueState: deriveTreatmentDueState({
-      targetDate,
-      treatmentStatus: optionalText(row.treatment_status),
+      released: true,
+      treatmentAction: optionalText(row.treatment_action),
+      withdrawnAt: null,
       closureDate: optionalDate(row.closure_date),
+      treatmentProgress: optionalText(row.treatment_progress),
+      treatmentStatus: optionalText(row.treatment_status),
+      treatmentResolveDate: optionalDate(row.treatment_resolve_date),
+      targetDate,
     }, today),
   };
 }
@@ -281,7 +304,6 @@ export async function computeDashboardSummary(
   const connection = strapi.db.connection as Knex;
   // The process-local generation registry, as a bounded snapshot shared by the three queue counts.
   const activeIds = activeQuestionnaireGenerationRequestIds(strapi as never);
-  const alerts = createAlertRepository(strapi);
 
   const riskRowsQuery = openHighCriticalRisks(connection).select(
     "r.document_id as document_id",
@@ -291,6 +313,9 @@ export async function computeDashboardSummary(
     "r.target_date as target_date",
     "r.treatment_status as treatment_status",
     "r.closure_date as closure_date",
+    "r.treatment_action as treatment_action",
+    "r.treatment_progress as treatment_progress",
+    "r.treatment_resolve_date as treatment_resolve_date",
   );
   for (const [fragment, bindings] of HIGH_CRITICAL_ORDER) riskRowsQuery.orderByRaw(fragment, [...bindings]);
 
@@ -312,9 +337,8 @@ export async function computeDashboardSummary(
     underAssessmentRows,
     riskRows,
     riskTotal,
-    overdue,
-    dueSoon,
-    treatmentsTotal,
+    overdueRow,
+    dueSoonRow,
     activityCandidates,
   ] = await Promise.all([
     countReviewQueueBucket(strapi, "requires-attention", activeIds),
@@ -340,13 +364,15 @@ export async function computeDashboardSummary(
     // One more than the cap, so truncation is known without a second list read.
     readRows(riskRowsQuery.limit(DASHBOARD_WIDGET_ROW_LIMIT + 1)),
     readRow(openHighCriticalRisks(connection).countDistinct({ total: "r.id" })),
-    alerts.count({ kinds: TREATMENT_OVERDUE, today }),
-    alerts.count({ kinds: TREATMENT_DUE_SOON, today }),
-    alerts.count({ kinds: TREATMENT_KINDS, today }),
+    treatmentsDueCount(connection, "overdue", today),
+    treatmentsDueCount(connection, "due-soon", today),
     readRecentActivityCandidates(strapi),
   ]);
 
   const rows = riskRows.map((row) => projectRiskRow(row, today));
+  // The two states are disjoint, so the total is their sum.
+  const overdue = wholeCount(overdueRow.total);
+  const dueSoon = wholeCount(dueSoonRow.total);
   return {
     reviewQueue: {
       requiresAttention: wholeCount(requiresAttention),
@@ -373,7 +399,7 @@ export async function computeDashboardSummary(
       total: wholeCount(riskTotal.total),
       truncated: rows.length > DASHBOARD_WIDGET_ROW_LIMIT,
     },
-    treatmentsDue: { overdue: wholeCount(overdue), dueSoon: wholeCount(dueSoon), total: wholeCount(treatmentsTotal) },
+    treatmentsDue: { overdue, dueSoon, total: overdue + dueSoon },
     recentActivity: mergeRecentActivity(activityCandidates, RECENT_ACTIVITY_LIMIT),
   };
 }

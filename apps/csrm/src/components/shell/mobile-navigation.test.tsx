@@ -536,6 +536,25 @@ describe('navigation counts (D-10, UI-SPEC §1.2, §1.3)', () => {
     expect(await within(primaryNavigation()).findByRole('link', { name: 'My questionnaires, 2 to answer' })).toHaveAttribute('href', '/app/questionnaires');
   });
 
+  /*
+   * Code review WD-03 (17.1-UI-SPEC §11.2; X-10): the count belongs to its destination. My risk assessments, while it
+   * shows that the assessments wait for the viewer, opens `/app/assessments?awaiting=me`, whose total equals the count;
+   * with nothing waiting it opens the whole list. Either way the list is the current item on its own page.
+   */
+  it('opens My risk assessments filtered to what waits for the viewer while its count shows, and the whole list at zero', async () => {
+    usePathname.mockReturnValue('/app/assessments');
+    const view = await renderSettled(<CapabilityNavigation counts={Promise.resolve({ myRiskAssessmentsAwaitingYou: 2 })} granted={requestorGranted} />);
+    const counted = await within(primaryNavigation()).findByRole('link', { name: 'My risk assessments, 2 need you' });
+    expect(counted).toHaveAttribute('href', '/app/assessments?awaiting=me');
+    expect(counted).toHaveAttribute('aria-current', 'page');
+    view.unmount();
+
+    await renderSettled(<CapabilityNavigation counts={Promise.resolve({ myRiskAssessmentsAwaitingYou: 0 })} granted={requestorGranted} />);
+    const zero = within(primaryNavigation()).getByRole('link', { name: 'My risk assessments' });
+    expect(zero).toHaveAttribute('href', '/app/assessments');
+    expect(zero).toHaveAttribute('aria-current', 'page');
+  });
+
   it('shows no count for a zero or a missing figure: never a 0', async () => {
     await renderSettled(<CapabilityNavigation counts={Promise.resolve({ myRequestsNeedingAction: 0, questionnairesToAnswer: 2 })} granted={requestorGranted} />);
 

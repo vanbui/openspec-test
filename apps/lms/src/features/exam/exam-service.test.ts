@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 import { createExamService } from './exam-service';
 import { examScope } from './exam-schema';
 import { testDefinition, testId, attemptId } from '@/features/tests/test-data';
@@ -25,8 +26,11 @@ describe('exam transport', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
   it('start and resume use the server elapsed time and strip every credential except the header', async () => {
-    const { service, requests } = fixture([session, { data: attempt }]);
+    const redeemedAt = '2026-11-15T10:12:30Z';
+    const { service, requests } = fixture([session, { data: attempt }, { data: { ...session.data, attempt, expiresAt: redeemedAt } }]);
     const result = await service.start(); expect(result.status).toBe('available');
+    expect(requests.map(r => r.method)).toEqual(['GET', 'POST', 'GET']);
+    if (result.status === 'available') expect(result.data.linkExpiresAt).toBe(redeemedAt);
     if (result.status !== 'available') throw new Error('Expected admission');
     expect(result.data.elapsedSeconds).toBe(150); expect(result.data.answers).toEqual(completeSnapshot(testDefinition, []));
     expect(await requests[1].json()).toEqual({ data: {} });
@@ -60,6 +64,39 @@ describe('exam transport', () => {
   it('refuses result fields even when the backend mistakenly includes them', async () => {
     const { service } = fixture([{ data: { ...session.data, test: { ...testDefinition, score: 100 } } }, { data: { attemptStatus: 'SUBMITTED', submittedAt: '2026-11-15T09:10:00Z', score: 100 } }]);
     expect((await service.session()).status).toBe('unavailable'); expect((await service.submit()).status).toBe('unavailable');
+  });
+  it('sends exactly one validated client address on every exam operation, and none without one', async () => {
+    const answers = completeSnapshot(testDefinition, []);
+    const accepted = answers.map(a => ({ question: { documentId: a.questionId }, selectedOptionIndices: a.selectedOptionIndices }));
+    const requests: Request[] = [];
+    const bodies: unknown[] = [session, session, { data: attempt }, { data: { ...session.data, attempt } }, { data: { ...session.data, attempt } }, { data: { ...attempt, answers: accepted } }, { data: { attemptStatus: 'SUBMITTED', submittedAt: '2026-11-15T09:10:00Z' } }];
+    const fetch = vi.fn(async (request: Request) => { requests.push(request); return Response.json(bodies.shift()); });
+    const service = createExamService(token, { baseUrl: 'http://strapi.test/api', fetch, clientAddress: '203.0.113.7' });
+    await service.session(); await service.start(); await service.save({ testId, attemptId, scope: examScope, answers, revision: 1 }); await service.submit();
+    expect(requests.map(r => r.method)).toEqual(['GET', 'GET', 'POST', 'GET', 'GET', 'PUT', 'POST']);
+    for (const request of requests) {
+      expect(request.headers.get('x-forwarded-for')).toBe('203.0.113.7');
+      expect(request.headers.has('forwarded')).toBe(false); expect(request.headers.has('x-real-ip')).toBe(false);
+    }
+    for (const clientAddress of [undefined, '198.51.100.1, 203.0.113.3', 'fe80::1%eth0']) {
+      const plain: Request[] = [];
+      const api = createExamService(token, { baseUrl: 'http://strapi.test/api', clientAddress, fetch: async request => { plain.push(request); return Response.json(session); } });
+      await api.session();
+      expect(plain).toHaveLength(1); expect(plain[0].headers.has('x-forwarded-for')).toBe(false);
+    }
+  });
+  it('start fails closed when the second session read fails or shows a different attempt', async () => {
+    const other = { ...attempt, documentId: 'z'.repeat(24) };
+    expect((await fixture([session, { data: attempt }, { data: { ...session.data, attempt: other } }]).service.start()).status).toBe('unavailable');
+    const failing: unknown[] = [session, { data: attempt }];
+    let call = 0;
+    const service = createExamService(token, { baseUrl: 'http://strapi.test/api', fetch: async () => (++call <= 2 ? Response.json(failing.shift()) : Response.json({}, { status: 503 })) });
+    expect(await service.start()).toEqual({ status: 'unavailable', reason: 'service' });
+  });
+  it('resume from a session with an attempt carries the link end', async () => {
+    const { service } = fixture([{ data: { ...session.data, attempt } }]);
+    const result = await service.session();
+    expect(result.status === 'available' && result.data.admission?.linkExpiresAt).toBe(session.data.expiresAt);
   });
   it('sanitizes thrown transport errors containing the token', async () => {
     const service = createExamService(token, { baseUrl: 'http://strapi.test/api', fetch: async () => { throw new Error(token); } });

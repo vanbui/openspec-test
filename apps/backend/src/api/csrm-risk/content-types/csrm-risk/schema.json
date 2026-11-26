@@ -83,6 +83,10 @@
     "inherentRatingRationale": {
       "type": "text"
     },
+    "inherentRatingOverrideReason": {
+      "type": "text",
+      "maxLength": 500
+    },
     "residualLikelihood": {
       "type": "string"
     },
@@ -94,6 +98,10 @@
     },
     "residualRatingRationale": {
       "type": "text"
+    },
+    "residualRatingOverrideReason": {
+      "type": "text",
+      "maxLength": 500
     },
     "controlEffectiveness": {
       "type": "enumeration",
@@ -193,6 +201,36 @@
     "acceptanceState": {
       "type": "string",
       "maxLength": 32
+    },
+    "treatmentProgress": {
+      "type": "enumeration",
+      "enum": ["Not Started", "In Progress", "Complete"]
+    },
+    "treatmentCompletedAt": {
+      "type": "datetime"
+    },
+    "treatmentCompletedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
+    "treatmentEvidence": {
+      "type": "text"
+    },
+    "closedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
+    },
+    "closureReason": {
+      "type": "text"
+    },
+    "decisionReviewDate": {
+      "type": "date"
+    },
+    "decisionReviewOutcome": {
+      "type": "enumeration",
+      "enum": ["confirmed", "not-confirmed"]
     }
   }
 }

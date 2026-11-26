@@ -45,6 +45,11 @@ import {
   TriangleAlertIcon,
   UnlinkIcon,
   HistoryIcon,
+  CornerDownLeftIcon,
+  MessageSquareCheckIcon,
+  MessageSquareOffIcon,
+  MessageSquareQuoteIcon,
+  MessageSquareWarningIcon,
 } from 'lucide-react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -63,6 +68,7 @@ import {
   statusPresentation,
   type StatusTone,
 } from './status-badge';
+import { ContestStatusBadge, contestStatusIcons } from './contest-status-badge';
 
 type Row = readonly [value: string, label: string, tone: StatusTone, icon: LucideIcon];
 
@@ -171,8 +177,11 @@ const families = {
   viewerDecisionState: [
     ['awaiting-your-decision', 'Awaiting your decision', 'info', CircleDotIcon],
     ['awaiting-your-approval', 'Awaiting your approval', 'info', StampIcon],
+    // Code review WL-02: a Critical risk's executive approver decides under awaiting-executive's Stamp.
+    ['awaiting-your-exception-decision', 'Awaiting your decision', 'info', StampIcon],
   ],
-} as const satisfies Record<keyof typeof statusPresentation, readonly Row[]>;
+  // Phase 17.2's contestPoint and acceptanceRoundOutcome families are proven in their own describe at the end (17.2-07).
+} as const satisfies Record<Exclude<keyof typeof statusPresentation, 'contestPoint' | 'acceptanceRoundOutcome'>, readonly Row[]>;
 
 type Family = keyof typeof families;
 
@@ -191,7 +200,7 @@ const vocabularies: Record<Family, readonly string[]> = {
   review: ['not-reviewed', 'current', 'withdrawn', 'reviewed-before-reassignment', 'reviewed-before-recall'],
   peerApproval: ['not-asked', 'asked', 'approved'],
   decisionState: ['awaiting-owner', 'awaiting-executive', 'decided'],
-  viewerDecisionState: ['awaiting-your-decision', 'awaiting-your-approval'],
+  viewerDecisionState: ['awaiting-your-decision', 'awaiting-your-approval', 'awaiting-your-exception-decision'],
 };
 
 /* Severity (direction section 3.6) and urgency (section 4 Urgency) shapes: never a status icon. */
@@ -226,7 +235,7 @@ const participationIconNames = {
   review: { 'not-reviewed': 'CircleDashed', current: 'BadgeCheck', withdrawn: 'FileDiff', 'reviewed-before-reassignment': 'BadgeAlert', 'reviewed-before-recall': 'BadgeAlert' },
   peerApproval: { 'not-asked': 'UserRoundSearch', asked: 'Hourglass', approved: 'UsersRound' },
   decisionState: { 'awaiting-owner': 'CircleDot', 'awaiting-executive': 'Stamp', decided: 'CircleCheckBig' },
-  viewerDecisionState: { 'awaiting-your-decision': 'CircleDot', 'awaiting-your-approval': 'Stamp' },
+  viewerDecisionState: { 'awaiting-your-decision': 'CircleDot', 'awaiting-your-approval': 'Stamp', 'awaiting-your-exception-decision': 'Stamp' },
 } as const;
 const participationIcons = {
   EyeOff: EyeOffIcon,
@@ -280,9 +289,9 @@ const allRows = (Object.keys(families) as Family[]).flatMap((family) =>
 );
 
 describe('statusPresentation', () => {
-  it('owns exactly the 52 status values of the workflow, review, risk, file and participation families, and no import row family', () => {
-    // Phase 17.1 (17.1-09): 39 and the 13 review, peer approval and decision state values.
-    expect(allRows).toHaveLength(52);
+  it('owns exactly the 53 status values of the workflow, review, risk, file and participation families, and no import row family', () => {
+    // Phase 17.1 (17.1-09): 39 and the 13 review, peer approval and decision state values; code review WL-02 adds one.
+    expect(allRows).toHaveLength(53);
     expect(Object.keys(statusPresentation)).not.toContain('importRow');
     for (const family of Object.keys(families) as Family[]) {
       expect(Object.keys(statusPresentation[family]).sort(), family).toEqual([...vocabularies[family]].sort());
@@ -476,7 +485,7 @@ describe('StatusBadge', () => {
     );
 
     const badges = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="badge"]'));
-    expect(badges).toHaveLength(52);
+    expect(badges).toHaveLength(53);
     for (const badge of badges) {
       expect(badge.dataset.tone, badge.textContent ?? '').toMatch(/^(neutral|info|warning|success|danger)$/);
       if (badge.dataset.variant === 'outline') {
@@ -521,5 +530,64 @@ describe('the risk family (X-27)', () => {
     expect(badge.innerHTML).toBe(`${iconMarkup(ArchiveIcon)}Withdrawn`);
     expect(statusLabel('risk', 'withdrawn')).toBe('Withdrawn');
     expect(Object.keys(statusPresentation.risk)).toEqual(['withdrawn']);
+  });
+});
+
+/*
+ * 17.2-UI-SPEC §1 (D-13; X-48; 17.2-07): the contest point family and the round outcome Returned, in the one mapping with
+ * their icons named, so the editor, which loads this module statically, ships none of the five; ContestStatusBadge
+ * (contest-status-badge.tsx) resolves the names. The contest Withdrawn never takes X-27's withdrawn-risk icon.
+ */
+describe('the contest point family and the returned round (17.2-UI-SPEC §1)', () => {
+  const contestRows = [
+    ['open', 'Open', 'warning', 'MessageSquareWarning', MessageSquareWarningIcon],
+    ['answered', 'Answered', 'info', 'MessageSquareQuote', MessageSquareQuoteIcon],
+    ['resolved', 'Resolved', 'neutral', 'MessageSquareCheck', MessageSquareCheckIcon],
+    ['withdrawn', 'Withdrawn', 'neutral', 'MessageSquareOff', MessageSquareOffIcon],
+  ] as const;
+
+  it('maps each contest status to its label, tone and named icon, and the round outcome returned to Returned', () => {
+    expect(Object.keys(statusPresentation.contestPoint)).toEqual(['open', 'answered', 'resolved', 'withdrawn']);
+    for (const [value, label, tone, iconName] of contestRows) {
+      expect(statusPresentation.contestPoint[value], value).toEqual({ iconName, label, tone });
+      expect(statusLabel('contestPoint', value)).toBe(label);
+    }
+    // Only returned has a badge (§1); recalled and completed keep 17.1's unbadged lines.
+    expect(statusPresentation.acceptanceRoundOutcome).toEqual({ returned: { iconName: 'CornerDownLeft', label: 'Returned', tone: 'warning' } });
+  });
+
+  it('resolves every named icon to its lucide icon, and the contest Withdrawn never to the withdrawn-risk icon', () => {
+    for (const [, , , iconName, icon] of contestRows) expect(contestStatusIcons[iconName]).toBe(icon);
+    expect(contestStatusIcons.CornerDownLeft).toBe(CornerDownLeftIcon);
+    expect(contestStatusIcons.MessageSquareOff).not.toBe(ArchiveIcon);
+    expect(statusPresentation.contestPoint.withdrawn.iconName).not.toBe('Archive');
+    expect(Object.keys(contestStatusIcons).sort()).toEqual(['CornerDownLeft', 'MessageSquareCheck', 'MessageSquareOff', 'MessageSquareQuote', 'MessageSquareWarning']);
+  });
+
+  it('renders each through ContestStatusBadge with its tone and icon, and names the noun where lists mix families', () => {
+    for (const [value, label, tone, , icon] of contestRows) {
+      const { unmount } = render(<ContestStatusBadge family="contestPoint" value={value} />);
+      const badge = screen.getByText(label, { exact: true });
+      expect(badge, value).toHaveAttribute('data-tone', tone);
+      expect(badge.innerHTML, value).toBe(`${iconMarkup(icon)}${label}`);
+      unmount();
+    }
+    const { container } = render(<ContestStatusBadge family="contestPoint" value="withdrawn" withNoun />);
+    const named = container.querySelector<HTMLElement>('[data-slot="badge"]');
+    expect(named?.textContent).toBe('Contest point: Withdrawn');
+    expect(named?.querySelector('.sr-only')?.textContent).toBe('Contest point: ');
+    render(<ContestStatusBadge family="acceptanceRoundOutcome" value="returned" />);
+    const returned = screen.getByText('Returned', { exact: true });
+    expect(returned).toHaveAttribute('data-tone', 'warning');
+    expect(returned.innerHTML).toBe(`${iconMarkup(CornerDownLeftIcon)}Returned`);
+  });
+
+  it('keeps the five contest icons out of the mapping and out of the participation resolver, which the editor loads', () => {
+    for (const file of ['status-badge.tsx', 'participation-status-badge.tsx']) {
+      const source = readFileSync(resolve(process.cwd(), 'src/components/csrm', file), 'utf8');
+      for (const held of ['MessageSquareWarningIcon', 'MessageSquareQuoteIcon', 'MessageSquareCheckIcon', 'MessageSquareOffIcon', 'CornerDownLeftIcon']) {
+        expect(source, `${file} ${held}`).not.toContain(held);
+      }
+    }
   });
 });

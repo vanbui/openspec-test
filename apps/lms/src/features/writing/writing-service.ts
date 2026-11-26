@@ -2,14 +2,14 @@ import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getShellAccess } from '@/features/access/access-service';
-import { hasCapability, routeRegistry, studentCapabilityEligible } from '@/features/access/route-registry';
+import { hasCapability, isTutorWithoutEnrolment, routeRegistry, studentCapabilityEligible } from '@/features/access/route-registry';
 import { paginationModel, type RouteQuery } from '@/features/classes/classes-service';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
 import { responseFailure, type Result } from '@/features/shell/result';
 import { documentIdSchema, homeworkResponseSchema, homeworksResponseSchema, writingQuerySchema, writingRouteQuerySchema, type Homework, type WritingQuery } from './writing-schema';
 
 export type WritingList = { homeworks: Homework[]; pagination?: { page: number; pageSize: number; pageCount: number; total: number }; stale: boolean; classId?: string };
-export type WritingPageResult<T> = Result<T> | { status: 'membership-unavailable' } | { status: 'unenrolled' };
+export type WritingPageResult<T> = Result<T> | { status: 'membership-unavailable' } | { status: 'unenrolled' } | { status: 'for-students' };
 export const homeworkCapability = routeRegistry.find(route => route.href === '/homework')!;
 
 /** Construct inside one request: promise reuse never retains a caller across requests. */
@@ -63,6 +63,8 @@ async function writingAccess(detail: boolean): Promise<WritingPageResult<true>> 
   if (shell.status !== 'available') return shell.status === 'unavailable' ? { status: 'unavailable', reason: 'service' } : shell;
   if (!hasCapability(shell.access, homeworkCapability)) return { status: 'refused' };
   if (shell.membership.status === 'unavailable') return { status: 'membership-unavailable' };
+  // P10-06: a Tutor who opens a Student homework URL is pointed to Marking, never to enrolment.
+  if (isTutorWithoutEnrolment(shell.access, shell.membership)) return { status: 'for-students' };
   if (shell.membership.status === 'available' && !shell.membership.hasStudentEnrolment) return { status: 'unenrolled' };
   if (!studentCapabilityEligible(shell.access, shell.membership, homeworkCapability)
     || (detail && !shell.access.operations.includes('GET:/api/v1/lms/writing_homeworks/{homeworkId}'))) return { status: 'refused' };

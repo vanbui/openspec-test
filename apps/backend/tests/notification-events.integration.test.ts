@@ -922,7 +922,8 @@ async function seedReleaseReadyAssessment(requestorDocumentId: string, riskOwner
     riskNumber: `RSK-EVENTS-${String(sequence).padStart(3, "0")}`,
     riskStatement: "The vendor's support team holds administrator access.",
     inherentLikelihood: "Likely",
-    highestInherentConsequence: "Moderate",
+    // 18-06 (D-29): Likely × Minor derives Moderate, so the risk follows the scale.
+    highestInherentConsequence: "Minor",
     inherentRating: "Moderate",
     residualLikelihood: "Rare",
     highestResidualConsequence: "Minor",
@@ -989,12 +990,15 @@ test("Bob's release and close of Jane's assessment tells Jane once, at the relea
   // Worded at read time from the request's status: closed reads the closed lead (record 2, "Notifications").
   assert.equal(assessmentReleasedLead("closed").partNamed, "A Security Analyst released a risk assessment and closed its request", "THE_CLOSED_LEAD");
   /*
-   * Interim (17.1-10 to 17.1-12; record 3, "The Released Predicate"): the released read admits a closed request once
-   * 17.1-12 widens the predicate, so until then the list holds it back with the read. The rule below is the one rule
-   * either way: with the request approved (a release from before this flow) both show it, with the release lead.
+   * Phase 17.1 (17.1-12; D-45; record 3, "The Released Predicate"): the released read admits a closed request, so the
+   * list shows the release with the closed lead; with the request approved (a release from before this flow) it shows
+   * the same notification with the release lead. One rule either way.
    */
   const releasesListed = async () => (await listedAbout(identities.owner, assessment.documentId)).filter((item) => item.kind === "assessment-released");
-  assert.deepEqual(await releasesListed(), [], "INTERIM_A_CLOSED_RELEASE_IS_LISTED_BEFORE_17.1-12");
+  const closed = await releasesListed();
+  assert.equal(closed.length, 1, "A_CLOSED_RELEASE_IS_NOT_LISTED");
+  assert.equal(closed[0]!.sentence,
+    `A Security Analyst released a risk assessment and closed its request: ${assessment.assessmentNumber} · ${assessment.request.title}`, "THE_CLOSED_RELEASE_SENTENCE");
   await harness.updateFixtureDocument(REQUEST_UID, assessment.request.documentId, { requestStatus: "approved" });
   const told = await releasesListed();
   assert.equal(told.length, 1, "REQUESTOR_NOT_TOLD_OF_THE_ASSESSMENT_RELEASE_ONCE");
@@ -1553,10 +1557,15 @@ test("release and close with the gate open tells Jane in the requestor part and 
     { recipient: users.owner, part: "requestor", read: false },
     { recipient: users.riskOwner, part: "risk-owner", read: false },
   ], "RELEASE_NOT_TOLD_TO_EACH_PARTICIPANT_ONCE");
-  // Interim (17.1-10 to 17.1-12): the list shows a closed release once the released predicate admits it (17.1-12); with
-  // the request approved, as a release from before this flow, both participants read it, worded with the release lead.
-  await harness.updateFixtureDocument(REQUEST_UID, shared.request.documentId, { requestStatus: "approved" });
+  // Phase 17.1 (17.1-12; D-45): both participants read the closed release, worded with the closed lead; with the request
+  // approved, as a release from before this flow, they read it with the release lead.
   const record = `${shared.assessmentNumber} · ${shared.request.title}`;
+  for (const identity of [identities.owner, identities.riskOwner]) {
+    const told = (await listedAbout(identity, shared.assessmentId)).filter((item) => item.kind === "assessment-released");
+    assert.equal(told.length, 1, `CLOSED_RELEASE_NOT_LISTED_FOR_${identity}`);
+    assert.equal(told[0]!.sentence, `A Security Analyst released a risk assessment and closed its request: ${record}`, `CLOSED_RELEASE_SENTENCE_${identity}`);
+  }
+  await harness.updateFixtureDocument(REQUEST_UID, shared.request.documentId, { requestStatus: "approved" });
   for (const identity of [identities.owner, identities.riskOwner]) {
     const told = (await listedAbout(identity, shared.assessmentId)).filter((item) => item.kind === "assessment-released");
     assert.equal(told.length, 1, `RELEASE_NOT_LISTED_FOR_${identity}`);

@@ -20,7 +20,8 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
-import { DataTable, type DataTableColumn, type DataTableContainerWidth } from '@/components/csrm/data-table';
+import type { DataTableColumn } from '@/components/csrm/data-table';
+import { DataTableSkeleton, layoutClasses, type DataTableContainerWidth } from '@/components/csrm/data-table-skeleton';
 import { LocalInstant } from '@/components/csrm/local-time';
 import { RecordLink } from '@/components/csrm/record-link';
 import { landOn, useHashLanding } from '@/components/csrm/use-hash-landing';
@@ -63,6 +64,25 @@ import { bottomSheetMotion } from './sheet-motion';
  * Requestor's) never downloads it, and the request page's first load stays within its budget.
  */
 const FileAiControl = dynamic(() => import('./file-ai-control').then((module) => module.FileAiControl));
+
+/*
+ * 18-PLAN-CHECK execution ruling E-1 (T-a): the table loads on demand too. The DataTable module carries
+ * @tanstack/react-table, whose chunk every DataTable route shares and which grew with the risk grid (18-05), so a request
+ * page whose Files section has no file to list loads none of it, and the request page's first load stays within its
+ * budget. While the table comes, the list shows the DataTable's own loading state with its columns, at the layout the
+ * table will take.
+ */
+const FILES_LOADING_LABEL = 'Loading files';
+type FilesTableLoadingShape = { columns: DataTableColumn<ShownFile>[]; pageSize: number; tableFrom: DataTableContainerWidth | 'never' };
+const FilesTableLoadingContext = createContext<FilesTableLoadingShape | null>(null);
+
+function FilesTableLoading() {
+  const shape = useContext(FilesTableLoadingContext);
+  if (!shape) return null;
+  return <DataTableSkeleton columns={shape.columns} density="default" label={FILES_LOADING_LABEL} layout={layoutClasses(shape.tableFrom)} pageSize={shape.pageSize} />;
+}
+
+const DataTable = dynamic(() => import('@/components/csrm/data-table').then((module) => module.DataTable<ShownFile>), { loading: FilesTableLoading });
 
 /*
  * The Files list (X-21; 14-UI-SPEC §3.2 to §3.5): the count line, every file not removed, newest first, then the removed
@@ -627,6 +647,7 @@ export function FilesList({ aiPolicy, attachments, densityUserId, empty, request
   const withAi = aiPolicy !== undefined;
   const columns = useMemo(() => fileColumns(wide, withAi), [wide, withAi]);
   const handlers: FileHandlers = { downloadButton, onRemove: remove, aiControl, hasAiActions };
+  const listTableFrom = tooWide ? 'never' : tableFrom(withAi, attachments.some(showsBadge));
 
   return (
     <FileHandlersContext.Provider value={handlers}>
@@ -634,26 +655,28 @@ export function FilesList({ aiPolicy, attachments, densityUserId, empty, request
       <div className="grid grid-cols-1 gap-4" onBlur={noteBlur} onFocus={noteFocus} ref={container}>
         {count > 0 ? <p className="text-xs text-foreground-secondary tabular-nums" data-files-count="">{filesCountLabel(count)}</p> : null}
         {active.length > 0 ? (
-          <DataTable
-            ariaLabel={filesCopy.title}
-            columns={columns}
-            data={active}
-            densityUserId={densityUserId}
-            getRowId={(attachment) => attachment.documentId}
-            getRowProps={(attachment) => ({ className: pendingRowOpacity, 'data-pending': attachment.pending || undefined })}
-            loadingLabel="Loading files"
-            onPageChange={() => undefined}
-            page={1}
-            pageSize={Math.max(active.length, 1)}
-            paginated={false}
-            renderMobileCard={(attachment) => (
-              <FileCard anchored={!wide} attachment={attachment} download={downloadButton(attachment, 'min-h-11 w-full')} onRemove={remove} />
-            )}
-            state="populated"
-            stateSlots={{ empty: null, error: null, permission: null }}
-            tableFrom={tooWide ? 'never' : tableFrom(withAi, attachments.some(showsBadge))}
-            totalCount={active.length}
-          />
+          <FilesTableLoadingContext.Provider value={{ columns, pageSize: Math.max(active.length, 1), tableFrom: listTableFrom }}>
+            <DataTable
+              ariaLabel={filesCopy.title}
+              columns={columns}
+              data={active}
+              densityUserId={densityUserId}
+              getRowId={(attachment) => attachment.documentId}
+              getRowProps={(attachment) => ({ className: pendingRowOpacity, 'data-pending': attachment.pending || undefined })}
+              loadingLabel={FILES_LOADING_LABEL}
+              onPageChange={() => undefined}
+              page={1}
+              pageSize={Math.max(active.length, 1)}
+              paginated={false}
+              renderMobileCard={(attachment) => (
+                <FileCard anchored={!wide} attachment={attachment} download={downloadButton(attachment, 'min-h-11 w-full')} onRemove={remove} />
+              )}
+              state="populated"
+              stateSlots={{ empty: null, error: null, permission: null }}
+              tableFrom={listTableFrom}
+              totalCount={active.length}
+            />
+          </FilesTableLoadingContext.Provider>
         ) : (
           <EmptyState density="compact" headingLevel="h3" noun="files" {...(empty.kind === 'first-use' ? { kind: 'first-use' as const, description: empty.description } : { kind: 'cleared' as const })} />
         )}

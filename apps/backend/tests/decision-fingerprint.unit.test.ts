@@ -4,12 +4,18 @@ import test from "node:test";
 import {
   DECISION_FINGERPRINT_VERSION,
   DECISION_SCOPE_V1,
+  DECISION_SCOPE_V2,
+  REVIEW_FINGERPRINT_VERSION,
   REVIEW_SCOPE_V1,
+  REVIEW_SCOPE_V2,
   canonicalJson,
+  currentDecisionFingerprintOf,
   decisionFingerprint,
   decisionSnapshot,
   reviewFingerprints,
+  reviewFingerprintsMatching,
 } from "../src/csrm/decision-fingerprint";
+import { changedSections } from "../src/csrm/acceptance/review-currency";
 import { projectControlImplementationSummary, projectParticipantRisk } from "../src/api/csrm-assessment/services/assessment-scope";
 
 /*
@@ -114,7 +120,6 @@ function bareRisk(): Record<string, unknown> {
 }
 
 test("the v1 scope lists are pinned and frozen", () => {
-  assert.equal(DECISION_FINGERPRINT_VERSION, 1);
   assert.deepEqual(DECISION_SCOPE_V1.risk, [
     "documentId", "executiveApprover", "highestInherentConsequence", "highestResidualConsequence", "informationAssetImpacted",
     "informationSystemImpacted", "inherentLikelihood", "inherentRating", "inherentRatingRationale", "issueStatement", "potentialImpact",
@@ -134,12 +139,56 @@ test("the v1 scope lists are pinned and frozen", () => {
   assert.equal(reviewRiskFields.includes("isExempted"), false, "exemption facts are written only by release (D-44)");
 });
 
-test("the v1 decision scope equals the participant projection's fields plus owner, approver and recommendation (B1)", () => {
+const REASONS = ["inherentRatingOverrideReason", "residualRatingOverrideReason"];
+
+test("Phase 18 (ruling 7; F-W9): both scopes take version 2, each v1 plus the two override reasons, and v1 stays frozen", () => {
+  assert.equal(DECISION_FINGERPRINT_VERSION, 2);
+  assert.equal(REVIEW_FINGERPRINT_VERSION, 2);
+  assert.deepEqual([...DECISION_SCOPE_V2.risk].sort(), [...DECISION_SCOPE_V1.risk, ...REASONS].sort());
+  assert.deepEqual(DECISION_SCOPE_V2.controlImplementation, DECISION_SCOPE_V1.controlImplementation);
+  assert.deepEqual([...REVIEW_SCOPE_V2.risk].sort(), [...REVIEW_SCOPE_V1.risk, ...REASONS].sort());
+  assert.deepEqual(REVIEW_SCOPE_V2.assessment, REVIEW_SCOPE_V1.assessment);
+  assert.deepEqual(REVIEW_SCOPE_V2.controlImplementation, REVIEW_SCOPE_V1.controlImplementation);
+  for (const scope of [DECISION_SCOPE_V2, DECISION_SCOPE_V2.risk, REVIEW_SCOPE_V2, REVIEW_SCOPE_V2.risk]) assert.equal(Object.isFrozen(scope), true);
+});
+
+test("the v2 decision scope equals the participant projection's fields plus owner, approver and recommendation (B1)", () => {
   const participant = Object.keys(projectParticipantRisk(populatedRisk(), { beingPrepared: false })).filter((key) => key !== "beingPrepared");
   const derived = [...new Set([...participant, "riskOwner", "executiveApprover", "treatmentAction", "treatmentPlan", "treatmentOwner", "treatmentResolveDate"])].sort();
-  assert.deepEqual([...DECISION_SCOPE_V1.risk].sort(), derived, "a projection change needs DECISION_FINGERPRINT_VERSION 2");
+  assert.deepEqual([...DECISION_SCOPE_V2.risk].sort(), derived, "a projection change needs a new DECISION_FINGERPRINT_VERSION");
   const implementation = Object.keys(projectControlImplementationSummary(populatedImplementations()[0])).sort();
-  assert.deepEqual([...DECISION_SCOPE_V1.controlImplementation].sort(), implementation, "a projection change needs DECISION_FINGERPRINT_VERSION 2");
+  assert.deepEqual([...DECISION_SCOPE_V2.controlImplementation].sort(), implementation, "a projection change needs a new DECISION_FINGERPRINT_VERSION");
+});
+
+test("a decision stored at version 1 compares equal on an unchanged risk, and a reason change moves only the version-2 fingerprint (17.1 D-37)", () => {
+  const risk = populatedRisk();
+  const storedV1 = decisionFingerprint(risk, 1);
+  const current = currentDecisionFingerprintOf(risk);
+  assert.equal(current(1), storedV1, "a version-1 act on an unchanged risk is voided by the version change");
+  assert.notEqual(current(2), storedV1);
+  assert.equal(current(3), "", "an unknown version never matches");
+  const reasoned = { ...risk, residualRating: "Critical", residualRatingOverrideReason: "Board-level exposure" };
+  assert.notEqual(decisionFingerprint(reasoned, 2), decisionFingerprint({ ...reasoned, residualRatingOverrideReason: "Another reason" }, 2), "a reason edit changes the version-2 fingerprint");
+  assert.equal(decisionFingerprint(reasoned, 1), decisionFingerprint({ ...reasoned, residualRatingOverrideReason: "Another reason" }, 1), "version 1 never reads a reason");
+  assert.deepEqual(Object.keys(decisionSnapshot(risk, 1)).filter((key) => REASONS.includes(key)), [], "a version-1 snapshot holds no reason");
+  assert.deepEqual(Object.keys(decisionSnapshot(risk)).filter((key) => REASONS.includes(key)).sort(), REASONS, "a new snapshot holds both reasons");
+});
+
+test("a review taken with version-1 sections reads unchanged for an untouched risk; after a version-2 review a reason-only edit reads changed (F-W9)", () => {
+  const assessment = { documentId: "assessment-1", summary: "Payroll console review." };
+  const second = { ...populatedRisk(), documentId: "risk-2", riskNumber: "RSK-0002", controlImplementations: [] };
+  const risks = [populatedRisk(), second];
+  const storedV1 = reviewFingerprints({ assessment, risks }, 1);
+  assert.deepEqual(changedSections({ latestReviewed: storedV1, current: reviewFingerprintsMatching(storedV1, { assessment, risks }) }),
+    { assessmentChanged: false, changedRiskNumbers: [], addedRiskNumbers: [], withdrawnRiskNumbers: [] }, "a review before Phase 18 reads every risk as changed");
+  const commented = [{ ...populatedRisk(), comments: "A new analyst note." }, second];
+  assert.deepEqual(changedSections({ latestReviewed: storedV1, current: reviewFingerprintsMatching(storedV1, { assessment, risks: commented }) }).changedRiskNumbers, ["RSK-0001"]);
+  const storedV2 = reviewFingerprints({ assessment, risks });
+  assert.deepEqual(storedV2, reviewFingerprints({ assessment, risks }, 2), "new reviews are written at version 2");
+  const reasonOnly = [{ ...populatedRisk(), inherentRatingOverrideReason: "Payments are irreversible." }, second];
+  assert.deepEqual(changedSections({ latestReviewed: storedV2, current: reviewFingerprintsMatching(storedV2, { assessment, risks: reasonOnly }) }).changedRiskNumbers, ["RSK-0001"], "a reason-only edit after a version-2 review reads unchanged");
+  assert.deepEqual(changedSections({ latestReviewed: storedV2, current: reviewFingerprintsMatching(storedV2, { assessment, risks }) }).changedRiskNumbers, []);
+  assert.throws(() => reviewFingerprints({ assessment, risks }, 3), RangeError);
 });
 
 test("canonicalJson sorts keys, writes absent as null and keeps array order", () => {
@@ -152,9 +201,12 @@ test("one risk read two ways has one fingerprint, matching the pinned golden val
   assert.match(fingerprint, /^sha256:[0-9a-f]{64}$/);
   assert.equal(decisionFingerprint(bareRisk()), fingerprint, "key order, null versus absent, populated versus documentId, implementation order");
   assert.deepEqual(decisionSnapshot(bareRisk()), decisionSnapshot(populatedRisk()));
-  assert.equal(decisionFingerprint(populatedRisk(), 1), fingerprint);
-  assert.equal(fingerprint, GOLDEN_DECISION_FINGERPRINT);
-  assert.throws(() => decisionFingerprint(populatedRisk(), 2), RangeError);
+  // Phase 18 (ruling 7): the golden value is version 1's, still computable; version 2 is the default.
+  assert.equal(decisionFingerprint(populatedRisk(), 1), GOLDEN_DECISION_FINGERPRINT);
+  assert.equal(decisionFingerprint(bareRisk(), 1), GOLDEN_DECISION_FINGERPRINT);
+  assert.equal(decisionFingerprint(populatedRisk(), 2), fingerprint);
+  assert.notEqual(fingerprint, GOLDEN_DECISION_FINGERPRINT);
+  assert.throws(() => decisionFingerprint(populatedRisk(), 3), RangeError);
 });
 
 test("the snapshot holds relations as documentIds and dates as YYYY-MM-DD", () => {

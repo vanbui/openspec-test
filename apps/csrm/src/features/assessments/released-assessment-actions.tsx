@@ -1,5 +1,6 @@
 import { Printer } from 'lucide-react';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import { ExportButton } from '@/components/csrm/export/export-button';
 import { buttonVariants } from '@/components/ui/button';
@@ -16,18 +17,25 @@ import type { ReleasedAssessmentActions } from './assessment-report-model';
  * Export is a fixed-table record view: no column choice, a Table choice for CSV, the action bound to the assessment's
  * id. Rendering it is presentation only; the export operation refuses every export the viewer may not make (D-16).
  */
-export function ReleasedAssessmentHeaderActions({ actions }: { actions: ReleasedAssessmentActions }) {
+export function ReleasedAssessmentHeaderActions({ actions, history = null }: {
+  actions: ReleasedAssessmentActions | null;
+  /** Phase 17.2 (17.2-14; 17.2-UI-SPEC §9): the page's `History` link, from the gate on, before release too. */
+  history?: ReactNode;
+}) {
+  if (!actions) return history;
   const print = (
     <Link className={buttonVariants({ variant: 'outline' })} href={actions.reportHref}>
       <Printer aria-hidden="true" className="size-4" />
       Print report
     </Link>
   );
-  if (!actions.export) return print;
+  if (!actions.export && !history) return print;
+  /* `History` sits between `Print report` (the right edge) and Export, which the keyboard and the phone stack read last. */
   return (
     <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row-reverse">
       {print}
-      <ExportButton
+      {history}
+      {actions.export ? <ExportButton
         action={exportReleasedAssessmentAction.bind(null, actions.documentId)}
         chips={[]}
         fixedTables={actions.export.tables}
@@ -38,7 +46,7 @@ export function ReleasedAssessmentHeaderActions({ actions }: { actions: Released
         searchActive={false}
         total={actions.export.tables.length}
         view="released-assessment"
-      />
+      /> : null}
     </div>
   );
 }

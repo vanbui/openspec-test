@@ -390,7 +390,7 @@ describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
       ['Requestor Home | Released assessments | total | View all', 'View all 9 in My risk assessments', '/app/assessments?stage=released', 9],
       ['Navigation | My risk assessments | awaited responses | count', '3', null, 3],
     ]);
-    expect(navigationCountMeaning('myRiskAssessmentsAwaitingResponse', 3)).toBe('need your response');
+    expect(navigationCountMeaning('myRiskAssessmentsAwaitingYou', 3)).toBe('need you');
     expect(exceptionFor('Navigation | My risk assessments | awaited responses | count')).toBeTruthy();
     expect(zeroed.filter((figure) => figure.key.startsWith('Requestor Home | Needs your action |')).map((figure) => figure.link)).toEqual([undefined, undefined]);
   });

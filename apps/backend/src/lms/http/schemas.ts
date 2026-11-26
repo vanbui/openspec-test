@@ -3344,6 +3344,15 @@ export const LMS_SCHEMAS = {
           },
           "provisionedUser": {
             "$ref": "#/components/schemas/LmsPersonSafe"
+          },
+          "passwordSetup": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "failed",
+              "not-configured"
+            ],
+            "description": "lms-enrolment-approval-amendment-2: what the approval did about the learner's password-setup email; absent on an idempotent replay."
           }
         }
       }

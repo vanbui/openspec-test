@@ -1,7 +1,7 @@
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
 
 import { webOrigin } from '../harness-urls';
-import { confirmRemainingToastText, expectDecisionRecorded } from './assessment-release';
+import { assessmentIdOf, confirmRemainingToastText, confirmRiskAiValuesInSheets, expectDecisionRecorded, openRiskSheet, riskRowsOf, setStageOnMatrix, type ScaleConsequence, type ScaleLikelihood } from './assessment-release';
 import { escapeRegExp, openNotificationPanel } from './journey-guards';
 import { analystPath, expectNoHorizontalOverflow, expectNoSeriousViolations, generateQuestionnaire } from './request-collaboration';
 import { chooseRelation, submitRequestFromItsPage, type SubmittedRequest, type SubmittedRequestInput } from './requests';
@@ -146,8 +146,13 @@ export async function generateDraft(bob: Page, requestId: string, label: string)
   return { assessmentId, assessmentNumber, editorPath };
 }
 
-/** Bob confirms every AI-proposed value with each `Confirm remaining`, waiting for each one's own outcome (WR-401). */
+/**
+ * Bob confirms every AI-proposed value with each `Confirm remaining`, waiting for each one's own outcome (WR-401): the
+ * assessment details' on the Overview, then each risk's in its detail sheet on the Risks route (18-17; D-06), and he is
+ * back on the Overview.
+ */
 export async function confirmAiValues(bob: Page): Promise<void> {
+  const overview = bob.url();
   const confirmRemaining = bob.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
   for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
     const confirm = confirmRemaining.first();
@@ -157,8 +162,10 @@ export async function confirmAiValues(bob: Page): Promise<void> {
     await expect(bob.getByRole('button', { name, exact: true })).toHaveCount(0);
   }
   await expect(confirmRemaining).toHaveCount(0);
-  await bob.reload();
+  await confirmRiskAiValuesInSheets(bob, assessmentIdOf(bob), 'the drafted risks');
+  await bob.goto(overview);
   await expect(bob.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
+  await expect(confirmRemaining, 'every AI-proposed value is confirmed').toHaveCount(0);
 }
 
 /** The draft's arrangement up to Bob's confirmed draft: raise (or submit), pick up, questionnaire, answers and draft. */
@@ -178,28 +185,40 @@ export async function arrangeConfirmedDraft(input: {
   return { ...request, ...draft };
 }
 
-/* ---- The editor's Risk cards ---- */
+/* ---- The editor's Risk cards, in the risk table's detail sheet (18-16; 18-UI-SPEC §6; D-06) ---- */
 
 export type EditorRisk = { id: string; number: string };
 
-/** Every active Risk card in the editor, by id and number, in the page's order. */
+/**
+ * Every active risk of the assessment the analyst's page shows, by id and number, in the Risks route's default order
+ * (riskRowsOf). The first risk's sheet proves that a row's id is its card's root (`risk-{id}`), the id editorRiskCard
+ * reads. Then the page goes back to the address it started from.
+ */
 export async function editorRisks(bob: Page): Promise<EditorRisk[]> {
-  const cards = bob.locator('[data-risk-card]');
-  await expect(cards.first()).toBeVisible();
-  const risks: EditorRisk[] = [];
-  for (let index = 0; index < await cards.count(); index += 1) {
-    const card = cards.nth(index);
-    const id = decodeURIComponent(String(await card.getAttribute('id')).replace(/^risk-/, ''));
-    // The card's title is its Risk number at every width (the History pill moves into a menu below 768px).
-    const number = ((await card.locator('[data-slot="card-title"]').first().textContent()) ?? '').trim();
-    expect(number, 'each risk card is titled by its number').toMatch(/^RSK-/);
-    risks.push({ id, number });
-  }
+  const startedAt = bob.url();
+  const assessmentDocumentId = assessmentIdOf(bob);
+  const risks = await riskRowsOf(bob, assessmentDocumentId);
+  expect(risks.length, 'the assessment lists its risks').toBeGreaterThan(0);
+  const first = risks[0]!;
+  const sheet = await openRiskSheet(bob, { assessmentDocumentId, riskNumber: first.number });
+  await expect(sheet.locator('[data-risk-card]'), 'a row’s id is its card’s root').toHaveAttribute('id', `risk-${first.id}`);
+  // The card's title is its Risk number at every width (the History pill moves into a menu below 768px).
+  await expect(sheet.locator('[data-risk-card] [data-slot="card-title"]').first(), 'each risk card is titled by its number').toHaveText(first.number);
+  await bob.goto(startedAt);
   return risks;
 }
 
+/** A risk's card inside the open detail sheet (open it first with openRiskSheet, or openEditorRiskCard). */
 export function editorRiskCard(bob: Page, riskId: string): Locator {
-  return bob.locator(`[data-risk-card][id="risk-${riskId}"]`);
+  return bob.getByRole('dialog').locator(`[data-risk-card][id="risk-${riskId}"]`);
+}
+
+/** Opens the risk's detail sheet from the assessment's Risks route and returns its card there. */
+export async function openEditorRiskCard(bob: Page, assessmentDocumentId: string, risk: EditorRisk, withdrawn = false): Promise<Locator> {
+  await openRiskSheet(bob, { assessmentDocumentId, riskNumber: risk.number, withdrawn });
+  const card = editorRiskCard(bob, risk.id);
+  await expect(card, `${risk.number}: its card is in the sheet`).toBeVisible();
+  return card;
 }
 
 /** The Risk form inside a card: the form that saves the risk. */
@@ -221,40 +240,45 @@ export async function saveRiskForm(bob: Page, form: Locator, label: string): Pro
  * field is read (TE-06).
  */
 export async function residualOf(card: Locator): Promise<{ likelihood: string; consequence: string; rating: string }> {
-  const form = riskForm(card);
-  await expect(form.getByRole('combobox', { name: 'Residual rating' }), 'the stored residual rating has loaded').not.toHaveValue('');
+  // 18-15 (§4.1, §4.3): the Risk form reads the stage on its matrix trigger: the rating's badge and `Derived from {l} × {c} = {score}.`
+  const stage = riskForm(card).getByRole('button', { name: /^Residual rating for / });
+  await expect(stage, 'the stored residual rating has loaded').toContainText(/Derived from /);
+  const text = await stage.innerText();
+  const derived = /Derived from (.+?) × (.+?) = \d+\./.exec(text);
   return {
-    likelihood: await form.getByRole('textbox', { name: 'Residual likelihood' }).inputValue(),
-    consequence: await form.getByRole('textbox', { name: 'Highest residual consequence' }).inputValue(),
-    rating: await form.getByRole('combobox', { name: 'Residual rating' }).inputValue(),
+    likelihood: derived?.[1] ?? '',
+    consequence: derived?.[2] ?? '',
+    rating: /\b(Low|Moderate|High|Critical)\b/.exec(text)?.[1] ?? '',
   };
 }
 
 /**
  * A risk's stored residual rating, waited for: straight after a reload the form can read empty for a moment before it
- * shows the stored values, so each field is awaited rather than read once.
+ * shows the stored values, so the stage's reading is awaited rather than read once (18-15: on its matrix trigger).
  */
 export async function expectResidual(card: Locator, residual: { likelihood: string; consequence: string; rating: string }, label: string): Promise<void> {
-  const form = riskForm(card);
-  await expect(form.getByRole('textbox', { name: 'Residual likelihood' }), `${label}: residual likelihood`).toHaveValue(residual.likelihood);
-  await expect(form.getByRole('textbox', { name: 'Highest residual consequence' }), `${label}: highest residual consequence`).toHaveValue(residual.consequence);
-  await expect(form.getByRole('combobox', { name: 'Residual rating' }), `${label}: residual rating`).toHaveValue(residual.rating);
+  const stage = riskForm(card).getByRole('button', { name: /^Residual rating for / });
+  await expect(stage, `${label}: residual likelihood and consequence`).toContainText(`Derived from ${residual.likelihood} × ${residual.consequence} =`);
+  await expect(stage, `${label}: residual rating`).toContainText(residual.rating);
 }
 
-/** Bob sets a risk's residual rating through the risk form and saves it. */
-export async function setResidual(bob: Page, card: Locator, residual: { likelihood: string; consequence: string; rating: string }, label: string): Promise<void> {
+/** Bob sets a risk's residual rating through the risk form's matrix picker and saves it. */
+export async function setResidual(bob: Page, card: Locator, residual: { likelihood: ScaleLikelihood; consequence: ScaleConsequence; rating: string }, label: string): Promise<void> {
   const form = riskForm(card);
-  await form.getByRole('textbox', { name: 'Residual likelihood' }).fill(residual.likelihood);
-  await form.getByRole('textbox', { name: 'Highest residual consequence' }).fill(residual.consequence);
-  await form.getByRole('combobox', { name: 'Residual rating' }).selectOption(residual.rating);
+  await setStageOnMatrix(form, 'Residual', residual.likelihood, residual.consequence);
   await saveRiskForm(bob, form, label);
 }
 
-/** Bob completes a risk for v1 release without touching its owner: Accept, with a target date. */
+/**
+ * Bob completes a risk for submission without touching its owner (Phase 17.1, 17.1-UI-SPEC §2.6; D-20): Possible ×
+ * Moderate, Moderate, so no executive approver or peer approval is needed, and his recommendation to accept it with
+ * his advice to the risk owner, who decides.
+ */
 export async function completeForReleaseKeepingOwner(bob: Page, card: Locator, label: string): Promise<void> {
   const form = riskForm(card);
-  await form.getByRole('combobox', { name: 'Treatment action' }).selectOption('Accept');
-  await form.getByRole('textbox', { name: 'Target date' }).fill('2027-08-30');
+  await setStageOnMatrix(form, 'Residual', 'Possible', 'Moderate');
+  await form.getByRole('radio', { name: 'Recommend accepting', exact: true }).click();
+  await form.getByRole('textbox', { name: 'Advice to the risk owner' }).fill('The residual risk is within appetite, so it can be retained.');
   await saveRiskForm(bob, form, label);
 }
 

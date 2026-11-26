@@ -7,6 +7,8 @@ import type { MyResponse, ResponseRoundsView } from '@/features/responses/respon
 import { getMyResponse, listResponseRounds } from '@/features/responses/responses-service';
 
 import type { AnalystAssessmentDetail, AssessmentRiskListItem, ControlImplementation, ParticipantRiskListItem, ReleasedAssessmentDetailForActor } from './assessment-schema';
+import type { DecisionBlock } from '@/features/acceptance/decision-record-model';
+
 import type { ControlsByRisk } from './assessment-report-model';
 import {
   getAnalystAssessment,
@@ -57,8 +59,18 @@ export type RequestorReleasedAssessment =
     readonly controlsByRisk: ControlsByRisk;
   };
 
-/** A Risk as the participant page renders it: the released item, or a masked one being prepared (D-26). */
-export type ParticipantViewRisk = AssessmentRiskListItem & { readonly beingPrepared?: boolean };
+/**
+ * A Risk as the participant page renders it: the released item, or a masked one being prepared (D-26), with (Phase 17.1,
+ * D-51) its decision block: its authority and its decision rows, as the reader is served them.
+ */
+export type ParticipantViewRisk = AssessmentRiskListItem & { readonly beingPrepared?: boolean; readonly decision?: DecisionBlock | null } & ParticipantRiskAcceptance;
+
+/*
+ * Phase 17.1 (17.1-15; record 2, "What Participants Read"): a participant risk's decision facts before release, which
+ * the decider's area and the risk card's Decision group read: the recommendation, the executive approver, the decision
+ * state, the authority, the rows and the viewer's own acts. Kept as the parse serves them.
+ */
+export type ParticipantRiskAcceptance = Partial<Pick<ParticipantRiskListItem, 'recommendation' | 'executiveApprover' | 'acceptanceState' | 'authority' | 'decisions' | 'viewerActs'>>;
 
 const notFoundResult = { state: 'not-found' } as const;
 
@@ -95,7 +107,9 @@ function releasedRisksOf(items: readonly ParticipantRiskListItem[], allowPrepare
   for (const item of items) {
     if ((item.beingPrepared && !allowPrepared) || !item.documentId || !item.riskNumber) return null;
     const { issueStatement: _issue, riskCause: _cause, potentialImpact: _impact, inherentRatingRationale: _inherent, residualRatingRationale: _residual, beingPrepared, ...risk } = item;
-    risks.push(beingPrepared ? { ...risk, beingPrepared } : risk);
+    // The parse always serves the rows; a read without them leaves the block unknown, never empty.
+    const decision: { decision?: DecisionBlock } = Array.isArray(item.decisions) ? { decision: { authority: item.authority, decisions: item.decisions } } : {};
+    risks.push(beingPrepared ? { ...risk, beingPrepared, ...decision } : { ...risk, ...decision });
   }
   return risks;
 }
@@ -137,8 +151,11 @@ export async function loadRequestorReleasedAssessment(documentId: string, { befo
    * WD-01 (D-27): Strapi serves an analyst (who reads here only once released) the analyst's risk items, and every other
    * reader the participant's, so the risks are read as the reader is served them.
    */
+  const detail = assessmentResult.data;
+  // Phase 17.1 (D-51): the analyst's risk list carries no decisions; the analyst detail's risks do.
+  const analystDecision = (riskId: string) => (detail.actor === 'analyst' ? detail.decisionsByRisk?.[riskId] ?? null : null);
   const read = assessmentResult.data.actor === 'analyst'
-    ? risksRead(await listAssessmentRisks(documentId), (items) => [...items])
+    ? risksRead(await listAssessmentRisks(documentId), (items) => items.map((item) => ({ ...item, decision: analystDecision(item.documentId) })))
     : risksRead(await listReleasedAssessmentRisks(documentId), (items) => releasedRisksOf(items, !released));
   if (read.state !== 'populated') return read;
   const { risks } = read;

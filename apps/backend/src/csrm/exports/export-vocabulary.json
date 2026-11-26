@@ -32,7 +32,7 @@
     "review": { "not-reviewed": "Not reviewed", "current": "Reviewed", "withdrawn": "Changed since review", "reviewed-before-reassignment": "Review needed again", "reviewed-before-recall": "Review needed again" },
     "peerApproval": { "not-asked": "Peer approval needed", "asked": "Awaiting peer approval", "approved": "Peer approved" },
     "decisionState": { "awaiting-owner": "Awaiting risk owner", "awaiting-executive": "Awaiting executive approver", "decided": "Decided" },
-    "viewerDecisionState": { "awaiting-your-decision": "Awaiting your decision", "awaiting-your-approval": "Awaiting your approval" }
+    "viewerDecisionState": { "awaiting-your-decision": "Awaiting your decision", "awaiting-your-approval": "Awaiting your approval", "awaiting-your-exception-decision": "Awaiting your decision" }
   },
   "views": {
     "risk-register": {
@@ -219,6 +219,58 @@
         { "key": "containsCreditCardData", "label": "Contains credit card data", "type": "flag", "visible": true, "width": 12 },
         { "key": "comments", "label": "Comments", "type": "text", "visible": true, "width": 60 }
       ]
+    },
+    "assessment-risks": {
+      "slug": "assessment-risks",
+      "heading": "Risks",
+      "records": "risks",
+      "columns": [
+        { "key": "riskNumber", "label": "Risk number", "type": "record", "visible": true, "width": 18 },
+        { "key": "riskStatement", "label": "Risk statement", "type": "text", "visible": true, "width": 60 },
+        { "key": "riskType", "label": "Risk type", "type": "text", "visible": true, "width": 24 },
+        { "key": "riskCategory", "label": "Risk category", "type": "text", "visible": true, "width": 20 },
+        { "key": "inherentLikelihood", "label": "Inherent likelihood", "type": "text", "visible": true, "width": 16 },
+        { "key": "highestInherentConsequence", "label": "Highest inherent consequence", "type": "text", "visible": true, "width": 16 },
+        { "key": "inherentRating", "label": "Inherent rating", "type": "text", "visible": true, "width": 14 },
+        { "key": "residualLikelihood", "label": "Residual likelihood", "type": "text", "visible": true, "width": 16 },
+        { "key": "highestResidualConsequence", "label": "Highest residual consequence", "type": "text", "visible": true, "width": 16 },
+        { "key": "residualRating", "label": "Residual rating", "type": "text", "visible": true, "width": 14 },
+        { "key": "treatmentAction", "label": "Treatment action", "type": "text", "visible": true, "width": 16 },
+        { "key": "treatmentPlan", "label": "Treatment plan", "type": "text", "visible": true, "width": 60 },
+        { "key": "riskOwner", "label": "Risk owner", "type": "person", "visible": true, "width": 24 },
+        { "key": "treatmentOwner", "label": "Treatment owner", "type": "person", "visible": true, "width": 24 },
+        { "key": "targetDate", "label": "Target date", "type": "date", "visible": true, "width": 14 },
+        { "key": "treatmentResolveDate", "label": "Treatment resolve date", "type": "date", "visible": true, "width": 14 },
+        { "key": "treatmentStatus", "label": "Treatment status", "type": "label", "family": "treatmentStatus", "visible": true, "width": 18 },
+        { "key": "mitigationControls", "label": "Mitigation controls", "type": "text", "visible": true, "width": 40 },
+        { "key": "informationSystemImpacted", "label": "Information system impacted", "type": "text", "visible": true, "width": 30 },
+        { "key": "informationAssetImpacted", "label": "Information asset impacted", "type": "text", "visible": true, "width": 30 },
+        { "key": "dataClassification", "label": "Data classification", "type": "text", "visible": true, "width": 20 },
+        { "key": "issueStatement", "label": "Issue statement", "type": "text", "visible": false, "width": 60 },
+        { "key": "riskSubCategory", "label": "Risk sub-category", "type": "text", "visible": false, "width": 20 },
+        { "key": "riskCause", "label": "Risk cause", "type": "text", "visible": false, "width": 60 },
+        { "key": "potentialImpact", "label": "Potential impact", "type": "text", "visible": false, "width": 60 },
+        { "key": "inherentRatingRationale", "label": "Inherent rating rationale", "type": "text", "visible": false, "width": 60 },
+        { "key": "inherentRatingOverrideReason", "label": "Reason for overriding the inherent rating", "type": "text", "visible": false, "width": 40 },
+        { "key": "residualRatingRationale", "label": "Residual rating rationale", "type": "text", "visible": false, "width": 60 },
+        { "key": "residualRatingOverrideReason", "label": "Reason for overriding the residual rating", "type": "text", "visible": false, "width": 40 },
+        { "key": "controlEffectiveness", "label": "Control effectiveness", "type": "text", "visible": false, "width": 18 },
+        { "key": "riskVelocity", "label": "Risk velocity", "type": "text", "visible": false, "width": 14 },
+        { "key": "identifiedDate", "label": "Identified date", "type": "date", "visible": false, "width": 14 },
+        { "key": "closureDate", "label": "Closure date", "type": "date", "visible": false, "width": 14 },
+        { "key": "isExempted", "label": "Exempted", "type": "flag", "visible": false, "width": 10 },
+        { "key": "exemptionReviewDate", "label": "Exemption review date", "type": "date", "visible": false, "width": 14 },
+        { "key": "escalationDetails", "label": "Escalation details", "type": "text", "visible": false, "width": 60 },
+        { "key": "comments", "label": "Comments", "type": "text", "visible": false, "width": 60 },
+        { "key": "riskCommunicationDate", "label": "Risk communication date", "type": "date", "visible": false, "width": 14 },
+        { "key": "executiveApprover", "label": "Executive approver", "type": "person", "visible": false, "width": 24 },
+        { "key": "decision", "label": "Decision", "type": "label", "family": "decisionState", "visible": false, "width": 22 },
+        { "key": "contestPoints", "label": "Contest points", "type": "number", "visible": false, "width": 10 },
+        { "key": "responsesAwaitingDecision", "label": "Responses awaiting a decision", "type": "number", "visible": false, "width": 12 },
+        { "key": "aiValuesToConfirm", "label": "AI proposed", "type": "number", "visible": false, "width": 10 },
+        { "key": "notOnScale", "label": "Not on the scale", "type": "flag", "visible": false, "width": 10 },
+        { "key": "status", "label": "Status", "type": "label", "family": "riskState", "visible": false, "width": 12 }
+      ]
     }
   },
   "tables": {
@@ -251,7 +303,16 @@
           { "key": "riskOwner", "label": "Risk owner", "type": "person" },
           { "key": "treatmentOwner", "label": "Treatment owner", "type": "person" },
           { "key": "targetDate", "label": "Target date", "type": "date" },
-          { "key": "treatmentStatus", "label": "Treatment status", "type": "label", "family": "treatmentStatus" }
+          { "key": "treatmentStatus", "label": "Treatment status", "type": "label", "family": "treatmentStatus" },
+          { "key": "decision", "label": "Decision", "type": "text" },
+          { "key": "decidedBy", "label": "Decided by", "type": "person" },
+          { "key": "deciderPart", "label": "Decider part", "type": "text" },
+          { "key": "decisionAuthority", "label": "Authority", "type": "text" },
+          { "key": "decisionApprovedBy", "label": "Approved by", "type": "person" },
+          { "key": "decisionRationale", "label": "Decision rationale", "type": "text" },
+          { "key": "decisionDate", "label": "Decision date", "type": "instant" },
+          { "key": "reviewBy", "label": "Review by", "type": "date" },
+          { "key": "timeLimitedException", "label": "Time-limited exception", "type": "flag" }
         ]
       },
       "mitigation-controls": {
@@ -262,6 +323,17 @@
           { "key": "controlName", "label": "Control", "type": "text" },
           { "key": "implementationStatus", "label": "Status", "type": "text" },
           { "key": "effectiveness", "label": "Effectiveness", "type": "text" }
+        ]
+      }
+    },
+    "assessment-risks": {
+      "mitigation-controls": {
+        "heading": "Mitigation controls",
+        "columns": [
+          { "key": "riskNumber", "label": "Risk number", "type": "record" },
+          { "key": "controlNumber", "label": "Control number", "type": "record" },
+          { "key": "control", "label": "Control", "type": "text" },
+          { "key": "controlStatus", "label": "Control status", "type": "text" }
         ]
       }
     }
@@ -526,6 +598,360 @@
         { "field": "comments", "label": "Comments", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" }
       ],
       "readOnlyLabels": []
+    },
+    "assessment-risks": {
+      "naturalKey": "riskNumber",
+      "exampleKey": "Example (CSRM skips this row)",
+      "columns": [
+        {
+          "field": "riskNumber",
+          "label": "Risk number",
+          "kind": "text",
+          "required": false,
+          "maxLength": 255,
+          "format": "Matched by risk number. A blank risk number creates a risk."
+        },
+        {
+          "field": "issueStatement",
+          "label": "Issue statement",
+          "kind": "text",
+          "required": false,
+          "maxLength": 10000,
+          "format": "Text, up to 10,000 characters"
+        },
+        {
+          "field": "riskStatement",
+          "label": "Risk statement",
+          "kind": "text",
+          "required": false,
+          "maxLength": 10000,
+          "format": "Text, up to 10,000 characters",
+          "aliases": ["Statement"]
+        },
+        {
+          "field": "riskCategory",
+          "label": "Risk category",
+          "kind": "text",
+          "required": false,
+          "maxLength": 255,
+          "format": "Text, up to 255 characters",
+          "aliases": ["Category"]
+        },
+        {
+          "field": "riskSubCategory",
+          "label": "Risk sub-category",
+          "kind": "text",
+          "required": false,
+          "maxLength": 255,
+          "format": "Text, up to 255 characters"
+        },
+        { "field": "riskCause", "label": "Risk cause", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" },
+        {
+          "field": "potentialImpact",
+          "label": "Potential impact",
+          "kind": "text",
+          "required": false,
+          "maxLength": 10000,
+          "format": "Text, up to 10,000 characters"
+        },
+        {
+          "field": "riskType",
+          "label": "Risk type",
+          "kind": "record",
+          "required": false,
+          "maxLength": 255,
+          "recordKind": "risk-type",
+          "format": "The Risk Type’s name, as CSRM shows it"
+        },
+        { "field": "riskOwner", "label": "Risk owner", "kind": "person", "required": false, "maxLength": 255, "format": "The person’s name, as CSRM shows it" },
+        {
+          "field": "informationSystemImpacted",
+          "label": "Information system impacted",
+          "kind": "record",
+          "required": false,
+          "maxLength": 255,
+          "recordKind": "information-system",
+          "format": "The Information System’s name, as CSRM shows it",
+          "aliases": ["Impacted system"]
+        },
+        {
+          "field": "informationAssetImpacted",
+          "label": "Information asset impacted",
+          "kind": "record",
+          "required": false,
+          "maxLength": 255,
+          "recordKind": "information-asset",
+          "format": "The Information Asset’s name, as CSRM shows it",
+          "aliases": ["Impacted asset"]
+        },
+        {
+          "field": "dataClassification",
+          "label": "Data classification",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Public", "Internal", "Restricted", "Critical Infrastructure Sensitive"],
+          "format": "One of: Public, Internal, Restricted, Critical Infrastructure Sensitive"
+        },
+        {
+          "field": "inherentLikelihood",
+          "label": "Inherent likelihood",
+          "kind": "likelihood",
+          "required": false,
+          "maxLength": 255,
+          "format": "One of: Rare, Unlikely, Possible, Likely, Almost certain"
+        },
+        {
+          "field": "highestInherentConsequence",
+          "label": "Highest inherent consequence",
+          "kind": "consequence",
+          "required": false,
+          "maxLength": 255,
+          "format": "One of: Insignificant, Minor, Moderate, Major, Severe",
+          "aliases": ["Inherent consequence"]
+        },
+        {
+          "field": "inherentRating",
+          "label": "Inherent rating",
+          "kind": "rating",
+          "required": false,
+          "maxLength": 255,
+          "format": "One of: Low, Moderate, High, Critical"
+        },
+        {
+          "field": "inherentRatingRationale",
+          "label": "Inherent rating rationale",
+          "kind": "text",
+          "required": false,
+          "maxLength": 10000,
+          "format": "Text, up to 10,000 characters"
+        },
+        {
+          "field": "inherentRatingOverrideReason",
+          "label": "Reason for overriding the inherent rating",
+          "kind": "text",
+          "required": false,
+          "maxLength": 500,
+          "format": "Text, up to 500 characters"
+        },
+        {
+          "field": "residualLikelihood",
+          "label": "Residual likelihood",
+          "kind": "likelihood",
+          "required": false,
+          "maxLength": 255,
+          "format": "One of: Rare, Unlikely, Possible, Likely, Almost certain"
+        },
+        {
+          "field": "highestResidualConsequence",
+          "label": "Highest residual consequence",
+          "kind": "consequence",
+          "required": false,
+          "maxLength": 255,
+          "format": "One of: Insignificant, Minor, Moderate, Major, Severe",
+          "aliases": ["Residual consequence"]
+        },
+        {
+          "field": "residualRating",
+          "label": "Residual rating",
+          "kind": "rating",
+          "required": false,
+          "maxLength": 255,
+          "format": "One of: Low, Moderate, High, Critical"
+        },
+        {
+          "field": "residualRatingRationale",
+          "label": "Residual rating rationale",
+          "kind": "text",
+          "required": false,
+          "maxLength": 10000,
+          "format": "Text, up to 10,000 characters"
+        },
+        {
+          "field": "residualRatingOverrideReason",
+          "label": "Reason for overriding the residual rating",
+          "kind": "text",
+          "required": false,
+          "maxLength": 500,
+          "format": "Text, up to 500 characters"
+        },
+        {
+          "field": "controlEffectiveness",
+          "label": "Control effectiveness",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Effective", "Partially Effective", "Ineffective", "Not Assessed"],
+          "format": "One of: Effective, Partially Effective, Ineffective, Not Assessed"
+        },
+        {
+          "field": "riskVelocity",
+          "label": "Risk velocity",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Low", "Moderate", "High", "Very High"],
+          "format": "One of: Low, Moderate, High, Very High"
+        },
+        {
+          "field": "identifiedDate",
+          "label": "Identified date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        },
+        {
+          "field": "targetDate",
+          "label": "Target date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        },
+        {
+          "field": "closureDate",
+          "label": "Closure date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        },
+        { "field": "comments", "label": "Comments", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" },
+        {
+          "field": "riskCommunicationDate",
+          "label": "Risk communication date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        },
+        {
+          "field": "treatmentAction",
+          "label": "Treatment action",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Accept", "Treat"],
+          "format": "One of: Accept, Treat",
+          "aliases": ["Recommended treatment"]
+        },
+        {
+          "field": "treatmentPlan",
+          "label": "Treatment plan",
+          "kind": "text",
+          "required": false,
+          "maxLength": 10000,
+          "format": "Text, up to 10,000 characters",
+          "aliases": ["Advice to the risk owner"]
+        },
+        {
+          "field": "treatmentOwner",
+          "label": "Treatment owner",
+          "kind": "person",
+          "required": false,
+          "maxLength": 255,
+          "format": "The person’s name, as CSRM shows it",
+          "aliases": ["Suggested treatment owner"]
+        },
+        {
+          "field": "treatmentResolveDate",
+          "label": "Treatment resolve date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026",
+          "aliases": ["Suggested resolve date"]
+        },
+        {
+          "field": "treatmentStatus",
+          "label": "Treatment status",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Not Started", "In Progress", "Overdue", "Complete"],
+          "format": "One of: Not Started, In Progress, Overdue, Complete"
+        },
+        {
+          "field": "executiveApprover",
+          "label": "Executive approver",
+          "kind": "person",
+          "required": false,
+          "maxLength": 255,
+          "format": "The person’s name, as CSRM shows it"
+        }
+      ],
+      "readOnlyLabels": ["Mitigation controls", "Decision", "Contest points", "Responses awaiting a decision", "AI proposed", "Not on the scale", "Status", "Exempted", "Exemption review date", "Escalation details"]
+    },
+    "assessment-mitigation-controls": {
+      "naturalKey": "riskNumber",
+      "exampleKey": "Example (CSRM skips this row)",
+      "columns": [
+        {
+          "field": "riskNumber",
+          "label": "Risk number",
+          "kind": "text",
+          "required": true,
+          "maxLength": 255,
+          "format": "Matched by risk number and control number. Rows add or update controls and never remove one.",
+          "aliases": ["Risk"]
+        },
+        { "field": "controlNumber", "label": "Control number", "kind": "text", "required": true, "maxLength": 255, "format": "Text, up to 255 characters" },
+        {
+          "field": "controlOwner",
+          "label": "Control owner",
+          "kind": "person",
+          "required": false,
+          "maxLength": 255,
+          "format": "The person’s name, as CSRM shows it"
+        },
+        {
+          "field": "controlStatus",
+          "label": "Control status",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Existing", "Planned", "Implemented", "Retired"],
+          "format": "One of: Existing, Planned, Implemented, Retired",
+          "aliases": ["Status"]
+        },
+        {
+          "field": "effectivenessRating",
+          "label": "Effectiveness rating",
+          "kind": "enum",
+          "required": false,
+          "maxLength": 255,
+          "values": ["Effective", "Partially Effective", "Ineffective", "Not Assessed"],
+          "format": "One of: Effective, Partially Effective, Ineffective, Not Assessed",
+          "aliases": ["Effectiveness"]
+        },
+        { "field": "evidence", "label": "Evidence", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" },
+        {
+          "field": "implementationDueDate",
+          "label": "Implementation due date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        },
+        {
+          "field": "implementedDate",
+          "label": "Implemented date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        },
+        {
+          "field": "reviewDate",
+          "label": "Review date",
+          "kind": "date",
+          "required": false,
+          "maxLength": 255,
+          "format": "A date as dd/mm/yyyy, for example 30/11/2026"
+        }
+      ],
+      "readOnlyLabels": ["Control"]
     }
   }
 }

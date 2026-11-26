@@ -812,3 +812,108 @@ The UI checker approved this contract with five flags. These amendments bind the
 3. **Specific labels:** the paste preview's actions read `Apply paste` and `Cancel paste`. The unsaved-changes bar's discard reads `Discard changes` and shows an Undo toast (G-4: reversible, so no confirmation). No plain `Cancel`, `Apply` or `Discard` remains.
 4. **The Risks route's focal point** is the grid. On arrival, focus lands on the grid's caption, and the first arrow key enters the first row.
 5. **Type sizes and spacing** come from the direction's scale (ADR 0001 gap 8). No change.
+
+---
+
+## Pilot amendments (2026-11-17, plan check iteration 2)
+
+The pilot ruled on the fresh plan check (18-PLAN-CHECK iteration 2, "The pilot's rulings on iteration 2 (2026-11-17)": rulings 7, 8, 9, 11, 16 and 20, and findings F-W13, F-B17, F-B20 and F-W17). Every user-facing string the revision introduces is here, and nowhere else. These amendments bind the plans, and where the body or the orchestrator amendments differ, these win. They are numbered on their own and cited as "18-UI-SPEC pilot amendment N", because orchestrator amendments 1 to 5 already exist. The words follow the design direction's voice: say what happened and who did it, in plain words, with no internal term. Every line that names a person has a nameless form for a person who cannot be read (17.1's ruling 41).
+
+1. **A history row whose stored values are off the contract** (ruling 8; BE1-04). Strapi serves the closed value `unrecognised` in place of a stored `kind` or `sourceKind` the contract does not hold, and logs it. The web parses each row on its own, so one row never hides another.
+   - An `unrecognised` kind reads with Phase 16's existing generic label `Change recorded` and its `History` icon (16-UI-SPEC §8.3's default; `risk-curation-domain.ts` already renders it for a kind a later phase adds). No new words.
+   - An `unrecognised` source adds the line `Source: not recognised` under the row's label.
+   - A row is never left out of the sheet, and its comparison shows when it carries one.
+2. **The history sources the risk table adds** (ruling 8; 18-07, 18-09). Each adds one line under the row's existing label (`Risk added`, `Risk changed`, `Mitigation control added`, …), in §8.3's `Source:` form:
+   - `table`: `Source: risk table`.
+   - `import`: `Source: spreadsheet import`.
+3. **An edit by the Security Analyst Agent** (ruling 9; BE1-08). Its source, recorded when the edit is written, adds the line `Source: Security Analyst Agent (automated)`. The row's label and its actor are unchanged.
+4. **The review step after a table save or an import withdraws the review** (ruling 11). The review panel's withdrawn line (`{name} changed {what} {at}, which withdrew the review.`, today's form) gains two forms for the two new edit kinds. `{riskNumber}` is the first changed risk the log names; `{at}` is the existing `LocalInstant` date and time.
+   - `table-saved`: `{name} saved changes in the risk table {at}, which withdrew the review. The first changed risk is {riskNumber}.`
+   - `import-committed`: `{name} imported changes from a spreadsheet {at}, which withdrew the review. The first changed risk is {riskNumber}.`
+   - Nameless forms: `Changes saved in the risk table {at} withdrew the review. The first changed risk is {riskNumber}.` and `Changes imported from a spreadsheet {at} withdrew the review. The first changed risk is {riskNumber}.`
+5. **The participant page's table is opened on request** (ruling 16; §8 amended). From 768px, the participant page keeps 17 §6.1's cards as its first view. An outline small button `Show as table` (icon `Table2`, `aria-pressed="false"`) sits at the end of the `Identified risks` heading row, after the `Show` filter.
+   - Pressing it loads the read-only grid of §8 through `next/dynamic` above the cards, sets `aria-pressed="true"`, and the button reads `Show as cards`. Pressing it again removes the grid; the cards never leave.
+   - While the grid's code loads, the region shows §8's grid skeleton (the region's height, its header row and five row placeholders), with `aria-busy="true"`. Once loaded, focus moves to the grid's caption (orchestrator amendment 4's rule).
+   - The choice is not remembered: each visit opens on the cards.
+   - Below 768px the button is absent, and phones keep the cards (§11).
+   - §8's first bullet ("From 768px, item 6 `Identified risks` opens … with the read-only grid") is withdrawn in favour of this item. Its grid, columns, region, copy and links are unchanged once the grid is shown.
+6. **The Requests queue's assignee column** (ruling 20; §5.4 amended). On Requests, `Assigned to` is checked by default, as today (13-UI-SPEC §2.2). On Assigned to me it is not offered, as today. §5.4's "Phase 13's assignee column is offered there, unchecked by default" is withdrawn. `Reset to default` restores this default.
+7. **The record's route titles** (F-W13). For a viewer who may review assessments:
+   - the Overview: `{assessment number} overview | IdamBox CSRM`;
+   - Risks: `{assessment number} risks | IdamBox CSRM`;
+   - Import: `{assessment number} import | IdamBox CSRM`.
+   - A viewer without `assessment:review` keeps the static `Risk Assessment Review | IdamBox CSRM` on every record route, before any record read (10-UI-SPEC §17's rule, `approved-copy/10-UI-SPEC.md` :692).
+   - The plan that first ships a title adds it to the interface copy guard's approved copy in the same commit.
+8. **The override reasons' field labels** (ruling 7; 18-06's history changes and comparisons). Where a list of changed fields names them without their stage around them (the history sheet's comparison, X-24's comparison rows, a contest point's comparison):
+   - `inherentRatingOverrideReason`: `Reason for overriding the inherent rating`;
+   - `residualRatingOverrideReason`: `Reason for overriding the residual rating`.
+   - Inside a stage's own form or matrix picker the field keeps the body's `Reason for the override` (§4.1), since the stage is already named there.
+9. **The Risks route when its read fails** (18-05). A read error other than a refusal or a missing record shows the shared error state with the noun `the risks`: `We couldn’t load the risks`, then the state's existing line `Please try again. If the problem continues, contact your administrator.` and `Try again`. A refusal shows the route's permission state and a missing record the in-shell not-found, as on the Overview. No other new words.
+10. **Family X's module** (F-B20; no new words). Family X (§12, X1 to X4) lives in its own module, `lib/api/risk-table-refusal-copy.ts`, because `refusal-copy.ts` is loaded by client modules on routes with fixed byte budgets. §12's heading ("added to Phase 10 §10.2 and `refusal-copy.ts`") and "Notes carried" ("`refusal-copy.ts` gains family X") read so; every sentence of the family is unchanged.
+11. **The Risks route's loading boundary** (F-B17, F-W17; §13's `Grid` row amended; no new words). The route's own loading boundary is rendered on the server, so it cannot read the stored density or a view held in the browser, and runs no timer: it shows at once, with the page header, the local navigation's frame and the grid region under the `Standard` view's columns at the default density. §13's "After 300ms, a skeleton with the active view's columns, widths and density" applies to the grid's on-demand surfaces and to a view change inside the loaded grid.
+
+12. **The sheet's leave choice** (F-I7; the pilot, 2026-11-17; no new words). §6's "Closing with unsaved form input" choice reads `Discard changes` and `Keep editing`, not `Discard`. This matches 18-15 and 10-UI-SPEC's dismiss-label rule (UI-D4), and `Discard changes` is already approved copy here (orchestrator amendment 3). `Keep editing` keeps initial focus.
+
+13. **The analyst history after a table save or an import** (the re-check at 17.2's close, ruling 2; 18-07). 17.2's analyst history reads the same review log as the review panel. Strapi now serves the log's edit kind on the history event, so the history says what withdrew the review, as item 4 does for the panel. Its row's caption already carries the instant (17.2-UI-SPEC pilot amendment 7's form), so the two lines are item 4's sentences without `{at}`:
+    - `table-saved`: `{name} saved changes in the risk table, which withdrew the review. The first changed risk is {riskNumber}.`
+    - `import-committed`: `{name} imported changes from a spreadsheet, which withdrew the review. The first changed risk is {riskNumber}.`
+    - Nameless forms: `Changes saved in the risk table withdrew the review. The first changed risk is {riskNumber}.` and `Changes imported from a spreadsheet withdrew the review. The first changed risk is {riskNumber}.`
+    - Every other edit kind keeps 17.2-UI-SPEC pilot amendment 7's `{name} changed {what}, which withdrew the review.`, and the review panel keeps item 4's forms with `{at}`.
+14. **The participant grid's contest roll-up** (the re-check, ruling 8; 18-18; no new words). In the grid that item 5 opens on request, each row's Risk number cell carries that risk's roll-up marker after the number: 17.2's marker, with its approved text and accessible name, as the risk's card shows it in its header. It opens the contest points panel on that risk, as the card's does, and a risk with no point shows none. Field markers stay on the cards, which never leave, so the grid never hides an open point from the person asked to accept the risk. The marker loads with the grid's own code, so the page's first load is unchanged.
+15. **The analyst's read-only ownership rows while a round is open** (the re-check, ruling 10; 18-15; no new words). 17.2-UI-SPEC pilot amendment 11 shows `Executive approver` and `Treatment resolve date` in the read-only risk's Ownership group once released. They now show whenever the risk is read-only, an acceptance round open included, under amendment 11's gate (the served vocabulary names the target, or a served point targets it) and with its labels (served, else the editor's own), each with its marker. The analyst answers points on those fields during the round, so the analyst reads them where the participant contests them.
+
+16. **A linked record's name that matches nothing, or several** (the pilot's execution ruling E-3, 2026-11-19; 18-02's decision 1; X2's people lines in the same voice). A pasted or imported cell that names a linked record (a column whose converter has a `recordKind`) never says "record". It names what the column links, as people read it: lower case and singular, the noun of the column's own label (for example `information system`):
+    - none: `No {kind} is called “{value}”.`
+    - several, in a paste: `More than one {kind} is called “{value}”. Choose in the cell after pasting.`
+    - several, in an import: `More than one {kind} is called “{value}”. Choose in the risk table after the import.`
+
+    People keep X2's lines, and controls keep `{value} isn’t a control in the library.` Strapi's `RECORD_NOT_FOUND` messages in `spreadsheets/value-convert.ts` take this form, test-first, in the first plan that defines a `recordKind` column or surfaces the message (18-08, 18-09 or 18-13). Until then no surface shows them.
+
+17. **The risk import's files and the current-view export's About sheet** (the pilot's execution ruling E-8, 2026-11-21; 18-08's decision 7). This copy is served by 18-09 (`function.risk_table.import_api` .api.03 and .api.04, and `function.risk_table.export_api`). Each sentence follows 19-UI-SPEC §3.4's template form, where `{singular}` is the table's JDL record noun (`Risk`, and `Control Implementation` for the controls table), or it reuses words that are already approved.
+    - **Template formats:** `A date as dd/mm/yyyy, for example 30/11/2026` (the date converter's approved message); `The person’s name, as CSRM shows it`; `The {Risk Type|Information System|Information Asset}’s name, as CSRM shows it`. The risk number's and the controls key's formats reuse §9.1's approved hints, `Matched by risk number. A blank risk number creates a risk.` among them.
+    - **Blank-cell notes:** `A blank risk number creates a risk.` For `Risk statement`: `Keeps the current value when a row updates an existing {singular}; a row that creates a {singular} isn’t imported without it.` (19-UI-SPEC §3.4's blank-cell form).
+    - **The Notes sheet's scale:** the headings `Likelihood`, `Consequence`, `Rating`, `Score` and `Description`, with each band as `{min} to {max}`.
+    - **The About sheet's View detail:** the view's name, or `Unsaved view`; each filter as `{column header}: {value}`; `Search: “{text}”`; and `Status: Open` or `Status: Withdrawn`.
+    - **The column label `AI proposed`** for `aiValuesToConfirm` (X-11's marker name).
+    - An export's CSV dates stay ISO `YYYY-MM-DD` (19-UI-SPEC §3.1). The importer accepts both forms, so an exported file imports unchanged.
+
+18. **The bar's bulk withdraw and reinstate, and `Confirm AI values ({a})`'s result** (the pilot's execution ruling E-9, 2026-11-21; 18-12 Task 4). §3.2's `Withdraw {k} {risk|risks}` and `Reinstate {k} {risk|risks}` open X-27's reason popover, in Phase 16 §6.1's and §6.2's voice.
+    - **One selected risk** reads exactly as Phase 16's single-risk copy does today (`withdraw-risk-form.tsx` and the domain's toasts): its title, description, submit, keep, toast, Undo lines and "already" line. Nothing reads "1 risks".
+    - **Withdrawing two or more:**
+      - title and submit: `Withdraw {k} risks`;
+      - keep: `Keep risks`;
+      - description: `Withdrawn risks leave this assessment, its counts and release readiness. They keep their details and history, and you can reinstate them while the assessment is being edited.`, then, as for one risk, ` Their {n} open AI {change|changes} will close without a decision.` (when `{n}` > 0), or ` Any open AI changes on them will close without a decision.` (when the count is unknown);
+      - the label `Reason for withdrawing`, with the hint `Kept in each risk’s history. The AI reads it, so it doesn’t propose these risks again.`
+    - **Reinstating two or more:**
+      - title and submit: `Reinstate {k} risks`;
+      - keep: `Keep withdrawn`;
+      - description: `The risks return to this assessment, its counts and release readiness, and can be edited again.`;
+      - the label `Reason for reinstating`, with the hint `Kept in each risk’s history.`
+    - **Toasts, each with `Undo`:**
+      - `{k} risks withdrawn.` and `{k} risks reinstated.`;
+      - Undo's results: `Withdrawal undone. {k} risks are back in the assessment.` and `Reinstatement undone. {k} risks are withdrawn again.`
+    - **Part of a batch already in the target state** (FE3-04):
+      - the toast names the risks that changed, `{k} {risk|risks} withdrawn.` (or `reinstated.`), and its second line reads `{j} {was|were} already withdrawn (or reinstated), so your reason wasn’t recorded for {it|them}.`;
+      - when every selected risk was already in the target state, the toast reads `The {k} risks were already withdrawn (or reinstated). Your reason wasn’t recorded.`, with no Undo.
+    - **A restored change set that drops entries** for rows no longer in the assessment is announced once, in the polite live region: `{n} unsaved {change wasn’t|changes weren’t} restored, because {its risk is|their risks are} no longer in this assessment.`
+    - **`Confirm AI values ({a})`'s result:**
+      - the confirmed cells' markers turn to Phase 12's `Confirmed`, and the toast reads `{a} AI {value|values} confirmed.`;
+      - a refusal reads Phase 12's and Phase 16's existing field-decision refusal copy for its risk (`risk-curation-refusal-copy.ts`), or 16-UI-SPEC :798's fallback when no row names it;
+      - G-1 still applies: the button is absent for the analyst who raised the request.
+
+19. **Two single forms at the phase's close** (the pilot's execution ruling E-10, 2026-11-22).
+    - **§9.2's export note for one unsaved change:** `Your unsaved change isn’t in the file. Save it first to include it.` From two changes up, §9.2's `Your {n} unsaved changes aren’t in the file. Save them first to include them.` is unchanged.
+    - **The paste that meets unsaved changes** (18-13's decision 1): `Save your changes first, then paste the rest.` It is G-6 record 3's approved text (`docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md` :70), entered here so that the UI-SPEC holds every string the table shows.
+
+20. **Three table strings from Phase 18's code review** (the pilot's execution ruling E-11, 2026-11-22; R6 to R8).
+    - **The save toast when the batch created mitigation controls** (WD-06; D-15's "the toast says so"): a second line under X-14's `Saved {n} {change|changes} to {r} {risk|risks}.`, `Undo won’t remove the {k} new {control|controls}. Remove {it|them} from {its|their} risk if needed.` Without this line, an analyst who presses Undo would believe the whole batch was reversed.
+    - **The matrix picker's actions** (WG-11): `Apply rating` and `Cancel rating`, as 18-01's and 18-12's plans name them. They are entered here so that the UI-SPEC holds every string the table shows.
+    - **A read-only cell in an editable grid** (WG-16; §2.4's "the reason in the cell line"): `You can’t edit {column header} in the table.` The computed columns and the decision fields read it. §2.5's sentence stays for a grid that is read-only as a whole.
+
+21. **Two items from Phase 18's UI review** (the pilot's execution ruling E-13, 2026-11-23).
+    - **U-04, the counts:** the table's row counts are shown in its footer only, as 18-14's decision 15 built it. That is the contract, and §2.4's toolbar count is withdrawn.
+    - **U-05, the column menu's trigger:** its accessible name is `Column options for {header}`, not the header alone. This is carried to the first later unit that touches the grid's header (E-13), measured under E-1.
+
+The pilot writes the approval line; the executor never does.
+
+Pilot amendments status: **approved by the pilot on 2026-11-19** (G-6). Pilot amendments 1 to 15 were approved at the re-check at 17.2's close (`18-PLAN-CHECK.md`, the pilot's rulings on the re-check), amendment 16 by execution ruling E-3, amendment 17 by execution ruling E-8 (2026-11-21), amendment 18 by execution ruling E-9 (2026-11-21), amendment 19 by execution ruling E-10 (2026-11-22), amendment 20 by execution ruling E-11 (2026-11-22), and amendment 21 by execution ruling E-13 (2026-11-23).

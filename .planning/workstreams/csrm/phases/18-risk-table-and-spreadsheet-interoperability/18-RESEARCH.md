@@ -4,6 +4,13 @@
 **Domain:** an editable ARIA grid on TanStack Table, the bulk write path's bounds and risk-number allocation, the Excel clipboard, and an interaction-latency measure
 **Confidence:** HIGH for the grid scoring, the bounds and the risk-number findings (read in the installed packages and the code this session); MEDIUM for the lag thresholds (official web-performance sources, with thresholds chosen here); LOW to MEDIUM for Excel's clipboard behaviour (no Excel in this environment; the pilot's manual paste is the oracle)
 
+**Note (2026-11-17; 18-PLAN-CHECK iteration 2, F-W22).** Anchors at `a61194c`; locate by identifier; the revised plans (18-PLAN-CHECK iteration 2) cite today's lines. Phases 17.1 and 17.2 have moved most of the lines cited below. These corrections are the ones that would mislead an executor, read at `194f3a4e`:
+- **Answer 3's `jsonLimit` pin and Open Question 3 are superseded by ruling 6.** Phase 18 pins no `jsonLimit`, and `apps/backend/config/middlewares.ts` stays unchanged. Its `strapi::body` entry is still :22 to :31, with only `formLimit` and `formidable`, and iam's `iam-scim-boundary.unit.test.ts` :81 deep-equals it. koa-body's default is the control, 1,048,576 bytes, the figure Answer 3 already derives. 18-07 Task 2 proves it both ways on `risk_changes`: a 1,048,577-byte body is refused 413, and 1,000,000- and 1,048,576-byte bodies parse. The web's own bound stays 1,000,000 bytes.
+- **The web's Server Action limit** is now `bodySizeLimit: ATTACHMENT_ACTION_BODY_LIMIT` (`apps/csrm/next.config.ts` :35), that is `'26mb'` (`apps/csrm/src/lib/security/action-body-limit.ts` :33), not `'6mb'` at :27. It is still above the JSON limit, so Answer 3's conclusion stands.
+- **`parseWritableRiskFields`** is at `assessment-workflow.ts` :1163, not :561 to :585.
+- **The guard and the mutation wrapper.** The guard is the private `assertEditableSteps(input, { responseRound, acceptanceRound })` (:261), behind three wrappers: `assertAssessmentEditable` (:294), `assertAssessmentEditableForRoundClose` (:303) and `assertAssessmentEditableForAcceptanceRecall` (:314). The wrapper is `withMutableAssessmentMutation({ strapi, assessmentDocumentId, analystDocumentId, mutate } & AssessmentMutationEdit<T>)` (:735; the type at :630). There is no `appliesEdit`. 18-PATTERNS's note gives the details.
+- **Two names the plans use that this file does not give.** For paste conversion (the Architectural Responsibility Map's `Paste conversion` row), the web mirror of the converters reads each pasted column's kind from `riskImportColumns`, 18-08's split of the vocabulary; `importColumns` keeps Phase 19's three kinds. For the import preview, the row states are `apps/csrm/src/features/administration/import-row-status.tsx`'s `importRowPresentation`, `importRowLabel` and `ImportRowBadge` (:23, :39, :44). There is no `statusPresentation('importRow', …)`.
+
 **Scope (stage2-rules §3a).** This file answers only the five questions `18-CONTEXT.md` leaves to research, plus the Validation Architecture. Everything else is settled in the CONTEXT (D-01 to D-30) and in earlier research, which is cited and not repeated:
 - `16-RESEARCH.md` and `16-PATTERNS.md`: the guard, the inner `*WithinMutation` functions, the history writer with `batchId`, Pitfall 1 (nested serialisation deadlock) and Pitfall 10 (base values normalised as stored).
 - `17.1-RESEARCH.md`: the round lock, the voids by fingerprint, Pitfall 10 (sequential awaits inside a transaction on PostgreSQL).
@@ -49,7 +56,7 @@ react-data-grid fails or is weak on three criteria:
 AG Grid Community, MUI X, Handsontable and Glide stay eliminated by `REPORT.md` §7 (D-04).
 
 **The bounds and risk numbers.**
-- **The payload bound** comes from Strapi's JSON body limit. `config/middlewares.ts` sets only `formLimit`, so `koa-body`'s default `jsonLimit: '1mb'` applies: 1,048,576 bytes. The Server Action limit (`'6mb'`) is above it. So the request is bounded by at most 1,000 row entries and at most 1,000,000 serialised bytes. The web enforces the byte bound on the change set before the change set grows past it, and Strapi's 413 is the backstop.
+- **The payload bound** comes from Strapi's JSON body limit. `config/middlewares.ts` sets only `formLimit`, so `koa-body`'s default `jsonLimit: '1mb'` applies: 1,048,576 bytes. The Server Action limit (`'6mb'`; `'26mb'` at `194f3a4e`, see the note at the top) is above it. So the request is bounded by at most 1,000 row entries and at most 1,000,000 serialised bytes. The web enforces the byte bound on the change set before the change set grows past it, and Strapi's 413 is the backstop.
 - **Risk numbers.** The CONTEXT's PostgreSQL pitfall does not arise as feared. `riskNumber`'s `"unique": true` creates no database index in Strapi 5.51, which builds a unique index only from `attribute.column.unique`; the development database confirms there is none. Uniqueness is the entity validator's `SELECT`, run on the same transaction. A collision is therefore a JavaScript `ValidationError` thrown before any failing SQL statement, and PostgreSQL does not abort the transaction. `createWithRiskNumber`'s retry is safe inside the bulk transaction on both PostgreSQL and SQLite.
 
 **Lag.** "Without visible lag" becomes three measured thresholds in Playwright (Chromium 145, production build, 1440×900, 150 risks):
@@ -116,7 +123,7 @@ The first UI plan builds the grid on the real Risks route and records pass or fa
    - axe (`@axe-core/playwright` 4.11.0, installed) with zero violations in both modes;
    - a scripted APG walk: Tab enters once; the arrows; Home and End; Ctrl+Home and Ctrl+End; Page Up and Page Down; Enter or F2 edits; Escape cancels; Shift+arrow extends; Ctrl+A. The walk asserts that `document.activeElement` is the expected cell and that there is exactly one `tabindex="0"` cell;
    - the pilot's manual screen-reader pass.
-2. **Budget:** the Risks route in `performance.spec.ts` under `PERFORMANCE_BUDGETS.deliveredJsBytes = 300_000` [VERIFIED: `apps/csrm/e2e/performance.spec.ts:55` reads `const PERFORMANCE_BUDGETS: Budget = { deliveredJsBytes: 300_000, ttfbMs: 500, lcpMs: 2_500 };`]. An override needs the file's rule at lines 69-73: "1.5 × the measured median … with a one-line reason". Headroom is thin: R-08-34 recorded the existing review editor at 89.9 %. So the editors, the sheet, the preview, the chooser and the views menu load with `next/dynamic` (D-27).
+2. **Budget:** the Risks route in `performance.spec.ts` under `PERFORMANCE_BUDGETS.deliveredJsBytes = 300_000` [VERIFIED: `apps/csrm/e2e/performance.spec.ts:55` reads `const PERFORMANCE_BUDGETS: Budget = { deliveredJsBytes: 300_000, ttfbMs: 500, lcpMs: 2_500 };`]. An override needs the file's rule at lines 69-73: "1.5 × the measured median … with a one-line reason". *(2026-11-17; 18-PLAN-CHECK ruling 17: the Risks route takes no override. It is measured at the default 300,000 bytes, and a breach stops the plan for a D-24 triage that fixes the cause or splits the route. At `194f3a4e` the rule's comment sits at :70 to :74, above `ROUTE_BUDGET_OVERRIDES` at :75 to :80.)* Headroom is thin: R-08-34 recorded the existing review editor at 89.9 %. So the editors, the sheet, the preview, the chooser and the views menu load with `next/dynamic` (D-27).
 3. **Lag:** Answer 2's thresholds, at 150 and 1,000 risks.
 4. **Tokens:** `design-system-conformance.spec.ts` and a grep showing no hex or `hsl(` in `features/risk-table/`.
 
@@ -158,7 +165,7 @@ The first UI plan builds the grid on the real Risks route and records pass or fa
 - `koa-body` 6.0.1 defaults to `jsonLimit: zod_1.z.union([zod_1.z.string(), zod_1.z.number()]).optional().default('1mb')` [VERIFIED: `node_modules/.pnpm/koa-body@6.0.1/.../lib/types.js:31`].
 - `bytes('1mb')` = **1,048,576** [VERIFIED: evaluated with `bytes` 3.1.2].
 - The web's Server Action limit is `bodySizeLimit: '6mb'` [VERIFIED: `apps/csrm/next.config.ts:27`]; 14-14 keeps 6 MiB as the default.
-- No risk text field has a length bound today: `parseWritableRiskFields` checks only types and enums [VERIFIED: `assessment-workflow.ts:561-585`]. So one long cell can be large.
+- No risk text field has a length bound today: `parseWritableRiskFields` checks only types and enums [VERIFIED: `assessment-workflow.ts:561-585` at `a61194c`; :1163 at `194f3a4e`]. So one long cell can be large.
 
 **The bound:**
 
@@ -171,6 +178,7 @@ The first UI plan builds the grid on the real Risks route and records pass or fa
 
 - **Why not raise `jsonLimit`:** the setting is global, so raising it widens every JSON route's denial-of-service surface. Imports do not post rows as JSON (the commit references Strapi's preview record), so large changes already have a route. SC1's ten-risk batch is about 3 KB, and 150 risks × every writable field is under 1 MB unless the text is very long.
 - **Recommendation:** pin `jsonLimit: '1mb'` explicitly in `config/middlewares.ts`, with a comment naming D-13, so the contract value is visible. The planner decides; this is a one-line change in a Strapi config file.
+  - *Superseded (2026-11-17; 18-PLAN-CHECK ruling 6):* no pin. The default is the control, and 18-07 Task 2's integration test proves its bound both ways (see the note at the top).
 - **Undo** of a batch sends the inverse with the same cells, so it stays within the bound by construction.
 - **Bases** are sent as full values, never hashes, because the conflict response returns current values anyway (D-14). Normalise them as stored (16-RESEARCH Pitfall 10).
 
@@ -257,6 +265,7 @@ If only the server enforced it, the analyst would learn after building a large c
 1. **Should copy neutralise formula-like text in `text/plain`?** D-18 says display values, while CSV-01 and 19 D-11 neutralise exports. Recommendation: neutralise in `text/plain` with Phase 19's one function, and mark HTML text cells `\@`. A copy then leaves the system with the same protection as an export.
 2. **Confirm the lag thresholds (A3)** and that the 1,000-risk gate decides virtualisation.
 3. **Pin `jsonLimit: '1mb'` explicitly** in `apps/backend/config/middlewares.ts` (Answer 3), or leave the default implicit.
+   - *Closed (2026-11-17; 18-PLAN-CHECK ruling 6):* the default stays implicit, and 18-07 proves it.
 
 ## Environment Availability
 
@@ -283,7 +292,7 @@ If only the server enforced it, the analyst would learn after building a large c
 |---|---|---|---|---|
 | ASSESS-15 | Columns, chooser, sort, filter, search, counts; the filter-and-sort module equal to Strapi's | unit and parity | `vitest run src/features/risk-table/risk-table-view.test.ts`; Strapi `risk-table-view.unit.test.js` | ❌ W0 |
 | ASSESS-15 | Saved views: ownership, sharing, 404 or 403, the fail-safe parser | integration | Strapi `saved-views.integration.test.js` | ❌ W0 |
-| ASSESS-15 | Phone card list at 375; 150-risk lag at 1440; the 1,000-risk gate | e2e | `test:e2e e2e/risk-table-performance.spec.ts` (desktop); `e2e/risk-table.spec.ts` (mobile) | ❌ W0 |
+| ASSESS-15 | Phone card list at 375; 150-risk lag at 1440; the 1,000-risk gate | e2e | `test:e2e e2e/risk-table-performance.spec.ts` (desktop); `e2e/risk-table.spec.ts` (desktop project, its phone describes at 375 × 812 through `page.setViewportSize`; ruling 15, `playwright.config.ts` unchanged) | ❌ W0 |
 | ASSESS-16 | Change set, undo and redo, fill, conflict UI | unit | `vitest run src/features/risk-table/risk-table-domain.test.ts` | ❌ W0 |
 | ASSESS-16 | Bulk core: all or nothing; compare-and-set; bounds (rows, creates, 413); history `table` and `batchId`; review withdrawal; round lock; void at resubmission; risk-number collisions | integration | Strapi `risk-changes.integration.test.js`; matrix rows in `authorization-matrix.ts` | ❌ W0 |
 | ASSESS-17 | APG keymap, ranges, clipboard strings (TSV, HTML with `x:num` and `\@`), paste mapping and preview rules | unit | `vitest run src/features/risk-table/risk-table-clipboard.test.ts src/features/risk-table/risk-table-keyboard.test.tsx` | ❌ W0 |
@@ -313,7 +322,7 @@ If only the server enforced it, the analyst would learn after building a large c
 
 | Threat | STRIDE | Mitigation |
 |---|---|---|
-| An oversized JSON body | DoS | `jsonLimit` 1 MiB, row bounds, the web's change-set guard |
+| An oversized JSON body | DoS | koa-body's default `jsonLimit` of 1 MiB, unpinned (ruling 6), row bounds, the web's change-set guard |
 | Pasted HTML executing | Tampering, XSS | Inert `DOMParser`, `textContent` only |
 | Formula injection through copy | Tampering | Open Question 1 |
 | A stale overwrite | Tampering | Per-cell bases (D-14) |

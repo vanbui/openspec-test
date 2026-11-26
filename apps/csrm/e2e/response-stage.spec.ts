@@ -4,6 +4,7 @@ import { strapiHealthUrl } from './harness-urls';
 import { expectApiRefusals, expectNotFoundForMaya, type GuardedRecords } from './helpers/journey-guards';
 import { signInAs } from './helpers/navigation';
 import { signInAsPersona } from './helpers/persona-sign-in';
+import { releaseThroughAcceptance } from './helpers/assessment-release';
 import { createSubmittedRequest } from './helpers/requests';
 import {
   addProposedControl,
@@ -11,13 +12,13 @@ import {
   closeActors,
   closeRound,
   completeForReleaseKeepingOwner,
-  editorRiskCard,
   editorRisks,
   expectAccessible,
   expectResponseSaved,
   markNotificationRead,
   newActorPage,
   nominateRiskOwner,
+  openEditorRiskCard,
   openResponseArea,
   participantPath,
   releaseForResponse,
@@ -87,7 +88,7 @@ test('SC1 release for response waits for an eligible owner on every risk, and th
     const others = arranged.risks.slice(0, -1);
 
     await test.step('with no risk owner, release for response is not offered and the API refuses it', async () => {
-      await expect(bob.getByText(/^\d+ of \d+ requirements met$/), 'the readiness card counts what is met').toBeVisible();
+      await expect(bob.locator('[data-slot="card"]').filter({ has: bob.getByRole('heading', { level: 2, name: 'Release for response', exact: true }) }).getByText(/^\d+ of \d+ requirements met$/), 'the readiness card counts what is met').toBeVisible();
       await expect(bob.getByText('Missing: Eligible risk owner', { exact: true }), 'each risk waits for an eligible risk owner').toHaveCount(arranged.risks.length);
       await expect(bob.getByRole('button', { name: 'Release for response', exact: true }), 'release for response is not offered').toHaveCount(0);
       const refused = await strapiRequest(request, { identity: 'Bob', method: 'POST', path: `${assessmentPath(arranged.assessmentId)}/response_rounds`, body: {} });
@@ -178,8 +179,12 @@ test('the editing pause holds while a round is open, and round 2 carries an unsu
       await releaseForResponse(bob, { assessmentNumber: arranged.assessmentNumber, round: 1, people: ['Jane Doe · Requestor'], message: 'Round 1: tell me what you have in place.' });
       await bob.reload();
       await expect(bob.getByText('Editing is paused while round 1 is open. Close the round to edit, decide responses or ask the AI.', { exact: true })).toBeVisible();
-      await expect(bob.getByRole('button', { name: 'Save risk' }), 'the risk forms are read-only').toHaveCount(0);
-      await expect(bob.getByRole('button', { name: 'Release assessment' }), 'release is not offered').toHaveCount(0);
+      // Code review TE-06: 17.1 retired `Release assessment`; the controls that must be absent are the current ones.
+      await expect(bob.getByRole('button', { name: 'Submit final assessment' }), 'submission is not offered while round 1 is open').toHaveCount(0);
+      await expect(bob.getByRole('button', { name: 'Release and close' }), 'release and close is not offered while round 1 is open').toHaveCount(0);
+      // 18-16 (D-06): the risk form is read in its detail sheet, whose card has loaded, so the absence is never vacuous.
+      const firstCard = await openEditorRiskCard(bob, arranged.assessmentId, first);
+      await expect(firstCard.getByRole('button', { name: 'Save risk' }), 'the risk forms are read-only').toHaveCount(0);
       const patched = await strapiRequest(request, { identity: 'Bob', method: 'PATCH', path: `/v1/risks/${encodeURIComponent(first.id)}`, body: { riskStatement: 'Changed while the round is open.' } });
       expect([patched.status, patched.reason], 'the API refuses an edit while the round is open').toEqual([409, 'RESPONSE_ROUND_OPEN']);
     });
@@ -297,28 +302,25 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
         await markNotificationRead(bob, `Riley Chen submitted a response to round 1: ${record}`, label);
       });
 
-      await test.step('Bob closes the round, decides the response, completes the risks and releases', async () => {
+      await test.step('Bob closes the round, decides the response, completes the risks, and the risk owners decide before he releases and closes', async () => {
         await bob.goto(editor);
         await closeRound(bob, 1, true);
         await bob.reload();
-        const item = editorRiskCard(bob, rileysRisk.id).getByRole('region', { name: 'Responses', exact: true }).getByRole('article', { name: proposal, exact: true });
+        const item = (await openEditorRiskCard(bob, arranged.assessmentId, rileysRisk)).getByRole('region', { name: 'Responses', exact: true }).getByRole('article', { name: proposal, exact: true });
         await bob.mouse.move(0, 0);
         await item.getByRole('button', { name: 'Reject', exact: true }).click();
         await item.getByRole('textbox', { name: 'Reason', exact: true }).fill('Quarterly reviews already appear in the supplier assurance record.');
         await item.getByRole('button', { name: 'Reject proposal', exact: true }).click();
         await expect(keptToastWith(bob, 'Proposal rejected.')).toBeVisible();
         await bob.reload();
-        for (const risk of arranged.risks) await completeForReleaseKeepingOwner(bob, editorRiskCard(bob, risk.id), `${label}: ${risk.number}`);
-        await bob.reload();
-        await expect(bob.getByText('All release requirements are met'), `${label}: every response decided, the assessment is ready`).toBeVisible();
-        await bob.getByRole('button', { name: 'Release assessment' }).click();
-        await bob.getByRole('alertdialog', { name: 'Release this risk assessment?' }).getByRole('button', { name: 'Confirm release' }).click();
-        await expect(bob.getByText('Assessment released', { exact: true })).toBeVisible();
+        for (const risk of arranged.risks) await completeForReleaseKeepingOwner(bob, await openEditorRiskCard(bob, arranged.assessmentId, risk), `${label}: ${risk.number}`);
+        // Phase 17.1 (D-69): Bob submits the final assessment, Riley and Jane decide their risks, and Bob releases and closes.
+        await releaseThroughAcceptance({ analyst: bob, deciders: [riley, jane] }, arranged);
       });
 
       await test.step('after release Riley prints and exports, and Maya gets the missing record’s answer', async () => {
         await riley.goto(participantPath(arranged.assessmentId));
-        await expect(riley.getByText('This is the released risk assessment.', { exact: true })).toBeVisible();
+        await expect(riley.getByText('This is the released risk assessment. The request is closed.', { exact: true })).toBeVisible();
         await expect(riley.getByRole('link', { name: 'Print report' }), 'Print report once released').toBeVisible();
         await expect(riley.getByRole('button', { name: `Export ${arranged.assessmentNumber}` }), 'Export once released').toBeVisible();
         await expectAccessible(riley, `${label}: the released participant page`);

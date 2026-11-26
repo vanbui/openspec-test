@@ -42,6 +42,9 @@ type Shared = {
   ownerKey: string | null;
   /** The started job: the host follows it as Phase 16's proposal jobs are followed. */
   onStarted: (job: RiskProposalJob) => void;
+  /** 18-15 (18-UI-SPEC §2.2): opened at once by the risk table's `More risk actions`, which hears when it closes. */
+  defaultOpen?: boolean;
+  onClose?: () => void;
   /** The open round, which U5's refusal names, when the page knows one (the hosts never offer the control then). */
   roundNumber?: number;
 };
@@ -56,7 +59,11 @@ export function ResidualReassessmentForm(props: ResidualReassessmentFormProps) {
   const wide = useIsWide();
   const titleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(props.defaultOpen ?? false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (!next) props.onClose?.();
+  };
 
   if (props.scope === 'risk' && !props.eligible) return <p className="text-xs text-foreground-secondary" data-print="hidden">{INELIGIBLE_LINE}</p>;
   if (props.scope === 'assessment' && props.eligibleCount <= 0) return null;

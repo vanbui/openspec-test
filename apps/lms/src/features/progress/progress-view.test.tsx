@@ -20,7 +20,8 @@ describe('readable chart equivalents', () => {
     const { container } = render(<ScoreTrend rows={data.trend.data} />);
     const table = screen.getByRole('table');
     expect(within(table).getByText('0%')).toBeVisible(); expect(within(table).getByText('75%')).toBeVisible(); expect(within(table).getByText('No evidence')).toBeVisible(); expect(within(table).getByText('0', { exact: true })).toBeVisible();
-    expect(table).toHaveTextContent('2026-11-12 09:00:00.000 UTC');
+    // P14-04: dates render in the viewer's local time, keeping the supplied instant on <time>.
+    expect(table.querySelector('time')).toHaveAttribute('datetime', '2026-11-12T09:00:00Z'); expect(table).not.toHaveTextContent('UTC');
     expect(container.querySelectorAll('[data-point]')).toHaveLength(2); expect(container.querySelectorAll('line')).toHaveLength(0);
     expect(screen.getByRole('img')).toHaveAccessibleName('Score trend, 0 to 100 percent');
   });
@@ -28,13 +29,14 @@ describe('readable chart equivalents', () => {
     if (data.mastery.status !== 'available') throw Error('fixture');
     const { container } = render(<MasteryChart rows={data.mastery.data} />);
     const table = screen.getByRole('table');
-    expect(table).toHaveTextContent('Knowledge point name unavailable (row 1)'); expect(table).toHaveTextContent('No answer evidence yet'); expect(table).toHaveTextContent('0%'); expect(table).toHaveTextContent('75%');
+    expect(table).toHaveTextContent('Knowledge point 1'); expect(table).not.toHaveTextContent('unavailable'); expect(table).toHaveTextContent('No answer evidence yet'); expect(table).toHaveTextContent('0%'); expect(table).toHaveTextContent('75%');
     expect(container.querySelectorAll('rect[width="75"]')).toHaveLength(1); expect(container.querySelectorAll('rect[width="0"]')).toHaveLength(0);
     expect(container.textContent).not.toContain('a'.repeat(24));
   });
-  it('renders empty tables without fabricated points or bars', () => {
+  it('renders no empty table and no fabricated points or bars (P13-15)', () => {
     const { container } = render(<><ScoreTrend rows={[]} /><MasteryChart rows={[]} /></>);
-    expect(screen.getAllByRole('table')).toHaveLength(2); expect(container.querySelector('svg')).toBeNull();
+    expect(screen.queryAllByRole('table')).toHaveLength(0); expect(container.querySelector('svg')).toBeNull();
+    expect(screen.getByText('No recorded scores yet.')).toBeVisible(); expect(screen.getByText('No knowledge point evidence yet.')).toBeVisible();
   });
 });
 it('renders GET filters disabled until interactive, with an explicit submit button', () => {
@@ -67,7 +69,8 @@ it('separates unfiltered empty, filtered empty, partial failure and unavailable 
   for (const [query, text] of [[{}, 'Your progress starts with your first recorded answer.'], [{ from: '2026-11-01' }, 'No recorded answers match these filters.']] as const) {
     vi.mocked(getProgressPage).mockResolvedValue({ status: 'available', data: { ...empty, query } });
     const { unmount } = render(await ProgressView({ query }));
-    expect(screen.getByText(text)).toBeVisible(); expect(screen.getByText('No knowledge point evidence yet.')).toBeVisible(); unmount();
+    expect(screen.getByText(text)).toBeVisible(); expect(screen.queryAllByRole('table')).toHaveLength(0); expect(screen.getAllByText(text)).toHaveLength(1);
+    expect(screen.getByText('About this data')).toBeVisible(); unmount();
   }
   vi.mocked(getProgressPage).mockResolvedValue({ status: 'refused' });
   render(await ProgressView({ query: {} })); expect(screen.getByRole('heading', { name: 'Progress unavailable' })).toBeVisible(); expect(screen.queryByRole('table')).toBeNull();

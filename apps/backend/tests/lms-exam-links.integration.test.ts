@@ -9,6 +9,7 @@ import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime"
 
 const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment";
 const TOKEN = "api::lms-exam-attempt-token.lms-exam-attempt-token";
+const ATTEMPT_UID = "api::lms-online-test-attempt.lms-online-test-attempt";
 type Row = { id: number; documentId: string; [key: string]: unknown };
 type Documents = { create: (input: { data: Record<string, unknown> }) => Promise<Row>;
   update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<unknown> };
@@ -95,6 +96,10 @@ bothEngines("exam link lifecycle", async (dialect, t) => {
       await assert.rejects(host.db.query(TOKEN).updateMany({ where: { id: token.id }, data: { usedAt: now.toISOString() } }), /LMS_EXAM_TOKEN_WRITE_FORBIDDEN/);
       await assert.rejects(docs(ASSIGNMENT).update({ documentId: assignment.documentId, data: { sendCount: 99 } }), /LMS_SERVER_OWNED_FIELD/);
       await assert.rejects(host.db.query(ASSIGNMENT).update({ where: { id: assignment.id }, data: { sendCount: 99 } }), /LMS_SERVER_OWNED_FIELD/);
+      // A-WR-03: createMany passes an array of rows; a delivery field in any row is refused.
+      const before = await host.db.query(ASSIGNMENT).count({});
+      await assert.rejects(host.db.query(ASSIGNMENT).createMany({ data: [{ sendCount: 99, sentAt: now.toISOString(), lastSentBy: 9 }] }), /LMS_SERVER_OWNED_FIELD/);
+      assert.equal(await host.db.query(ASSIGNMENT).count({}), before);
       const manager = host.db.entityManager as unknown as { updateRelations: (uid: string, id: number, data: unknown) => Promise<unknown> };
       await assert.rejects(manager.updateRelations(TOKEN, token.id, { assignment: null }), /LMS_EXAM_TOKEN_WRITE_FORBIDDEN/);
     });
@@ -115,11 +120,127 @@ bothEngines("exam link lifecycle", async (dialect, t) => {
       await assert.rejects(service.resolveExamToken(host, secondToken, now), { status: 404, message: "Exam link unavailable." });
       assert.equal(JSON.stringify(logs).includes(firstToken), false); assert.equal(JSON.stringify(logs).includes(secondToken), false);
     });
+    await t.test("A-WR-04: send waits for no window, but says why it refuses an ended or too-early test", async () => {
+      const hour = 3600000, at = (offset: number) => new Date(now.getTime() + offset).toISOString();
+      const scheduled = async (title: string, startDate?: string, endDate?: string) => {
+        const row = await docs("api::lms-online-test.lms-online-test").create({ data: { title, testType: "ENTRANCE", subjectLevel: pair.documentId,
+          ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) } });
+        const person = await docs("api::idambox-user.idambox-user").create({ data: { username: `wr04-${title.toLowerCase()}`,
+          email: `wr04-${title.toLowerCase()}@example.test`, displayName: title, accountStatus: "active", protected: false } });
+        return docs(ASSIGNMENT).create({ data: { student: person.documentId, onlineTest: row.documentId } });
+      };
+      const soon = await scheduled("Soon", at(24 * hour), at(30 * hour));
+      const sent = messages.length;
+      await service.issueExamLink(host, soon.documentId, 1, options);
+      const early = messages[sent].text.match(/\/exam\/([A-Za-z0-9_-]{43})/)![1];
+      assert.match(messages[sent].text, new RegExp(`Opens: ${at(24 * hour).replace(/[.]/g, "\\.")}`));
+      assert.doesNotMatch(messages[0].text, /Opens:/);
+      await assert.rejects(service.resolveExamToken(host, early, now), { status: 404, message: "Exam link unavailable." });
+      assert.equal((await service.resolveExamToken(host, early, new Date(now.getTime() + 25 * hour))).assignmentDocumentId, soon.documentId);
+      const late = await scheduled("Late", at(72 * hour));
+      await assert.rejects(service.issueExamLink(host, late.documentId, 1, options), { status: 409, message: service.EXAM_OPENS_AFTER_EXPIRY_MESSAGE });
+      const ended = await scheduled("Ended", at(-48 * hour), at(-hour));
+      await assert.rejects(service.issueExamLink(host, ended.documentId, 1, options), { status: 409, message: service.EXAM_ENDED_MESSAGE });
+      assert.equal(messages.length, sent + 1);
+    });
+    await t.test("C-WR-06: a test whose questions need images is never sent as an exam link", async () => {
+      const row = await docs("api::lms-online-test.lms-online-test").create({ data: { title: "Pictures", testType: "ENTRANCE", subjectLevel: pair.documentId } });
+      const file = await host.db.query("plugin::upload.file").create({ data: { name: "diagram.png", hash: "c_wr_06_diagram", ext: ".png",
+        mime: "image/png", size: 1, url: "/uploads/c_wr_06_diagram.png", provider: "local" } }) as Row;
+      await docs("api::lms-online-test-question.lms-online-test-question").create({ data: { onlineTest: row.documentId, body: "Read the diagram",
+        order: 1, points: 1, answerMode: "SINGLE", images: [file.id], options: [{ text: "A", isCorrect: true }, { text: "B", isCorrect: false }] } });
+      const person = await docs("api::idambox-user.idambox-user").create({ data: { username: "c-wr-06", email: "c-wr-06@example.test",
+        displayName: "Picture Student", accountStatus: "active", protected: false } });
+      const pictured = await docs(ASSIGNMENT).create({ data: { student: person.documentId, onlineTest: row.documentId } });
+      const sent = messages.length;
+      await assert.rejects(service.issueExamLink(host, pictured.documentId, 1, options), { status: 409, message: service.EXAM_HAS_MEDIA_MESSAGE });
+      assert.equal(messages.length, sent);
+      assert.equal(await host.db.query(TOKEN).count({ where: { assignment: { id: (pictured as Row).id } } }), 0);
+    });
     await t.test("disabled LMS refuses service operations with the same unavailable token error", async () => {
       process.env.IDAMBOX_APP_LMS_ENABLED = "false";
       await assert.rejects(service.resolveExamToken(host, secondToken, now), { status: 404, message: "Exam link unavailable." });
       await assert.rejects(service.issueExamLink(host, assignment.documentId, 1, options), { status: 404 });
       process.env.IDAMBOX_APP_LMS_ENABLED = "true";
+    });
+  } finally { await runtime.close(); }
+});
+
+// Amendment 1 (lms-exam-link-contract-amendment-1, approved 2026-11-18): a send kills every live link of the
+// assignment, redeemed or not; the new link resumes the same attempt; a send after submit is refused with 409.
+bothEngines("exam link amendment 1", async (dialect, t) => {
+  const { bootExamRuntime } = await import("./helpers/lms-exam-runtime");
+  const { redeemedWindowExpiresAt } = await import("../src/lms/exam/config");
+  const runtime = await bootExamRuntime("exam_link_amendment", dialect);
+  try {
+    const { host, service, make, issue, request, ok } = runtime;
+    const stored = (token: string) => host.db.query(TOKEN).findOne({ where: { tokenHash: service.hashExamToken(token) } }) as Promise<Row>;
+    const dead = async (response: Response) => {
+      const body = await response.json(); assert.equal(response.status, 404, JSON.stringify(body));
+      assert.deepEqual(body, { data: null, error: { status: 404, name: "NotFoundError", message: "Exam link unavailable." } });
+    };
+
+    await t.test("a resend after redemption kills the old link and the new one resumes the same attempt", async () => {
+      const { test: online, question, assignment } = await make("MODULE", 3600);
+      const first = await issue(assignment.documentId);
+      const started = await ok(await request("POST", "/attempt", first, { data: {} }), "LmsStartOnlineTestAttemptResponse");
+      assert.ok((await stored(first)).usedAt);
+      const answers = [{ questionId: question.documentId, selectedOptionIndices: [0] }];
+      await ok(await request("PUT", "/attempt", first, { data: { answers } }), "LmsSaveOnlineTestAttemptResponse");
+      const before = await ok(await request("GET", "/session", first), "LmsExamSessionResponse");
+      const second = await issue(assignment.documentId);
+      for (const [method, suffix, body] of [["GET", "/session", undefined], ["PUT", "/attempt", { data: { answers: [] } }],
+        ["POST", "/attempt/submit", { data: {} }]] as const) await dead(await request(method, suffix, first, body));
+      const resumed = await ok(await request("GET", "/session", second), "LmsExamSessionResponse");
+      assert.equal(resumed.data.attempt.documentId, started.data.documentId);
+      assert.deepEqual(resumed.data.attempt.answers[0].selectedOptionIndices, [0]);
+      assert.equal(resumed.data.attempt.startedAt, before.data.attempt.startedAt);
+      assert.ok(resumed.data.attempt.elapsedSeconds >= before.data.attempt.elapsedSeconds);
+      const original = await stored(second);
+      assert.equal(original.usedAt, null);
+      const restarted = await ok(await request("POST", "/attempt", second, { data: {} }), "LmsStartOnlineTestAttemptResponse");
+      assert.equal(restarted.data.documentId, started.data.documentId);
+      assert.equal(restarted.data.attemptStatus, "IN_PROGRESS");
+      const redeemed = await stored(second);
+      assert.ok(redeemed.usedAt);
+      assert.equal(new Date(String(redeemed.expiresAt)).toISOString(),
+        redeemedWindowExpiresAt(new Date(String(original.expiresAt)), new Date(String(redeemed.usedAt)), 3600).toISOString());
+      assert.equal(await host.db.query(ATTEMPT_UID).count({ where: { onlineTest: { documentId: online.documentId } } }), 1);
+    });
+
+    await t.test("a send after submit is refused with 409 and writes nothing; revoked still answers first", async () => {
+      const { assignment } = await make("MODULE", 3600);
+      const token = await issue(assignment.documentId);
+      await ok(await request("POST", "/attempt", token, { data: {} }), "LmsStartOnlineTestAttemptResponse");
+      await ok(await request("POST", "/attempt/submit", token, { data: {} }), "LmsExamSubmitResponse");
+      const snapshot = async () => {
+        const row = await host.db.query(ASSIGNMENT).findOne({ where: { id: assignment.id } }) as Row;
+        const tokens = await host.db.query(TOKEN).findMany({ where: { assignment: { id: assignment.id } }, orderBy: { id: "asc" } }) as Row[];
+        return JSON.stringify({ sentAt: row.sentAt, sendCount: row.sendCount, lastSentBy: row.lastSentBy, tokens: tokens.map(item => [item.id, item.expiresAt, item.usedAt]) });
+      };
+      const before = await snapshot();
+      let mailed = 0;
+      const mailer = { send: async () => { mailed++; return { ok: true, provider: "stub" }; } } as unknown as ReturnType<typeof createMailer>;
+      await assert.rejects(service.issueExamLink(host, assignment.documentId, 7, { mailer }), { status: 409, message: "The student has already submitted this test." });
+      assert.equal(mailed, 0);
+      assert.equal(await snapshot(), before);
+
+      // The admin send route answers the same 409 with the server message.
+      const role = await host.db.query("admin::role").create({ data: { name: `amendment-sender-${dialect}`, code: `amendment-sender-${dialect}` } });
+      await host.db.query("admin::permission").create({ data: { action: "admin::lms.exam-link.send", role: role.id, conditions: [], properties: {}, actionParameters: {} } });
+      const user = await host.db.query("admin::user").create({ data: { firstname: "Fixture", lastname: "Sender", email: `amendment-${dialect}@example.test`, isActive: true, roles: [role.id] } });
+      const refresh = await host.sessionManager("admin").generateRefreshToken(String(user.id), "amendment", { type: "session" });
+      const access = await host.sessionManager("admin").generateAccessToken(refresh.token); assert.ok("token" in access);
+      const response = await runtime.httpRequest(`/lms/test-assignments/${assignment.documentId}/exam-link`, { method: "POST",
+        headers: { Authorization: `Bearer ${access.token}`, "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      const body = await response.json() as { error?: { status?: number; message?: string } };
+      assert.equal(response.status, 409, JSON.stringify(body));
+      assert.equal(body.error?.message, "The student has already submitted this test.");
+      assert.equal(await snapshot(), before);
+
+      await service.revokeAssignment(host, assignment.documentId, 1);
+      await assert.rejects(service.issueExamLink(host, assignment.documentId, 7, { mailer }), { status: 409, message: "The assignment is revoked." });
+      assert.equal(mailed, 0);
     });
   } finally { await runtime.close(); }
 });

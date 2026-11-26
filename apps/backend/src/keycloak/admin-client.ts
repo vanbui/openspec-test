@@ -106,14 +106,19 @@ export class KeycloakAdminClient {
     });
   }
 
-  /** One action-email attempt; acceptance is not proof of mailbox delivery. */
-  async executeActionsEmail(subject: string, actions: readonly ["UPDATE_PASSWORD"], parentSignal: AbortSignal): Promise<void> {
+  /**
+   * One action-email attempt; acceptance is not proof of mailbox delivery. Options add only the given query
+   * parameters (client_id, redirect_uri, lifespan); with none the request is exactly the identity-source one.
+   */
+  async executeActionsEmail(subject: string, actions: readonly ["UPDATE_PASSWORD"], parentSignal: AbortSignal,
+    options: { clientId?: string; redirectUri?: string; lifespanSeconds?: number } = {}): Promise<void> {
     if (actions.length !== 1 || actions[0] !== "UPDATE_PASSWORD") throw new KeycloakRevocationError("KEYCLOAK_CONFIG");
+    const query = actionEmailQuery(options);
     if (parentSignal.aborted) throw new KeycloakRevocationError("KEYCLOAK_TIMEOUT");
     const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(Math.min(5000, this.config.requestTimeoutMs))]);
     try {
       const token = await abortable(this.getAccessToken(signal), signal);
-      const response = await abortable(fetch(`${this.config.baseUrl}/admin/realms/${encodeURIComponent(this.config.realm)}/users/${encodeURIComponent(subject)}/execute-actions-email`, {
+      const response = await abortable(fetch(`${this.config.baseUrl}/admin/realms/${encodeURIComponent(this.config.realm)}/users/${encodeURIComponent(subject)}/execute-actions-email${query}`, {
         method: "PUT", redirect: "error", signal,
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(actions),
       }), signal);
@@ -281,4 +286,25 @@ async function describeKeycloakError(response: Response): Promise<string> {
   } catch {
     return "";
   }
+}
+
+/** Refuses any unsafe option before a request; Keycloak itself refuses a redirect_uri without client_id. */
+function actionEmailQuery(options: { clientId?: string; redirectUri?: string; lifespanSeconds?: number }): string {
+  const { clientId, redirectUri, lifespanSeconds } = options;
+  if (clientId !== undefined && !/^[A-Za-z0-9._-]{1,255}$/.test(clientId)) throw new KeycloakRevocationError("KEYCLOAK_CONFIG");
+  if (redirectUri !== undefined) {
+    if (clientId === undefined) throw new KeycloakRevocationError("KEYCLOAK_CONFIG");
+    let url: URL;
+    try { url = new URL(redirectUri); } catch { throw new KeycloakRevocationError("KEYCLOAK_CONFIG"); }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.hash || redirectUri.includes("#")) {
+      throw new KeycloakRevocationError("KEYCLOAK_CONFIG");
+    }
+  }
+  if (lifespanSeconds !== undefined && (!Number.isSafeInteger(lifespanSeconds) || lifespanSeconds <= 0)) throw new KeycloakRevocationError("KEYCLOAK_CONFIG");
+  const params = new URLSearchParams();
+  if (clientId !== undefined) params.set("client_id", clientId);
+  if (redirectUri !== undefined) params.set("redirect_uri", redirectUri);
+  if (lifespanSeconds !== undefined) params.set("lifespan", String(lifespanSeconds));
+  const text = params.toString();
+  return text ? `?${text}` : "";
 }

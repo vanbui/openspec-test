@@ -158,6 +158,21 @@ test("the generic gate admits an enabled application and refuses a disabled, unk
   });
 });
 
+test("A-WR-02: with LMS off every exam path, canonical or not, answers the uniform 404", async () => {
+  await withFlags({}, () => {
+    for (const [method, path] of [["GET", "/api/v1/lms/exam/session"], ["GET", "/api/v1/lms/exam/session/"],
+      ["get", "/api/v1/lms/exam/SESSION"], ["POST", "/API/v1/lms/exam/attempt/submit//"], ["PUT", "/api/v1/lms/exam/attempt/"]]) {
+      const recorder = forbiddenRecorder();
+      assert.throws(() => idamboxAppEnabled({ ...recorder.context, request: { method, path } } as never, { application: "lms" }),
+        (error: { status?: number; message?: string }) => error.status === 404 && error.message === "Exam link unavailable.", `${method} ${path}`);
+      assert.deepEqual(recorder.messages, []);
+    }
+    const other = forbiddenRecorder();
+    assert.equal(idamboxAppEnabled({ ...other.context, request: { method: "GET", path: "/api/v1/lms/classes" } } as never, { application: "lms" }), false);
+    assert.deepEqual(other.messages, ["LMS application behavior is disabled."]);
+  });
+});
+
 test("route registration refuses an unknown application, a bare policy name and a misplaced reserved value", () => {
   const route = (method: string, routePath: string, application: unknown) => ({
     method, path: routePath, config: { policies: [{ name: "global::idambox-app-enabled", config: { application } }] },

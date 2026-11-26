@@ -113,6 +113,8 @@ const detail: RiskDetail = {
     reviewDate: '2026-11-20',
   }],
   withdrawal: null,
+  // Phase 17.1 (D-52): no decision group under assessment.
+  decision: null,
 };
 
 type PickerRecord = { documentId: string; name: string; detail?: string };
@@ -281,6 +283,26 @@ describe('RiskDetails', () => {
     }
   });
 
+  /* WR-08 (R15: 18-15 decision 10 reversed): a conflict line names a person or record, never its id. */
+  it('names a colleague’s newly chosen owner in the conflict line, from the save’s own re-read, never by its id (WR-08)', async () => {
+    const user = userEvent.setup();
+    actionMocks.updateRiskDetailAction.mockResolvedValueOnce({
+      ok: false,
+      formError: '1 change conflicts with newer saves',
+      reason: 'RISK_CHANGES_CONFLICT',
+      conflicts: [{ riskId: 'risk-alpha', field: 'riskOwner', base: 'user-alice', current: 'user-carol', changedBy: { documentId: 'cara-id', displayName: 'Cara Lee' }, changedAt: '2026-11-21T03:15:00.000Z' }],
+      conflictNames: { 'user-carol': 'Carol New' },
+    });
+    renderDetails();
+    await user.click(screen.getByRole('button', { name: 'Edit risk' }));
+    await screen.findByRole('form', { name: 'Edit Risk' });
+    await user.type(screen.getByRole('textbox', { name: 'Comments' }), ' Mine');
+    await user.click(screen.getByRole('button', { name: 'Save risk' }));
+    await waitFor(() => expect(document.querySelector('[data-slot="field-conflict"]')).not.toBeNull());
+    expect(document.body.textContent, 'the conflict line shows the person’s id').not.toContain('user-carol');
+    expect(screen.getByText(/^Yours: Alice Analyst · Theirs: Carol New, saved by Cara Lee/)).toBeInTheDocument();
+  });
+
   it('edits in a single column, submits only changed fields, announces outcomes, and confirms dirty discard', async () => {
     const user = userEvent.setup();
     const view = renderDetails();
@@ -304,6 +326,8 @@ describe('RiskDetails', () => {
     await waitFor(() => expect(actionMocks.updateRiskDetailAction).toHaveBeenCalledWith({
       riskId: 'risk-alpha',
       values: { riskStatement: 'Updated contextual Risk statement.' },
+      // 18-15 (D-14): the save sends the value each changed field was edited from.
+      bases: { riskStatement: 'Customer identity data may be disclosed through a compromised service account.' },
     }));
     expect(screen.getByRole('status')).toHaveTextContent('Risk changes saved.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit risk' })).toHaveFocus());
@@ -499,7 +523,7 @@ describe('RiskDetails', () => {
     expect(within(screen.getByRole('group', { name: 'On this request' })).getAllByRole('option').map((option) => option.getAttribute('aria-label'))).toEqual(['Customer portal', 'Billing service']);
     fireEvent.click(screen.getByRole('option', { name: 'Billing service' }));
     await user.click(screen.getByRole('button', { name: 'Save risk' }));
-    await waitFor(() => expect(actionMocks.updateRiskDetailAction).toHaveBeenCalledWith({ riskId: 'risk-alpha', values: { informationSystemImpacted: 'system-billing' } }));
+    await waitFor(() => expect(actionMocks.updateRiskDetailAction).toHaveBeenCalledWith({ riskId: 'risk-alpha', values: { informationSystemImpacted: 'system-billing' }, bases: { informationSystemImpacted: 'system-portal' } }));
     expect(screen.getByRole('status')).toHaveTextContent('Risk changes saved.');
     expect(screen.getByText('Billing service')).toBeInTheDocument();
   });
@@ -520,6 +544,7 @@ describe('RiskDetails', () => {
     await waitFor(() => expect(actionMocks.updateRiskDetailAction).toHaveBeenCalledWith({
       riskId: 'risk-alpha',
       values: { comments: 'Tracked in the quarterly treatment review. Reviewed.' },
+      bases: { comments: 'Tracked in the quarterly treatment review.' },
     }));
   });
 
@@ -591,7 +616,7 @@ describe('RiskDetails', () => {
       ...detail,
       withdrawal: { at: '2026-10-14T03:30:00.000Z', by: { documentId: 'user-bob', displayName: 'Bob Doe' }, reason: 'Proposed under the wrong Risk Type' },
     };
-    const { container } = renderDetails({ detail: withdrawn });
+    const { container } = renderDetails({ detail: withdrawn, withdrawnHref: '/app/review/assessments/assessment-alpha/risks?show=withdrawn&risk=RSK-2026-001' });
 
     // The Withdrawn badge follows the ratings in the header.
     const status = screen.getByLabelText('Risk ratings and status');
@@ -602,7 +627,7 @@ describe('RiskDetails', () => {
     const notice = screen.getByRole('alert');
     expect(within(notice).getByText('Withdrawn risk - read only')).toBeInTheDocument();
     expect(notice).toHaveTextContent(/^Withdrawn risk - read only.*Bob Doe withdrew this risk on .+: “Proposed under the wrong Risk Type”\. It doesn’t count in RA-2026-001 or its release readiness\. Reinstate it from the assessment to change it\./);
-    expect(within(notice).getByRole('link', { name: 'Open RA-2026-001' })).toHaveAttribute('href', '/app/review/assessments/assessment-alpha?risks=withdrawn#risk-risk-alpha');
+    expect(within(notice).getByRole('link', { name: 'Open RA-2026-001' })).toHaveAttribute('href', `/app/review/assessments/assessment-alpha/risks?show=withdrawn&risk=RSK-2026-001`);
     expect(notice.querySelector('time')).toHaveAttribute('dateTime', '2026-10-14T03:30:00.000Z');
     expect(screen.queryByText('Released assessment - read only')).not.toBeInTheDocument();
 
@@ -782,6 +807,8 @@ describe('the Risk detail route’s pickers (D-28, D-30)', () => {
     expect(element.props.searchOwners).toBeUndefined();
     expect(pageMocks.getAnalystAssessment).not.toHaveBeenCalled();
     expect(pageMocks.listRiskTypes).not.toHaveBeenCalled();
+    /* 18-17 (ruling 18): the way back is the risk's detail sheet under its assessment's Withdrawn view, built on the server. */
+    expect(element.props.withdrawnHref).toBe('/app/review/assessments/assessment-alpha/risks?show=withdrawn&risk=RSK-2026-001');
   });
 
   it('never loads the control library or an inventory page as options', () => {
@@ -836,5 +863,45 @@ describe('the Risk detail route boundaries', () => {
     render(<RiskDetailsError />);
     expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t load this Risk');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 17.1 (17.1-12; D-52; 17.1-UI-SPEC §9): a Risk released under the acceptance flow shows the released record's
+ * Decision group in its Ownership and treatment section; a Risk released before it, or under assessment, shows none.
+ */
+describe('RiskDetails: the released decision group (17.1-12)', () => {
+  const riley = { documentId: 'owner-riley', displayName: 'Riley Chen' };
+  const decided = {
+    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
+    decisions: [{
+      id: 'd-1', riskId: 'risk-1', riskNumber: 'RSK-2026-001', roundNumber: 1, act: 'decide' as const, part: 'risk-owner' as const, actor: riley,
+      choice: 'Accept' as const, rationale: 'Within appetite: retain it.', comment: null, treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null,
+      reviewDate: '2027-11-02', authority: 'risk-owner' as const, residualRating: 'Moderate', revision: 1, supersedesId: null, approvesId: null, voidsIds: [],
+      voidCause: null, voidRoundNumber: null, recordedAt: '2026-11-02T03:00:00.000Z',
+    }],
+  };
+  const released = { ...detail, parentLock: 'released' as const };
+
+  it('renders the decision group, h3 Decision under the Ownership and treatment h2, for a Risk released with a decision', () => {
+    renderDetails({ detail: { ...released, decision: decided } });
+    const ownership = screen.getByRole('region', { name: 'Ownership and treatment' });
+    const record = within(ownership).getByRole('region', { name: 'Decision' });
+    expect(within(record).getByRole('heading', { level: 3, name: 'Decision' })).toBeInTheDocument();
+    expect(within(record).getByText('Riley Chen · Risk owner')).toBeInTheDocument();
+    expect(within(record).getByText('2 November 2027')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Accept/ })).toBeNull();
+  });
+
+  /*
+   * Code review WL-07: the detail renders the group from the served decision alone; that a Risk under assessment has none
+   * is Strapi's (risk-schema serves decision null before release), so this case is worded by what it renders.
+   */
+  it('renders no decision group when the served decision is null, released or not', () => {
+    const { unmount } = renderDetails({ detail: { ...released, decision: null } });
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
+    unmount();
+    renderDetails();
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
   });
 });

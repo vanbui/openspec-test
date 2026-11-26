@@ -99,7 +99,7 @@ test.describe('shell state matrix', () => {
     scenario = 'many'; await signIn(page, 'student-one');
     await page.goto('/classes');
     await page.setViewportSize({ width: page.viewportSize()!.width, height: 500 });
-    const target = page.getByRole('main').getByRole('link', { name: /^State class 20 / });
+    const target = page.getByRole('main').getByRole('link', { name: 'State class 20', exact: true });
     await target.scrollIntoViewIfNeeded();
     const before = await page.evaluate(() => scrollY);
     expect(before).toBeGreaterThan(200);
@@ -128,7 +128,7 @@ test.describe('shell state matrix', () => {
     await page.goto('/classes', { waitUntil: 'commit' });
     const region = page.locator('section[aria-busy="true"]');
     await expect(region).toHaveCount(1);
-    await expect(region.getByRole('status')).toHaveText('Loading classes');
+    await expect(region.getByRole('status')).toHaveText('Loading classes…');
     expect(await region.locator('[aria-hidden="true"]').count()).toBeGreaterThan(0);
     await expect(page.getByRole('main').getByRole('link', { name: /State class/ })).toHaveCount(1, { timeout: 10_000 });
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);

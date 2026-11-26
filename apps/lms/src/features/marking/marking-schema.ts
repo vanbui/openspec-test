@@ -82,7 +82,9 @@ export function markingQueueRowModel(row: MarkingQueueRow) {
   const student = row.student.displayName?.trim() || 'Student name unavailable';
   const homework = row.writingHomework?.title?.trim() || 'Homework title unavailable';
   const date = row.submittedAt ? new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(row.submittedAt)) + ' UTC' : undefined;
-  return { student, homework, date, saved: row.markedAt ? 'Marking saved' : undefined,
+  // The queue holds unpublished work only; a saved mark is a draft until publish (P13-14).
+  const status = row.markedAt ? { label: 'Draft marks', tone: 'info' as const } : { label: 'Not marked' };
+  return { student, homework, date, submittedAt: row.submittedAt, status, saved: row.markedAt ? 'Marking saved' : undefined,
     href: `/marking/${row.documentId}`, link: `Open marking for ${student}: ${homework}` };
 }
 

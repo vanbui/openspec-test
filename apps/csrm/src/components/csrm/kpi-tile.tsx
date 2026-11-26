@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { ChevronRightIcon } from 'lucide-react';
 import Link from 'next/link';
-import { Children, type ComponentProps } from 'react';
+import { Children, type ComponentProps, type ReactNode } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -11,6 +11,8 @@ export type KpiTileIconTone = 'muted' | 'danger' | 'warning' | 'info';
 export type KpiTileProps = {
   /** Sentence case; `.micro-label` renders it uppercase. */
   caption: string;
+  /** A badge that labels the tile in place of the caption's text (18-UI-SPEC §1.2's §3.6 rating badge). */
+  captionBadge?: ReactNode;
   /** A count the server supplied, or null when it could not supply one. */
   value: number | null;
   /** Names what is counted, so a caption such as "Overdue" is never ambiguous. */
@@ -47,6 +49,7 @@ const linkTileClassName =
 
 function KpiTileContent({
   caption,
+  captionBadge,
   icon: Icon,
   iconTone = 'muted',
   linked,
@@ -57,7 +60,9 @@ function KpiTileContent({
     <>
       <div className="flex min-w-0 items-start gap-2">
         {Icon ? <Icon aria-hidden="true" className={cn('mt-0.5 size-3 shrink-0', iconToneClassNames[iconTone])} /> : null}
-        <span className="micro-label min-w-0 flex-1 text-muted-foreground">{caption}</span>
+        {captionBadge
+          ? <span className="min-w-0 flex-1" data-slot="kpi-tile-caption">{captionBadge}</span>
+          : <span className="micro-label min-w-0 flex-1 text-muted-foreground" data-slot="kpi-tile-caption">{caption}</span>}
         {linked ? <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : null}
       </div>
       {value === null ? (

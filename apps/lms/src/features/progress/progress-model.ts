@@ -13,7 +13,8 @@ export function filterOptions(sets: PracticeSet[]) {
 }
 export function percentageText(value: number | null): string { return value === null ? 'No evidence' : `${value}%`; }
 export function masteryText(row: MasteryRow): string { return row.mastery === null ? 'No answer evidence yet' : `${Math.round(row.mastery * 100)}%`; }
-export function knowledgePointLabel(index: number): string { return `Knowledge point name unavailable (row ${index + 1})`; }
+/** Names are not supplied with this evidence, so rows are numbered rather than labelled "unavailable" (P13-15). */
+export function knowledgePointLabel(index: number): string { return `Knowledge point ${index + 1}`; }
 export function dateText(value: string): string { return new Date(value).toISOString().replace('T', ' ').replace('Z', ' UTC'); }
 /** Dates determine horizontal position; missing observations break the line. */
 export function trendGeometry(rows: TrendPoint[]) {

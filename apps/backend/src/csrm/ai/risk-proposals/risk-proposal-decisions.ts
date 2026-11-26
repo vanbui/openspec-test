@@ -32,7 +32,7 @@ import { parseRunDecisionsFor, parseRunProposalFor } from "../../../api/csrm-ai-
 import { emptyRiskAiProvenance, markFieldsConfirmedFromRun, parseRiskAiProvenance, type AiFieldFact, type RiskAiProvenanceV1 } from "../../../api/csrm-assessment/services/ai-provenance";
 import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-proposal-decisions";
 import { AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, initialRiskAiProvenance } from "../../../api/csrm-assessment/services/assessment-workflow";
-import { createRiskWithinMutation, RiskWorkflowError, updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../../api/csrm-risk/services/risk-workflow";
+import { assertAssessmentRiskRoom, createRiskWithinMutation, RiskWorkflowError, updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../../api/csrm-risk/services/risk-workflow";
 import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, unitApplyValues, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
 import { isResidualUnitStale } from "../residual-reassessment/residual-reassessment";
 import type { RiskChangeUnitItem, RiskDecisionEvent, RiskProposalItem, RiskProposalOperation, RiskSuggestionItem } from "./risk-proposal-envelope";
@@ -163,6 +163,9 @@ async function riskTypeIdByName(strapi: DecisionStrapi, name: string | null): Pr
 /* "Add to assessment" (D-33): the proposed Risk through the create path, then its AI provenance naming the run. */
 async function addSuggestedRisk(input: ApplyInput, run: RiskProposalDecisionRun, item: RiskSuggestionItem): Promise<string> {
   const proposed = item.proposed;
+  // The Phase 18 code review amendment R4 (TS-01): the 1,000-risk bound, counted under the lock before each create; its
+  // 409 ASSESSMENT_RISK_LIMIT rolls back every decision of the call, as the call's other refusals do.
+  await assertAssessmentRiskRoom(input.strapi, String(relationId(input.assessment)));
   const created = await asDecisionError(async () => createRiskWithinMutation({
     strapi: input.strapi,
     assessment: input.assessment,

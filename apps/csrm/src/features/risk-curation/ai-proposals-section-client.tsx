@@ -33,7 +33,7 @@ import {
   proposalsStatusLine,
   rejectRemainingId,
   rewriteDecidedSummary,
-  riskCardHref,
+  riskSheetHref,
   similarityNote,
   type DecidedNoteIcon,
   type ProposalsAssessmentState,
@@ -68,7 +68,8 @@ const ResidualReassessmentForm = dynamic(() => import('./residual-reassessment-f
 });
 
 /** A Risk on the page, by its id and number, with its values once loaded (for `Compare with …` and the index). */
-export type ProposalRiskRef = { readonly id: string; readonly riskNumber: string; readonly values?: Readonly<Record<string, string | null>> };
+/** A risk the section names: `withdrawn` opens its sheet under Withdrawn (18-17). */
+export type ProposalRiskRef = { readonly id: string; readonly riskNumber: string; readonly withdrawn?: boolean; readonly values?: Readonly<Record<string, string | null>> };
 
 export type AiProposalsSectionClientProps = {
   assessmentId: string;
@@ -164,7 +165,7 @@ export function ProposalsStartForm({ assessmentId, fieldRef, onStarted, ownerKey
 
 /* ---- Open AI changes (§2.5; 17-UI-SPEC §10.2, UI-D18) ---- */
 
-export function OpenRewritesIndex({ items, onFollow, risks, runs = [] }: { items: readonly RiskAiProposalItem[]; risks: readonly ProposalRiskRef[]; runs?: readonly Pick<RiskAiRunFacts, 'runId' | 'operation'>[]; onFollow?: () => void }) {
+export function OpenRewritesIndex({ assessmentId, items, onFollow, risks, runs = [] }: { assessmentId: string; items: readonly RiskAiProposalItem[]; risks: readonly ProposalRiskRef[]; runs?: readonly Pick<RiskAiRunFacts, 'runId' | 'operation'>[]; onFollow?: () => void }) {
   /* Each Risk's open changes, by the section that lists them: its AI rewrite, or its residual reassessment. */
   const residualRuns = new Set(runs.filter((run) => run.operation === 'residual-reassessment').map((run) => run.runId));
   const counts = new Map<string, { riskId: string; suffix: '-rewrite' | '-residual'; count: number }>();
@@ -181,10 +182,13 @@ export function OpenRewritesIndex({ items, onFollow, risks, runs = [] }: { items
       <h3 className="text-sm font-medium text-foreground" id="ai-proposals-open-rewrites">Open AI changes</h3>
       <ul className="grid gap-1">
         {[...counts].map(([key, { count, riskId, suffix }]) => {
-          const number = risks.find((risk) => risk.id === riskId)?.riskNumber ?? 'Risk';
+          const risk = risks.find((candidate) => candidate.id === riskId);
+          const number = risk?.riskNumber ?? 'Risk';
+          /* 18-17 (ruling 18): the risk's section opens in its detail sheet on the Risks route; a risk the page cannot name opens Risks. */
+          const href = risk ? riskSheetHref({ assessmentId, riskNumber: risk.riskNumber, riskId, part: suffix, withdrawn: risk.withdrawn }) : `/app/review/assessments/${encodeURIComponent(assessmentId)}/risks`;
           return (
             <li key={key}>
-              <RecordLink className="text-sm tabular-nums" href={riskCardHref(riskId, suffix)} onClick={onFollow}>{`${number} · ${changesToReview(count)}`}</RecordLink>
+              <RecordLink className="text-sm tabular-nums" href={href} onClick={onFollow}>{`${number} · ${changesToReview(count)}`}</RecordLink>
             </li>
           );
         })}
@@ -215,7 +219,7 @@ export function decidedEntries(items: readonly RiskAiProposalItem[]): DecidedEnt
   return entries.sort((a, b) => b.at - a.at);
 }
 
-function DecidedNoteLine({ item, riskNumber }: { item: RiskAiProposalItem; riskNumber: string | null }) {
+function DecidedNoteLine({ assessmentId, item, riskNumber }: { assessmentId?: string; item: RiskAiProposalItem; riskNumber: string | null }) {
   const instant = useInstant();
   const note = decidedNote(item, { riskNumber });
   const Icon = noteIcons[note.icon];
@@ -225,7 +229,7 @@ function DecidedNoteLine({ item, riskNumber }: { item: RiskAiProposalItem; riskN
     <>
       <p className="flex flex-wrap items-center gap-1 text-xs text-foreground-secondary">
         <Icon aria-hidden="true" className="size-3 shrink-0" />
-        {added ? <span>Added as <RecordLink className="text-xs" href={riskCardHref(added.riskId)}>{added.riskNumber}</RecordLink></span> : <span>{note.label}</span>}
+        {added ? <span>Added as {assessmentId && added.riskNumber ? <RecordLink className="text-xs" href={riskSheetHref({ assessmentId, riskNumber: added.riskNumber, riskId: added.riskId })}>{added.riskNumber}</RecordLink> : added.riskNumber}</span> : <span>{note.label}</span>}
         {suffix ? <span>{suffix}</span> : null}
       </p>
       {note.reasonLine ? <p className="whitespace-pre-wrap text-xs text-foreground-secondary [overflow-wrap:anywhere]">{note.reasonLine}</p> : null}
@@ -266,7 +270,8 @@ function DecidedRewrite({ canUndo, entry, onUndo, riskNumber }: { entry: Extract
   );
 }
 
-export function RiskDecidedProposals({ canUndo, items, onUndo, riskNumberOf }: {
+export function RiskDecidedProposals({ assessmentId, canUndo, items, onUndo, riskNumberOf }: {
+  assessmentId: string;
   items: readonly RiskAiProposalItem[];
   canUndo: (item: RiskAiProposalItem) => boolean;
   onUndo: (item: RiskAiProposalItem, label: string | null, riskNumber: string | null) => void;
@@ -297,7 +302,7 @@ export function RiskDecidedProposals({ canUndo, items, onUndo, riskNumberOf }: {
             <li className="grid gap-1 rounded-lg border border-border bg-surface p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" id={`ai-proposal-${entry.item.runId}-${entry.item.itemKey}`} key={proposalKey(entry.item)} tabIndex={-1}>
               <p className="micro-label flex items-center gap-1 text-foreground-secondary"><Plus aria-hidden="true" className="size-3" />Proposed risk</p>
               <p className="whitespace-pre-wrap text-sm font-medium text-foreground [overflow-wrap:anywhere]">{subject}</p>
-              <DecidedNoteLine item={entry.item} riskNumber={null} />
+              <DecidedNoteLine assessmentId={assessmentId} item={entry.item} riskNumber={null} />
               {canUndo(entry.item) ? <UndoButton name={subject} onUndo={() => onUndo(entry.item, null, null)} proposal={proposalKey(entry.item)} /> : null}
             </li>
           );
@@ -670,8 +675,9 @@ export function AiProposalsSectionClient({ assessmentId, ownerKey, policy = null
           })}
         </ProposedRiskGroup>
       ))}
-      <OpenRewritesIndex items={shown} runs={view.runs} onFollow={() => { if (sheet.open) { skipReturn.current = true; setSheet({ ...sheet, open: false }); } }} risks={risks} />
+      <OpenRewritesIndex assessmentId={assessmentId} items={shown} runs={view.runs} onFollow={() => { if (sheet.open) { skipReturn.current = true; setSheet({ ...sheet, open: false }); } }} risks={risks} />
       <RiskDecidedProposals
+        assessmentId={assessmentId}
         canUndo={(item) => canDecide && item.canUndo && (item.state === 'accepted' || item.state === 'rejected') && !(item.kind === 'risk' && item.state === 'accepted')}
         items={shown}
         onUndo={(item, label, riskNumber) => decisions.undo(item, { label, riskNumber })}

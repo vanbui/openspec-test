@@ -62,11 +62,12 @@ const historyChangesSchema = z.object({
 
 export const riskHistoryEventSchema: z.ZodType<RiskHistoryEvent> = z.object({
   id: z.string().min(1).max(255),
-  kind: z.enum(RISK_HISTORY_KINDS),
+  // Phase 18 (ruling 8): a kind or source off the web's lists reads as unrecognised, so one row never fails the page.
+  kind: z.enum(RISK_HISTORY_KINDS).catch('unrecognised'),
   occurredAt: timestampSchema.nullable(),
   actor: personSchema.nullable(),
   // Phase 17 (D-19): the owner nomination batch and an accepted response item are history sources too.
-  sourceKind: z.enum(RISK_HISTORY_SOURCES),
+  sourceKind: z.enum(RISK_HISTORY_SOURCES).catch('unrecognised'),
   aiRunId: z.string().nullable(),
   proposalItem: z.string().max(64).nullable(),
   reason: z.string().max(500).nullable(),

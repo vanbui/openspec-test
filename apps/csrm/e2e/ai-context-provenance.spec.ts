@@ -1,7 +1,19 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test';
 import { strapiHealthUrl } from './harness-urls';
-import { completeRiskForRelease, confirmRemainingToastText, expectDecisionRecorded } from './helpers/assessment-release';
+import {
+  acceptanceRecordsOf,
+  completeRiskForRelease,
+  confirmRemainingToastText,
+  decideEveryRisk,
+  expectDecisionRecorded,
+  markReviewedAndSubmit,
+  openRiskSheet,
+  pickUpForSubmission,
+  releaseAndCloseAssessment,
+  riskNumbersOf,
+  riskRowsOf,
+} from './helpers/assessment-release';
 import { signInAs, type SignInRole } from './helpers/navigation';
 import { submitRequestFromItsPage } from './helpers/requests';
 
@@ -47,8 +59,18 @@ async function chooseNamed(page: Page, label: string, name: string): Promise<voi
   }).toPass({ timeout: 30_000 });
 }
 
-function riskCard(page: Page, statement: string): Locator {
-  return page.locator('[id^="risk-"][tabindex="-1"]').filter({ hasText: statement });
+/*
+ * 18-16 (D-06): a Risk's card is reached through its detail sheet on the Risks route. The sheet of the Risk whose
+ * statement it holds opens (from its row, or from its address while another sheet is open), and the card returned is the
+ * one in that sheet, named by its Risk number, so it reads again once that sheet is open again.
+ */
+async function riskCard(page: Page, assessmentId: string, statement: string): Promise<Locator> {
+  const row = (await riskRowsOf(page, assessmentId)).find((entry) => entry.text.includes(statement));
+  expect(row, `the Risks route lists the Risk “${statement}”`).toBeDefined();
+  const sheet = await openRiskSheet(page, { assessmentDocumentId: assessmentId, riskNumber: row!.number });
+  // The sheet reads its Risk on open; its form shows once that read lands.
+  await expect(sheet.getByRole('textbox', { name: 'Risk statement' }), `${row!.number}: its form is in the sheet`).toBeVisible();
+  return sheet.locator('[data-risk-card]');
 }
 
 /* A Risk card's number, from its suggestions region's name (`Suggested by AI for {risk number}`, 12-UI-SPEC §5). */
@@ -68,7 +90,8 @@ async function suggestedAdds(card: Locator): Promise<string[]> {
  * beside an Accept.
  */
 async function addSuggestedControl(page: Page, card: Locator, risk: string, addName?: string): Promise<string> {
-  await expect(card.getByRole('combobox', { name: 'Treatment action' }), `WR-403: ${risk} stays Treat before a suggested control is planned on it`).toHaveValue('Treat');
+  // Phase 17.1 (17.1-UI-SPEC §2.6; decision 21): the analyst's treatment is the recommendation, read from its control.
+  await expect(card.getByRole('radio', { name: 'Recommend treating', exact: true }), `WR-403: ${risk} stays Treat before a suggested control is planned on it`).toHaveAttribute('aria-checked', 'true');
   const chosen = addName ?? (await suggestedAdds(card))[0];
   expect(chosen, `${risk} suggests a control to plan`).toMatch(/^Add as planned control: /);
   const control = chosen.replace(/^Add as planned control: /, '');
@@ -228,12 +251,17 @@ async function expectLegibleToastAction(page: Page, action: Locator, name: strin
  * toast region and reaches its action; Tab carries on out of the region, and Shift+Tab from there moves back through
  * the page. Focus is never held in the region. The path is recorded as an annotation.
  */
-/* Focuses the page's last control outside the toast region and returns its label: where Tab enters the toasts from. */
+/*
+ * Focuses the page's last control outside the toast region and returns its label: where Tab enters the toasts from.
+ * With the Risk's modal sheet open (18-16), the page is the sheet, and the toasts render at its end (8b510d3b). The focus
+ * guards a modal places at the document's edges (`data-radix-focus-guard`, tabindex 0, invisible) are sentinels, never a
+ * control a person reaches, so they are not the page's last control.
+ */
 async function focusLastPageControl(page: Page): Promise<string> {
   return page.evaluate(() => {
     const region = document.querySelector('[data-sonner-toaster]')?.closest('section') ?? null;
     const controls = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')]
-      .filter((element) => element.tabIndex >= 0 && !(element as HTMLButtonElement).disabled && !region?.contains(element)
+      .filter((element) => element.tabIndex >= 0 && !(element as HTMLButtonElement).disabled && !region?.contains(element) && !element.hasAttribute('data-radix-focus-guard')
         && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
     const control = controls.at(-1);
     control?.focus();
@@ -292,11 +320,15 @@ async function expectSectionRhythmBelow(header: Locator, state: string): Promise
  * WR-306 (walk D4): each field's Confirm is the 32px small button from 768px, and below 768px at least the 44px
  * touch-target height (direction §4 Buttons; 12-UI-SPEC §3.2).
  */
-async function expectConfirmTargets(page: Page): Promise<void> {
-  const narrow = (page.viewportSize()?.width ?? 1440) < 768;
-  const heights = await page.locator('[data-ai-confirm]').evaluateAll((buttons) => buttons
+/* The rendered field Confirm buttons' heights in `scope` (one Risk's sheet; 18-16), read in aggregate by expectConfirmTargets. */
+async function confirmTargetHeights(scope: Locator): Promise<number[]> {
+  return scope.locator('[data-ai-confirm]').evaluateAll((buttons) => buttons
     .filter((button) => button.getClientRects().length > 0)
     .map((button) => button.getBoundingClientRect().height));
+}
+
+function expectConfirmTargets(page: Page, heights: readonly number[]): void {
+  const narrow = (page.viewportSize()?.width ?? 1440) < 768;
   expect(heights.length, 'the editor shows field Confirm buttons').toBeGreaterThan(0);
   if (narrow) softly(heights.filter((height) => height < 44), 'WR-306 (D4): below 768px every field’s Confirm is at least the 44px touch-target height').toEqual([]);
   else softly([...new Set(heights)], 'WR-306: from 768px every field’s Confirm is the 32px small button').toEqual([32]);
@@ -325,7 +357,7 @@ async function expectSheetGroupHeadings(page: Page, sheet: Locator): Promise<voi
 }
 
 test('@journey an analyst generates, reviews and releases an AI-assisted assessment from a request’s full context', async ({ page, request }, testInfo) => {
-  test.setTimeout(600_000);
+  test.setTimeout(900_000);
   const health = await request.get(strapiHealthUrl);
   if (!health.ok()) throw new Error(`SERVER_STRAPI_HEALTH_FAILED:${health.status()}`);
   const journeyStart = Date.now();
@@ -457,6 +489,9 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
   });
 
   let editorPath = '';
+  // The assessment's id, from the editor's address: its Risks route holds the Risk cards, each in its detail sheet (18-16).
+  let assessmentId = '';
+  const card = (statement: string) => riskCard(page, assessmentId, statement);
   await test.step('the analyst generates the draft, and the Requestor cannot open it', async () => {
     await switchTo(page, 'Security Analyst');
     await page.goto(`/app/review/questionnaires/${encodeURIComponent(questionnaireId)}`);
@@ -468,6 +503,7 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
     const open = page.getByRole('link', { name: 'Open assessment draft' });
     await expect(open).toBeVisible({ timeout: 60_000 });
     editorPath = String(await open.getAttribute('href'));
+    assessmentId = editorPath.split('/').at(-1)!;
 
     await switchTo(page, 'Requestor');
     await page.goto(editorPath);
@@ -481,40 +517,54 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
 
   await test.step('the draft links systems and assets, cites its sources and flags what it cannot support', async () => {
     await expectProvenanceHeader(page.getByRole('region', { name: 'AI generation' }), 'deterministic-assessment-draft', journeyStart, 'the draft');
-    const internet = riskCard(page, internetStatement);
+    const internet = await card(internetStatement);
     await expect(internet.getByText(`Selected system: ${payroll}`), 'PH12_C1_SYSTEM_ASSET_LINKS the internet-facing system').toBeVisible();
-    const personal = riskCard(page, personalStatement);
+    const personal = await card(personalStatement);
     await expect(personal.getByText(`Selected asset: ${asset}`), 'PH12_C1_SYSTEM_ASSET_LINKS the asset').toBeVisible();
     await expect(personal.getByRole('combobox', { name: 'Data classification' })).toHaveValue('Restricted');
     await expect(personal.getByText(`Taken from ${asset}.`), 'PH12_C1_SYSTEM_ASSET_LINKS the classification note').toBeVisible();
     // WR-402 and verifier W-1 (criterion 1): every Risk the draft proposes links the selected record it concerns.
-    await softly(riskCard(page, regulatoryStatement).getByText(`Selected asset: ${asset}`), 'WR-402: the privacy obligations Risk links the asset').toBeVisible();
+    await softly((await card(regulatoryStatement)).getByText(`Selected asset: ${asset}`), 'WR-402: the privacy obligations Risk links the asset').toBeVisible();
     for (const [statement, risk] of [[thirdPartyStatement, 'the third-party Risk'], [recoveryStatement, 'the recovery Risk']] as const) {
-      await softly(riskCard(page, statement).getByText(`Selected system: ${payroll}`), `W-1: ${risk} links the payroll platform, the service's system`).toBeVisible();
+      await softly((await card(statement)).getByText(`Selected system: ${payroll}`), `W-1: ${risk} links the payroll platform, the service's system`).toBeVisible();
     }
     /*
      * WR-402 (criterion 4): an AI-written field carries the AI proposed marker, named in its field's description, and a
      * Confirm named by its field (12-UI-SPEC §3.1).
      */
-    const recovery = riskCard(page, recoveryStatement);
+    const recovery = await card(recoveryStatement);
     await softly(recovery.getByText('AI proposed', { exact: true }).first(), 'WR-402: the recovery Risk shows the AI proposed marker').toBeVisible();
     await softly(recovery.getByRole('textbox', { name: 'Issue statement' }), 'WR-402: the Issue statement’s description names its AI proposed marker').toHaveAccessibleDescription('AI proposed');
     await softly(recovery.getByRole('button', { name: 'Confirm Issue statement', exact: true }), 'WR-402: the proposed Issue statement offers Confirm Issue statement').toBeVisible();
-    const riskTypes = await page.getByRole('region', { name: 'Identified Risks' }).getByRole('combobox', { name: 'Risk type' })
-      .evaluateAll((selects) => selects.map((select) => (select as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''));
+    /*
+     * Each Risk's sheet in turn (18-16; worker decision W-1): its Risk type, its field Confirms, its landmarks and its
+     * Suggested by AI heading and region, asserted in aggregate where the Overview read every card at once.
+     */
+    const riskTypes: string[] = [];
+    const confirmHeights: number[] = [];
+    let suggestionHeadings = 0;
+    for (const statement of [internetStatement, personalStatement, regulatoryStatement, thirdPartyStatement, recoveryStatement]) {
+      const each = await card(statement);
+      const number = new URL(page.url()).searchParams.get('risk') ?? statement;
+      riskTypes.push(await each.getByRole('combobox', { name: 'Risk type' }).evaluate((select) => (select as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''));
+      await expectAccessible(page, `the editor with proposals, ${number}’s sheet`);
+      confirmHeights.push(...await confirmTargetHeights(each));
+      // Walk (axe landmark-unique): each Risk's suggestions region is named by its Risk, under the heading Suggested by AI.
+      await expectUniqueLandmarks(page, `the editor with proposals, ${number}’s sheet`);
+      const headings = await each.getByRole('heading', { level: 4, name: 'Suggested by AI', exact: true }).count();
+      suggestionHeadings += headings;
+      await softly(page.getByRole('region', { name: 'Suggested by AI', exact: true }), `landmark-unique: no region keeps the shared name Suggested by AI (${number})`).toHaveCount(0);
+      await softly(page.getByRole('region', { name: /^Suggested by AI for RSK-/ }), `landmark-unique: each suggestions region is named Suggested by AI for its Risk (${number})`).toHaveCount(headings);
+    }
     expect(riskTypes.filter((name) => name === 'Personal Information Handling'), 'PH12_C1_TWO_RISKS_ONE_TYPE').toHaveLength(2);
-    await expectAccessible(page, 'the editor with proposals');
-    await expectConfirmTargets(page);
-    // Walk (axe landmark-unique): each Risk's suggestions region is named by its Risk, under the heading Suggested by AI.
-    await expectUniqueLandmarks(page, 'the editor with proposals');
-    const suggestionHeadings = await page.getByRole('heading', { level: 4, name: 'Suggested by AI', exact: true }).count();
+    expectConfirmTargets(page, confirmHeights);
     expect(suggestionHeadings, 'every Risk shows its Suggested by AI heading').toBeGreaterThan(1);
-    await softly(page.getByRole('region', { name: 'Suggested by AI', exact: true }), 'landmark-unique: no region keeps the shared name Suggested by AI').toHaveCount(0);
-    await softly(page.getByRole('region', { name: /^Suggested by AI for RSK-/ }), 'landmark-unique: each suggestions region is named Suggested by AI for its Risk').toHaveCount(suggestionHeadings);
 
+    await card(recoveryStatement);
     const citation = recovery.getByRole('list', { name: 'Sources for Issue statement' }).getByRole('button', { name: /^Answer: / }).first();
     await citation.click();
-    const source = page.getByRole('dialog').filter({ hasText: 'Requestor’s answer' });
+    // The source popover, never the Risk's sheet it opens over.
+    const source = page.getByRole('dialog').filter({ hasText: 'Requestor’s answer' }).filter({ hasNot: page.locator('[data-risk-card]') });
     await expect(source, 'PH12_C2_CITATION_OPENS_ANSWER').toBeVisible();
     // IN-404: the cited answer is the Requestor's Not sure, read by its label under her answer.
     await softly(source.locator('p', { hasText: /^Requestor’s answer$/ }).locator('xpath=following-sibling::p[1]'), 'IN-404: the citation shows the Requestor’s Not sure under her answer').toHaveText('Not sure');
@@ -528,8 +578,10 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
     await expect(citation, 'PH12_C2_CITATION_OPENS_ANSWER focus returns to the citation').toBeFocused();
     await expect(recovery.getByText('No source cited').first(), 'PH12_C2_NO_SOURCE_CITED').toBeVisible();
     await expect(recovery.getByRole('region', { name: 'Claims to check' }), 'PH12_C2_CLAIMS_TO_CHECK').toBeVisible();
-    await expect(riskCard(page, thirdPartyStatement).getByText('Proposed because the residual rating is Moderate. The treatment plan holds the AI’s reason.')).toBeVisible();
+    await expect((await card(thirdPartyStatement)).getByText('Proposed because the residual rating is Moderate. The treatment plan holds the AI’s reason.')).toBeVisible();
 
+    // The draft's provenance and what the AI used stay on the Overview (UI-D15).
+    await page.goto(editorPath);
     await page.getByRole('region', { name: 'AI generation' }).getByRole('button', { name: 'Show what the AI used' }).click();
     const sheet = page.getByRole('dialog', { name: 'What the AI used' });
     await expect(sheet.getByRole('heading', { level: 3, name: 'Control candidates' })).toBeVisible();
@@ -541,21 +593,35 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
   });
 
   await test.step('the analyst completes, confirms and releases', async () => {
-    const forms = page.getByRole('region', { name: 'Identified Risks' }).locator('form');
-    const riskCount = await page.locator('[id^="risk-"][tabindex="-1"]').count();
+    // 18-16: the Risks route's rows count the Risks, and each Risk's form is in its detail sheet, in the table's order.
+    const numbers = await riskNumbersOf(page, assessmentId);
+    const riskCount = numbers.length;
     expect(riskCount, 'the draft holds the five UAT-A-like risks').toBe(5);
+    const formOf = async (riskNumber: string) => {
+      const sheet = await openRiskSheet(page, { assessmentDocumentId: assessmentId, riskNumber });
+      const form = sheet.locator('[data-risk-card] form').first();
+      // The sheet reads its Risk on open; its form shows once that read lands.
+      await expect(form.getByRole('textbox', { name: 'Risk statement' }), `${riskNumber}: its form is in the sheet`).toBeVisible();
+      return form;
+    };
     /*
      * WR-403 (G-14; 12-VALIDATION D-38): each Risk is completed with the treatment action the AI proposed, Treat for four
      * and Accept only for the third-party Risk, the one the draft proposes to Accept, with no suggested control. The
      * suggested controls below are therefore planned on Treat Risks only, never beside an Accept.
      */
+    /*
+     * Both segments are read, and a Risk with neither checked reads '' (code review TE-04), so a draft that stopped
+     * proposing a treatment fails here; each Risk is completed only after the map is asserted.
+     */
     const treatments: Record<string, string> = {};
+    const proposals: Array<'Accept' | 'Treat' | ''> = [];
     for (let index = 0; index < riskCount; index += 1) {
-      const form = forms.nth(index);
+      const form = await formOf(numbers[index]);
       const statement = await form.getByRole('textbox', { name: 'Risk statement' }).inputValue();
-      const proposed = await form.getByRole('combobox', { name: 'Treatment action' }).inputValue();
+      const checked = async (name: string) => (await form.getByRole('radio', { name, exact: true }).getAttribute('aria-checked')) === 'true';
+      const proposed = await checked('Recommend treating') ? 'Treat' : await checked('Recommend accepting') ? 'Accept' : '';
       treatments[statement] = proposed;
-      await completeRiskForRelease(page, index, proposed === 'Accept' ? 'Accept' : 'Treat');
+      proposals.push(proposed);
     }
     expect(treatments, 'WR-403: every Risk keeps the treatment action the AI proposed').toEqual({
       [internetStatement]: 'Treat',
@@ -564,8 +630,9 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
       [thirdPartyStatement]: 'Accept',
       [recoveryStatement]: 'Treat',
     });
-    await softly(riskCard(page, thirdPartyStatement).getByRole('button', { name: /^Add as planned control: / }), 'WR-403 (G-14): the Accept Risk has no suggested control to plan').toHaveCount(0);
-    await expect(forms).toHaveCount(riskCount);
+    for (const [index, proposed] of proposals.entries()) await completeRiskForRelease(page, index, proposed === 'Accept' ? 'Accept' : 'Treat');
+    await softly((await card(thirdPartyStatement)).getByRole('button', { name: /^Add as planned control: / }), 'WR-403 (G-14): the Accept Risk has no suggested control to plan').toHaveCount(0);
+    expect(await riskNumbersOf(page, assessmentId), 'every Risk is still in the assessment, each with its form').toEqual(numbers);
 
     /*
      * 12-UI-SPEC §6.1 and §6.2, one field at a time on the internet Risk: the pending state, focus after Confirm and
@@ -573,9 +640,10 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
      * The decision Server Action is held once, so the pending state can be read before Strapi answers, and failed once.
      */
     await test.step('the analyst confirms one field, undoes it, and recovers a failed confirmation', async () => {
+      // The internet Risk's sheet is opened first: its decisions post from the Risks route, the page the sheet is on.
+      const form = (await card(internetStatement)).locator('form');
       const editorPathname = new URL(page.url()).pathname;
       const isEditorPage = (url: URL) => url.pathname === editorPathname;
-      const form = riskCard(page, internetStatement).locator('form');
       const confirmNames = await form.locator('[data-ai-confirm]').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? ''));
       expect(confirmNames.length, 'the internet Risk keeps at least three AI-proposed fields to decide').toBeGreaterThanOrEqual(3);
       const [, decidedName, nextName] = confirmNames;
@@ -671,23 +739,38 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
      * WR-401: each Confirm remaining waits for its own outcome, the success toast naming its count and record, with no
      * danger toast, never for an HTTP status (a refused Server Action still answers 200).
      */
-    const confirmRemaining = page.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
-    for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
-      const confirm = confirmRemaining.first();
-      const name = String(await confirm.getAttribute('aria-label'));
-      await confirm.click();
-      if (pass === 0) {
-        await softly(page.locator(':focus'), `WR-301: ${name} moves focus to its review status line`).toHaveAttribute('data-ai-review-status');
-        await softly(page.locator(':focus'), 'the review status line reads All AI proposals reviewed').toHaveText('All AI proposals reviewed');
+    /*
+     * 18-16: the assessment details' Confirm remaining stays on the Overview; each Risk's is in its own sheet, opened in
+     * turn. The first one pressed, wherever it is, is the one whose focus is read.
+     */
+    let firstConfirm = true;
+    const confirmEvery = async (confirmRemaining: Locator) => {
+      for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
+        const confirm = confirmRemaining.first();
+        const name = String(await confirm.getAttribute('aria-label'));
+        await confirm.click();
+        if (firstConfirm) {
+          firstConfirm = false;
+          await softly(page.locator(':focus'), `WR-301: ${name} moves focus to its review status line`).toHaveAttribute('data-ai-review-status');
+          await softly(page.locator(':focus'), 'the review status line reads All AI proposals reviewed').toHaveText('All AI proposals reviewed');
+        }
+        await expectDecisionRecorded(page, confirmRemainingToastText(name), name);
+        await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
       }
-      await expectDecisionRecorded(page, confirmRemainingToastText(name), name);
-      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+      await expect(confirmRemaining).toHaveCount(0);
+    };
+    await page.goto(editorPath);
+    await expect(page.getByRole('region', { name: 'Review and submit', exact: true }), 'the Overview has rendered').toBeVisible();
+    await confirmEvery(page.getByRole('button', { name: /^Confirm remaining \(\d+\) in the assessment details$/ }));
+    for (const riskNumber of numbers) {
+      await formOf(riskNumber);
+      await confirmEvery(page.getByRole('button', { name: /^Confirm remaining \(\d+\) on / }));
     }
-    await expect(confirmRemaining).toHaveCount(0);
     // WR-402 (criterion 4): a confirmed proposal reads Confirmed, named in its field's description, with no Confirm left.
-    const recoveryIssue = riskCard(page, recoveryStatement).getByRole('textbox', { name: 'Issue statement' });
+    const confirmedRecovery = await card(recoveryStatement);
+    const recoveryIssue = confirmedRecovery.getByRole('textbox', { name: 'Issue statement' });
     await softly(recoveryIssue, 'WR-402: Confirm remaining leaves the Issue statement Confirmed').toHaveAccessibleDescription('Confirmed');
-    await softly(riskCard(page, recoveryStatement).getByRole('button', { name: 'Confirm Issue statement', exact: true }), 'WR-402: a confirmed field offers no Confirm').toHaveCount(0);
+    await softly(confirmedRecovery.getByRole('button', { name: 'Confirm Issue statement', exact: true }), 'WR-402: a confirmed field offers no Confirm').toHaveCount(0);
 
     /*
      * A suggested control becomes a planned control in one action, and Undo removes it (UI-D12). Focus follows §6.2:
@@ -695,12 +778,12 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
      * (WR-301; walk D3, read a second later as the walk did). WR-401: each decision waits for its own success toast, with
      * no danger toast, and what it stored is read again after a reload.
      */
-    const internet = riskCard(page, internetStatement);
+    const internet = await card(internetStatement);
     const internetNumber = await riskNumberOf(internet);
     const internetAdds = await suggestedAdds(internet);
     const add = internet.getByRole('button', { name: internetAdds[0], exact: true });
     const label = internetAdds[0].replace('Add as planned control: ', '');
-    await expect(internet.getByRole('combobox', { name: 'Treatment action' }), 'WR-403: the internet Risk stays Treat before a suggested control is planned on it').toHaveValue('Treat');
+    await expect(internet.getByRole('radio', { name: 'Recommend treating', exact: true }), 'WR-403: the internet Risk stays Treat before a suggested control is planned on it').toHaveAttribute('aria-checked', 'true');
     await add.press('Enter');
     const toast = await expectDecisionRecorded(page, `${label} added as a planned control on ${internetNumber}.`, `Adding ${label}`);
     const controls = internet.getByRole('region', { name: /^Mitigation controls for / });
@@ -721,7 +804,7 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
     await expectDecisionRecorded(page, `${label} added as a planned control on ${internetNumber}.`, `Adding ${label} again`);
     await expect(controls.getByText(`Selected control: ${label}`)).toBeVisible();
 
-    const personal = riskCard(page, personalStatement);
+    const personal = await card(personalStatement);
     const personalAdds = await suggestedAdds(personal);
     expect(personalAdds.length, 'the personal information Risk suggests a control to dismiss and restore, and one to plan').toBeGreaterThanOrEqual(2);
     const dismissedLabel = personalAdds[0].replace('Add as planned control: ', '');
@@ -759,12 +842,13 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
      * controls. The personal information Risk plans the suggestion it never dismissed, so the restored one stays proposed.
      */
     const personalControl = await addSuggestedControl(page, personal, 'the personal information Risk', personalAdds[1]);
-    const regulatory = riskCard(page, regulatoryStatement);
+    const regulatory = await card(regulatoryStatement);
     const regulatoryControl = await addSuggestedControl(page, regulatory, 'the privacy obligations Risk');
-    const recovery = riskCard(page, recoveryStatement);
+    const recovery = await card(recoveryStatement);
     const recoveryControl = await addSuggestedControl(page, recovery, 'the recovery Risk');
 
-    await page.reload();
+    // The Overview, read fresh: the assessment's status and its readiness list (18-16: each Risk's card then in its sheet).
+    await page.goto(editorPath);
     /*
      * IN-403 (D-13), from the journey's own steps rather than a branch on what the page shows: the last change to a
      * Risk's content was the recovery Risk's planned control, made while that Treat Risk still had none, so the
@@ -772,21 +856,33 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
      * review to draft; field decisions, dismissals and restores change no content).
      */
     await expect(page.locator('.page-header [data-slot="badge"]'), 'IN-403: the assessment is still in review').toHaveText('In review');
-    await expect(page.getByText('All release requirements are met'), 'IN-403: every release requirement is met, with no further save').toBeVisible();
-    // WR-401 and WR-402: after the reload, every decision reads as Strapi stored it.
-    const plannedOn = (card: Locator, control: string) => card.getByRole('region', { name: /^Mitigation controls for / }).getByText(`Selected control: ${control}`);
+    await expect(
+      page.getByRole('region', { name: 'Review and submit', exact: true }).getByRole('list', { name: /^\d+ of \d+ requirements met$/ }).getByRole('listitem'),
+      'IN-403: every requirement is met but the assignment and the review, with no further save',
+    ).toHaveText(['Request assigned to a Security Analyst', 'Marked reviewed']);
+    // WR-401 and WR-402: after the reload, every decision reads as Strapi stored it, in each Risk's sheet opened again.
+    const plannedOn = (risk: Locator, control: string) => risk.getByRole('region', { name: /^Mitigation controls for / }).getByText(`Selected control: ${control}`);
+    await card(internetStatement);
     await softly(plannedOn(internet, label), 'WR-401: the control added again is still a planned control').toBeVisible();
     await softly(internet.getByText('Added as a planned control'), 'WR-401: its suggestion still reads Added as a planned control').toBeVisible();
+    await card(personalStatement);
     await softly(restoredAdd, 'WR-401: the restored suggestion is back in the proposed list').toBeVisible();
     await softly(personal.getByRole('button', { name: /^Show dismissed suggestions/ }), 'WR-401: no suggestion is left dismissed').toHaveCount(0);
     await softly(plannedOn(personal, personalControl), 'WR-401: the personal information Risk keeps its planned control').toBeVisible();
+    await card(regulatoryStatement);
     await softly(plannedOn(regulatory, regulatoryControl), 'WR-401: the privacy obligations Risk keeps its planned control').toBeVisible();
+    await card(recoveryStatement);
     await softly(plannedOn(recovery, recoveryControl), 'WR-401: the recovery Risk keeps its planned control').toBeVisible();
     await softly(recovery.getByRole('textbox', { name: 'Issue statement' }), 'WR-402: the Confirmed note is stored').toHaveAccessibleDescription('Confirmed');
-    await page.getByRole('button', { name: 'Release assessment' }).click();
-    const confirmRelease = page.getByRole('alertdialog', { name: 'Release this risk assessment?' });
-    await confirmRelease.getByRole('button', { name: 'Confirm release' }).click();
-    await expect(page.getByText('Assessment released', { exact: true })).toBeVisible();
+    // Phase 17.1 (D-69): Bob submits the final assessment, Jane, the risk owner, decides each risk, and Bob releases and closes.
+    await page.goto(editorPath);
+    const records = await acceptanceRecordsOf(page);
+    await pickUpForSubmission(page, requestId);
+    await markReviewedAndSubmit(page, records);
+    await switchTo(page, 'Requestor');
+    await decideEveryRisk(page, records);
+    await switchTo(page, 'Security Analyst');
+    await releaseAndCloseAssessment(page, records);
   });
 
   await test.step('the Requestor reads that AI assisted, and nothing of its internals', async () => {

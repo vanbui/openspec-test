@@ -33,7 +33,7 @@ for (const resource of [
     const video = region.getByLabel(resource.player);
     await expect(video).toHaveAttribute('controls', ''); await expect(video).not.toHaveAttribute('autoplay'); await expect(video).not.toHaveAttribute('loop');
     await expect(region.getByRole('note')).toHaveText('An accessible version is not available for this video yet. Ask your tutor for an accessible version.');
-    await expect(region).toContainText('UTC'); await expect(region).not.toContainText('2026-11-01T');
+    await expect(region.locator('time')).toHaveCount(1); await expect(region).not.toContainText('2026-11-01T');
     // Native controls retain the browser's keyboard handling. These checks prove transport/control behavior, not an accessible asset release.
     await video.focus(); await page.keyboard.press('Space');
     await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).paused)).toBe(false);
@@ -79,7 +79,7 @@ for (const resource of [
   test(`${resource.name} long titles reflow, zoom, return context and structural accessibility`, async ({ page }) => {
     playbackState.scenario = 'long'; await signIn(page, 'student-one'); await page.goto(path);
     await expect(page.locator('video')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Return to class', exact: true })).toHaveAttribute('href', `/classes/${seed.classA}`);
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Class', exact: true })).toHaveAttribute('href', `/classes/${seed.classA}`);
     await page.setViewportSize({ width: 320, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.evaluate(() => { document.documentElement.style.zoom = '2'; });

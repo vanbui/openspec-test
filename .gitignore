@@ -4,6 +4,11 @@ node_modules/
 .turbo/
 .next/
 apps/csrm/next-env.d.ts
+# `next dev` writes these when it detects an AI coding agent and finds no agent-rules
+# block (next/dist/server/lib/generate-agent-files.js). They were removed as unused in
+# 26fbe0c0, so keep the regenerated copies out of the tree (Playwright's dev server).
+apps/csrm/AGENTS.md
+apps/csrm/CLAUDE.md
 coverage/
 playwright-report/
 test-results/

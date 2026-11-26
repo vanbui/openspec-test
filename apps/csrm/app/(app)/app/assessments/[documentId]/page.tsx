@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { HistoryLink } from '@/features/assessment-history/history-link';
 import { searchActiveUsersAction } from '@/features/assessments/assessment-actions';
 import { ReleasedAssessmentDetailView } from '@/features/assessments/released-assessment';
 import { ReleasedAssessmentHeaderActions } from '@/features/assessments/released-assessment-actions';
@@ -13,9 +14,13 @@ import {
   requestorReportHref,
   toAssessmentReportModel,
 } from '@/features/assessments/released-assessment-report';
+import { contestTargetLabels } from '@/features/contest-points/contest-marker-text';
+import { participantContestPoints } from '@/features/contest-points/participant-contest-points';
+import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can } from '@/lib/capabilities/capability-adapter';
 import { viewerCapabilities } from '@/lib/capabilities/viewer-capabilities';
 import { recordRouteMetadata } from '@/lib/metadata/record-route-metadata';
+import { draftOwnerKey } from '@/lib/session-drafts/draft-owner-key';
 
 type ReleasedAssessmentPageProps = {
   params: Promise<{ documentId: string }>;
@@ -66,18 +71,49 @@ export default async function ReleasedAssessmentPage({ params, searchParams }: R
   const canExport = released && can('released-assessment:export', await viewerCapabilities());
   const model = released ? toAssessmentReportModel({ actor: 'requestor', assessment: result.assessment, risks: result.risks, controlsByRisk: result.controlsByRisk }) : null;
   const actions = model ? releasedAssessmentActions({ canExport, documentId, model, reportHref: requestorReportHref(documentId) }) : null;
-  const show = (await searchParams)?.risks;
+  /* Phase 17.2 (17.2-14; D-23; 17.2-UI-SPEC §9): `History`, rendered here on the server, for every participant from the gate on. */
+  const history = result.assessment.actor === 'participant' && result.assessment.participation
+    ? <HistoryLink href={`/app/assessments/${encodeURIComponent(documentId)}/history`} />
+    : null;
+  const query = (await searchParams) ?? {};
+  const show = query.risks;
+  /* Phase 17.2 (17.2-11; 17.2-UI-SPEC §4): the first page of contest points, read here from the first acceptance round on. */
+  const vocabulary = result.assessment.actor === 'participant' ? result.assessment.participation?.contestTargetVocabulary ?? null : null;
+  /* WC-04: the target keys the page names, as the view names them, so an unknown `target` is no filter on either side. */
+  const targetKeys = Object.keys(contestTargetLabels({
+    assessmentFields: vocabulary?.assessmentFields ?? [],
+    riskFields: vocabulary?.riskFields ?? [],
+    risks: result.risks.map((risk) => ({ documentId: risk.documentId, riskNumber: risk.riskNumber, controls: (result.controlsByRisk[risk.documentId] ?? []).map((implementation) => ({ documentId: implementation.documentId, name: '' })) })),
+  }));
+  const contestPoints = result.assessment.actor === 'participant' && result.assessment.participation
+    ? await participantContestPoints(documentId, result.assessment.participation, query, result.risks.map((risk) => risk.documentId), targetKeys)
+    : null;
+  /*
+   * Phase 17.1 (17.1-15; 17.1-UI-SPEC §7; D-34): while an acceptance round is open, the decider's prepared decisions are
+   * kept in the session store under the signed-in person's opaque key, and a treatment owner is found by two letters.
+   * The view shows controls only from each risk's served acts; Strapi decides every act.
+   */
+  const awaiting = result.assessment.stage === 'awaiting-acceptance';
+  const session = awaiting ? await getSessionAdapter().current() : null;
+  /* 17.2-11 (13 §9.3): an unsent contest reply is kept per person, under the same opaque owner key. */
+  const contestSession = contestPoints ? session ?? await getSessionAdapter().current() : null;
+  /* 18-18 (ruling 16): the participant grid keeps its columns and sort in this browser under the same opaque owner key. */
+  const tableSession = contestSession ?? session ?? await getSessionAdapter().current();
 
   return (
     <ReleasedAssessmentDetailView
       assessment={result.assessment}
+      contestPoints={contestPoints ? { assessmentId: documentId, ...contestPoints, draftOwnerKey: contestSession ? draftOwnerKey(contestSession) : null } : undefined}
       controlsByRisk={result.controlsByRisk}
-      headerAction={actions ? <ReleasedAssessmentHeaderActions actions={actions} /> : undefined}
+      decisions={awaiting ? { assessmentId: documentId, ownerKey: session ? draftOwnerKey(session) : null, searchOwners: searchActiveUsersAction } : undefined}
+      headerAction={actions ? <ReleasedAssessmentHeaderActions actions={actions} history={history} /> : undefined}
+      historyLink={history ?? undefined}
       response={reads.state === 'populated'
         ? { assessmentId: documentId, myResponse: reads.myResponse, roundsView: reads.roundsView, searchOwners: searchActiveUsersAction }
         : undefined}
       risks={result.risks}
-      showMine={show === 'mine'}
+      riskTable={{ documentId, memoryKey: tableSession ? `csrm:participant-risk-table:${draftOwnerKey(tableSession)}` : null }}
+      show={show === 'mine' || show === 'awaiting' ? show : undefined}
       state="populated"
     />
   );

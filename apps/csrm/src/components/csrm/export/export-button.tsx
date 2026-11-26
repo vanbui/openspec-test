@@ -4,6 +4,7 @@ import { Download, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { toast } from 'sonner';
 
+import { storedExportColumns } from '@/components/csrm/column-choice-storage';
 import { Button } from '@/components/ui/button';
 import { toastAction } from '@/components/ui/toast-action';
 import type { ExportActionResult } from '@/features/exports/export-actions';
@@ -35,6 +36,28 @@ function loadExportDialog(): Promise<ExportDialogComponent> {
     throw error;
   });
   return dialogCode;
+}
+
+/*
+ * 18-03 (D-10; 18-UI-SPEC §5.4): a view's export keys, loaded with the dialog's code, never on the page's first load. A
+ * list's stored column choice is bounded to them, so it can only narrow or order what the view exports (T-18-70).
+ */
+const viewExportKeys = new Map<string, ReadonlySet<string>>();
+function loadViewExportKeys(view: string): Promise<ReadonlySet<string>> {
+  const known = viewExportKeys.get(view);
+  if (known) return Promise.resolve(known);
+  return import('@/features/exports/export-vocabulary').then((module) => {
+    const keys = new Set(module.exportViewColumns(view).map((column) => column.key));
+    viewExportKeys.set(view, keys);
+    return keys;
+  });
+}
+
+/** The stored visible columns the view exports, in the stored order, or null to keep the page's own. */
+function chosenExportColumns(stored: readonly string[] | null, keys: ReadonlySet<string> | null | undefined): readonly string[] | null {
+  if (!stored || !keys) return null;
+  const chosen = stored.filter((key) => keys.has(key));
+  return chosen.length > 0 ? chosen : null;
 }
 
 /** How long the dialog's code may take before the button shows its spinner (§2.1). */
@@ -69,6 +92,22 @@ export type ExportButtonProps = {
   fixedTables?: readonly ExportFixedTable[];
   /** A fixed-table view's scope sentence (§2.2), worded by the page from its own read, in place of the list's. */
   scope?: string;
+  /**
+   * 18-03: the list whose stored column choice the dialog opens with (column-choice-storage.ts), its visible columns
+   * checked; without a stored choice the dialog opens with `visibleColumns` or the view's defaults.
+   */
+  columnChoiceKey?: string;
+  /*
+   * 18-19 (18-UI-SPEC §9.2): a view whose columns are the page's own rather than the export vocabulary's (the risk table):
+   * every column the page offers, in the view's order, `visibleColumns` checked; `records` names its rows, and `scope`
+   * words its scope sentence in place of the list's.
+   */
+  pageColumns?: readonly { readonly key: string; readonly label: string }[];
+  records?: string;
+  /** A line under the scope sentence (`Info`, `--text-caption`): the risk table's unsaved changes, which the file never holds. */
+  note?: string;
+  /** Opens the dialog as the button mounts, for a page that loads the button's code on the press of its own placeholder. */
+  openOnMount?: boolean;
 };
 
 export function ExportButton(props: ExportButtonProps) {
@@ -77,6 +116,7 @@ export function ExportButton(props: ExportButtonProps) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [choiceColumns, setChoiceColumns] = useState<readonly string[] | null>(null);
   const markReady = useCallback(() => setReady(true), []);
 
   useEffect(() => {
@@ -85,15 +125,40 @@ export function ExportButton(props: ExportButtonProps) {
     return () => window.clearTimeout(timer);
   }, [open, ready]);
 
-  function openExport() {
-    setOpen(true);
-    if (Dialog) return;
-    loadExportDialog().then((component) => setDialog(() => component), () => {
-      setOpen(false);
-      button.current?.focus();
-      toast.error(EXPORT_FAILED.message, { duration: Infinity, action: toastAction('Try again', openExport) });
-    });
+  function failToOpen() {
+    setOpen(false);
+    button.current?.focus();
+    toast.error(EXPORT_FAILED.message, { duration: Infinity, action: toastAction('Try again', openExport) });
   }
+
+  function openExport() {
+    // The choice is read on each opening, and set before the form mounts, since the form starts from it.
+    const stored = props.columnChoiceKey ? storedExportColumns(props.columnChoiceKey) : null;
+    if (Dialog) {
+      const known = viewExportKeys.get(props.view);
+      if (!stored || known) {
+        setChoiceColumns(chosenExportColumns(stored, known));
+        setOpen(true);
+        return;
+      }
+      loadViewExportKeys(props.view).then((keys) => setChoiceColumns(chosenExportColumns(stored, keys)), () => setChoiceColumns(null)).finally(() => setOpen(true));
+      return;
+    }
+    setOpen(true);
+    Promise.all([loadExportDialog(), stored ? loadViewExportKeys(props.view) : null]).then(([component, keys]) => {
+      setChoiceColumns(chosenExportColumns(stored, keys));
+      setDialog(() => component);
+    }, failToOpen);
+  }
+
+  // 18-19: a page that loaded this code on the press of its placeholder opens the dialog at once, from this button.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!props.openOnMount || opened.current) return;
+    opened.current = true;
+    button.current?.focus();
+    openExport();
+  });
 
   const loading = open && !ready && slow;
   return (
@@ -112,6 +177,7 @@ export function ExportButton(props: ExportButtonProps) {
       {Dialog ? (
         <Dialog
           {...props}
+          {...(choiceColumns ? { visibleColumns: choiceColumns } : {})}
           onOpenChange={setOpen}
           onReady={markReady}
           open={open}

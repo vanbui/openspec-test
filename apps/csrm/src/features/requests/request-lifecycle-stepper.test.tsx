@@ -2,7 +2,9 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { requestLifecycleStepKeys, type RequestLifecycle } from './request-domain';
+import { StatusBadge } from '@/components/csrm/status-badge';
+
+import { legacyReleasedStepKey, requestLifecycleStepKeys, type RequestLifecycle, type RequestLifecycleStep } from './request-domain';
 import { RequestLifecycleStepper } from './request-lifecycle-stepper';
 
 function labelFor(key: string): string {
@@ -157,6 +159,55 @@ describe('RequestLifecycleStepper', () => {
     expect(skipped.className).toBe(within(list).getAllByRole('listitem')[8].className);
     // The compact form counts it: the current step is 8 of 10.
     expect(within(compactBlock()).getByText('Step 8 of 10')).toBeInTheDocument();
+  });
+
+  /*
+   * Phase 17.1 (D-49, D-53; UI-D15; 17.1-UI-SPEC §11.4): the ten steps end Assessment reviewed, Awaiting acceptance and
+   * the terminal Closed. The stepper renders the served keys and labels, so these cases pin what it shows for each.
+   */
+  it('shows Awaiting acceptance while it is current, as Step 9 of 10 (D-49)', () => {
+    render(<RequestLifecycleStepper lifecycle={lifecycle('awaiting-acceptance')} />);
+    expect(screen.getByRole('heading', { name: 'Current lifecycle state: Awaiting acceptance' })).toBeInTheDocument();
+    expect(within(compactBlock()).getByText('Step 9 of 10')).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Awaiting acceptance');
+    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Current', 'Future']);
+    expect(screen.queryByText(/This request is closed/)).not.toBeInTheDocument();
+  });
+
+  it('ends a request closed under this flow at the terminal Closed, every step completed, with no next action (D-53)', () => {
+    render(<RequestLifecycleStepper lifecycle={{ ...lifecycle('closed', true), currentLabel: 'Closed' }} />);
+    expect(screen.getByRole('heading', { name: 'Current lifecycle state: Closed' })).toBeInTheDocument();
+    const items = within(screen.getByRole('list', { name: 'Assessment request lifecycle' })).getAllByRole('listitem');
+    expect(items).toHaveLength(10);
+    expect(items.map((item) => item.querySelector('p')?.textContent)).toEqual([
+      'Draft', 'Submitted', 'Questionnaire generated', 'Questionnaire released', 'Questionnaire submitted', 'Assessment drafted',
+      'Released for response', 'Assessment reviewed', 'Awaiting acceptance', 'Closed',
+    ]);
+    expect(stateLabels()).toEqual(Array.from({ length: 10 }, () => 'Completed'));
+    expect(screen.getByText('This request is closed. All lifecycle steps are complete.')).toBeInTheDocument();
+    expect(screen.queryByText('Next action:')).not.toBeInTheDocument();
+  });
+
+  it('reads a request released before this flow as Assessment released, with both optional steps Not used (X-41; D-53)', () => {
+    const closed = lifecycle('closed', true);
+    const steps = closed.steps.map((step) => (step.key === 'closed'
+      ? { key: legacyReleasedStepKey as RequestLifecycleStep['key'], label: 'Assessment released', state: 'completed' as const }
+      : step.key === 'released-for-response' || step.key === 'awaiting-acceptance' ? { ...step, state: 'skipped' as const } : step));
+    render(<RequestLifecycleStepper lifecycle={{ ...closed, currentKey: legacyReleasedStepKey, currentLabel: 'Assessment released', steps }} />);
+
+    expect(screen.getByRole('heading', { name: 'Current lifecycle state: Assessment released' })).toBeInTheDocument();
+    expect(stateLabels()).toEqual(['Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Completed', 'Not used', 'Completed', 'Not used', 'Completed']);
+    const items = within(screen.getByRole('list', { name: 'Assessment request lifecycle' })).getAllByRole('listitem');
+    expect(items[6]).toHaveTextContent('Released for responseNot used');
+    expect(items[8]).toHaveTextContent('Awaiting acceptanceNot used');
+    expect(items[9]).toHaveTextContent('Assessment releasedCompleted');
+    expect(screen.queryByText('Closed')).not.toBeInTheDocument();
+    for (const index of [6, 8]) expect(within(items[index]).getByTestId('lifecycle-step-state').querySelector('svg')).toHaveClass('size-3');
+  });
+
+  it('labels the closed request Closed beside its assessment’s Released, through the one mapping (D-53)', () => {
+    render(<p><StatusBadge status="closed" /> <StatusBadge family="assessment" value="approved" /></p>);
+    expect([...document.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(['Closed', 'Released']);
   });
 
   it('omits the step line when the current step is not among the served steps', () => {

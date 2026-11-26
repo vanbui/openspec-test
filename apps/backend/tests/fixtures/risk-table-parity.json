@@ -1,0 +1,5456 @@
+{
+  "schemaVersion": 1,
+  "rows": [
+    {
+      "id": "r01",
+      "riskNumber": "RSK-2026-000001",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Payroll data exposed",
+          "sortKey": "Payroll data exposed"
+        },
+        "riskCause": {
+          "text": "Weak access reviews",
+          "sortKey": "Weak access reviews"
+        },
+        "residualLikelihood": {
+          "text": "Likely",
+          "sortKey": 4,
+          "tags": [
+            "Likely"
+          ]
+        },
+        "residualRating": {
+          "text": "High",
+          "sortKey": 3,
+          "tags": [
+            "High"
+          ]
+        },
+        "targetDate": {
+          "text": "30/11/2026",
+          "sortKey": "2026-11-30",
+          "date": "2026-11-30"
+        },
+        "riskOwner": {
+          "text": "Jane Citizen",
+          "sortKey": "Jane Citizen"
+        },
+        "mitigationControls": {
+          "text": "CTL-01 · Access reviews",
+          "sortKey": 1,
+          "present": true
+        },
+        "treatmentStatus": {
+          "text": "In Progress",
+          "sortKey": "In Progress"
+        }
+      },
+      "people": [
+        "Jane Citizen"
+      ]
+    },
+    {
+      "id": "r02",
+      "riskNumber": "RSK-2026-000002",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Vendor outage",
+          "sortKey": "Vendor outage"
+        },
+        "riskCause": {
+          "text": "Single supplier",
+          "sortKey": "Single supplier"
+        },
+        "residualLikelihood": {
+          "text": "Rare",
+          "sortKey": 1,
+          "tags": [
+            "Rare"
+          ]
+        },
+        "residualRating": {
+          "text": "Low",
+          "sortKey": 1,
+          "tags": [
+            "Low"
+          ]
+        },
+        "targetDate": {
+          "text": "01/12/2026",
+          "sortKey": "2026-12-01",
+          "date": "2026-12-01"
+        },
+        "riskOwner": {
+          "text": "Alex Morgan",
+          "sortKey": "Alex Morgan"
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": "Not Started",
+          "sortKey": "Not Started"
+        }
+      },
+      "people": [
+        "Alex Morgan"
+      ]
+    },
+    {
+      "id": "r03",
+      "riskNumber": "RSK-2026-000003",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Ransomware on file servers",
+          "sortKey": "Ransomware on file servers"
+        },
+        "riskCause": {
+          "text": "Flat network",
+          "sortKey": "Flat network"
+        },
+        "residualLikelihood": {
+          "text": "Almost certain",
+          "sortKey": 5,
+          "tags": [
+            "Almost certain"
+          ]
+        },
+        "residualRating": {
+          "text": "Critical",
+          "sortKey": 4,
+          "tags": [
+            "Critical"
+          ]
+        },
+        "targetDate": {
+          "text": "01/11/2026",
+          "sortKey": "2026-11-01",
+          "date": "2026-11-01"
+        },
+        "riskOwner": {
+          "text": "Sam Lee",
+          "sortKey": "Sam Lee"
+        },
+        "mitigationControls": {
+          "text": "CTL-02 · Backups; CTL-03 · Segmentation",
+          "sortKey": 2,
+          "present": true
+        },
+        "treatmentStatus": {
+          "text": "In Progress",
+          "sortKey": "In Progress"
+        }
+      },
+      "people": [
+        "Sam Lee"
+      ]
+    },
+    {
+      "id": "r04",
+      "riskNumber": "RSK-2026-000004",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Phishing of executives",
+          "sortKey": "Phishing of executives"
+        },
+        "riskCause": {
+          "text": null,
+          "sortKey": null
+        },
+        "residualLikelihood": {
+          "text": "Medium",
+          "sortKey": "Medium",
+          "tags": [
+            "__off_scale__"
+          ]
+        },
+        "residualRating": {
+          "text": "Extreme",
+          "sortKey": "Extreme",
+          "tags": [
+            "__off_scale__"
+          ]
+        },
+        "targetDate": {
+          "text": null,
+          "sortKey": null
+        },
+        "riskOwner": {
+          "text": null,
+          "sortKey": null
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": null,
+          "sortKey": null
+        }
+      },
+      "people": []
+    },
+    {
+      "id": "r05",
+      "riskNumber": "RSK-2026-000005",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": null,
+          "sortKey": null
+        },
+        "riskCause": {
+          "text": null,
+          "sortKey": null
+        },
+        "residualLikelihood": {
+          "text": null,
+          "sortKey": null,
+          "tags": []
+        },
+        "residualRating": {
+          "text": null,
+          "sortKey": null,
+          "tags": []
+        },
+        "targetDate": {
+          "text": null,
+          "sortKey": null
+        },
+        "riskOwner": {
+          "text": null,
+          "sortKey": null
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": null,
+          "sortKey": null
+        }
+      },
+      "people": []
+    },
+    {
+      "id": "r06",
+      "riskNumber": "RSK-2026-000006",
+      "withdrawn": true,
+      "values": {
+        "riskStatement": {
+          "text": "Legacy VPN",
+          "sortKey": "Legacy VPN"
+        },
+        "riskCause": {
+          "text": "End of support",
+          "sortKey": "End of support"
+        },
+        "residualLikelihood": {
+          "text": "Possible",
+          "sortKey": 3,
+          "tags": [
+            "Possible"
+          ]
+        },
+        "residualRating": {
+          "text": "Moderate",
+          "sortKey": 2,
+          "tags": [
+            "Moderate"
+          ]
+        },
+        "targetDate": {
+          "text": "20/11/2026",
+          "sortKey": "2026-11-20",
+          "date": "2026-11-20"
+        },
+        "riskOwner": {
+          "text": "Jane Citizen",
+          "sortKey": "Jane Citizen"
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": "Complete",
+          "sortKey": "Complete"
+        }
+      },
+      "people": [
+        "Jane Citizen"
+      ]
+    },
+    {
+      "id": "r07",
+      "riskNumber": "RSK-2026-000007",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Cloud misconfiguration",
+          "sortKey": "Cloud misconfiguration"
+        },
+        "riskCause": {
+          "text": "Manual changes",
+          "sortKey": "Manual changes"
+        },
+        "residualLikelihood": {
+          "text": "Possible",
+          "sortKey": 3,
+          "tags": [
+            "Possible"
+          ]
+        },
+        "residualRating": {
+          "text": "Moderate",
+          "sortKey": 2,
+          "tags": [
+            "Moderate"
+          ]
+        },
+        "targetDate": {
+          "text": "15/11/2026",
+          "sortKey": "2026-11-15",
+          "date": "2026-11-15"
+        },
+        "riskOwner": {
+          "text": "Ébé Martin",
+          "sortKey": "Ébé Martin"
+        },
+        "mitigationControls": {
+          "text": "CTL-04 · Configuration baselines",
+          "sortKey": 1,
+          "present": true
+        },
+        "treatmentStatus": {
+          "text": "Not Started",
+          "sortKey": "Not Started"
+        }
+      },
+      "people": [
+        "Ébé Martin"
+      ]
+    },
+    {
+      "id": "r08",
+      "riskNumber": "RSK-2026-000008",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Insider fraud",
+          "sortKey": "Insider fraud"
+        },
+        "riskCause": {
+          "text": "Jane noted gaps in approvals",
+          "sortKey": "Jane noted gaps in approvals"
+        },
+        "residualLikelihood": {
+          "text": "Unlikely",
+          "sortKey": 2,
+          "tags": [
+            "Unlikely"
+          ]
+        },
+        "residualRating": {
+          "text": "Moderate",
+          "sortKey": 2,
+          "tags": [
+            "Moderate"
+          ]
+        },
+        "targetDate": {
+          "text": "30/11/2026",
+          "sortKey": "2026-11-30",
+          "date": "2026-11-30"
+        },
+        "riskOwner": {
+          "text": "Jane Citizen",
+          "sortKey": "Jane Citizen"
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": "Overdue",
+          "sortKey": "Overdue"
+        }
+      },
+      "people": [
+        "Jane Citizen"
+      ]
+    },
+    {
+      "id": "r09",
+      "riskNumber": "RSK-2026-000009",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Data centre flood",
+          "sortKey": "Data centre flood"
+        },
+        "riskCause": {
+          "text": "Basement plant room",
+          "sortKey": "Basement plant room"
+        },
+        "residualLikelihood": {
+          "text": "Rare",
+          "sortKey": 1,
+          "tags": [
+            "Rare"
+          ]
+        },
+        "residualRating": {
+          "text": "High",
+          "sortKey": 3,
+          "tags": [
+            "High"
+          ]
+        },
+        "targetDate": {
+          "text": "15/01/2027",
+          "sortKey": "2027-01-15",
+          "date": "2027-01-15"
+        },
+        "riskOwner": {
+          "text": "Alex Morgan",
+          "sortKey": "Alex Morgan"
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": "Not Started",
+          "sortKey": "Not Started"
+        }
+      },
+      "people": [
+        "Alex Morgan"
+      ]
+    },
+    {
+      "id": "r10",
+      "riskNumber": "RSK-2026-000010",
+      "withdrawn": true,
+      "values": {
+        "riskStatement": {
+          "text": "Shadow IT tools",
+          "sortKey": "Shadow IT tools"
+        },
+        "riskCause": {
+          "text": null,
+          "sortKey": null
+        },
+        "residualLikelihood": {
+          "text": "Very high",
+          "sortKey": "Very high",
+          "tags": [
+            "__off_scale__"
+          ]
+        },
+        "residualRating": {
+          "text": "Critical",
+          "sortKey": 4,
+          "tags": [
+            "Critical"
+          ]
+        },
+        "targetDate": {
+          "text": null,
+          "sortKey": null
+        },
+        "riskOwner": {
+          "text": "Sam Lee",
+          "sortKey": "Sam Lee"
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": null,
+          "sortKey": null
+        }
+      },
+      "people": [
+        "Sam Lee"
+      ]
+    },
+    {
+      "id": "r11",
+      "riskNumber": "RSK-2026-000011",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "API keys in repository",
+          "sortKey": "API keys in repository"
+        },
+        "riskCause": {
+          "text": "No secret scanning",
+          "sortKey": "No secret scanning"
+        },
+        "residualLikelihood": {
+          "text": "Likely",
+          "sortKey": 4,
+          "tags": [
+            "Likely"
+          ]
+        },
+        "residualRating": {
+          "text": "Critical",
+          "sortKey": 4,
+          "tags": [
+            "Critical"
+          ]
+        },
+        "targetDate": {
+          "text": "30/11/2026",
+          "sortKey": "2026-11-30",
+          "date": "2026-11-30"
+        },
+        "riskOwner": {
+          "text": "Sam Lee",
+          "sortKey": "Sam Lee"
+        },
+        "mitigationControls": {
+          "text": "CTL-05 · Secret scanning",
+          "sortKey": 1,
+          "present": true
+        },
+        "treatmentStatus": {
+          "text": "In Progress",
+          "sortKey": "In Progress"
+        }
+      },
+      "people": [
+        "Sam Lee"
+      ]
+    },
+    {
+      "id": "r12",
+      "riskNumber": "RSK-2026-000012",
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Unpatched laptops",
+          "sortKey": "Unpatched laptops"
+        },
+        "riskCause": {
+          "text": "Remote staff",
+          "sortKey": "Remote staff"
+        },
+        "residualLikelihood": {
+          "text": "Possible",
+          "sortKey": 3,
+          "tags": [
+            "Possible"
+          ]
+        },
+        "residualRating": {
+          "text": "High",
+          "sortKey": 3,
+          "tags": [
+            "High"
+          ]
+        },
+        "targetDate": {
+          "text": "31/10/2026",
+          "sortKey": "2026-10-31",
+          "date": "2026-10-31"
+        },
+        "riskOwner": {
+          "text": null,
+          "sortKey": null
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": "Overdue",
+          "sortKey": "Overdue"
+        }
+      },
+      "people": []
+    },
+    {
+      "id": "new-1",
+      "riskNumber": null,
+      "withdrawn": false,
+      "values": {
+        "riskStatement": {
+          "text": "Draft risk",
+          "sortKey": "Draft risk"
+        },
+        "riskCause": {
+          "text": null,
+          "sortKey": null
+        },
+        "residualLikelihood": {
+          "text": null,
+          "sortKey": null,
+          "tags": []
+        },
+        "residualRating": {
+          "text": null,
+          "sortKey": null,
+          "tags": []
+        },
+        "targetDate": {
+          "text": null,
+          "sortKey": null
+        },
+        "riskOwner": {
+          "text": null,
+          "sortKey": null
+        },
+        "mitigationControls": {
+          "text": null,
+          "sortKey": null,
+          "present": false
+        },
+        "treatmentStatus": {
+          "text": null,
+          "sortKey": null
+        }
+      },
+      "people": []
+    }
+  ],
+  "views": [
+    {
+      "name": "no sort, active: by risk number, a new row last",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": []
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r01",
+        "r02",
+        "r03",
+        "r04",
+        "r05",
+        "r07",
+        "r08",
+        "r09",
+        "r11",
+        "r12",
+        "new-1"
+      ]
+    },
+    {
+      "name": "residual rating descending: Critical, High, Moderate, Low, off the scale, then empty",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [
+          {
+            "key": "residualRating",
+            "direction": "desc"
+          }
+        ],
+        "filters": []
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r03",
+        "r11",
+        "r01",
+        "r09",
+        "r12",
+        "r07",
+        "r08",
+        "r02",
+        "r04",
+        "r05",
+        "new-1"
+      ]
+    },
+    {
+      "name": "residual rating ascending keeps off the scale and empty rows last",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [
+          {
+            "key": "residualRating",
+            "direction": "asc"
+          }
+        ],
+        "filters": []
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r02",
+        "r07",
+        "r08",
+        "r01",
+        "r09",
+        "r12",
+        "r03",
+        "r11",
+        "r04",
+        "r05",
+        "new-1"
+      ]
+    },
+    {
+      "name": "oneOf off the scale on residual likelihood, active",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "residualLikelihood",
+            "kind": "oneOf",
+            "value": [
+              "__off_scale__"
+            ]
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r04"
+      ]
+    },
+    {
+      "name": "oneOf off the scale on residual likelihood, withdrawn",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "residualLikelihood",
+            "kind": "oneOf",
+            "value": [
+              "__off_scale__"
+            ]
+          }
+        ]
+      },
+      "search": "",
+      "show": "withdrawn",
+      "expectedOrder": [
+        "r10"
+      ]
+    },
+    {
+      "name": "dateRange 2026-11-01 to 2026-11-30 is inclusive and excludes 01/12/2026",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "targetDate",
+            "kind": "dateRange",
+            "value": {
+              "from": "2026-11-01",
+              "to": "2026-11-30"
+            }
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r01",
+        "r03",
+        "r07",
+        "r08",
+        "r11"
+      ]
+    },
+    {
+      "name": "dateRange with only a from date",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "targetDate",
+            "kind": "dateRange",
+            "value": {
+              "from": "2026-12-01"
+            }
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r02",
+        "r09"
+      ]
+    },
+    {
+      "name": "search jane matches a risk owner and a cause",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": []
+      },
+      "search": "  jane ",
+      "show": "active",
+      "expectedOrder": [
+        "r01",
+        "r08"
+      ]
+    },
+    {
+      "name": "show withdrawn keeps only withdrawn rows",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": []
+      },
+      "search": "",
+      "show": "withdrawn",
+      "expectedOrder": [
+        "r06",
+        "r10"
+      ]
+    },
+    {
+      "name": "isEmpty on the risk owner",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "riskOwner",
+            "kind": "isEmpty"
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r04",
+        "r05",
+        "r12",
+        "new-1"
+      ]
+    },
+    {
+      "name": "present on the mitigation controls",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "mitigationControls",
+            "kind": "present"
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r01",
+        "r03",
+        "r07",
+        "r11"
+      ]
+    },
+    {
+      "name": "contains is case-folded",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "riskStatement",
+            "kind": "contains",
+            "value": "DATA"
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r01",
+        "r09"
+      ]
+    },
+    {
+      "name": "two sort keys: likelihood descending, then target date ascending",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [
+          {
+            "key": "residualLikelihood",
+            "direction": "desc"
+          },
+          {
+            "key": "targetDate",
+            "direction": "asc"
+          }
+        ],
+        "filters": []
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r03",
+        "r01",
+        "r11",
+        "r12",
+        "r07",
+        "r08",
+        "r02",
+        "r09",
+        "r04",
+        "r05",
+        "new-1"
+      ]
+    },
+    {
+      "name": "search folds a decomposed, capitalised name to NFC lower case",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": []
+      },
+      "search": "Ébé",
+      "show": "active",
+      "expectedOrder": [
+        "r07"
+      ]
+    },
+    {
+      "name": "search matches a part of the risk number",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": []
+      },
+      "search": "rsk-2026-00001",
+      "show": "active",
+      "expectedOrder": [
+        "r11",
+        "r12"
+      ]
+    },
+    {
+      "name": "two filters combine: oneOf on the status and contains on the cause",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [],
+        "filters": [
+          {
+            "key": "treatmentStatus",
+            "kind": "oneOf",
+            "value": [
+              "In Progress",
+              "Not Started"
+            ]
+          },
+          {
+            "key": "riskCause",
+            "kind": "contains",
+            "value": "single"
+          }
+        ]
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r02"
+      ]
+    },
+    {
+      "name": "risk owner ascending compares by code unit after folding, never by locale",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [
+          {
+            "key": "riskOwner",
+            "direction": "asc"
+          }
+        ],
+        "filters": []
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r02",
+        "r09",
+        "r01",
+        "r08",
+        "r03",
+        "r11",
+        "r07",
+        "r04",
+        "r05",
+        "r12",
+        "new-1"
+      ]
+    },
+    {
+      "name": "risk owner descending keeps empty rows last and ties by risk number",
+      "definition": {
+        "schemaVersion": 1,
+        "columns": [
+          {
+            "key": "riskStatement"
+          },
+          {
+            "key": "residualLikelihood"
+          },
+          {
+            "key": "residualRating"
+          },
+          {
+            "key": "targetDate"
+          },
+          {
+            "key": "riskOwner"
+          }
+        ],
+        "sort": [
+          {
+            "key": "riskOwner",
+            "direction": "desc"
+          }
+        ],
+        "filters": []
+      },
+      "search": "",
+      "show": "active",
+      "expectedOrder": [
+        "r07",
+        "r03",
+        "r11",
+        "r01",
+        "r08",
+        "r02",
+        "r09",
+        "r04",
+        "r05",
+        "r12",
+        "new-1"
+      ]
+    }
+  ],
+  "conversions": [
+    {
+      "name": "dd/mm/yyyy",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "30/11/2026",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2026-11-30"
+      }
+    },
+    {
+      "name": "d/m/yyyy",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "30/1/2026",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2026-01-30"
+      }
+    },
+    {
+      "name": "d/m/yyyy with single digits",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "1/2/2026",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2026-02-01"
+      }
+    },
+    {
+      "name": "yyyy-mm-dd, as an XLSX date cell arrives",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "2026-11-30",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2026-11-30"
+      }
+    },
+    {
+      "name": "an Excel serial as a workbook number",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 46356,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2026-11-30"
+      }
+    },
+    {
+      "name": "an Excel serial as text",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": " 46356 ",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2026-11-30"
+      }
+    },
+    {
+      "name": "the first Excel serial",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 1,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "1900-01-01"
+      }
+    },
+    {
+      "name": "the serial after Excel's 29 February 1900",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 61,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "1900-03-01"
+      }
+    },
+    {
+      "name": "Excel's fictitious 29 February 1900 is not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 60,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "the last Excel serial",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 2958465,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "9999-12-31"
+      }
+    },
+    {
+      "name": "a serial past the last is not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 2958466,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "serial zero is not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 0,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "a fractional serial is not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": 46356.5,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "31/02/2026 is not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "31/02/2026",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "29/02/2028 is a leap day",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "29/02/2028",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "2028-02-29"
+      }
+    },
+    {
+      "name": "2026-02-29 is not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "2026-02-29",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "month first is not read",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "11/30/2026",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "dashes in day-first order are not read",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "30-11-2026",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "words are not a date",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "next Friday",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "DATE_INVALID",
+        "message": "Enter a date as dd/mm/yyyy, for example 30/11/2026."
+      }
+    },
+    {
+      "name": "#CLEAR clears an optional date on an update",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "#clear",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "clear"
+      }
+    },
+    {
+      "name": "#CLEAR is blank on a create",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "#CLEAR",
+      "mode": "create",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "blank"
+      }
+    },
+    {
+      "name": "#CLEAR on a required date is an issue",
+      "column": {
+        "field": "identifiedDate",
+        "label": "Identified date",
+        "kind": "date",
+        "required": true,
+        "maxLength": 10
+      },
+      "raw": "#CLEAR",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "CLEAR_REQUIRED",
+        "message": "Identified date is required, so #CLEAR can’t empty it."
+      }
+    },
+    {
+      "name": "a blank date is blank",
+      "column": {
+        "field": "targetDate",
+        "label": "Target date",
+        "kind": "date",
+        "required": false,
+        "maxLength": 10
+      },
+      "raw": "   ",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "blank"
+      }
+    },
+    {
+      "name": "a likelihood label in any case",
+      "column": {
+        "field": "residualLikelihood",
+        "label": "Residual likelihood",
+        "kind": "likelihood",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "likely",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "Likely"
+      }
+    },
+    {
+      "name": "a likelihood label in capitals",
+      "column": {
+        "field": "residualLikelihood",
+        "label": "Residual likelihood",
+        "kind": "likelihood",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": " ALMOST CERTAIN ",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "Almost certain"
+      }
+    },
+    {
+      "name": "a likelihood score as text",
+      "column": {
+        "field": "residualLikelihood",
+        "label": "Residual likelihood",
+        "kind": "likelihood",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "4",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "Likely"
+      }
+    },
+    {
+      "name": "a likelihood score as a workbook number",
+      "column": {
+        "field": "residualLikelihood",
+        "label": "Residual likelihood",
+        "kind": "likelihood",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": 1,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "Rare"
+      }
+    },
+    {
+      "name": "a score outside 1 to 5 is not on the scale",
+      "column": {
+        "field": "residualLikelihood",
+        "label": "Residual likelihood",
+        "kind": "likelihood",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "6",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "SCALE_VALUE_INVALID",
+        "message": "Choose a level from the scale."
+      }
+    },
+    {
+      "name": "a decimal score is not on the scale",
+      "column": {
+        "field": "residualLikelihood",
+        "label": "Residual likelihood",
+        "kind": "likelihood",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "4.0",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "SCALE_VALUE_INVALID",
+        "message": "Choose a level from the scale."
+      }
+    },
+    {
+      "name": "a consequence score",
+      "column": {
+        "field": "highestResidualConsequence",
+        "label": "Highest residual consequence",
+        "kind": "consequence",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "1",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "Insignificant"
+      }
+    },
+    {
+      "name": "a consequence label with spaces",
+      "column": {
+        "field": "highestResidualConsequence",
+        "label": "Highest residual consequence",
+        "kind": "consequence",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": " major ",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "Major"
+      }
+    },
+    {
+      "name": "a word off the consequence scale",
+      "column": {
+        "field": "highestResidualConsequence",
+        "label": "Highest residual consequence",
+        "kind": "consequence",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "Big",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "SCALE_VALUE_INVALID",
+        "message": "Choose a level from the scale."
+      }
+    },
+    {
+      "name": "a rating label in any case",
+      "column": {
+        "field": "residualRating",
+        "label": "Residual rating",
+        "kind": "rating",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "high",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "High"
+      }
+    },
+    {
+      "name": "a rating is never read from a score",
+      "column": {
+        "field": "residualRating",
+        "label": "Residual rating",
+        "kind": "rating",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "4",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "SCALE_VALUE_INVALID",
+        "message": "Choose a level from the scale."
+      }
+    },
+    {
+      "name": "a word off the rating scale",
+      "column": {
+        "field": "residualRating",
+        "label": "Residual rating",
+        "kind": "rating",
+        "required": false,
+        "maxLength": 32
+      },
+      "raw": "Extreme",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "SCALE_VALUE_INVALID",
+        "message": "Choose a level from the scale."
+      }
+    },
+    {
+      "name": "a person with one eligible match",
+      "column": {
+        "field": "riskOwner",
+        "label": "Risk owner",
+        "kind": "person",
+        "required": false,
+        "maxLength": 255
+      },
+      "raw": "Jane Citizen",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "user-jane"
+      }
+    },
+    {
+      "name": "a person matching several is never guessed",
+      "column": {
+        "field": "riskOwner",
+        "label": "Risk owner",
+        "kind": "person",
+        "required": false,
+        "maxLength": 255
+      },
+      "raw": "Alex Morgan",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "PERSON_AMBIGUOUS",
+        "message": "More than one person is called “Alex Morgan”. Choose in the cell after pasting."
+      }
+    },
+    {
+      "name": "a person matching no one",
+      "column": {
+        "field": "riskOwner",
+        "label": "Risk owner",
+        "kind": "person",
+        "required": false,
+        "maxLength": 255
+      },
+      "raw": "Nobody Here",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "PERSON_NOT_FOUND",
+        "message": "No one eligible is called “Nobody Here”."
+      }
+    },
+    {
+      "name": "a record with one match",
+      "column": {
+        "field": "informationSystemImpacted",
+        "label": "Information system impacted",
+        "kind": "record",
+        "required": false,
+        "maxLength": 255,
+        "recordKind": "information-system"
+      },
+      "raw": "Payroll",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "system-payroll"
+      }
+    },
+    {
+      "name": "a record matching several is never guessed",
+      "column": {
+        "field": "informationSystemImpacted",
+        "label": "Information system impacted",
+        "kind": "record",
+        "required": false,
+        "maxLength": 255,
+        "recordKind": "information-system"
+      },
+      "raw": "CRM",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "RECORD_NOT_FOUND",
+        "message": "More than one information system is called “CRM”. Choose in the cell after pasting."
+      }
+    },
+    {
+      "name": "a record matching several in an import is never guessed",
+      "column": {
+        "field": "informationSystemImpacted",
+        "label": "Information system impacted",
+        "kind": "record",
+        "required": false,
+        "maxLength": 255,
+        "recordKind": "information-system"
+      },
+      "raw": "CRM",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "RECORD_NOT_FOUND",
+        "message": "More than one information system is called “CRM”. Choose in the risk table after the import."
+      },
+      "source": "import"
+    },
+    {
+      "name": "a record matching none",
+      "column": {
+        "field": "informationSystemImpacted",
+        "label": "Information system impacted",
+        "kind": "record",
+        "required": false,
+        "maxLength": 255,
+        "recordKind": "information-system"
+      },
+      "raw": "Intranet",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "RECORD_NOT_FOUND",
+        "message": "No information system is called “Intranet”."
+      }
+    },
+    {
+      "name": "controls by number and by copied number and title",
+      "column": {
+        "field": "mitigationControls",
+        "label": "Mitigation controls",
+        "kind": "controls",
+        "required": false,
+        "maxLength": 65536
+      },
+      "raw": "CTL-01 · Access reviews; CTL-02",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": [
+          "control-1",
+          "control-2"
+        ]
+      }
+    },
+    {
+      "name": "controls on separate lines, each once",
+      "column": {
+        "field": "mitigationControls",
+        "label": "Mitigation controls",
+        "kind": "controls",
+        "required": false,
+        "maxLength": 65536
+      },
+      "raw": "CTL-02\nCTL-01 · Access reviews\r\nCTL-02 · Backups",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": [
+          "control-2",
+          "control-1"
+        ]
+      }
+    },
+    {
+      "name": "an unknown control number",
+      "column": {
+        "field": "mitigationControls",
+        "label": "Mitigation controls",
+        "kind": "controls",
+        "required": false,
+        "maxLength": 65536
+      },
+      "raw": "CTL-01; CTL-07 · Encryption",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "CONTROL_NOT_FOUND",
+        "message": "CTL-07 isn’t a control in the library."
+      }
+    },
+    {
+      "name": "a control number matching several is not a control",
+      "column": {
+        "field": "mitigationControls",
+        "label": "Mitigation controls",
+        "kind": "controls",
+        "required": false,
+        "maxLength": 65536
+      },
+      "raw": "CTL-09",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "CONTROL_NOT_FOUND",
+        "message": "CTL-09 isn’t a control in the library."
+      }
+    },
+    {
+      "name": "separators alone are blank",
+      "column": {
+        "field": "mitigationControls",
+        "label": "Mitigation controls",
+        "kind": "controls",
+        "required": false,
+        "maxLength": 65536
+      },
+      "raw": " ; ;\n",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "blank"
+      }
+    },
+    {
+      "name": "19-03's text is unchanged: the neutraliser's mark is stripped",
+      "column": {
+        "field": "riskStatement",
+        "label": "Risk statement",
+        "kind": "text",
+        "required": true,
+        "maxLength": 20
+      },
+      "raw": "'=1+2",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "=1+2"
+      }
+    },
+    {
+      "name": "19-03's text is unchanged: too long",
+      "column": {
+        "field": "riskStatement",
+        "label": "Risk statement",
+        "kind": "text",
+        "required": true,
+        "maxLength": 20
+      },
+      "raw": "xxxxxxxxxxxxxxxxxxxxx",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "issue",
+        "code": "VALUE_TOO_LONG",
+        "message": "Risk statement must be at most 20 characters."
+      }
+    },
+    {
+      "name": "19-03's flag is unchanged",
+      "column": {
+        "field": "isExempted",
+        "label": "Exempted",
+        "kind": "flag",
+        "required": true,
+        "maxLength": 5
+      },
+      "raw": "y",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": true
+      }
+    },
+    {
+      "name": "19-03's flag is unchanged for a workbook boolean",
+      "column": {
+        "field": "isExempted",
+        "label": "Exempted",
+        "kind": "flag",
+        "required": true,
+        "maxLength": 5
+      },
+      "raw": false,
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": false
+      }
+    },
+    {
+      "name": "19-03's enumeration is unchanged",
+      "column": {
+        "field": "treatmentStatus",
+        "label": "Treatment status",
+        "kind": "enum",
+        "required": false,
+        "maxLength": 32,
+        "values": [
+          "Not Started",
+          "In Progress",
+          "Overdue",
+          "Complete"
+        ]
+      },
+      "raw": "in progress",
+      "mode": "update",
+      "lookups": {
+        "people": {
+          "Jane Citizen": {
+            "kind": "match",
+            "id": "user-jane",
+            "label": "Jane Citizen"
+          },
+          "Alex Morgan": {
+            "kind": "many"
+          }
+        },
+        "records": {
+          "information-system|Payroll": {
+            "kind": "match",
+            "id": "system-payroll",
+            "label": "Payroll"
+          },
+          "information-system|CRM": {
+            "kind": "many"
+          }
+        },
+        "controls": {
+          "CTL-01": {
+            "kind": "match",
+            "id": "control-1",
+            "label": "CTL-01 · Access reviews"
+          },
+          "CTL-02": {
+            "kind": "match",
+            "id": "control-2",
+            "label": "CTL-02 · Backups"
+          },
+          "CTL-09": {
+            "kind": "many"
+          }
+        }
+      },
+      "expected": {
+        "kind": "value",
+        "value": "In Progress"
+      }
+    }
+  ],
+  "derivations": [
+    {
+      "name": "cell Rare × Insignificant (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Rare",
+        "highestInherentConsequence": "Insignificant"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Rare",
+          "highestInherentConsequence": "Insignificant",
+          "inherentRating": "Low",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Rare × Minor (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Rare",
+        "highestResidualConsequence": "Minor"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Rare",
+          "highestResidualConsequence": "Minor",
+          "residualRating": "Low",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Rare × Moderate (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Rare",
+        "highestInherentConsequence": "Moderate"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Rare",
+          "highestInherentConsequence": "Moderate",
+          "inherentRating": "Low",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Rare × Major (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Rare",
+        "highestResidualConsequence": "Major"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Rare",
+          "highestResidualConsequence": "Major",
+          "residualRating": "Low",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Rare × Severe (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Rare",
+        "highestInherentConsequence": "Severe"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Rare",
+          "highestInherentConsequence": "Severe",
+          "inherentRating": "Moderate",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Unlikely × Insignificant (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Unlikely",
+        "highestResidualConsequence": "Insignificant"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Unlikely",
+          "highestResidualConsequence": "Insignificant",
+          "residualRating": "Low",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Unlikely × Minor (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Unlikely",
+        "highestInherentConsequence": "Minor"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Unlikely",
+          "highestInherentConsequence": "Minor",
+          "inherentRating": "Low",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Unlikely × Moderate (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Unlikely",
+        "highestResidualConsequence": "Moderate"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Unlikely",
+          "highestResidualConsequence": "Moderate",
+          "residualRating": "Moderate",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Unlikely × Major (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Unlikely",
+        "highestInherentConsequence": "Major"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Unlikely",
+          "highestInherentConsequence": "Major",
+          "inherentRating": "Moderate",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Unlikely × Severe (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Unlikely",
+        "highestResidualConsequence": "Severe"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Unlikely",
+          "highestResidualConsequence": "Severe",
+          "residualRating": "High",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Possible × Insignificant (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Insignificant"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Possible",
+          "highestInherentConsequence": "Insignificant",
+          "inherentRating": "Low",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Possible × Minor (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Minor"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Possible",
+          "highestResidualConsequence": "Minor",
+          "residualRating": "Moderate",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Possible × Moderate (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Moderate"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Possible",
+          "highestInherentConsequence": "Moderate",
+          "inherentRating": "Moderate",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Possible × Major (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Major"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Possible",
+          "highestResidualConsequence": "Major",
+          "residualRating": "High",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Possible × Severe (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Severe"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Possible",
+          "highestInherentConsequence": "Severe",
+          "inherentRating": "High",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Likely × Insignificant (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Likely",
+        "highestResidualConsequence": "Insignificant"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Likely",
+          "highestResidualConsequence": "Insignificant",
+          "residualRating": "Low",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Likely × Minor (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Likely",
+        "highestInherentConsequence": "Minor"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Likely",
+          "highestInherentConsequence": "Minor",
+          "inherentRating": "Moderate",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Likely × Moderate (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Likely",
+        "highestResidualConsequence": "Moderate"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Likely",
+          "highestResidualConsequence": "Moderate",
+          "residualRating": "High",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Likely × Major (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Likely",
+        "highestInherentConsequence": "Major"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Likely",
+          "highestInherentConsequence": "Major",
+          "inherentRating": "High",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Likely × Severe (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Likely",
+        "highestResidualConsequence": "Severe"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Likely",
+          "highestResidualConsequence": "Severe",
+          "residualRating": "Critical",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Almost certain × Insignificant (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Almost certain",
+        "highestInherentConsequence": "Insignificant"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Almost certain",
+          "highestInherentConsequence": "Insignificant",
+          "inherentRating": "Moderate",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Almost certain × Minor (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Almost certain",
+        "highestResidualConsequence": "Minor"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Almost certain",
+          "highestResidualConsequence": "Minor",
+          "residualRating": "High",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Almost certain × Moderate (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Almost certain",
+        "highestInherentConsequence": "Moderate"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Almost certain",
+          "highestInherentConsequence": "Moderate",
+          "inherentRating": "High",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Almost certain × Major (residual)",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Almost certain",
+        "highestResidualConsequence": "Major"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": "Almost certain",
+          "highestResidualConsequence": "Major",
+          "residualRating": "Critical",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "cell Almost certain × Severe (inherent)",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "Almost certain",
+        "highestInherentConsequence": "Severe"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Almost certain",
+          "highestInherentConsequence": "Severe",
+          "inherentRating": "Critical",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "a differing rating without a reason is refused on the rating",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Moderate",
+        "inherentRating": "Moderate",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "High"
+      },
+      "expected": {
+        "ok": false,
+        "field": "inherentRating",
+        "reason": "RATING_OVERRIDE_REASON_REQUIRED"
+      }
+    },
+    {
+      "name": "a differing rating with a 12-character reason is an override",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Moderate",
+        "inherentRating": "Moderate",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": "Board advice"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentRating": "High",
+          "inherentRatingOverrideReason": "Board advice"
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "a 501-character reason is too long",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Moderate",
+        "inherentRating": "Moderate",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expected": {
+        "ok": false,
+        "field": "inherentRatingOverrideReason",
+        "reason": "VALUE_TOO_LONG"
+      }
+    },
+    {
+      "name": "a 500-character reason is accepted",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Moderate",
+        "residualRating": "Moderate",
+        "residualRatingOverrideReason": null
+      },
+      "incoming": {
+        "residualRating": "Low",
+        "residualRatingOverrideReason": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualRating": "Low",
+          "residualRatingOverrideReason": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "a whitespace-only reason with a differing rating is refused",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Major",
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "Critical",
+        "inherentRatingOverrideReason": "   "
+      },
+      "expected": {
+        "ok": false,
+        "field": "inherentRating",
+        "reason": "RATING_OVERRIDE_REASON_REQUIRED"
+      }
+    },
+    {
+      "name": "changing the likelihood of an overridden stage re-derives and reports the old reason",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Moderate",
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": "Board advice"
+      },
+      "incoming": {
+        "inherentLikelihood": "Rare"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Rare",
+          "inherentRating": "Low",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": "Board advice"
+      }
+    },
+    {
+      "name": "changing the consequence with a new rating and a new reason keeps the new override and reports the old reason",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Moderate",
+        "residualRating": "High",
+        "residualRatingOverrideReason": "Old reason"
+      },
+      "incoming": {
+        "highestResidualConsequence": "Minor",
+        "residualRating": "High",
+        "residualRatingOverrideReason": "Still high"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "highestResidualConsequence": "Minor",
+          "residualRating": "High",
+          "residualRatingOverrideReason": "Still high"
+        },
+        "overrideCleared": "Old reason"
+      }
+    },
+    {
+      "name": "changing an input with a new differing rating but no new reason is refused",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Moderate",
+        "residualRating": "High",
+        "residualRatingOverrideReason": "Old reason"
+      },
+      "incoming": {
+        "highestResidualConsequence": "Minor",
+        "residualRating": "Critical"
+      },
+      "expected": {
+        "ok": false,
+        "field": "residualRating",
+        "reason": "RATING_OVERRIDE_REASON_REQUIRED"
+      }
+    },
+    {
+      "name": "a form that changes an input and resends the stored rating and reason re-derives and reports the reason",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Moderate",
+        "residualRating": "High",
+        "residualRatingOverrideReason": "Old reason"
+      },
+      "incoming": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Minor",
+        "residualRating": "High",
+        "residualRatingOverrideReason": "Old reason"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "highestResidualConsequence": "Minor",
+          "residualRating": "Moderate",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": "Old reason"
+      }
+    },
+    {
+      "name": "a rating with an off-scale likelihood needs both scale values",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Medium",
+        "highestInherentConsequence": "Major",
+        "inherentRating": null,
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "High"
+      },
+      "expected": {
+        "ok": false,
+        "field": "inherentRating",
+        "reason": "RATING_SCALE_VALUES_REQUIRED"
+      }
+    },
+    {
+      "name": "a rating with an empty likelihood needs both scale values",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": null,
+        "highestResidualConsequence": "Major",
+        "residualRating": null,
+        "residualRatingOverrideReason": null
+      },
+      "incoming": {
+        "residualRating": "High"
+      },
+      "expected": {
+        "ok": false,
+        "field": "residualRating",
+        "reason": "RATING_SCALE_VALUES_REQUIRED"
+      }
+    },
+    {
+      "name": "a likelihood in the wrong case is not a scale value",
+      "stage": "inherent",
+      "current": {},
+      "incoming": {
+        "inherentLikelihood": "likely",
+        "highestInherentConsequence": "Major"
+      },
+      "expected": {
+        "ok": false,
+        "field": "inherentLikelihood",
+        "reason": "SCALE_VALUE_INVALID"
+      }
+    },
+    {
+      "name": "a consequence score is not a scale value on the API",
+      "stage": "residual",
+      "current": {},
+      "incoming": {
+        "residualLikelihood": "Likely",
+        "highestResidualConsequence": "4"
+      },
+      "expected": {
+        "ok": false,
+        "field": "highestResidualConsequence",
+        "reason": "SCALE_VALUE_INVALID"
+      }
+    },
+    {
+      "name": "a rating that is not a rating label is not a scale value",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Major",
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "Medium"
+      },
+      "expected": {
+        "ok": false,
+        "field": "inherentRating",
+        "reason": "SCALE_VALUE_INVALID"
+      }
+    },
+    {
+      "name": "clearing the reason alone writes the derived rating",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Major",
+        "inherentRating": "Critical",
+        "inherentRatingOverrideReason": "Board advice"
+      },
+      "incoming": {
+        "inherentRatingOverrideReason": ""
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentRating": "High",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "setting the derived rating removes the override",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Major",
+        "residualRating": "Critical",
+        "residualRatingOverrideReason": "Board advice"
+      },
+      "incoming": {
+        "residualRating": "High"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualRating": "High",
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "clearing the rating with both inputs on the scale writes the derived rating",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Major",
+        "inherentRating": "Critical",
+        "inherentRatingOverrideReason": "Board advice"
+      },
+      "incoming": {
+        "inherentRating": null
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentRating": "High",
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "a reason added to a stored rating that departs from the matrix keeps the rating",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Major",
+        "residualRating": "Critical",
+        "residualRatingOverrideReason": null
+      },
+      "incoming": {
+        "residualRatingOverrideReason": "Legacy board ruling"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualRating": "Critical",
+          "residualRatingOverrideReason": "Legacy board ruling"
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "a write touching none of the four fields writes nothing",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Possible",
+        "highestInherentConsequence": "Major",
+        "inherentRating": "Critical",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "riskStatement": "A new statement"
+      },
+      "expected": {
+        "ok": true,
+        "write": {},
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "resending a stored off-scale likelihood unchanged with a new statement writes nothing",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Low",
+        "highestInherentConsequence": "Major",
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentLikelihood": "Low",
+        "riskStatement": "A new statement"
+      },
+      "expected": {
+        "ok": true,
+        "write": {},
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "resending stored values with spaces and an empty reason as an empty string writes nothing",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Possible",
+        "highestResidualConsequence": "Major",
+        "residualRating": "High",
+        "residualRatingOverrideReason": null
+      },
+      "incoming": {
+        "residualLikelihood": " Possible ",
+        "highestResidualConsequence": "Major",
+        "residualRating": "High",
+        "residualRatingOverrideReason": ""
+      },
+      "expected": {
+        "ok": true,
+        "write": {},
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "changing an input while the other is off the scale clears the rating and its reason",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Medium",
+        "highestInherentConsequence": "Big",
+        "inherentRating": "High",
+        "inherentRatingOverrideReason": "Old reason"
+      },
+      "incoming": {
+        "inherentLikelihood": "Likely"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentLikelihood": "Likely",
+          "inherentRating": null,
+          "inherentRatingOverrideReason": null
+        },
+        "overrideCleared": "Old reason"
+      }
+    },
+    {
+      "name": "stored values that differ only in case read on the scale and derive",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "likely",
+        "highestResidualConsequence": " major ",
+        "residualRating": null,
+        "residualRatingOverrideReason": null
+      },
+      "incoming": {
+        "residualRating": "Critical",
+        "residualRatingOverrideReason": "Board ruling"
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualRating": "Critical",
+          "residualRatingOverrideReason": "Board ruling"
+        },
+        "overrideCleared": null
+      }
+    },
+    {
+      "name": "clearing an input clears the rating and reports the reason",
+      "stage": "residual",
+      "current": {
+        "residualLikelihood": "Likely",
+        "highestResidualConsequence": "Major",
+        "residualRating": "Critical",
+        "residualRatingOverrideReason": "Board ruling"
+      },
+      "incoming": {
+        "residualLikelihood": null
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "residualLikelihood": null,
+          "residualRating": null,
+          "residualRatingOverrideReason": null
+        },
+        "overrideCleared": "Board ruling"
+      }
+    },
+    {
+      "name": "a reason is trimmed when written",
+      "stage": "inherent",
+      "current": {
+        "inherentLikelihood": "Rare",
+        "highestInherentConsequence": "Minor",
+        "inherentRating": "Low",
+        "inherentRatingOverrideReason": null
+      },
+      "incoming": {
+        "inherentRating": "Moderate",
+        "inherentRatingOverrideReason": "  Seen twice this year  "
+      },
+      "expected": {
+        "ok": true,
+        "write": {
+          "inherentRating": "Moderate",
+          "inherentRatingOverrideReason": "Seen twice this year"
+        },
+        "overrideCleared": null
+      }
+    }
+  ],
+  "projections": {
+    "about": "One analyst-read risk projected by both apps: the web through riskTableRowFromRisk with riskTableLookups over the served read (owner labels, participants and each risk's executive approver) and the served scale, Strapi through riskTableRowFromProjection with the names its populated relations carry (namesOf). Each case lists the cells it pins; both projections must give exactly those cells.",
+    "served": {
+      "ownerLabels": [
+        {
+          "documentId": "user-owen",
+          "displayName": "Owen Owner"
+        },
+        {
+          "documentId": "user-tara",
+          "displayName": "Tara Treatment"
+        }
+      ],
+      "participants": [],
+      "riskTypes": [
+        {
+          "documentId": "type-fraud",
+          "name": "Fraud"
+        }
+      ]
+    },
+    "names": {
+      "people": {
+        "user-owen": "Owen Owner",
+        "user-tara": "Tara Treatment",
+        "user-eve": "Eve Approver"
+      },
+      "records": {
+        "type-fraud": "Fraud"
+      }
+    },
+    "facts": {
+      "contestByRisk": {
+        "p-withdrawn": {
+          "open": 1,
+          "answered": 1
+        }
+      },
+      "responsesAwaitingByRisk": {
+        "p-withdrawn": 2
+      }
+    },
+    "cases": [
+      {
+        "name": "an executive approver who owns nothing is named, and the search reads them",
+        "risk": {
+          "riskStatement": "Payroll access is shared",
+          "riskCause": null,
+          "riskType": "type-fraud",
+          "riskOwner": "user-owen",
+          "treatmentOwner": null,
+          "executiveApprover": {
+            "documentId": "user-eve",
+            "displayName": "Eve Approver"
+          },
+          "inherentLikelihood": null,
+          "highestInherentConsequence": null,
+          "inherentRating": null,
+          "inherentRatingOverrideReason": null,
+          "residualLikelihood": "Likely",
+          "highestResidualConsequence": "Major",
+          "residualRating": "High",
+          "residualRatingOverrideReason": null,
+          "targetDate": null,
+          "withdrawal": null,
+          "acceptanceState": null,
+          "aiProvenance": null,
+          "controlImplementations": [],
+          "documentId": "p-approver",
+          "riskNumber": "RSK-2026-000101"
+        },
+        "expected": {
+          "id": "p-approver",
+          "riskNumber": "RSK-2026-000101",
+          "withdrawn": false,
+          "values": {
+            "riskOwner": {
+              "text": "Owen Owner",
+              "sortKey": "Owen Owner"
+            },
+            "executiveApprover": {
+              "text": "Eve Approver",
+              "sortKey": "Eve Approver"
+            },
+            "treatmentOwner": {
+              "text": null,
+              "sortKey": null
+            },
+            "riskType": {
+              "text": "Fraud",
+              "sortKey": "Fraud"
+            },
+            "residualRating": {
+              "text": "High",
+              "sortKey": 3,
+              "tags": [
+                "High"
+              ]
+            },
+            "notOnScale": {
+              "text": null,
+              "sortKey": null,
+              "present": false
+            }
+          },
+          "people": [
+            "Owen Owner",
+            "Eve Approver"
+          ]
+        }
+      },
+      {
+        "name": "a rating overridden without a reason is on the scale, so it is not marked Not on the scale (D-21)",
+        "risk": {
+          "riskStatement": null,
+          "riskCause": null,
+          "riskType": null,
+          "riskOwner": null,
+          "treatmentOwner": "user-tara",
+          "executiveApprover": null,
+          "inherentLikelihood": null,
+          "highestInherentConsequence": null,
+          "inherentRating": null,
+          "inherentRatingOverrideReason": null,
+          "residualLikelihood": "Unlikely",
+          "highestResidualConsequence": "Minor",
+          "residualRating": "High",
+          "residualRatingOverrideReason": null,
+          "targetDate": null,
+          "withdrawal": null,
+          "acceptanceState": null,
+          "aiProvenance": null,
+          "controlImplementations": [],
+          "documentId": "p-override",
+          "riskNumber": "RSK-2026-000102"
+        },
+        "expected": {
+          "id": "p-override",
+          "riskNumber": "RSK-2026-000102",
+          "withdrawn": false,
+          "values": {
+            "residualLikelihood": {
+              "text": "Unlikely",
+              "sortKey": 2,
+              "tags": [
+                "Unlikely"
+              ]
+            },
+            "highestResidualConsequence": {
+              "text": "Minor",
+              "sortKey": 2,
+              "tags": [
+                "Minor"
+              ]
+            },
+            "residualRating": {
+              "text": "High",
+              "sortKey": 3,
+              "tags": [
+                "High"
+              ]
+            },
+            "treatmentOwner": {
+              "text": "Tara Treatment",
+              "sortKey": "Tara Treatment"
+            },
+            "notOnScale": {
+              "text": null,
+              "sortKey": null,
+              "present": false
+            }
+          },
+          "people": [
+            "Tara Treatment"
+          ]
+        }
+      },
+      {
+        "name": "a stored value off the scale is tagged and marks the row Not on the scale",
+        "risk": {
+          "riskStatement": null,
+          "riskCause": null,
+          "riskType": null,
+          "riskOwner": null,
+          "treatmentOwner": null,
+          "executiveApprover": null,
+          "inherentLikelihood": "Sometimes",
+          "highestInherentConsequence": "Major",
+          "inherentRating": null,
+          "inherentRatingOverrideReason": null,
+          "residualLikelihood": null,
+          "highestResidualConsequence": null,
+          "residualRating": null,
+          "residualRatingOverrideReason": null,
+          "targetDate": null,
+          "withdrawal": null,
+          "acceptanceState": null,
+          "aiProvenance": null,
+          "controlImplementations": [],
+          "documentId": "p-off-scale",
+          "riskNumber": "RSK-2026-000103"
+        },
+        "expected": {
+          "id": "p-off-scale",
+          "riskNumber": "RSK-2026-000103",
+          "withdrawn": false,
+          "values": {
+            "inherentLikelihood": {
+              "text": "Sometimes",
+              "sortKey": "Sometimes",
+              "tags": [
+                "__off_scale__"
+              ]
+            },
+            "highestInherentConsequence": {
+              "text": "Major",
+              "sortKey": 4,
+              "tags": [
+                "Major"
+              ]
+            },
+            "inherentRating": {
+              "text": null,
+              "sortKey": null
+            },
+            "notOnScale": {
+              "text": "Yes",
+              "sortKey": 1,
+              "present": true
+            }
+          },
+          "people": []
+        }
+      },
+      {
+        "name": "a withdrawn risk reads its state, decision, counts and controls as the export does",
+        "risk": {
+          "riskStatement": "Vendor portal unpatched",
+          "riskCause": null,
+          "riskType": null,
+          "riskOwner": null,
+          "treatmentOwner": null,
+          "executiveApprover": null,
+          "inherentLikelihood": null,
+          "highestInherentConsequence": null,
+          "inherentRating": null,
+          "inherentRatingOverrideReason": null,
+          "residualLikelihood": null,
+          "highestResidualConsequence": null,
+          "residualRating": null,
+          "residualRatingOverrideReason": null,
+          "targetDate": "2026-12-31",
+          "withdrawal": {
+            "reason": "Duplicate",
+            "at": "2026-11-20T03:00:00.000Z",
+            "by": {
+              "documentId": "analyst-1",
+              "displayName": "Sam Analyst"
+            }
+          },
+          "acceptanceState": "awaiting-owner",
+          "aiProvenance": {
+            "outstanding": 3
+          },
+          "controlImplementations": [
+            {
+              "documentId": "ci-1",
+              "controlNumber": "CTL-01",
+              "title": "Access reviews",
+              "status": "Planned"
+            },
+            {
+              "documentId": "ci-2",
+              "controlNumber": "CTL-02",
+              "title": null,
+              "status": null
+            }
+          ],
+          "documentId": "p-withdrawn",
+          "riskNumber": "RSK-2026-000104"
+        },
+        "expected": {
+          "id": "p-withdrawn",
+          "riskNumber": "RSK-2026-000104",
+          "withdrawn": true,
+          "values": {
+            "riskStatement": {
+              "text": "Vendor portal unpatched",
+              "sortKey": "Vendor portal unpatched"
+            },
+            "targetDate": {
+              "text": "31/12/2026",
+              "sortKey": "2026-12-31",
+              "date": "2026-12-31"
+            },
+            "status": {
+              "text": "Withdrawn",
+              "sortKey": "Withdrawn",
+              "tags": [
+                "withdrawn"
+              ]
+            },
+            "decision": {
+              "text": "Awaiting risk owner",
+              "sortKey": "Awaiting risk owner",
+              "tags": [
+                "awaiting-owner"
+              ]
+            },
+            "contestPoints": {
+              "text": "2",
+              "sortKey": 2,
+              "present": true
+            },
+            "responsesAwaitingDecision": {
+              "text": "2",
+              "sortKey": 2,
+              "present": true
+            },
+            "aiValuesToConfirm": {
+              "text": "3",
+              "sortKey": 3,
+              "present": true
+            },
+            "mitigationControls": {
+              "text": "CTL-01 · Access reviews; CTL-02",
+              "sortKey": 2,
+              "present": true
+            },
+            "riskNumber": {
+              "text": "RSK-2026-000104",
+              "sortKey": "RSK-2026-000104"
+            }
+          },
+          "people": []
+        }
+      }
+    ]
+  }
+}

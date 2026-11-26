@@ -43,6 +43,8 @@ export type MatrixFamily =
   | "analyst-insights"
   | "current-user"
   | "notifications"
+  /* Phase 18 (18-10; D-09): a human Security Analyst's own saved views of a table. */
+  | "saved-views"
   | "identity-provisioning"
   | "plugin";
 
@@ -164,6 +166,22 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: readonly string[] = [
   "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
   // Phase 17.1 (D-25, D-59; 17.1-07): recalling an acceptance round is the assigned human analyst's work.
   "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
+  // Phase 17.2 (D-08, D-20; 17.2-04): answering a contest point is a human Security Analyst's work.
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers",
+  // Phase 18 (D-13, D-25; 18-07): saving the risk table's changes in one call is human Security Analyst work.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+  // Phase 18 (D-24, D-25; 18-09): exporting the risk table's current view is human Security Analyst work.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+  // Phase 18 (D-23, D-25; 18-09): importing an assessment's risks or mitigation controls is human Security Analyst work.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit",
+  "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+  "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report",
+  // Phase 18 (D-09, D-25; 18-10): listing, saving, changing and deleting saved views is human Security Analyst work.
+  "GET:/api/v1/saved_views",
+  "POST:/api/v1/saved_views",
+  "PATCH:/api/v1/saved_views/{viewId}",
+  "DELETE:/api/v1/saved_views/{viewId}",
   ...Object.values(CSRM_ANALYST_INSIGHT_OPERATIONS),
 ];
 
@@ -211,6 +229,23 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: readonly string[] = [
   "GET:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds",
   // Phase 17.1 (D-31, D-59; 17.1-08): the decision operation, every named decider's and never the service identity's.
   "POST:/api/v1/risk_assessments/{assessmentId}/risk_decisions",
+  // Phase 17.2 (D-20; 17.2-04): the contest point operations, every person's and never the service identity's
+  // (CONTEST_POINT_SERVICE_REFUSED_OPERATIONS).
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+  "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+  "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+  "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+  // Phase 17.2 (D-11, D-20; 17.2-05): sending an assessment back, every risk owner's and executive approver's and never
+  // the service identity's (CONTEST_POINT_SERVICE_REFUSED_OPERATIONS).
+  "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+  // Phase 17.2 (D-15, D-19, D-20; 17.2-08): the assessment history, every participant's and human Security Analyst's and
+  // never the service identity's.
+  "GET:/api/v1/risk_assessments/{assessmentId}/history",
+  // Phase 18 (D-24, D-25; 18-09): the risk table's current view, as every analyst export is.
+  "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
 ];
 
 /** Seeded titles and values no denial may echo (the alerts-test pattern, widened to every fixture family). */
@@ -280,8 +315,15 @@ export type MatrixFixtures = {
   /**
    * Phase 17.1 (17.1-08; D-31, D-68): Jane's request assigned to Bob, its assessment shared with its participants and
    * acceptance round 1 open, with one Moderate Risk awaiting its owner, the risk owner: the decision row's fixture.
+   * Phase 17.2 (17.2-04; D-22): and contest point `point`, raised by the risk owner on that Risk's treatment plan, so the
+   * contest rows have a subject.
    */
-  acceptance: { request: string; assessment: string; risk: string };
+  acceptance: { request: string; assessment: string; risk: string; point: number };
+  /**
+   * Phase 18 (18-10; D-09): one view of Bob's shared with the analysts, so the change and delete rows name a view that
+   * exists: a caller the grant wrongly admitted would then reach it, and the rows' persistence would see the change.
+   */
+  savedViews: { shared: string };
 };
 
 export type MatrixRequest = { path: string; init?: RequestInit };
@@ -1014,6 +1056,153 @@ function riskAiPersistence(f: MatrixFixtures): Promise<unknown[]> {
 }
 
 /* Phase 16 (16-05): the mounted proofs of the curation operations, and what a refused curation must leave equal. */
+/* Phase 18 (D-25; F-W7): the mounted proof of a human Security Analyst's bulk save, the second human analyst's included. */
+const RISK_CHANGES_SAVE_PROOF = "risk-changes.integration.test.ts › a human Security Analyst saves, and so does a second human Security Analyst on the same assessment (D-25; F-W7)";
+const RISK_CHANGES_DENIAL_PROOF = "risk-changes.integration.test.ts › only a human Security Analyst may save: every other caller is refused before the body is read, deep-equal (D-25; T-18-17)";
+/* Phase 18 (18-09; D-23, D-25; F-W7): the risk import, the second human analyst's success included. */
+const RISK_TABLE_EXPORT_PROOF = "risk-table-export.integration.test.ts › analysts export at any stage: a released assessment, one with an acceptance round open, withdrawn risks only under show withdrawn, and the second human analyst (D-24; 19 D-15; F-W7)";
+const RISK_TABLE_EXPORT_DENIAL_PROOF = "risk-table-export.integration.test.ts › only a human Security Analyst may export the risk table: every other caller is refused, an assessment outside the analyst's read is 404, no token is 401 (D-25; T-18-26, T-18-27)";
+/* Phase 18 (18-10; D-09, D-25; F-W7): the mounted saved views, the second human analyst's included. */
+const SAVED_VIEW_SAVE_PROOF = "saved-views.integration.test.ts › a human Security Analyst saves a personal view and lists it, and so does a second human Security Analyst, who never sees the first one's personal view (D-09, D-25; F-W7)";
+const SAVED_VIEW_OWNER_EDIT_PROOF = "saved-views.integration.test.ts › the owner renames, changes and deletes their own view: 200 with the view, then 204, and it is gone from their list (D-09)";
+const SAVED_VIEW_OWNERSHIP_PROOF = "saved-views.integration.test.ts › another analyst's personal view is not found at every operation, a shared view is read by every analyst and changed only by its owner (403 NOT_VIEW_OWNER), and a non-owner saves their own copy (D-09; T-18-29, T-18-30)";
+const SAVED_VIEW_STRICT_PROOF = "saved-views.integration.test.ts › a definition is parsed strictly on write: an unknown column, sort key, filter kind or field, a bound exceeded, an unknown body key or table is 400 SAVED_VIEW_INVALID and nothing is stored; an unknown viewKey on list is 400 (D-09; T-18-31)";
+const SAVED_VIEW_DENIAL_PROOF = "saved-views.integration.test.ts › only a human Security Analyst may use saved views: at every operation the Requestor, an unrelated Requestor, a risk owner, the service identity, the role-less agent identity and an unresolved identity are 403, no token is 401, and nothing is stored or disclosed (D-25; T-18-69)";
+
+/** The matrix fixture's shared view: its name, which no caller but a human analyst may read. */
+export const MATRIX_SHARED_VIEW_NAME = "Matrix shared view";
+/** A view definition in the closed envelope (docs/contract-gaps/phase-18-saved-views.md "The View Definition"). */
+export const MATRIX_SAVED_VIEW_DEFINITION = {
+  schemaVersion: 1,
+  columns: [{ key: "riskNumber" }, { key: "residualRating" }],
+  sort: [{ key: "residualRating", direction: "desc" }],
+  filters: [],
+} as const;
+
+/** Every stored saved view, in id order: a denied create, change or delete must leave them all as they were. */
+function savedViewPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([() => f.harness.withBackendFixture(async (backend) => {
+    const rows = await backend.documents("api::csrm-saved-view.csrm-saved-view" as never).findMany({
+      sort: ["id:asc"], populate: { owner: { fields: ["documentId"] } }, limit: 10_000,
+    } as never) as unknown as Array<Record<string, unknown>>;
+    return rows.map((row) => [row.documentId, row.viewKey, row.name, row.visibility, row.definition, (row.owner as { documentId?: unknown } | null)?.documentId ?? null, String(row.updatedAt)]);
+  })]);
+}
+
+/*
+ * Phase 18 (18-10; D-09, D-25; F-W7; docs/contract-gaps/phase-18-saved-views.md "Operations, Grants and Ownership"): the
+ * four saved-view operations, human Security Analyst only (function.saved_views.manage_api). Each row states all seven
+ * callers: every other person, the service identity and an identity no IdamBox User resolves are 403 from the grant,
+ * before any view is read; no token is the keycloak family's 401. The list is a read, so the matrix issues the analyst's
+ * success; a create, change or delete would spend the shared fixture, so the analyst's success (Bob's and the second
+ * human analyst's) is cited from the mounted file, which proves the record rule: ownership. The grant is decided before
+ * the query, the body or the view is read, so each refusal variant is 403 to every caller but the human analyst, whose
+ * handler answers it: 400 for a strict parse, 404 for an id that names no view.
+ */
+function savedViewRows(): MatrixRow[] {
+  const expect = (status: number): MatrixExpectation => ({ ...humanAnalystOnly(status), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] });
+  const viewPath = (f: MatrixFixtures) => `/api/v1/saved_views/${encode(f.savedViews.shared)}`;
+  const common = {
+    family: "saved-views" as const,
+    seeAlso: [SAVED_VIEW_DENIAL_PROOF],
+    mustNotDisclose: (f: MatrixFixtures, actor: MatrixActor) => (notHumanAnalyst(actor) ? [f.savedViews.shared, MATRIX_SHARED_VIEW_NAME] : []),
+  };
+  return [
+    {
+      ...common,
+      operation: "GET:/api/v1/saved_views",
+      request: () => ({ path: "/api/v1/saved_views?viewKey=assessment-risks" }),
+      expect: expect(200),
+      exercisesAllowed: true,
+      seeAlso: [SAVED_VIEW_SAVE_PROOF, SAVED_VIEW_DENIAL_PROOF],
+      variants: [{
+        label: "a table that has no saved views",
+        request: () => ({ path: "/api/v1/saved_views?viewKey=risk-register" }),
+        expect: expect(400),
+        seeAlso: [SAVED_VIEW_STRICT_PROOF],
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/saved_views",
+      request: () => ({ path: "/api/v1/saved_views", init: json("POST", { viewKey: "assessment-risks", name: "Matrix created view", visibility: "personal", definition: MATRIX_SAVED_VIEW_DEFINITION }) }),
+      expect: expect(201),
+      persistence: savedViewPersistence,
+      provenBy: { analyst: [SAVED_VIEW_SAVE_PROOF] },
+      variants: [{
+        label: "a definition naming a column the table does not offer",
+        request: () => ({ path: "/api/v1/saved_views", init: json("POST", { viewKey: "assessment-risks", name: "Matrix invalid view", visibility: "personal", definition: { ...MATRIX_SAVED_VIEW_DEFINITION, columns: [{ key: "riskNumber" }, { key: "noSuchColumn" }] } }) }),
+        expect: expect(400),
+        seeAlso: [SAVED_VIEW_STRICT_PROOF],
+      }],
+    },
+    {
+      ...common,
+      operation: "PATCH:/api/v1/saved_views/{viewId}",
+      request: (f) => ({ path: viewPath(f), init: json("PATCH", { name: "Matrix renamed view" }) }),
+      expect: expect(200),
+      persistence: savedViewPersistence,
+      provenBy: { analyst: [SAVED_VIEW_OWNER_EDIT_PROOF] },
+      variants: [{
+        label: "a change with a key a view does not take",
+        request: (f) => ({ path: viewPath(f), init: json("PATCH", { name: "Matrix renamed view", columns: [] }) }),
+        expect: expect(400),
+        seeAlso: [SAVED_VIEW_STRICT_PROOF],
+      }],
+    },
+    {
+      ...common,
+      operation: "DELETE:/api/v1/saved_views/{viewId}",
+      request: (f) => ({ path: viewPath(f), init: { method: "DELETE" } }),
+      expect: expect(204),
+      persistence: savedViewPersistence,
+      provenBy: { analyst: [SAVED_VIEW_OWNER_EDIT_PROOF] },
+      variants: [{
+        label: "an id that names no view",
+        request: () => ({ path: "/api/v1/saved_views/no-such-view", init: { method: "DELETE" } }),
+        expect: expect(404),
+        seeAlso: [SAVED_VIEW_OWNERSHIP_PROOF],
+      }],
+    },
+  ];
+}
+
+const RISK_IMPORT_PROOF = "risk-import.integration.test.ts › a human Security Analyst imports, and so does a second human Security Analyst on the same assessment: preview, commit, template and error report (D-25; F-W7)";
+
+/*
+ * Phase 18 (18-09; D-23, D-25; F-W7; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "Import of an
+ * Assessment's Risks and Mitigation Controls"): the four import operations, human Security Analyst only. Each row states
+ * all seven callers: the human analyst's success (Bob's and the second human analyst's) is proven by the mounted import,
+ * so it is cited, not issued; every other person, the service identity and an identity no IdamBox User resolves are 403;
+ * no token is the keycloak family's 401.
+ */
+function riskImportRows(): MatrixRow[] {
+  const importPath = (f: MatrixFixtures, step: string) => `/api/v1/risk_assessments/${encode(f.curation.assessment)}/risk_imports/risks/${step}`;
+  const expect: MatrixExpectation = { ...humanAnalystOnly(200), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] };
+  const common = {
+    family: "risks" as const,
+    expect,
+    persistence: curationPersistence,
+    provenBy: { analyst: [RISK_IMPORT_PROOF] },
+    mustNotDisclose: (f: MatrixFixtures, actor: MatrixActor) => (notHumanAnalyst(actor) ? [f.curation.risk] : []),
+  };
+  // 18-09 Task 2: the grant is decided before the body is read, so a request the handler refuses (a multipart body
+  // without a file, a template without its format) is 403 to every caller but the human analyst, whose handler answers
+  // it 400 with nothing written.
+  const refused: MatrixExpectation = { ...humanAnalystOnly(400), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] };
+  const noFile = (step: string) => [{ label: "a multipart body without a file", request: (f: MatrixFixtures) => ({ path: importPath(f, step), init: emptyMultipart() }), expect: refused }];
+  return [
+    { ...common, operation: "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/preview", request: (f) => ({ path: importPath(f, "preview"), init: emptyMultipart() }), variants: noFile("preview") },
+    { ...common, operation: "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/commit", request: (f) => ({ path: importPath(f, "commit"), init: emptyMultipart() }), variants: noFile("commit") },
+    {
+      ...common,
+      operation: "GET:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/template",
+      request: (f) => ({ path: `${importPath(f, "template")}?format=csv` }),
+      variants: [{ label: "a template without its format", request: (f: MatrixFixtures) => ({ path: importPath(f, "template") }), expect: refused }],
+    },
+    { ...common, operation: "POST:/api/v1/risk_assessments/{assessmentId}/risk_imports/{table}/error_report", request: (f) => ({ path: importPath(f, "error_report"), init: emptyMultipart() }), variants: noFile("error_report") },
+  ];
+}
 const CURATION_WITHDRAW_PROOF = "risk-curation.integration.test.ts › a human Security Analyst withdraws a Risk with a reason that keeps its number, fields, control implementations and AI provenance, and records one withdrawn row (D-05, D-06, D-09)";
 const CURATION_WITHDRAW_DENIAL_PROOF = "risk-curation.integration.test.ts › the request's Requestor, an unrelated Requestor and the service agent are refused the withdrawal with 403 and nothing changes (D-43)";
 const CURATION_REINSTATE_PROOF = "risk-curation.integration.test.ts › reinstatement with a reason clears the three facts, records a reinstated row and keeps both rows in the history (D-10)";
@@ -1062,6 +1251,8 @@ function nominationPersistence(f: MatrixFixtures): Promise<unknown[]> {
 
 /* Phase 17.1 (17.1-06): the mounted proofs of the executive approver batch, and what a refused one must leave equal. */
 const EXECUTIVE_APPROVER_BATCH_PROOF = "executive-approvers.integration.test.ts › one batch names the executive approver of two High risks and a Critical one: one history row each with the batch id, the review withdrawn once; a repeat changes nothing and the Undo clears them (D-15, D-19)";
+/* Phase 17.1 code review BA-01: the per-risk naming paths refuse the service identity the field, as the batch refuses it. */
+const EXECUTIVE_APPROVER_FIELD_DENIAL_PROOF = "executive-approvers.integration.test.ts › the service identity is refused executive approver naming on the risk update and the risk create, null included, in the batch's sentence, and nothing changes; its other risk edits still pass (BA-01; D-15, D-59)";
 const EXECUTIVE_APPROVER_BATCH_DENIAL_PROOF = "executive-approvers.integration.test.ts › a second human analyst on the request may name executive approvers; Jane, Maya, the risk owner, the executive approver and the service identity are refused 403 by grant and nothing changes (D-02, D-59, D-68)";
 
 function executiveApproverPersistence(f: MatrixFixtures): Promise<unknown[]> {
@@ -1184,6 +1375,39 @@ function riskDecisionPersistence(f: MatrixFixtures): Promise<unknown[]> {
     async () => (await read("api::csrm-risk.csrm-risk")).findOne({ documentId: f.acceptance.risk, fields: ["acceptanceState"] }),
     async () => (await read("api::csrm-assessment-round.csrm-assessment-round")).findMany(ofAssessment),
     async () => (await read("api::csrm-risk-decision.csrm-risk-decision")).findMany(ofAssessment),
+  ]);
+}
+
+/* Phase 17.2 (17.2-04): the mounted contest point proofs the contest rows cite. */
+const CONTEST_RAISE_PROOF = "contest-points.integration.test.ts › a risk owner raises a contest point on their risk's treatment plan and on the overall rating in an open round, numbered and snapshotted (D-04, D-06; SC1)";
+const CONTEST_RAISE_DENIAL_PROOF = "contest-points.integration.test.ts › raising refuses a non-participant analyst 403 NOT_A_PARTICIPANT, the service identity 403 and an unrelated Requestor 404, each with persistence deep-equal (D-06, D-19)";
+
+const CONTEST_LIST_PROOF = "contest-points.integration.test.ts › participants and human analysts list the points open first with the counts by status, and the closed filters narrow it (D-05, D-16; COLLAB-04 criterion 3)";
+const CONTEST_READ_PROOF = "contest-points.integration.test.ts › one point reads with its thread oldest first, its snapshot, its comparison and the viewer's acts from the write decisions (D-05, D-14, D-16; SC5)";
+const CONTEST_OUTSIDERS_PROOF = "contest-points.integration.test.ts › Maya and a former participant get 404 and the service identity 403 on the list, a point and a reply, at every stage, with persistence deep-equal (D-19; SC5)";
+const CONTEST_REPLY_PROOF = "contest-points.integration.test.ts › participants and human analysts reply in their parts, round open or not; a stale sequence, a closed point, an overlong body and the 101st reply are refused (D-07, D-19)";
+
+const CONTEST_ANSWER_PROOF = "contest-points.integration.test.ts › the assigned analyst answers kept while the round is open: the point reads answered, the review stands and no risk history is written (D-08; ASSESS-26 criterion 2; SC2)";
+const CONTEST_ANSWER_DENIAL_PROOF = "contest-points.integration.test.ts › answering refuses a participant, the requesting analyst, a named owner or approver, the service identity, Maya and a malformed body, each with persistence deep-equal (D-08, D-19)";
+
+const CONTEST_UNDO_PROOF = "contest-points.integration.test.ts › the raise's Undo withdraws an open point within two minutes and is refused at 121 seconds on the service's clock (D-06, D-09)";
+const CONTEST_CLOSING_PROOF = "contest-points.integration.test.ts › only the raiser resolves an answered point and undoes it once; another participant, an analyst, an open point and a closed thread are refused (D-05, D-09, D-19; SC5)";
+const CONTEST_RELEASED_PROOF = "contest-points.integration.test.ts › after release and close every contest write is 409 ASSESSMENT_NOT_MUTABLE for whoever may make it, the analyst who takes no part is still 403 NOT_A_PARTICIPANT, and the reads stay (D-05, D-19; ruling 17)";
+
+const HISTORY_PROOF = "assessment-history.integration.test.ts › Jane reads both rounds newest first: round 2's opening and the void on R-002 with its comparison, then round 1's story oldest first, both points with the reply and the answers, the return with its message and part, and the changed answer after it, each with who, part and when (D-15; ASSESS-26 criterion 4; SC4)";
+
+const SEND_BACK_PROOF = "send-back.integration.test.ts › the risk owner with an open point sends round 1 back with a message: the round is returned by them in their part, no decision or state changes, the review reads reviewed-before-recall until the first accepted edit withdraws it, and every reader sees the returned round (D-11, D-13; ASSESS-26 criterion 1; SC1)";
+const SEND_BACK_DENIAL_PROOF = "send-back.integration.test.ts › sending back refuses the Requestor who owns and approves no risk 403 SEND_BACK_NOT_PERMITTED, the analyst 403 NOT_A_PARTICIPANT, the service identity 403 and Maya 404, each with persistence deep-equal (D-11, D-19; SC5)";
+
+/* Everything a refused contest act on the acceptance fixture could change: its points and their entries, and its rounds. */
+function contestPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  type Documents = { findMany: (query: Record<string, unknown>) => Promise<unknown[]> };
+  const read = (uid: string, query: Record<string, unknown>) => f.harness.withBackendFixture(async (backend) => (backend as unknown as { documents: (uid: string) => Documents })
+    .documents(uid).findMany(query));
+  return f.harness.snapshot([
+    () => read("api::csrm-contest-point.csrm-contest-point", { filters: { assessment: { documentId: { $eq: f.acceptance.assessment } } }, sort: ["id:asc"] }),
+    () => read("api::csrm-contest-point.csrm-contest-entry", { filters: { point: { assessment: { documentId: { $eq: f.acceptance.assessment } } } }, sort: ["id:asc"] }),
+    () => read("api::csrm-assessment-round.csrm-assessment-round", { filters: { assessment: { documentId: { $eq: f.acceptance.assessment } } }, sort: ["id:asc"] }),
   ]);
 }
 
@@ -1930,6 +2154,14 @@ export const matrixRows: readonly MatrixRow[] = [
       analyst: ["assessment-workflow.integration.test.ts › mounted contextual Risk routes cover the frozen writable surface and bounded references"],
       serviceAgent: [AGENT_ASSESSMENT_WRITES_PROOF],
     },
+    // Phase 17.1 code review BA-01 (D-15, D-59): naming the executive approver on create is human-only too. The service
+    // identity's field refusal (403) answers first; the analyst's unrated Risk needs no approver (409, rolled back).
+    variants: [{
+      label: "naming the executive approver",
+      request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.assessments.releaseFacts.unreleased)}/risks`, init: json("POST", { riskStatement: "Matrix risk", executiveApprover: f.users.owner }) }),
+      expect: humanAnalystOnly(409),
+      seeAlso: [EXECUTIVE_APPROVER_FIELD_DENIAL_PROOF],
+    }],
   },
   {
     operation: "GET:/api/v1/assessment_draft_jobs/{jobId}",
@@ -2098,6 +2330,14 @@ export const matrixRows: readonly MatrixRow[] = [
     persistence: (f) => f.harness.snapshot([() => f.harness.getRisk(f.assessments.aggregate.risk)]),
     seeAlso: ["assessment-workflow.integration.test.ts › mounted contextual Risk routes cover the frozen writable surface and bounded references"],
     mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "noIdentity" || actor === "noToken" ? [f.assessments.aggregate.risk, "Mounted aggregate risk"] : []),
+    // Phase 17.1 code review BA-01 (D-15, D-59): naming the executive approver is human-only on this route as on the
+    // batch. The service identity's field refusal (403) answers before the lock; the analyst keeps release immutability.
+    variants: [{
+      label: "naming the executive approver",
+      request: (f) => ({ path: `/api/v1/risks/${encode(f.assessments.aggregate.risk)}`, init: json("PATCH", { executiveApprover: f.users.owner }) }),
+      expect: humanAnalystOnly(409),
+      seeAlso: [EXECUTIVE_APPROVER_FIELD_DENIAL_PROOF],
+    }],
   },
   {
     operation: "POST:/api/v1/risk_assessments/{assessmentId}/risk_withdrawals",
@@ -2120,6 +2360,48 @@ export const matrixRows: readonly MatrixRow[] = [
     provenBy: { analyst: [CURATION_REINSTATE_PROOF] },
     seeAlso: [CURATION_REINSTATE_DENIAL_PROOF],
     mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [f.curation.risk] : []),
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/risk_changes",
+    family: "risks",
+    // Phase 18 (D-13, D-25; F-W7): human analyst-only. The probe is a valid save that changes nothing; the analyst's
+    // success, the second human analyst's included, is proven by the mounted save, so it is cited, not issued.
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.curation.assessment)}/risk_changes`, init: json("POST", { updates: [], creates: [], controls: [] }) }),
+    // All seven callers, stated: the human analyst saves; every other person, the service identity and an identity no
+    // IdamBox User resolves are 403; no token is the keycloak family's 401 (risk-changes.integration proves each).
+    expect: { ...humanAnalystOnly(200), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] },
+    persistence: curationPersistence,
+    provenBy: { analyst: [RISK_CHANGES_SAVE_PROOF] },
+    seeAlso: [RISK_CHANGES_DENIAL_PROOF],
+    mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [f.curation.risk] : []),
+    // The grant is decided before the body is read: a body that is not a change set is refused 403 to every caller
+    // but the human analyst, whose handler answers it 400.
+    variants: [{
+      label: "a body that is not a change set",
+      request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.curation.assessment)}/risk_changes`, init: json("POST", []) }),
+      expect: { ...humanAnalystOnly(400), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] },
+    }],
+  },
+  ...riskImportRows(),
+  {
+    // Phase 18 (18-09; D-24, D-25; F-W7): the risk table's current view as a file, human analyst only, with the analyst
+    // assessment read as its underlying read; the service agent is refused by both refusal sets. Every other person and
+    // an unresolved identity are 403, no token the keycloak family's 401. The analyst's file (Bob's and the second human
+    // analyst's) is proven by the export file, so it is cited, not issued.
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+    family: "risks",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.curation.assessment)}/risks/export`, init: json("POST", { format: "csv", columns: ["riskNumber"], sort: [], filters: [], show: "active" }) }),
+    expect: { ...humanAnalystOnly(200), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] },
+    provenBy: { analyst: [RISK_TABLE_EXPORT_PROOF] },
+    seeAlso: [RISK_TABLE_EXPORT_DENIAL_PROOF],
+    mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [f.curation.risk] : []),
+    // The grant is decided before the body is read: a body with an unknown key is 403 to every caller but the human
+    // analyst, whose handler refuses it 400 and writes no file.
+    variants: [{
+      label: "a body with an unknown key",
+      request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.curation.assessment)}/risks/export`, init: json("POST", { format: "csv", columns: ["riskNumber"], sort: [], filters: [], show: "active", rows: "all" }) }),
+      expect: { ...humanAnalystOnly(400), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] },
+    }],
   },
   {
     operation: "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners",
@@ -2299,6 +2581,136 @@ export const matrixRows: readonly MatrixRow[] = [
     exercisesAllowed: true,
     persistence: riskDecisionPersistence,
     seeAlso: [RISK_DECISION_PROOF],
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points`, init: json("POST", {
+      roundNumber: 1, target: { kind: "risk-field", riskId: f.acceptance.risk, field: "treatmentPlan" }, reason: "Matrix contest point: who implements the plan?",
+    }) }),
+    // Phase 17.2 (D-04, D-06, D-19, D-22; 17.2-04): every current participant raises on the fixture's open round, Jane
+    // the Requestor included, though she owns no risk; Bob, the assigned analyst taking no part, is 403
+    // NOT_A_PARTICIPANT though the birthright admits him to the route; another Requestor gets the missing record's 404
+    // and the service identity the contest points' refusal. Each success adds one point to the fixture's round.
+    expect: { owner: 201, other: 404, riskOwner: 201, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    exercisesAllowed: true,
+    persistence: contestPersistence,
+    seeAlso: [CONTEST_RAISE_PROOF, CONTEST_RAISE_DENIAL_PROOF],
+  },
+  {
+    operation: "GET:/api/v1/risk_assessments/{assessmentId}/contest_points",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points` }),
+    // Phase 17.2 (D-05, D-16, D-19, D-22; 17.2-04): the participants and every human Security Analyst list the points;
+    // another Requestor gets the missing record's 404 and the service identity the contest points' refusal. A read, so
+    // every answer is issued.
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    exercisesAllowed: true,
+    seeAlso: [CONTEST_LIST_PROOF, CONTEST_OUTSIDERS_PROOF],
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? ["Matrix contest point"] : []),
+  },
+  {
+    operation: "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points/${f.acceptance.point}` }),
+    // Phase 17.2 (D-05, D-14, D-16, D-19, D-22; 17.2-04): the risk owner's point, read with its thread by the
+    // participants and every human Security Analyst; another Requestor gets the missing record's 404 and the service
+    // identity the contest points' refusal. A read, so every answer is issued.
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    exercisesAllowed: true,
+    seeAlso: [CONTEST_READ_PROOF, CONTEST_OUTSIDERS_PROOF],
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? ["Matrix contest point"] : []),
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points/${f.acceptance.point}/replies`, init: json("POST", {
+      body: "Matrix reply on the risk owner's point.", expectedSequence: 0,
+    }) }),
+    // Phase 17.2 (D-07, D-19, D-22; 17.2-04): the participants and every human Security Analyst reply; a reply would
+    // spend the point's sequence another caller's request names, so their successes are cited. Another Requestor gets
+    // the missing record's 404 and the service identity the contest points' refusal.
+    expect: { owner: 201, other: 404, riskOwner: 201, analyst: 201, serviceAgent: 403, noIdentity: 403 },
+    persistence: contestPersistence,
+    provenBy: { owner: [CONTEST_REPLY_PROOF], riskOwner: [CONTEST_REPLY_PROOF], analyst: [CONTEST_REPLY_PROOF] },
+    seeAlso: [CONTEST_OUTSIDERS_PROOF],
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points/${f.acceptance.point}/answers`, init: json("POST", {
+      outcome: "kept", body: "Matrix answer: the plan is kept as assessed.", expectedSequence: 0,
+    }) }),
+    // Phase 17.2 (D-08, D-19, D-20, D-22; 17.2-04): human analyst-only (function.contest_points.answer_api); every
+    // participant holds no grant (403), Maya likewise, before any record is read. The analyst's success would answer the
+    // shared point, so it is cited.
+    expect: humanAnalystOnly(201),
+    persistence: contestPersistence,
+    provenBy: { analyst: [CONTEST_ANSWER_PROOF] },
+    seeAlso: [CONTEST_ANSWER_DENIAL_PROOF],
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points/${f.acceptance.point}/resolve`, init: json("POST", { expectedSequence: 0 }) }),
+    // Phase 17.2 (D-09, D-19, D-22; 17.2-04): only the raiser resolves, and only an answered point: the risk owner's
+    // point is open, so the risk owner is 409 CONTEST_POINT_NOT_ANSWERED; Jane, a participant who did not raise it, 403
+    // CONTEST_POINT_NOT_RAISER; Bob, taking no part, 403 NOT_A_PARTICIPANT; another Requestor the missing record's 404
+    // and the service identity the contest points' refusal. Every answer is a refusal, so every one is issued.
+    expect: { owner: 403, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    persistence: contestPersistence,
+    seeAlso: [CONTEST_CLOSING_PROOF, CONTEST_RELEASED_PROOF],
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points/${f.acceptance.point}/withdraw`, init: json("POST", { expectedSequence: 0 }) }),
+    // Phase 17.2 (D-06, D-09, D-19, D-22; 17.2-04): only the raiser withdraws; the risk owner's success would close the
+    // shared point, so it is cited. Jane is 403 CONTEST_POINT_NOT_RAISER, Bob 403 NOT_A_PARTICIPANT, another Requestor
+    // 404 and the service identity the contest points' refusal.
+    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    persistence: contestPersistence,
+    provenBy: { riskOwner: [CONTEST_CLOSING_PROOF] },
+    seeAlso: [CONTEST_UNDO_PROOF, CONTEST_RELEASED_PROOF],
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/contest_points/${f.acceptance.point}/undo`, init: json("POST", { expectedSequence: 1 }) }),
+    // Phase 17.2 (D-09, D-19, D-22; 17.2-04): only the raiser undoes their own last resolution or withdrawal; the risk
+    // owner's point has no entry to undo, so the risk owner is 409 UNDO_NOT_AVAILABLE; Jane 403 CONTEST_POINT_NOT_RAISER,
+    // Bob 403 NOT_A_PARTICIPANT, another Requestor 404 and the service identity the contest points' refusal.
+    expect: { owner: 403, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    persistence: contestPersistence,
+    seeAlso: [CONTEST_CLOSING_PROOF, CONTEST_UNDO_PROOF],
+  },
+  {
+    operation: "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/acceptance_rounds/1/return`, init: json("POST", {
+      message: "Matrix send back: the plan owner must change.",
+    }) }),
+    // Phase 17.2 (D-11, D-19, D-20, D-22; 17.2-05): only a current risk owner or executive approver with an open point of
+    // their own in the round sends it back; the risk owner's success would close the fixture's shared round, so it is
+    // cited. Jane, the Requestor who owns and approves no risk, is 403 SEND_BACK_NOT_PERMITTED; Bob, the assigned
+    // analyst taking no part, 403 NOT_A_PARTICIPANT though the birthright admits him to the route; another Requestor
+    // the missing record's 404 and the service identity the contest points' refusal.
+    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    persistence: contestPersistence,
+    provenBy: { riskOwner: [SEND_BACK_PROOF] },
+    seeAlso: [SEND_BACK_DENIAL_PROOF],
+  },
+  {
+    operation: "GET:/api/v1/risk_assessments/{assessmentId}/history",
+    family: "assessments",
+    request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.acceptance.assessment)}/history` }),
+    // Phase 17.2 (D-15, D-19, D-20, D-22; 17.2-08): the participants (Jane the Requestor and the risk owner) and every
+    // human Security Analyst read the history of the fixture's open round; another Requestor gets the missing record's
+    // 404 and the service identity the history's own refusal. A read, so every answer is issued.
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    exercisesAllowed: true,
+    seeAlso: [HISTORY_PROOF],
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? ["Matrix contest point"] : []),
   },
   {
     operation: "GET:/api/v1/risk_assessments/{assessmentId}/my_response",
@@ -2619,6 +3031,8 @@ export const matrixRows: readonly MatrixRow[] = [
     seeAlso: [NOTIFICATION_ISOLATION_PROOF],
     mustNotDisclose: (f, actor) => (actor === "owner" ? [] : [f.notes.request, "Matrix notes request"]),
   },
+  // ---------------------------------------------------------------- saved views (human analyst only, changed by their owner)
+  ...savedViewRows(),
   // ---------------------------------------------------------------- current user (every identity, own access only)
   {
     operation: "GET:/api/v1/me/access",

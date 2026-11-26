@@ -4,6 +4,10 @@ phase: 07-tutor-journeys-and-ai-marking
 source: 07-01-SUMMARY.md … 07-17-SUMMARY.md, 07-EVIDENCE.md
 started: 2026-11-14T08:00:00Z
 updated: 2026-11-14T08:00:00Z
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-11-19
+  gap_snapshot: "partial::scenarios=8"
 ---
 
 ## Current Test

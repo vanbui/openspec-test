@@ -53,3 +53,20 @@ A new application gets its own folder under `apps/` and its own workstream (`/gs
 - Never write an absolute checkout path. Write paths relative to the repository root, and when a command needs the root, find it with `git rev-parse --show-toplevel`. Run gate commands from the repository root.
 - Never name the working branch. Work happens on the branch checked out when the session starts; find it with `git branch --show-current`, and its remote counterpart with `git rev-parse --abbrev-ref --symbolic-full-name @{u}`. Don't create, switch or rename branches unless the developer asks.
 - Machine-specific facts (a Node install directory, a shell shim) are host notes. Write them as variables a developer sets for their own machine, with the original host's value as an example only.
+
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state

@@ -244,8 +244,8 @@ describe('the Second Security Analyst development role (D-31)', () => {
  * the persona holds exactly the Requestor's capabilities: no explicit role, the Requestor birthright only.
  */
 describe('the Payroll Manager development role (D-67)', () => {
-  it('is the fifth and last development role', () => {
-    expect(developmentRoles).toEqual(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager']);
+  it('is the fifth development role, after Second Security Analyst', () => {
+    expect(developmentRoles.slice(0, 5)).toEqual(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager']);
     expect(parseDevelopmentRole('Payroll Manager')).toBe('Payroll Manager');
   });
 
@@ -273,5 +273,53 @@ describe('the Payroll Manager development role (D-67)', () => {
 
     await getSessionAdapter().setDevelopmentRole('Payroll Manager');
     expect(mocks.cookieStore.set).toHaveBeenCalledWith(cookieName, 'Payroll Manager', expect.objectContaining({ httpOnly: true }));
+  });
+});
+
+/*
+ * Phase 17.1 (D-61): an executive approver to sign in as, Morgan Lee, for development and E2E only. The development
+ * sign-in offers the persona as `Chief Operating Officer`, a label that does not read as an IdamBox Role, and the
+ * persona holds exactly the Requestor's capabilities: no explicit role, the Requestor birthright only. Whether a person
+ * acts as an executive approver is a per-risk naming that Strapi enforces, never a development grant.
+ */
+describe('the Chief Operating Officer development role (D-61)', () => {
+  it('is the sixth and last development role, after Payroll Manager', () => {
+    expect(developmentRoles).toEqual([
+      'Requestor',
+      'Secondary Requestor',
+      'Security Analyst',
+      'Second Security Analyst',
+      'Payroll Manager',
+      'Chief Operating Officer',
+    ]);
+    expect(parseDevelopmentRole('Chief Operating Officer')).toBe('Chief Operating Officer');
+  });
+
+  it('names Morgan Lee as the development identity, and Riley Chen keeps Payroll Manager', () => {
+    expect(developmentFixtureIdentityForRole('Chief Operating Officer')).toBe('morgan.lee@idambox.com');
+    expect(developmentFixtureIdentityForRole('Payroll Manager')).toBe('riley.chen@idambox.com');
+  });
+
+  it('is granted exactly the Requestor capabilities', async () => {
+    const approver = await new DevelopmentCapabilityAdapter('Chief Operating Officer').granted();
+    const requestor = await new DevelopmentCapabilityAdapter('Requestor').granted();
+
+    expect(approver).toEqual(requestor);
+    expect(approver.has('notification:read')).toBe(true);
+    expect(approver.has('assessment:review')).toBe(false);
+    expect(approver.has('risk:manage')).toBe(false);
+  });
+
+  it('reads and mints the session cookie for the persona under next dev', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    mocks.cookieStore.get.mockReturnValue({ name: cookieName, value: 'Chief Operating Officer' });
+
+    await expect(getSessionAdapter().current()).resolves.toEqual({
+      displayName: 'Development user',
+      developmentRole: 'Chief Operating Officer',
+    });
+
+    await getSessionAdapter().setDevelopmentRole('Chief Operating Officer');
+    expect(mocks.cookieStore.set).toHaveBeenCalledWith(cookieName, 'Chief Operating Officer', expect.objectContaining({ httpOnly: true }));
   });
 });

@@ -31,13 +31,14 @@ async function list(host: Core.Strapi, ctx: SelectionContext, campuses: boolean)
     return { data: rows.map(({ documentId, name }) => ({ documentId, name })),
       meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } } };
   }
-  // The reviewed class model has neither a campus relation nor a selectable/status flag.
-  // Match legacy label availability; a campus filter cannot establish a class-campus relationship.
-  if ((input.query as { campus?: string }).campus) return { data: [] };
+  // lms-class-campus: labels plus the linked campus id only; the campus filter narrows to that campus's classes.
+  const campus = (input.query as { campus?: string }).campus;
   const rows = await host.db.query("api::lms-class.lms-class").findMany({
-    select: ["documentId", "className"], orderBy: lmsStableOrder(),
-  }) as { documentId: string; className: string }[];
-  return { data: rows.map(({ documentId, className }) => ({ documentId, className })) };
+    select: ["documentId", "className"], populate: { campus: { select: ["documentId"] } }, orderBy: lmsStableOrder(),
+    ...(campus ? { where: { campus: { documentId: campus } } } : {}),
+  }) as { documentId: string; className: string; campus?: { documentId: string } | null }[];
+  return { data: rows.map(({ documentId, className, campus: linked }) =>
+    linked?.documentId ? { documentId, className, campus: linked.documentId } : { documentId, className }) };
 }
 
 export default {

@@ -37,7 +37,7 @@ describe('RoleSwitcher', () => {
     for (const select of selects) expect(select).toHaveValue('Security Analyst');
   });
 
-  it('lists the five development roles, Second Security Analyst after Security Analyst (D-31, UI-D26) and Payroll Manager last (D-67)', () => {
+  it('lists the six development roles, Second Security Analyst after Security Analyst (D-31, UI-D26), then Payroll Manager (D-67) and Chief Operating Officer last (D-61)', () => {
     render(<RoleSwitcher role="Second Security Analyst" />);
 
     const select = screen.getByRole('combobox', { name: 'Development role' });
@@ -47,6 +47,7 @@ describe('RoleSwitcher', () => {
       'Security Analyst',
       'Second Security Analyst',
       'Payroll Manager',
+      'Chief Operating Officer',
     ]);
     expect(select).toHaveValue('Second Security Analyst');
   });
@@ -55,6 +56,12 @@ describe('RoleSwitcher', () => {
     render(<RoleSwitcher role="Payroll Manager" />);
 
     expect(screen.getByRole('combobox', { name: 'Development role' })).toHaveValue('Payroll Manager');
+  });
+
+  it('shows the executive approver persona as the identity in use (D-61)', () => {
+    render(<RoleSwitcher role="Chief Operating Officer" />);
+
+    expect(screen.getByRole('combobox', { name: 'Development role' })).toHaveValue('Chief Operating Officer');
   });
 });
 

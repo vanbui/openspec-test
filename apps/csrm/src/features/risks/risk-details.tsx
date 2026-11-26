@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/csrm/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { DecisionRecord } from '@/features/acceptance/decision-record';
 import type { RiskDetailServerActionResult } from './risk-actions';
 import type { RiskDetailsOptions, RiskOwnerSearch } from './risk-detail-editor';
 import { MitigationControlList } from './mitigation-control-list';
@@ -47,6 +48,11 @@ export type RiskDetailsProps = {
   state?: 'ready' | 'loading' | 'not-available' | 'error' | 'permission';
   /** The viewer's session-draft owner key, which keeps the history sheet's density per person (16-12). */
   ownerKey?: string | null;
+  /**
+   * 18-17 (ruling 18): a withdrawn Risk's way back, its detail sheet under its assessment's Withdrawn view (riskSheetHref),
+   * built by the page on the server so this client module carries none of the risk curation domain.
+   */
+  withdrawnHref?: string;
 };
 
 type Conflict = Extract<RiskDetailServerActionResult<never>, { conflict: true }>;
@@ -64,7 +70,7 @@ function scrollToLocationHash() {
   document.getElementById(id)?.scrollIntoView();
 }
 
-export function RiskDetails({ detail, options, ownerKey = null, searchOwners, state = 'ready' }: RiskDetailsProps) {
+export function RiskDetails({ detail, options, ownerKey = null, searchOwners, state = 'ready', withdrawnHref }: RiskDetailsProps) {
   const [current, setCurrent] = useState(detail);
   const [currentState, setCurrentState] = useState(state);
   const [editing, setEditing] = useState(false);
@@ -140,7 +146,7 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
       <p aria-atomic="true" aria-live="polite" role="status" className="sr-only">{message}</p>
       <div className="grid gap-8">
         {/* Inside the section grid, the notice keeps the page's section rhythm above the first section (W-12). */}
-        {withdrawal ? <WithdrawnRiskNotice detail={current} released={released} withdrawal={withdrawal} /> : null}
+        {withdrawal ? <WithdrawnRiskNotice detail={current} href={withdrawnHref} released={released} withdrawal={withdrawal} /> : null}
         {released && !withdrawal ? <Alert><LockKeyholeIcon aria-hidden="true" /><AlertTitle>Released assessment - read only</AlertTitle><AlertDescription>This Risk belongs to a released assessment. Risk and mitigation-control information can no longer be changed.</AlertDescription></Alert> : null}
         {editing && canEdit ? (
           <DetailSection title="Risk statement and classification" description="Edit this Risk’s details.">
@@ -152,6 +158,8 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
             <DetailSection title="Ratings"><DefinitionList rows={ratingRows(current)} /></DetailSection>
             <DetailSection title="Ownership and treatment">
               <DefinitionList rows={ownershipRows(current)} />
+              {/* Phase 17.1 (D-52; 17.1-UI-SPEC §9): the released record's Decision group; Phase 11's Accepted marker is unchanged. */}
+              {current.decision ? <div className="mt-6"><DecisionRecord block={current.decision} headingLevel={3} variant="released" /></div> : null}
               {canEdit ? <Button ref={editRef} className="mt-6" type="button" onClick={() => { setMessage(''); setEditing(true); }}>Edit risk</Button> : null}
             </DetailSection>
           </>
@@ -171,9 +179,8 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
  * A person CSRM can no longer read is named by the role that withdraws (16-11's fallback). Once the assessment is
  * released nothing can be reinstated (D-08), so the notice no longer says how to.
  */
-function WithdrawnRiskNotice({ detail, released, withdrawal }: { detail: RiskDetail; released: boolean; withdrawal: NonNullable<RiskDetail['withdrawal']> }) {
-  const { assessmentNumber, documentId } = detail.assessment;
-  const href = `/app/review/assessments/${encodeURIComponent(documentId)}?risks=withdrawn#risk-${encodeURIComponent(detail.documentId)}`;
+function WithdrawnRiskNotice({ detail, href, released, withdrawal }: { detail: RiskDetail; href: string | undefined; released: boolean; withdrawal: NonNullable<RiskDetail['withdrawal']> }) {
+  const { assessmentNumber } = detail.assessment;
   return (
     <Alert>
       <Archive aria-hidden="true" />
@@ -182,7 +189,7 @@ function WithdrawnRiskNotice({ detail, released, withdrawal }: { detail: RiskDet
         <p className="[overflow-wrap:anywhere]">
           {withdrawal.by?.displayName ?? 'A Security Analyst'} withdrew this risk on <LocalInstant style="date-time" value={withdrawal.at} />: {`“${withdrawal.reason}”`}. It doesn’t count in {assessmentNumber} or its release readiness.{released ? null : ' Reinstate it from the assessment to change it.'}
         </p>
-        <RecordLink className="mt-2 inline-flex min-h-11 items-center md:min-h-6" href={href}>{`Open ${assessmentNumber}`}</RecordLink>
+        {href ? <RecordLink className="mt-2 inline-flex min-h-11 items-center md:min-h-6" href={href}>{`Open ${assessmentNumber}`}</RecordLink> : null}
       </AlertDescription>
     </Alert>
   );

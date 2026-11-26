@@ -16,9 +16,13 @@ import test from "node:test";
  *   resolved per file through a constant or an object property holding it (as risk-no-delete.unit.test.ts does).
  *
  * A site passes when one of the rule's names appears within the next 25 lines, or when its file is in EXEMPT_READERS
- * with a written reason and exactly the number of unruled sites the reason covers. Any other site fails the suite,
- * naming the file and the line, so a later phase's new reader cannot skip the rule (D-14). An exemption whose file is
- * gone, or whose file no longer holds its unruled sites, fails too: no stale exemption survives.
+ * with a written reason and the site is one the reason names. Any other site fails the suite, naming the file and the
+ * line, so a later phase's new reader cannot skip the rule (D-14). An exemption whose file is gone, or one of whose
+ * named sites the file no longer holds, fails too: no stale exemption survives.
+ *
+ * Phase 18 code review TS-10 (18-REVIEW.md): an exemption names each of its sites, never a count, as
+ * `<the top-level function it is in>: <a fragment of its statement>` (whitespace collapsed). One reviewed site swapped
+ * for an unreviewed one in the same file, at the same count, therefore fails: the swapped site matches no name.
  */
 
 const RISK_UID = "api::csrm-risk.csrm-risk";
@@ -34,46 +38,80 @@ export const RULE_NAMES = [
 ] as const;
 const RULE_WINDOW_LINES = 25;
 
+/** An exempt reader: why it sees withdrawn Risks, and each unruled site the reason covers, by name (TS-10). */
+export type ExemptReader = { reason: string; sites: readonly string[] };
+
 /**
- * The readers that must see withdrawn Risks by design, each with why and the exact number of its unruled sites (0 for
- * a file that reads no Risk today but whose future readers must count withdrawn Risks, so adding one there is a
- * reviewed change of this entry). Paths are relative to apps/backend/src.
+ * The readers that must see withdrawn Risks by design, each with why and each of its unruled sites, named
+ * `<top-level function>: <statement fragment>` (none for a file that reads no Risk today but whose future readers must
+ * count withdrawn Risks, so adding one there is a reviewed change of this entry). Paths are relative to apps/backend/src.
  */
-export const EXEMPT_READERS: Readonly<Record<string, { reason: string; sites: number }>> = {
+export const EXEMPT_READERS: Readonly<Record<string, ExemptReader>> = {
   "api/csrm-risk/services/risk-number.ts": {
     reason: "Risk numbers are never reused (D-06): any allocation or uniqueness read here must count withdrawn Risks too, so it never applies the active-risk rule.",
-    sites: 0,
+    sites: [],
   },
   "api/csrm-risk/services/risk-curation.ts": {
     reason: "Withdrawal and reinstatement load the Risks the analyst named, by documentId, with their current withdrawal fact (D-05, D-10): a reinstatement reads withdrawn Risks by design. 17-REVIEW BA-01's owner check reads the same named Risks' owners under the request lock before the reinstatement writes, while they are still withdrawn, so it cannot apply the rule either.",
-    sites: 2,
+    sites: ["loadBatch: filters: { documentId: { $in: [...riskIds] } }", "assertNoAssignedAnalystOwner: filters: { documentId: { $in: [...applied] } }"],
   },
   "api/csrm-risk/services/risk-workflow.ts": {
-    reason: "loadAnalystAssessmentRiskDetails lists every Risk of the analyst's assessment detail, withdrawn ones marked with their withdrawal block (D-08); release readiness drops them in memory through activeRisks (16-06).",
-    sites: 1,
+    reason: "loadAnalystAssessmentRiskDetails lists every Risk of the analyst's assessment detail, withdrawn ones marked with their withdrawal block (D-08); release readiness drops them in memory through activeRisks (16-06). assertAssessmentRiskRoom (the Phase 18 code review amendment R4) counts every stored Risk of the assessment toward the 1,000-risk bound before the single create and an AI risk suggestion's accept, withdrawn ones included, as the bulk save counts them, because a withdrawn Risk keeps its row (D-06).",
+    sites: ["loadAnalystAssessmentRiskDetails: limit: MAX_ASSESSMENT_RISKS + 1", "assertAssessmentRiskRoom: limit: MAX_ASSESSMENT_RISKS,"],
   },
   "api/csrm-risk/services/risk-register.ts": {
     reason: "hydrate reads exactly the documentIds the ruled register query already chose, in either branch; filtering it again would drop the rows of the explicit Withdrawn list (D-08).",
-    sites: 1,
+    sites: ["createStrapiRiskRegisterRepository: filters: { documentId: { $in: [...documentIds] } }"],
   },
   "bootstrap/seed-risk-register-workflow.ts": {
     reason: "The development seed reconciles its fixture Risk by its stable Risk number, withdrawn or not, so a rerun never creates a second Risk under the same number.",
-    sites: 1,
+    sites: ["reconcileRiskRegisterWorkflow: filters: { riskNumber: { $eq: RISK_REGISTER_FIXTURE_KEYS.riskNumber } }"],
+  },
+  "csrm/risk-table/risk-changes.ts": {
+    reason: "The bulk save (18-07; D-13) reads the Risks its body names by documentId, so that a withdrawn one is refused with RISK_WITHDRAWN (assertRiskActive) rather than read as missing, and projects the rows it has just written; and it counts every stored Risk of the assessment toward the 1,000-risk bound, withdrawn ones included, as the analyst detail's bounded read does (risk-workflow.ts, above), because a withdrawn Risk keeps its row and its number (D-06).",
+    sites: ["projectedRisks: filters: { documentId: { $in: [...riskIds] } }", "saveRiskChanges: filters: { documentId: { $in: namedIds } }", "saveRiskChanges: .count({ filters: { assessment: { documentId: { $eq: assessmentDocumentId } } } })"],
+  },
+  "api/csrm-assessment/services/risk-import-workflow.ts": {
+    reason: "The import (18-09; D-23) reads every Risk of the assessment, each marked withdrawn through isActiveRisk, so that a row naming a withdrawn Risk is refused in the preview as not active rather than read as missing or created again, and so that the 1,000-risk bound counts every stored Risk, as the analyst detail's bounded read does (risk-workflow.ts, above), because a withdrawn Risk keeps its row and its number (D-06).",
+    sites: ["loadImportContext: limit: MAX_ASSESSMENT_RISKS + 1"],
   },
 };
 
-/** Why an exemption is stale: its file is gone, it has no reason, or its file no longer holds exactly its sites. */
+const collapse = (value: string) => value.replace(/\s+/g, " ").trim();
+/** A named exempt site's two parts: `<top-level function>: <statement fragment>`, or null when it is malformed. */
+function parseExemptSite(name: string): { within: string; fragment: string } | null {
+  const match = /^([A-Za-z_$][\w$]*): (\S.*)$/.exec(name);
+  return match ? { within: match[1], fragment: collapse(match[2]) } : null;
+}
+
+/**
+ * Pairs each named exempt site with one unruled site of its file: the same top-level function, a statement holding the
+ * fragment. Returns the unruled sites no name covers and the names no unruled site matches (TS-10).
+ */
+export function matchExemptSites(names: readonly string[], open: readonly ReaderSite[]): { uncovered: ReaderSite[]; unmatched: string[] } {
+  const left = [...open];
+  const unmatched: string[] = [];
+  for (const name of names) {
+    const parsed = parseExemptSite(name);
+    const index = parsed ? left.findIndex((site) => site.within === parsed.within && collapse(site.statement).includes(parsed.fragment)) : -1;
+    if (index < 0) unmatched.push(name);
+    else left.splice(index, 1);
+  }
+  return { uncovered: left, unmatched };
+}
+
+/** Why an exemption is stale: its file is gone, it has no reason, or its file no longer holds each site it names. */
 export function staleExemptions(
-  exemptions: Readonly<Record<string, { reason: string; sites: number }>>,
-  unruledSites: (file: string) => number | null,
+  exemptions: Readonly<Record<string, ExemptReader>>,
+  unruledSites: (file: string) => ReaderSite[] | null,
 ): string[] {
   const findings: string[] = [];
   for (const [file, exemption] of Object.entries(exemptions)) {
-    const count = unruledSites(file);
-    if (count === null) findings.push(`${file}: the file is gone`);
-    else if (count !== exemption.sites) findings.push(`${file}: holds ${count} unruled sites, the exemption covers ${exemption.sites}`);
+    const open = unruledSites(file);
+    if (open === null) findings.push(`${file}: the file is gone`);
+    else for (const name of matchExemptSites(exemption.sites, open).unmatched) findings.push(`${file}: holds no unruled site "${name}"`);
     if (exemption.reason.trim().length < 40) findings.push(`${file}: no written reason`);
-    if (!Number.isSafeInteger(exemption.sites) || exemption.sites < 0) findings.push(`${file}: an invalid site count`);
+    for (const name of exemption.sites) if (!parseExemptSite(name)) findings.push(`${file}: "${name}" is not "<function>: <fragment>"`);
   }
   return findings;
 }
@@ -139,7 +177,29 @@ function lineOf(text: string, index: number): number {
   return text.slice(0, index).split("\n").length;
 }
 
-export type ReaderSite = { line: number; kind: "sql" | "document"; source: string; ruled: boolean };
+/**
+ * A reader site. `within` is the top-level declaration it sits in (the nearest earlier line that opens a function or a
+ * constant at column 0; `default` for an `export default`, null before any), and `statement` its text from the start of
+ * its line to the statement's end (at most 800 characters), comments blanked: together they name the site (TS-10).
+ */
+export type ReaderSite = { line: number; kind: "sql" | "document"; source: string; ruled: boolean; within: string | null; statement: string };
+
+const TOP_LEVEL_DECLARATION = /^(?:export\s+)?(?:(default)\b|(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|(?:const|let|var)\s+([A-Za-z_$][\w$]*))/;
+const STATEMENT_CHARACTERS = 800;
+
+function enclosingDeclaration(lines: readonly string[], line: number): string | null {
+  for (let index = line - 1; index >= 0; index -= 1) {
+    const match = TOP_LEVEL_DECLARATION.exec(lines[index]);
+    if (match) return match[1] ?? match[2] ?? match[3] ?? null;
+  }
+  return null;
+}
+
+function statementAt(text: string, lines: readonly string[], line: number): string {
+  const start = lines.slice(0, line - 1).reduce((offset, value) => offset + value.length + 1, 0);
+  const end = text.indexOf(";", start);
+  return text.slice(start, end < 0 ? start + STATEMENT_CHARACTERS : Math.min(end + 1, start + STATEMENT_CHARACTERS));
+}
 
 /** Every reader site of one source text, in line order, each with whether the rule follows it within the window. */
 export function findRiskReaderSites(original: string): ReaderSite[] {
@@ -180,6 +240,8 @@ export function findRiskReaderSites(original: string): ReaderSite[] {
     kind,
     source: original.split("\n")[line - 1]?.trim() ?? "",
     ruled: RULE.test(lines.slice(line - 1, line - 1 + RULE_WINDOW_LINES).join("\n")),
+    within: enclosingDeclaration(lines, line),
+    statement: statementAt(text, lines, line),
   }));
 }
 
@@ -216,21 +278,21 @@ test("every Strapi reader of Risks applies the active-risk rule or is an exempt 
     const open = sites.filter((site) => !site.ruled);
     if (open.length === 0) return [];
     const exemption = EXEMPT_READERS[file];
-    if (exemption && exemption.sites === open.length) return [];
-    return open.map((site) => `${file}:${site.line} (${site.kind}) ${site.source}`);
+    const uncovered = exemption ? matchExemptSites(exemption.sites, open).uncovered : open;
+    return uncovered.map((site) => `${file}:${site.line} (${site.kind}, in ${site.within ?? "the module"}) ${site.source}`);
   });
   assert.deepEqual(unruled, [], `RISK_READER_WITHOUT_THE_ACTIVE_RISK_RULE:\n${unruled.join("\n")}`);
 });
 
-function unruledSitesIn(scanned: Array<{ file: string; sites: ReaderSite[] }>): (file: string) => number | null {
-  const counts = new Map(scanned.map(({ file, sites }) => [file, sites.filter((site) => !site.ruled).length]));
+function unruledSitesIn(scanned: Array<{ file: string; sites: ReaderSite[] }>): (file: string) => ReaderSite[] | null {
+  const open = new Map(scanned.map(({ file, sites }) => [file, sites.filter((site) => !site.ruled)]));
   return (file) => {
     if (!existsSync(path.join(srcDir, ...file.split("/")))) return null;
-    return counts.get(file) ?? 0;
+    return open.get(file) ?? [];
   };
 }
 
-test("no stale exemption: each exempt reader exists, gives a reason and still holds exactly its unruled sites", () => {
+test("no stale exemption: each exempt reader exists, gives a reason and still holds each unruled site it names", () => {
   assert.ok(EXEMPT_READERS["api/csrm-risk/services/risk-number.ts"], "RISK_NUMBER_EXEMPTION_MISSING");
   const findings = staleExemptions(EXEMPT_READERS, unruledSitesIn(scanSource()));
   assert.deepEqual(findings, [], `STALE_EXEMPTION:\n${findings.join("\n")}`);
@@ -267,24 +329,58 @@ test("the guard flags a reader without the rule and passes the same reader with 
   }
 });
 
-test("the guard flags a stale exemption: a file that is gone, a changed site count or a missing reason", () => {
+test("the guard flags a stale exemption: a file that is gone, a named site the file no longer holds, a malformed name or a missing reason", () => {
   const reason = "A reviewed reason long enough to explain why this reader sees withdrawn Risks.";
   const unruled = unruledSitesIn(scanSource());
   assert.equal(unruled("api/csrm-risk/services/no-such-reader.ts"), null, "STALE_EXEMPTION_PROBE_EXISTS");
   assert.deepEqual(
-    staleExemptions({ "api/csrm-risk/services/no-such-reader.ts": { reason, sites: 1 } }, unruled),
+    staleExemptions({ "api/csrm-risk/services/no-such-reader.ts": { reason, sites: ["reader: findMany"] } }, unruled),
     ["api/csrm-risk/services/no-such-reader.ts: the file is gone"],
     "GUARD_KEPT_AN_EXEMPTION_FOR_A_MISSING_FILE",
   );
   // dashboard-summary.ts applies the rule at every site, so an exemption for it covers nothing.
   assert.deepEqual(
-    staleExemptions({ "api/csrm-analyst-insight/services/dashboard-summary.ts": { reason, sites: 1 } }, unruled),
-    ["api/csrm-analyst-insight/services/dashboard-summary.ts: holds 0 unruled sites, the exemption covers 1"],
+    staleExemptions({ "api/csrm-analyst-insight/services/dashboard-summary.ts": { reason, sites: ["dashboardSummary: findMany"] } }, unruled),
+    ["api/csrm-analyst-insight/services/dashboard-summary.ts: holds no unruled site \"dashboardSummary: findMany\""],
     "GUARD_KEPT_AN_EXEMPTION_WITH_NO_UNRULED_SITE",
   );
   assert.deepEqual(
-    staleExemptions({ "api/csrm-risk/services/risk-curation.ts": { reason: "because", sites: 2 } }, unruled),
+    staleExemptions({ "api/csrm-risk/services/risk-curation.ts": { reason: "because", sites: EXEMPT_READERS["api/csrm-risk/services/risk-curation.ts"].sites } }, unruled),
     ["api/csrm-risk/services/risk-curation.ts: no written reason"],
     "GUARD_KEPT_AN_EXEMPTION_WITHOUT_A_REASON",
   );
+  // A site named in the right function but by a fragment its statement does not hold matches nothing.
+  assert.deepEqual(
+    staleExemptions({ "api/csrm-risk/services/risk-curation.ts": { reason, sites: ["loadBatch: filters: { assessment:", "assertNoAssignedAnalystOwner"] } }, unruled),
+    [
+      "api/csrm-risk/services/risk-curation.ts: holds no unruled site \"loadBatch: filters: { assessment:\"",
+      "api/csrm-risk/services/risk-curation.ts: holds no unruled site \"assertNoAssignedAnalystOwner\"",
+      "api/csrm-risk/services/risk-curation.ts: \"assertNoAssignedAnalystOwner\" is not \"<function>: <fragment>\"",
+    ],
+    "GUARD_KEPT_AN_EXEMPTION_WHOSE_SITE_IS_GONE",
+  );
+});
+
+/*
+ * Phase 18 code review TS-10 (18-REVIEW.md): the exemptions name their sites, so swapping one reviewed site for an
+ * unreviewed one at the same count fails. The probe is risk-changes.ts's own source with its by-id projection read
+ * (projectedRisks) turned into an assessment-wide list without the rule: still three unruled sites, as before, but the
+ * swapped one matches no named site, and the projection's name matches no site.
+ */
+test("the guard flags one exempt site swapped for an unreviewed read at the same count (TS-10)", () => {
+  const file = "csrm/risk-table/risk-changes.ts";
+  const original = readFileSync(path.join(srcDir, ...file.split("/")), "utf8");
+  const reviewed = "filters: { documentId: { $in: [...riskIds] } }, populate: PROJECTED_RISK_POPULATE";
+  assert.equal(original.split(reviewed).length, 2, "TS10_PROBE_SITE_MOVED");
+  const swapped = original.replace(reviewed, "filters: { assessment: { documentId: { $eq: riskIds[0] } } }, populate: PROJECTED_RISK_POPULATE");
+  const open = (source: string) => findRiskReaderSites(source).filter((site) => !site.ruled);
+  const exemption = EXEMPT_READERS[file];
+  assert.deepEqual(matchExemptSites(exemption.sites, open(original)), { uncovered: [], unmatched: [] }, "TS10_TODAYS_SOURCE_NOT_COVERED");
+  assert.equal(open(swapped).length, open(original).length, "TS10_THE_SWAP_CHANGED_THE_COUNT");
+  const after = matchExemptSites(exemption.sites, open(swapped));
+  assert.deepEqual(after.uncovered.map((site) => [site.within, site.source]), [["projectedRisks", open(original)[0].source.replace(reviewed, "filters: { assessment: { documentId: { $eq: riskIds[0] } } }, populate: PROJECTED_RISK_POPULATE")]], "TS10_SWAPPED_SITE_NOT_FLAGGED");
+  assert.deepEqual(after.unmatched, [exemption.sites[0]], "TS10_SWAPPED_NAME_STILL_MATCHED");
+  // The same read moved to another function, unchanged, matches no name either.
+  const moved = (source: string) => source.replace("async function projectedRisks(", "async function projectedRows(");
+  assert.deepEqual(matchExemptSites(exemption.sites, open(moved(original))).unmatched, [exemption.sites[0]], "TS10_MOVED_SITE_STILL_MATCHED");
 });

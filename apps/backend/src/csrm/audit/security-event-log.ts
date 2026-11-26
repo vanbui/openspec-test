@@ -111,6 +111,11 @@ export interface ImportSecurityEvent {
     readonly ambiguous: number;
     readonly skipped: number;
   };
+  /**
+   * Phase 18 (18-09; phase-19-import-tolerance.md, its Phase 18 amendment "The commit event"): the assessment an
+   * assessment's risk import committed to. The reference-list imports name none, so their lines are unchanged.
+   */
+  readonly subject?: { readonly kind: "risk-assessment"; readonly documentId: string };
   readonly outcome: "committed";
 }
 
@@ -274,6 +279,10 @@ function importFields(line: Record<string, unknown>, event: ImportSecurityEvent)
     ambiguous: countOrNull(counts.ambiguous),
     skipped: countOrNull(counts.skipped),
   };
+  // Phase 18 (18-09): an assessment's import names the assessment as its subject; a reference-list line has none.
+  if (event.subject !== undefined) {
+    line.subject = { kind: closed(String(event.subject.kind), IDENTIFIER, "INVALID_ID"), documentId: closed(String(event.subject.documentId), IDENTIFIER, "INVALID_ID") };
+  }
   line.outcome = closed(String(event.outcome), OUTCOME, "invalid");
 }
 

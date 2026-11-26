@@ -493,3 +493,15 @@ test('the approved feedback request contract composes only with its approved rec
   const conflict = live(); delete conflict.spec.paths['/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs'].post.responses['409'];
   assert.throws(() => checkContract(conflict), /Error drift 32\/409/);
 });
+
+test('the approve response passwordSetup field is accepted only with amendment 2 question 2 approved', () => {
+  const snapshot = repositorySnapshot();
+  assert.equal(checkContract(snapshot).status, 'contract verified');
+  for (const approval of [null, snapshot.passwordSetupApproval.replace(/^Operator approval: .*$/m, 'Operator approval: pending'),
+    snapshot.passwordSetupApproval.replace('question 2: A', 'question 2: B')]) {
+    assert.throws(() => checkContract({ ...snapshot, passwordSetupApproval: approval }), /Password-setup response approval/);
+  }
+  const without = structuredClone(snapshot);
+  delete without.spec.components.schemas.LmsAdminApproveEnrolmentResponse.properties.data.properties.passwordSetup;
+  assert.throws(() => checkContract(without), /drift|changed/);
+});

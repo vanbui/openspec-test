@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 
@@ -8,6 +7,8 @@ import { assertAcceptanceStateMatchesRows } from "../src/api/csrm-assessment/ser
 import { DECISION_FINGERPRINT_VERSION, decisionFingerprint, decisionSnapshot } from "../src/csrm/decision-fingerprint";
 import { addUtcMonths, utcToday } from "../src/csrm/insights/utc-date";
 import csrmAuthorization from "../src/policies/csrm-authorization";
+import { withAssessmentMovedUnderTheLock } from "./helpers/assessment-move";
+import { scanDecisionWrites, sourceFilesUnder } from "./helpers/decision-write-scan";
 import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -90,6 +91,13 @@ async function decided(h: Harness, identity: string, assessmentId: string, items
 }
 
 const today = () => utcToday(new Date());
+
+/*
+ * Code review TS-12: a review date the server stamped, as the row's own UTC date plus `months`. The server takes it from
+ * the act's instant, so the expectation is read from the row's recordedAt, never the test's clock (a run that crosses
+ * UTC midnight between the act and the assertion would otherwise disagree).
+ */
+const reviewDateOf = (row: Json, months: number): string => addUtcMonths(utcToday(new Date(String(row.recordedAt))), months);
 
 /* The residual fields that give each rating. */
 const RESIDUAL: Readonly<Record<Rating, Json>> = {
@@ -217,7 +225,6 @@ test("with round 1 open, the risk owner accepts their Moderate risk and treats t
   const h = await harnessPromise;
   const fixture = await openFixture(h, [{ owner: h.users.riskOwner }, { owner: h.users.riskOwner }]);
   const [first, second] = fixture.riskIds;
-  const reviewDate = addUtcMonths(today(), 12);
 
   const accepted = await decided(h, h.identities.riskOwner, fixture.assessmentId, [accept(first)]);
   assert.deepEqual(Object.keys(accepted).sort(), ["applied", "unchanged"], "RESULT_KEYS");
@@ -236,7 +243,7 @@ test("with round 1 open, the risk owner accepts their Moderate risk and treats t
     fingerprintVersion: row.fingerprintVersion,
   }, {
     risk: first, round: 1, actor: h.users.riskOwner, part: "risk-owner", act: "decide", choice: "Accept", rationale: "Within appetite: retain it.", comment: null,
-    treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null, reviewDate,
+    treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null, reviewDate: reviewDateOf(row, 12),
     residualRating: "Moderate", authority: "risk-owner", revision: 1, supersedes: null, approves: null, fingerprintVersion: DECISION_FINGERPRINT_VERSION,
   }, "THE_ROW");
   assert.match(String(row.fingerprint), /^sha256:[0-9a-f]{64}$/u, "THE_FINGERPRINT_FORM");
@@ -261,7 +268,7 @@ test("with round 1 open, the risk owner accepts their Moderate risk and treats t
   assert.deepEqual((treated.applied as Json[]).map((entry) => [entry.riskId, entry.act, entry.revision, entry.acceptanceState]), [[second, "decide", 1, "decided"]]);
   const treatRow = (await decisionRowsOf(h, fixture.assessmentId))[1];
   assert.deepEqual([treatRow.choice, treatRow.treatmentPlan, treatRow.treatmentOwner, treatRow.treatmentResolveDate, treatRow.rationale ?? null, treatRow.reviewDate],
-    ["Treat", "Patch the gateway and monitor it.", h.users.owner, resolveDate, null, reviewDate], "THE_TREAT_ROW");
+    ["Treat", "Patch the gateway and monitor it.", h.users.owner, resolveDate, null, reviewDateOf(treatRow, 12)], "THE_TREAT_ROW");
   assert.deepEqual(await acceptanceStatesOf(h, fixture.riskIds), ["decided", "decided"], "EVERY_RISK_DECIDED");
   told = await notificationsOn(h, fixture.requestId);
   assert.deepEqual(told.filter((note) => note.kind === "decision-recorded").map((note) => note.facts), [
@@ -401,6 +408,15 @@ test("no round open is ACCEPTANCE_ROUND_NOT_OPEN, round 1 while round 2 is open 
   refused(reply, 409, "RISK_WITHDRAWN", "A_WITHDRAWN_RISK");
   assert.deepEqual(reply.details, { reason: "RISK_WITHDRAWN", riskId: withdrawn.riskIds[1] });
   assert.deepEqual(await persistence(h, withdrawn), before, "A_WITHDRAWN_RISK_WROTE");
+  // Code review BW-11 (Phase 16 D-08): a participant never learns that a withdrawn risk they are not named on exists, so
+  // Jane, a participant named on neither risk, gets the missing record's 404 for the whole batch, not a 403 that
+  // confirms it; a risk that never existed reads the same. The named owner keeps RISK_WITHDRAWN (above).
+  for (const [label, riskId] of [["WITHDRAWN_NOT_NAMED", withdrawn.riskIds[1]], ["MISSING", "no-such-risk"]] as const) {
+    reply = await decide(h, h.identities.owner, withdrawn.assessmentId, [accept(riskId)]);
+    assert.equal(reply.status, 404, `${label}: ${reply.status} ${reply.text}`);
+    assert.deepEqual(await persistence(h, withdrawn), before, `${label}_WROTE`);
+  }
+  refused(await decide(h, h.identities.owner, withdrawn.assessmentId, [accept(withdrawn.riskIds[0])]), 403, "DECISION_NOT_PERMITTED", "ACTIVE_NOT_NAMED");
 });
 
 test("Accept on a risk with a Planned control implementation is ACCEPT_NOT_AVAILABLE and Treat on it is recorded; a batch with one valid and one refused item records nothing (D-27, D-34)", async () => {
@@ -425,7 +441,7 @@ test("Accept on a risk with a Planned control implementation is ACCEPT_NOT_AVAIL
   assert.deepEqual((treated.applied as Json[]).map((entry) => [entry.riskId, entry.acceptanceState]), [[planned, "decided"]], "TREAT_ON_IT_IS_RECORDED");
 });
 
-test("the field rules: Accept without a rationale, Treat without a plan or a treatment owner, or resolved today or after five years is 400; an inactive or automation treatment owner is 409 OWNER_NOT_ELIGIBLE; nothing is written (D-27, D-28; ASSESS-23)", async () => {
+test("the field rules: Accept without a rationale, Treat without a plan or a treatment owner, or resolved today or after five years is 400, as are no items, 201 items, a risk twice, an unknown key and a non-array items (TS-06; T-17.1-33); an inactive or automation treatment owner is 409 OWNER_NOT_ELIGIBLE; nothing is written (D-27, D-28; ASSESS-23)", async () => {
   const h = await harnessPromise;
   const fixture = await openFixture(h, [{ owner: h.users.riskOwner }], { submit: false });
   const [riskId] = fixture.riskIds;
@@ -444,6 +460,15 @@ test("the field rules: Accept without a rationale, Treat without a plan or a tre
     ["AN_UNKNOWN_KEY", accept(riskId, { reviewDate: "2027-01-01" })],
   ];
   for (const [label, item] of cases) refused(await decide(h, h.identities.riskOwner, fixture.assessmentId, [item]), 400, null, label);
+  // Code review TS-06 (T-17.1-33): the batch's own bounds and one item per risk, each the batch's 400.
+  const bodies: Array<[string, unknown]> = [
+    ["NO_ITEMS", { items: [] }],
+    ["TWO_HUNDRED_AND_ONE_ITEMS", { items: Array.from({ length: 201 }, (_, index) => accept(`${riskId}-${index}`)) }],
+    ["A_RISK_TWICE", { items: [accept(riskId), accept(riskId, { rationale: "Within appetite, for another reason." })] }],
+    ["AN_UNKNOWN_TOP_LEVEL_KEY", { items: [accept(riskId)], extra: true }],
+    ["ITEMS_NOT_AN_ARRAY", { items: {} }],
+  ];
+  for (const [label, body] of bodies) refused(await send(h, h.identities.riskOwner, "POST", decisionsPath(fixture.assessmentId), body), 400, null, label);
   for (const [label, owner] of [["AN_INACTIVE_OWNER", h.users.inactiveAnalyst], ["THE_SERVICE_IDENTITY_AS_OWNER", h.users.serviceAnalystAgent]] as const) {
     const reply = await decide(h, h.identities.riskOwner, fixture.assessmentId, [treat(riskId, owner)]);
     refused(reply, 409, "OWNER_NOT_ELIGIBLE", label);
@@ -523,9 +548,26 @@ test("High: the approver cannot approve before the owner decides (owner-has-not-
   assert.deepEqual((approval.applied as Json[]).map((entry) => [entry.act, entry.acceptanceState]), [["approve", "decided"]], "THE_APPROVAL_DECIDES");
   const approveRow = (await rowsOfRisk(h, fixture.assessmentId, riskId))[1];
   assert.deepEqual([approveRow.part, approveRow.act, approveRow.approves, approveRow.comment, approveRow.choice ?? null, approveRow.authority, approveRow.reviewDate],
-    ["executive-approver", "approve", owned.decisionId, "Agreed.", null, "risk-owner-with-executive-approval", addUtcMonths(today(), 6)], "THE_APPROVE_ROW");
+    ["executive-approver", "approve", owned.decisionId, "Agreed.", null, "risk-owner-with-executive-approval", reviewDateOf(approveRow, 6)], "THE_APPROVE_ROW");
   told = await notificationsOn(h, fixture.requestId);
   assert.deepEqual(told.filter((note) => note.recipient === h.users.executiveApprover).map((note) => [note.kind, note.read]), [["executive-approval-requested", true]], "APPROVING_READS_THE_REQUEST");
+});
+
+test("a repeat is unchanged only for the caller's own standing act: the High owner restating the executive approver's approval is 409 DECISION_NOT_AVAILABLE not-this-rating, and nothing is written (BW-03; D-31, D-34)", async () => {
+  const h = await harnessPromise;
+  const fixture = await openFixture(h, [{ owner: h.users.riskOwner, rating: "High", approver: h.users.executiveApprover }], { submit: false });
+  const [riskId] = fixture.riskIds;
+  const [owned] = (await decided(h, h.identities.riskOwner, fixture.assessmentId, [treat(riskId, h.users.riskOwner)])).applied as Json[];
+  const approval = { riskId, roundNumber: 1, act: "approve", approvesDecisionId: owned.decisionId, comment: "Agreed." };
+  await decided(h, h.identities.executiveApprover, fixture.assessmentId, [approval]);
+  const before = await persistence(h, fixture);
+  const restated = await decide(h, h.identities.riskOwner, fixture.assessmentId, [approval]);
+  refused(restated, 409, "DECISION_NOT_AVAILABLE", "THE_OWNER_RESTATES_THE_APPROVAL");
+  assert.deepEqual(restated.details, { reason: "DECISION_NOT_AVAILABLE", riskId, because: "not-this-rating" }, "THE_OWNER_RESTATES_THE_APPROVAL_DETAILS");
+  assert.deepEqual(await persistence(h, fixture), before, "THE_REFUSED_RESTATEMENT_WROTE");
+  // The approver's own repeat stays unchanged (D-34).
+  const repeat = await decided(h, h.identities.executiveApprover, fixture.assessmentId, [approval]);
+  assert.deepEqual([(repeat.applied as Json[]).length, (repeat.unchanged as Json[]).length], [0, 1], "THE_APPROVER'S_REPEAT_IS_UNCHANGED");
 });
 
 test("High revision: the owner's revision is revision 2 superseding the decide, awaits the executive again, reads only that risk's earlier request and asks again; approving the superseded decision, or deciding without revisesDecisionId, is DECISION_CHANGED (D-29, D-35, D-55)", async () => {
@@ -581,7 +623,7 @@ test("Critical: the approver cannot decide before a proposal (owner-proposal-mis
   const exception = ((await decided(h, h.identities.executiveApprover, fixture.assessmentId, [accept(riskId, { rationale: "Treatment is not practicable this year." })])).applied as Json[])[0];
   assert.deepEqual([exception.act, exception.acceptanceState], ["decide", "decided"], "THE_EXCEPTION_DECIDES");
   const exceptionRow = (await rowsOfRisk(h, fixture.assessmentId, riskId))[1];
-  assert.deepEqual([exceptionRow.part, exceptionRow.authority, exceptionRow.reviewDate, exceptionRow.choice], ["executive-approver", "executive-exception", addUtcMonths(today(), 3), "Accept"], "THE_EXCEPTION_ROW");
+  assert.deepEqual([exceptionRow.part, exceptionRow.authority, exceptionRow.reviewDate, exceptionRow.choice], ["executive-approver", "executive-exception", reviewDateOf(exceptionRow, 3), "Accept"], "THE_EXCEPTION_ROW");
 
   reply = await decide(h, h.identities.riskOwner, fixture.assessmentId, [treat(riskId, h.users.riskOwner, { act: "propose", revisesDecisionId: proposal.decisionId, treatmentPlan: "A different plan." })]);
   refused(reply, 409, "DECISION_NOT_AVAILABLE", "A_PROPOSAL_AFTER_THE_EXCEPTION");
@@ -627,6 +669,23 @@ test("after a recall, withdrawing a risk with a standing decision writes one voi
   assert.deepEqual(await acceptanceStatesOf(h, [withdrawn]), [null], "A_REINSTATEMENT_WROTE_A_STATE");
   assert.equal((await rowsOfRisk(h, fixture.assessmentId, withdrawn)).length, 2, "A_REINSTATEMENT_WROTE_A_ROW");
   await assertStateMatchesRows(h, fixture.assessmentId, "AFTER_THE_REINSTATEMENT");
+  // BW-02 (D-39): once reinstated, a participant reads neither the withdrawal's void nor the act it voided, in the
+  // acceptance read or in the participant risk list, so the voided act never reads as standing.
+  const servedIdsOn = async (identity: string): Promise<{ read: unknown[]; list: unknown[] }> => {
+    const read = await send(h, identity, "GET", roundsPath(fixture.assessmentId));
+    assert.equal(read.status, 200, `${identity}_READ: ${read.text}`);
+    const list = await send(h, identity, "GET", `/api/v1/risk_assessments/${encodeURIComponent(fixture.assessmentId)}/risks`);
+    assert.equal(list.status, 200, `${identity}_LIST: ${list.text}`);
+    const item = (list.data as unknown as Json[]).find((risk) => risk.documentId === withdrawn);
+    assert.ok(item, `${identity}_LIST_LACKS_THE_REINSTATED_RISK`);
+    return {
+      read: ((read.data as Json).decisions as Json[]).filter((row) => row.riskId === withdrawn).map((row) => row.id),
+      list: ((item.decisions as Json[] | undefined) ?? []).map((row) => row.id),
+    };
+  };
+  for (const identity of [h.identities.owner, h.identities.riskOwner]) {
+    assert.deepEqual(await servedIdsOn(identity), { read: [], list: [] }, `${identity}_SEES_THE_WITHDRAWAL_VOIDED_ACT`);
+  }
   const edited = await send(h, h.identities.analyst, "PATCH", `/api/v1/risks/${changed}`, { residualRatingRationale: "Compensating controls were reassessed." });
   assert.equal(edited.status, 200, `RISK_EDIT: ${edited.text}`);
   assert.equal((await send(h, h.identities.analyst, "POST", `/api/v1/risk_assessments/${encodeURIComponent(fixture.assessmentId)}/review`, {})).status, 200, "REVIEWED_AGAIN");
@@ -640,40 +699,90 @@ test("after a recall, withdrawing a risk with a standing decision writes one voi
   // Round 2's decision on the reinstated risk is a first act again, and every state still matches.
   const again = ((await decided(h, h.identities.riskOwner, fixture.assessmentId, [accept(withdrawn, { roundNumber: 2 })])).applied as Json[])[0];
   assert.deepEqual([again.revision, again.acceptanceState], [1, "decided"], "THE_REINSTATED_RISK_IS_DECIDED_AGAIN");
+  // BW-02: the participants' trail on the reinstated risk is round 2's act alone, never two "Decided" entries.
+  for (const identity of [h.identities.owner, h.identities.riskOwner]) {
+    assert.deepEqual(await servedIdsOn(identity), { read: [again.decisionId], list: [again.decisionId] }, `${identity}_TRAIL_AFTER_ROUND_2`);
+  }
 });
 
-/* Every TypeScript source file under apps/backend/src. */
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory).flatMap((name) => {
-    const entry = path.join(directory, name);
-    if (statSync(entry).isDirectory()) return sourceFiles(entry);
-    return name.endsWith(".ts") ? [entry] : [];
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Code review TS-02, TS-04, TS-05: the decision batch under the lock, under a forced failure and under a race
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+/* A request of its own, under review and assigned to Bob, to move an assessment to under the lock. */
+async function elsewhereRequest(h: Harness, label: string): Promise<string> {
+  sequence += 1;
+  return h.createFixtureDocument(REQUEST_UID, {
+    requestNumber: `REQ-DECIDE-${label}-${sequence}`, title: `Decision request elsewhere ${sequence}`, requestStatus: "under-review",
+    requestor: h.users.owner, assignedAnalyst: h.users.analyst,
   });
 }
 
+test("a decision batch while the assessment moves to another request under the lock is 409 ASSESSMENT_CHANGED with nothing written, and the move rolls back with it (TS-02; Phase 17.1 decision 17)", async () => {
+  const h = await harnessPromise;
+  const fixture = await openFixture(h, [{ owner: h.users.riskOwner }]);
+  const elsewhere = await elsewhereRequest(h, "MOVED");
+  const before = await persistence(h, fixture);
+  const moved = await withAssessmentMovedUnderTheLock(h, { assessmentId: fixture.assessmentId, toRequestId: elsewhere },
+    () => decide(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0])]));
+  assert.equal(moved.moved, true, "THE_DECISION_WAS_NOT_MOVED");
+  refused(moved.result, 409, "ASSESSMENT_CHANGED", "MOVED");
+  assert.deepEqual(await persistence(h, fixture), before, "A_MOVED_DECISION_WROTE");
+  assert.equal(relationId((await h.getAssessment(fixture.assessmentId))?.assessmentRequest), fixture.requestId, "THE_MOVE_WAS_NOT_ROLLED_BACK");
+  await decided(h, h.identities.riskOwner, fixture.assessmentId, [accept(fixture.riskIds[0])]);
+});
+
+test("a forced failure at a decision batch's second row leaves every row, state and notification as it was: the 500 is the bare envelope and the retry records both (TS-04; record 2 \"Write Discipline\"; Pitfall 16)", async () => {
+  const h = await harnessPromise;
+  const fixture = await openFixture(h, [{ owner: h.users.riskOwner }, { owner: h.users.riskOwner }]);
+  const items = fixture.riskIds.map((riskId) => accept(riskId));
+  const before = await persistence(h, fixture);
+  const failed = await h.withDocumentWriteFailure(DECISION_UID, "create", 2, () => decide(h, h.identities.riskOwner, fixture.assessmentId, items));
+  assert.equal(failed.status, 500, `FORCED_FAILURE: ${failed.status} ${failed.text}`);
+  assert.doesNotMatch(failed.text, /infrastructure detail/u, "THE_FAILURE_DETAIL_LEAKED");
+  assert.deepEqual(await persistence(h, fixture), before, "A_PARTIAL_BATCH_PERSISTED");
+  await assertStateMatchesRows(h, fixture.assessmentId, "AFTER_THE_FORCED_FAILURE");
+  const retried = await decided(h, h.identities.riskOwner, fixture.assessmentId, items);
+  assert.deepEqual((retried.applied as Json[]).map((entry) => [entry.riskId, entry.acceptanceState]), fixture.riskIds.map((riskId) => [riskId, "decided"]), "THE_RETRY_RECORDS_BOTH");
+  assert.equal((await decisionRowsOf(h, fixture.assessmentId)).length, 2, "TWO_ROWS_AFTER_THE_RETRY");
+});
+
+/*
+ * TS-05 (records 1 and 2: every round write and decision row is taken under the assessment's serialisation and row
+ * lock). The two batches are sent at once and the outcome is asserted whichever runs first, so the test is
+ * deterministic on correct code. It cannot force the interleaving a missing lock would allow: the request lock's
+ * in-process queue and the assessment's serialisation queue each order the acts, and the harness's SQLite has one
+ * writer, so removing one serialiser alone does not make the race observable here.
+ */
+test("two identical decision batches sent at once on one risk are serialised: both answer 200, one applied and one unchanged, and one row is written (TS-05; D-34)", async () => {
+  const h = await harnessPromise;
+  const fixture = await openFixture(h, [{ owner: h.users.riskOwner }]);
+  const [riskId] = fixture.riskIds;
+  const request = { path: decisionsPath(fixture.assessmentId), identity: h.identities.riskOwner, init: json("POST", { items: [accept(riskId)] }) };
+  const pair = await h.simultaneousRequests([request, request]);
+  const bodies = await Promise.all(pair.map(async (response) => ({ status: response.status, body: JSON.parse(await response.text()) as { data?: Json } })));
+  assert.deepEqual(bodies.map((reply) => reply.status), [200, 200], `RACE_STATUSES: ${JSON.stringify(bodies)}`);
+  const counts = bodies.map((reply) => [(reply.body.data?.applied as Json[]).length, (reply.body.data?.unchanged as Json[]).length]).sort();
+  assert.deepEqual(counts, [[0, 1], [1, 0]], "ONE_APPLIED_AND_ONE_UNCHANGED");
+  assert.equal((await rowsOfRisk(h, fixture.assessmentId, riskId)).length, 1, "ONE_ROW");
+  assert.deepEqual(await acceptanceStatesOf(h, [riskId]), ["decided"], "THE_STATE");
+  await assertStateMatchesRows(h, fixture.assessmentId, "AFTER_THE_RACE");
+});
+
 test("no code path updates or deletes a decision row: apps/backend/src writes csrm-risk-decision only through create (D-32, D-35; record 2 \"Write Discipline\")", () => {
-  const sourceRoot = path.resolve(process.cwd(), "src");
-  const UID = "api::csrm-risk-decision.csrm-risk-decision";
-  const writers: string[] = [];
-  const offending: string[] = [];
-  for (const file of sourceFiles(sourceRoot)) {
-    const text = readFileSync(file, "utf8");
-    if (!text.includes(UID) && !text.includes("csrm_risk_decisions")) continue;
-    // The names a file gives the content type: the literal itself and each constant holding it.
-    const names = [UID.replace(/\./gu, "\\."), "csrm_risk_decisions"];
-    for (const match of text.matchAll(/const\s+([A-Z_]+)\s*=\s*"api::csrm-risk-decision\.csrm-risk-decision"/gu)) names.push(match[1]);
-    const relative = path.relative(sourceRoot, file);
-    for (const name of names) {
-      // documents(<uid>) or documents(strapi, <uid>), db.query(<uid>) or a knex table, then the write.
-      const write = new RegExp(`["']?${name}["']?\\s*\\)\\s*\\.\\s*(update|delete|deleteMany|updateMany|upsert|publish|unpublish|del|truncate)\\b`, "u");
-      if (write.test(text)) offending.push(relative);
-      if (new RegExp(`["']?${name}["']?\\s*\\)\\s*\\.\\s*create\\b`, "u").test(text)) writers.push(relative);
-    }
-  }
-  assert.deepEqual(offending, [], "A_DECISION_ROW_UPDATE_OR_DELETE");
-  // The scan is not vacuous: submission's voids, the decision operation and the withdrawal void are found writing rows.
-  assert.deepEqual([...new Set(writers)].sort(), [
-    path.join("api", "csrm-assessment", "services", "acceptance-rounds.ts"),
-    path.join("api", "csrm-assessment", "services", "risk-decisions.ts"),
-  ], "THE_DECISION_ROW_WRITERS");
+  // Code review TS-07: the scan reaches a write through a held decision service, a function returning it and a chained
+  // knex query on the table (decision-write-scan.unit.test.ts proves each form), and pins every file that names the
+  // content type with the operations it calls there, so a new file or a new operation fails here first.
+  const scanned = scanDecisionWrites(sourceFilesUnder(path.resolve(process.cwd(), "src")));
+  assert.deepEqual(scanned.offending, [], "A_DECISION_ROW_UPDATE_OR_DELETE");
+  // The scan is not vacuous: submission's voids, the decision operation and the withdrawal void are found writing rows,
+  // and the acceptance read, the notification sentence and the Register's risk detail reading them.
+  assert.deepEqual(scanned.operations, {
+    [path.join("api", "csrm-assessment", "services", "acceptance-rounds.ts")]: ["create", "findMany"],
+    // 17.2-08: the history reads decision rows through its knex joins, with no Document Service operation and no write.
+    [path.join("api", "csrm-assessment", "services", "assessment-history.ts")]: [],
+    [path.join("api", "csrm-assessment", "services", "risk-decisions.ts")]: ["create"],
+    [path.join("api", "csrm-notification", "services", "notification-decision-context.ts")]: ["findMany"],
+    [path.join("api", "csrm-risk", "services", "risk-register.ts")]: ["findMany"],
+  }, "THE_FILES_NAMING_THE_DECISION_CONTENT_TYPE_AND_THEIR_OPERATIONS");
 });

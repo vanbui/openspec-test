@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { createProfileService, profileIdentity } from './profile-service';
+import { createProfileService, profileIdentity, showsLearnerDetails } from './profile-service';
+import { markingCapability } from '@/features/access/route-registry';
 
 const baseUrl = 'https://strapi.example.test/api';
 const getCredentials = async () => ({ authorization: 'Bearer person-one' });
@@ -73,7 +74,18 @@ describe('own learner profile', () => {
     expect(two).toMatchObject({ data: expect.arrayContaining([{ label: 'School', value: 'Second school' }]) });
     expect(await createProfileService({ baseUrl, getCredentials, fetch: async () => Response.json({}, { status: 403 }) })()).toEqual({ status: 'refused' });
     expect(profileIdentity({ displayName: 'One', email: 'one@example.test', expires: 'private' }, 'Display One')).toEqual([
-      { label: 'Session name', value: 'One' }, { label: 'Email', value: 'one@example.test' }, { label: 'Display name', value: 'Display One' },
+      { label: 'Signed in as', value: 'One' }, { label: 'Email', value: 'one@example.test' }, { label: 'Display name', value: 'Display One' },
     ]);
+  });
+});
+
+describe('Profile audience (P10-04)', () => {
+  const access = (tutor: boolean) => ({ displayName: 'Person', functions: tutor ? [{ name: 'Marking', menuPath: markingCapability.menuPath }] : [], operations: tutor ? [markingCapability.operation] : [] });
+  it('hides learner details only from a Tutor without Student enrolment', () => {
+    expect(showsLearnerDetails(access(true), { status: 'available', hasStudentEnrolment: false })).toBe(false);
+    expect(showsLearnerDetails(access(true), { status: 'unavailable' })).toBe(false);
+    expect(showsLearnerDetails(access(true), { status: 'available', hasStudentEnrolment: true })).toBe(true);
+    expect(showsLearnerDetails(access(false), { status: 'available', hasStudentEnrolment: false })).toBe(true);
+    expect(showsLearnerDetails(access(false), { status: 'available', hasStudentEnrolment: true })).toBe(true);
   });
 });

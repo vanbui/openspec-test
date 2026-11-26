@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  riskSheetHref,
   acceptPreCheck,
   aiInputsChangedHeadingFor,
   assessmentStateLine,
@@ -14,6 +15,8 @@ import {
   discardToast,
   historyCountLine,
   historyEntryPresentation,
+  historySourceLine,
+  OVERRIDE_REASON_LABELS,
   honestStartLine,
   latestSuggestionsAskedAt,
   leftOutCount,
@@ -21,6 +24,8 @@ import {
   overallRatingHint,
   partitionByWithdrawal,
   proposalsStatusLine,
+  RISK_HISTORY_KINDS,
+  RISK_HISTORY_SOURCES,
   reinstateToast,
   RISK_FIELD_LABELS,
   rewriteDecidedSummary,
@@ -126,6 +131,9 @@ describe('the change labels (UI-SPEC §4.3)', () => {
     expect(RISK_FIELD_LABELS.riskType).toBe('Risk type');
     expect(RISK_FIELD_LABELS.highestInherentConsequence).toBe('Highest inherent consequence');
     expect(RISK_FIELD_LABELS.treatmentPlan).toBe('Treatment plan');
+    // Phase 18 (18-UI-SPEC pilot amendment 8; the re-check's ruling 14): a changed reason never shows a raw key.
+    expect(RISK_FIELD_LABELS.inherentRatingOverrideReason).toBe('Reason for overriding the inherent rating');
+    expect(RISK_FIELD_LABELS.residualRatingOverrideReason).toBe('Reason for overriding the residual rating');
   });
 });
 
@@ -346,6 +354,25 @@ describe('historyEntryPresentation (X-29; UI-SPEC §8.3)', () => {
  * Phase 17 (D-19; 17-05): the risk history's two new sources, the owner nomination batch and an accepted response item,
  * parse and read as the analyst's change, in the copy that already exists.
  */
+/*
+ * Phase 18 (rulings 8 and 9; 18-UI-SPEC pilot amendment 1): the served closed values. A kind or source the web does not
+ * hold reads as `unrecognised`, and an `unrecognised` kind is the existing `Change recorded` row with its comparison.
+ */
+describe('the history vocabulary the risk table makes live (Phase 18 rulings 8 and 9)', () => {
+  it('holds the table, import and agent sources and the unrecognised fallback', () => {
+    // Phase 20 (D-19; ruling 5) adds the post-release and scheduled-run sources before the fallback.
+    expect([...RISK_HISTORY_SOURCES]).toEqual(['analyst', 'ai-run', 'nomination', 'response', 'decision', 'table', 'import', 'analyst-agent', 'post-release', 'scheduled-run', 'unrecognised']);
+    expect(RISK_HISTORY_KINDS[RISK_HISTORY_KINDS.length - 1]).toBe('unrecognised');
+  });
+
+  it('reads an unrecognised kind as Change recorded with its comparison, and parses an unknown kind or source as unrecognised', () => {
+    expect(historyEntryPresentation(event({ kind: 'unrecognised' }))).toMatchObject({ label: 'Change recorded', icon: 'History', lines: [] });
+    const row = event({ kind: 'updated', sourceKind: 'analyst' });
+    expect(riskHistoryEventSchema.parse({ ...row, kind: 'reassessed' })).toEqual({ ...row, kind: 'unrecognised' });
+    expect(riskHistoryEventSchema.parse({ ...row, sourceKind: 'analyst-agent' })).toEqual({ ...row, sourceKind: 'analyst-agent' });
+  });
+});
+
 describe('the nomination and response history sources (Phase 17 D-19)', () => {
   const ownerChange = [{ field: 'riskOwner', from: null, to: { documentId: 'user-jane', label: 'Jane Doe' } }];
 
@@ -355,7 +382,12 @@ describe('the nomination and response history sources (Phase 17 D-19)', () => {
       changes: { schemaVersion: 1, fields: [{ field: 'controlStatus', from: null, to: 'Planned' }], control: { documentId: 'c1', controlNumber: 'ISM-1234', name: 'Sign payment files' } } });
     expect(riskHistoryEventSchema.parse(nomination)).toEqual(nomination);
     expect(riskHistoryEventSchema.parse(response)).toEqual(response);
-    expect(riskHistoryEventSchema.safeParse({ ...nomination, sourceKind: 'import' }).success).toBe(false);
+    // Phase 18 (the Phase 16 record's Phase 18 amendment): a table save's and an import commit's rows are history sources;
+    // the reserved `bulk` never shipped, so it is off the list.
+    expect(riskHistoryEventSchema.parse({ ...nomination, sourceKind: 'table' })).toEqual({ ...nomination, sourceKind: 'table' });
+    expect(riskHistoryEventSchema.parse({ ...nomination, sourceKind: 'import' })).toEqual({ ...nomination, sourceKind: 'import' });
+    // Phase 18 (ruling 8): a value off the web's lists reads as unrecognised, so one row never fails the page.
+    expect(riskHistoryEventSchema.parse({ ...nomination, sourceKind: 'bulk' })).toEqual({ ...nomination, sourceKind: 'unrecognised' });
   });
 
   it('reads a nominated owner as Risk changed and an accepted response control as Mitigation control added', () => {
@@ -442,5 +474,195 @@ describe('the domain module', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/features/risk-curation/risk-curation-domain.ts'), 'utf8');
     expect(source).not.toMatch(/from 'zod'/);
     expect(source).not.toMatch(/^'use (client|server)'/m);
+  });
+});
+
+/*
+ * 18-15 Task 4 (rulings 8 to 10; BE1-01, BE1-04, BE1-08; 18-UI-SPEC pilot amendments 1 to 3 and 8): the history sheet
+ * names every served source under the row's unchanged label, reads an unrecognised kind as Change recorded, shows a
+ * created row's recorded fields as its starting values, and names the override reasons without their stage.
+ */
+describe('the history sheet’s sources, starting values and reason labels (18-15)', () => {
+  const fields = [{ field: 'riskStatement', from: null, to: 'Unsigned files could be altered' }];
+
+  it('names the table, import, agent and unrecognised sources, and nothing for the analyst', () => {
+    expect(historySourceLine('table')).toBe('Source: risk table');
+    expect(historySourceLine('import')).toBe('Source: spreadsheet import');
+    expect(historySourceLine('analyst-agent')).toBe('Source: Security Analyst Agent (automated)');
+    expect(historySourceLine('unrecognised')).toBe('Source: not recognised');
+    for (const source of ['analyst', 'ai-run', 'nomination', 'response', 'decision'] as const) expect(historySourceLine(source), source).toBeNull();
+  });
+
+  it('adds the source line under the row’s unchanged label and actor, for every kind', () => {
+    expect(historyEntryPresentation(event({ sourceKind: 'table', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Risk changed', actorName: 'Morgan Analyst', lines: ['Source: risk table'], comparisonKind: 'compare' });
+    expect(historyEntryPresentation(event({ kind: 'created', sourceKind: 'import', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Risk added', lines: ['Source: spreadsheet import'] });
+    expect(historyEntryPresentation(event({ sourceKind: 'analyst-agent', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Risk changed', actorName: 'Morgan Analyst', lines: ['Source: Security Analyst Agent (automated)'] });
+    expect(historyEntryPresentation(event({ kind: 'withdrawn', sourceKind: 'table', reason: 'Duplicate' })))
+      .toMatchObject({ label: 'Risk withdrawn', lines: ['Reason: “Duplicate”', 'Source: risk table'] });
+    expect(historyEntryPresentation(event({ kind: 'control-implementation-added', sourceKind: 'unrecognised' })))
+      .toMatchObject({ label: 'Mitigation control added', lines: ['Source: not recognised'] });
+    expect(historyEntryPresentation(event({ sourceKind: 'table', changes: null })))
+      .toMatchObject({ label: 'Risk changed', malformed: true, lines: expect.arrayContaining(['Source: risk table']) });
+    expect(historyEntryPresentation(event({ changes: { schemaVersion: 1, fields } })).lines).toEqual([]);
+  });
+
+  it('reads an unrecognised kind as Change recorded with the History icon, and never leaves the row out', () => {
+    expect(historyEntryPresentation(event({ kind: 'unrecognised', sourceKind: 'unrecognised', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Change recorded', icon: 'History', lines: ['Source: not recognised'], comparison: fields });
+  });
+
+  it('shows a created row’s recorded fields as its starting values, the AI-run rows’ Source lines unchanged', () => {
+    expect(historyEntryPresentation(event({ kind: 'created', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Risk added', comparison: fields, comparisonKind: 'values' });
+    expect(historyEntryPresentation(event({ kind: 'created', sourceKind: 'ai-run', aiRunId: 'run-0', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Risk added by the AI draft', lines: ['Source: AI draft requested by Morgan Analyst'], comparison: fields, comparisonKind: 'values' });
+    expect(historyEntryPresentation(event({ kind: 'created', sourceKind: 'ai-run', aiRunId: 'run-1', proposalItem: 's-1', changes: { schemaVersion: 1, fields } })))
+      .toMatchObject({ label: 'Risk added from an AI proposal', lines: ['Source: proposed risk, added by Morgan Analyst'], comparisonKind: 'values' });
+  });
+
+  it('names both override reasons without their stage, as RISK_FIELD_LABELS does for every comparison', () => {
+    expect(OVERRIDE_REASON_LABELS).toEqual({
+      inherentRatingOverrideReason: 'Reason for overriding the inherent rating',
+      residualRatingOverrideReason: 'Reason for overriding the residual rating',
+    });
+    for (const [field, label] of Object.entries(OVERRIDE_REASON_LABELS)) expect(RISK_FIELD_LABELS[field as keyof typeof RISK_FIELD_LABELS]).toBe(label);
+  });
+});
+
+/* 18-17 (ruling 18; F-B23): the one link into a risk, which opens its detail sheet on the Risks route. */
+describe('riskSheetHref', () => {
+  it('opens the risk\u2019s sheet by its number on the Risks route', () => {
+    expect(riskSheetHref({ assessmentId: 'a1', riskNumber: 'RSK-0042', riskId: 'r1' })).toBe('/app/review/assessments/a1/risks?risk=RSK-0042');
+  });
+
+  it('opens a withdrawn risk under Withdrawn, before the risk', () => {
+    expect(riskSheetHref({ assessmentId: 'a1', riskNumber: 'RSK-0042', riskId: 'r1', withdrawn: true })).toBe('/app/review/assessments/a1/risks?show=withdrawn&risk=RSK-0042');
+  });
+
+  it('lands a named part of the card inside the sheet', () => {
+    expect(riskSheetHref({ assessmentId: 'a1', riskNumber: 'RSK-0042', riskId: 'r1', part: '-rewrite' })).toBe('/app/review/assessments/a1/risks?risk=RSK-0042#risk-r1-rewrite');
+  });
+
+  it('encodes the ids it places in the address', () => {
+    expect(riskSheetHref({ assessmentId: 'a/1', riskNumber: 'RSK 1', riskId: 'r/1', part: '-responses' })).toBe('/app/review/assessments/a%2F1/risks?risk=RSK+1#risk-r%2F1-responses');
+  });
+});
+
+/*
+ * Phase 20 (D-19; ruling 5; 20-UI-SPEC §12 and pilot amendment 4): the post-release history on the web's side of the
+ * contract. The web's closed lists equal the specification's RiskHistoryEvent enums, and every Phase 20 kind reads with
+ * §12's label and icon, never `Change recorded`; a status or progress value is named by the status mapping's label the
+ * sheet passes.
+ */
+describe('the post-release history kinds and sources (Phase 20, 20-UI-SPEC §12)', () => {
+  const specification = JSON.parse(readFileSync(resolve(process.cwd(), '../../docs/references/specification.json'), 'utf8')) as {
+    components: { schemas: { RiskHistoryEvent: { properties: { kind: { enum: string[] }; sourceKind: { enum: string[] } } } } };
+  };
+  const PHASE20_KINDS = [
+    'release-baseline', 'progress-set', 'progress-noted', 'treatment-completed', 'treatment-reopened', 'treatment-changed', 'status-derived',
+    'evidence-added', 'evidence-removed', 'evidence-restored', 'residual-reviewed', 'risk-closed', 'risk-reopened', 'decision-reviewed',
+  ] as const;
+  /* The status mapping's labels after 20-16's sentence case, as the sheet passes them. */
+  const statusLabelOf = (value: string): string => ({ 'Not Started': 'Not started', 'In Progress': 'In progress', Overdue: 'Overdue', Complete: 'Complete' } as Record<string, string>)[value] ?? value;
+  const changes = (fields: NonNullable<RiskHistoryEvent['changes']>['fields']): NonNullable<RiskHistoryEvent['changes']> => ({ schemaVersion: 1, fields });
+  const postRelease = (overrides: Partial<RiskHistoryEvent>): RiskHistoryEvent => event({ sourceKind: 'post-release', ...overrides });
+
+  it('holds exactly the specification\u2019s closed kind and source enums, each ending unrecognised', () => {
+    expect([...RISK_HISTORY_KINDS]).toEqual(specification.components.schemas.RiskHistoryEvent.properties.kind.enum);
+    expect([...RISK_HISTORY_SOURCES]).toEqual(specification.components.schemas.RiskHistoryEvent.properties.sourceKind.enum);
+    for (const kind of PHASE20_KINDS) expect(RISK_HISTORY_KINDS).toContain(kind);
+    expect(RISK_HISTORY_SOURCES).toContain('post-release');
+    expect(RISK_HISTORY_SOURCES).toContain('scheduled-run');
+  });
+
+  it('parses each Phase 20 kind and source as itself, not unrecognised', () => {
+    const row = { id: 'event-p20', kind: 'status-derived', occurredAt: '2026-11-23T00:00:00.000Z', actor: null, sourceKind: 'scheduled-run', aiRunId: null, proposalItem: null, reason: null, undo: false, changes: null };
+    expect(riskHistoryEventSchema.parse(row)).toEqual(row);
+    for (const kind of PHASE20_KINDS) expect(riskHistoryEventSchema.parse({ ...row, kind, sourceKind: 'post-release' })).toMatchObject({ kind, sourceKind: 'post-release' });
+  });
+
+  it('reads no Phase 20 kind as Change recorded', () => {
+    for (const kind of PHASE20_KINDS) {
+      const entry = historyEntryPresentation(postRelease({ kind, changes: changes([]) }), { statusLabelOf });
+      expect(entry.label, kind).not.toBe('Change recorded');
+      expect(entry.icon, kind).not.toBe('History');
+    }
+  });
+
+  it('names a status change into and out of Overdue, and any other one by the status mapping\u2019s label (amendment 4)', () => {
+    const overdue = historyEntryPresentation(event({
+      kind: 'status-derived', sourceKind: 'scheduled-run', actor: null,
+      changes: changes([{ field: 'treatmentStatus', from: 'In Progress', to: 'Overdue' }, { field: 'treatmentResolveDate', from: '2026-11-20', to: '2026-11-20' }]),
+    }), { statusLabelOf });
+    expect(overdue).toMatchObject({ label: 'Became overdue', icon: 'ClockAlert', lines: ['The resolve date, 20 November 2026, passed.'], comparison: null, malformed: false });
+    expect(historyEntryPresentation(postRelease({ kind: 'status-derived', changes: changes([{ field: 'treatmentStatus', from: 'Overdue', to: 'In Progress' }]) }), { statusLabelOf }))
+      .toMatchObject({ label: 'No longer overdue', icon: 'Clock3', lines: [], comparison: null });
+    expect(historyEntryPresentation(postRelease({ kind: 'status-derived', changes: changes([{ field: 'treatmentStatus', from: 'Not Started', to: 'In Progress' }]) }), { statusLabelOf }))
+      .toMatchObject({ label: 'Treatment status set to In progress', icon: 'Clock3', lines: [], comparison: null });
+    // With no mapping passed, the stored value shows.
+    expect(historyEntryPresentation(postRelease({ kind: 'status-derived', changes: changes([{ field: 'treatmentStatus', from: 'In Progress', to: 'Complete' }]) })).label)
+      .toBe('Treatment status set to Complete');
+  });
+
+  it('presents each treatment kind with §12\u2019s label, icon and lines', () => {
+    const cases: Array<[Partial<RiskHistoryEvent>, { label: string; icon: string; lines: string[] }]> = [
+      [{ kind: 'progress-set', changes: changes([{ field: 'treatmentProgress', from: 'Not Started', to: 'In Progress' }]) }, { label: 'Progress set to In progress', icon: 'Clock3', lines: [] }],
+      [{ kind: 'progress-set', changes: changes([{ field: 'treatmentProgress', from: 'In Progress', to: 'Complete' }]) }, { label: 'Progress set to Complete', icon: 'CircleCheck', lines: [] }],
+      [{ kind: 'progress-set', changes: changes([{ field: 'treatmentProgress', from: 'In Progress', to: 'Not Started' }]) }, { label: 'Progress set to Not started', icon: 'CircleDashed', lines: [] }],
+      [{ kind: 'progress-noted', reason: 'Two hosts left to patch.', changes: changes([]) }, { label: 'Progress note added', icon: 'NotebookPen', lines: ['Two hosts left to patch.'] }],
+      [{ kind: 'treatment-completed', changes: changes([{ field: 'treatmentEvidence', from: null, to: 'Scan report attached' }]) }, { label: 'Treatment marked complete', icon: 'CircleCheckBig', lines: ['Evidence statement: “Scan report attached”'] }],
+      [{ kind: 'treatment-reopened', reason: 'The fix regressed.', changes: changes([]) }, { label: 'Treatment reopened', icon: 'RotateCcw', lines: ['Reason: “The fix regressed.”'] }],
+      [{ kind: 'treatment-reopened', undo: true, changes: changes([]) }, { label: 'Treatment reopened', icon: 'RotateCcw', lines: [] }],
+      [{ kind: 'treatment-changed', reason: 'Vendor delay', changes: changes([{ field: 'treatmentResolveDate', from: '2026-11-20', to: '2026-12-31' }]) }, { label: 'Resolve date changed', icon: 'CalendarDays', lines: ['Reason: “Vendor delay”'] }],
+      [{ kind: 'treatment-changed', reason: 'New approach', changes: changes([{ field: 'treatmentPlan', from: 'Patch', to: 'Replace' }]) }, { label: 'Treatment plan changed', icon: 'FilePenLine', lines: ['Reason: “New approach”'] }],
+      [{ kind: 'treatment-changed', reason: 'Handover', changes: changes([{ field: 'treatmentOwner', from: { documentId: 'u-1', label: 'Jane Doe' }, to: { documentId: 'u-2', label: 'Riley Owner' } }]) }, { label: 'Treatment owner changed', icon: 'UserRoundPen', lines: ['Reason: “Handover”'] }],
+      [{ kind: 'evidence-added', changes: changes([{ field: 'evidence', from: null, to: { documentId: 'ev-1', label: 'scan-report.pdf' } }]) }, { label: 'Evidence added', icon: 'Paperclip', lines: ['File: scan-report.pdf'] }],
+      [{ kind: 'evidence-removed', changes: changes([{ field: 'evidence', from: { documentId: 'ev-1', label: 'scan-report.pdf' }, to: null }]) }, { label: 'Evidence removed', icon: 'ArchiveX', lines: ['File: scan-report.pdf'] }],
+      [{ kind: 'evidence-restored', changes: changes([{ field: 'evidence', from: null, to: { documentId: 'ev-1', label: 'scan-report.pdf' } }]) }, { label: 'Evidence restored', icon: 'ArchiveRestore', lines: ['File: scan-report.pdf'] }],
+    ];
+    for (const [overrides, expected] of cases) {
+      expect(historyEntryPresentation(postRelease(overrides), { statusLabelOf }), String(overrides.kind)).toMatchObject(expected);
+    }
+    // A resolve date change carries its comparison; a progress change does not.
+    expect(historyEntryPresentation(postRelease(cases[7][0]), { statusLabelOf })).toMatchObject({ comparisonKind: 'compare' });
+    expect(historyEntryPresentation(postRelease(cases[0][0]), { statusLabelOf })).toMatchObject({ comparison: null });
+  });
+
+  it('presents the analyst\u2019s reviews, closure and control delivery, and the decision reviews, with §12\u2019s words', () => {
+    const cases: Array<[Partial<RiskHistoryEvent>, { label: string; icon: string; lines: string[] }]> = [
+      [{ kind: 'residual-reviewed', reason: 'Controls verified', changes: changes([{ field: 'residualRating', from: 'Critical', to: 'High' }, { field: 'isExempted', from: true, to: false }]) },
+        { label: 'Residual review recorded', icon: 'Scale', lines: ['Rationale: “Controls verified”', 'Time-limited exception ended.'] }],
+      [{ kind: 'residual-reviewed', reason: 'Unchanged', changes: changes([{ field: 'residualRating', from: 'High', to: 'High' }]) }, { label: 'Residual review recorded', icon: 'Scale', lines: ['Rationale: “Unchanged”'] }],
+      [{ kind: 'risk-closed', reason: 'System decommissioned', changes: changes([]) }, { label: 'Risk closed', icon: 'LockKeyhole', lines: ['Reason: “System decommissioned”'] }],
+      [{ kind: 'risk-reopened', reason: 'Closed in error', changes: changes([]) }, { label: 'Risk reopened', icon: 'LockKeyholeOpen', lines: ['Reason: “Closed in error”'] }],
+      [{ kind: 'decision-reviewed', reason: 'Still within appetite', changes: changes([{ field: 'decisionReviewOutcome', from: null, to: 'confirmed' }, { field: 'decisionReviewDate', from: '2026-11-25', to: '2027-11-25' }]) },
+        { label: 'Acceptance confirmed', icon: 'BadgeCheck', lines: ['Rationale: “Still within appetite”', 'Next review by 25 November 2027'] }],
+      [{ kind: 'decision-reviewed', reason: 'Exception still needed', changes: changes([{ field: 'decisionReviewDate', from: '2026-11-25', to: '2027-02-25' }, { field: 'exemptionReviewDate', from: '2026-11-25', to: '2027-02-25' }]) },
+        { label: 'Exception renewed', icon: 'BadgeCheck', lines: ['Rationale: “Exception still needed”', 'Next review by 25 February 2027'] }],
+      [{ kind: 'decision-reviewed', reason: 'Exposure grew', changes: changes([{ field: 'decisionReviewOutcome', from: 'confirmed', to: 'not-confirmed' }]) },
+        { label: 'Acceptance not confirmed', icon: 'BadgeX', lines: ['Reason: “Exposure grew”'] }],
+      [{ kind: 'control-implementation-updated', changes: { schemaVersion: 1, fields: [{ field: 'controlStatus', from: 'Planned', to: 'Implemented' }], control: { documentId: 'ci-1', controlNumber: 'CTL-7', name: 'Multi-factor authentication' } } },
+        { label: 'Mitigation control delivery recorded', icon: 'FilePenLine', lines: [expect.stringMatching(/^Control: /) as unknown as string] }],
+    ];
+    for (const [overrides, expected] of cases) {
+      expect(historyEntryPresentation(postRelease(overrides), { statusLabelOf }), String(overrides.kind)).toMatchObject(expected);
+    }
+    // The same control change before release keeps Phase 16's label.
+    expect(historyEntryPresentation(event({ kind: 'control-implementation-updated', changes: cases[7][0].changes ?? null })).label).toBe('Mitigation control changed');
+  });
+
+  it('reads a release baseline served without a field list as recorded, never as unreadable', () => {
+    expect(historyEntryPresentation(event({ kind: 'release-baseline', sourceKind: 'scheduled-run', actor: null, changes: null })))
+      .toMatchObject({ label: 'Values at release recorded', icon: 'ShieldCheck', lines: [], comparison: null, malformed: false });
+    // Every other kind with an unreadable envelope still says so.
+    expect(historyEntryPresentation(postRelease({ kind: 'progress-set', changes: null }))).toMatchObject({ malformed: true });
+  });
+
+  it('names no source line for the two new sources (the attribution names them, 20-17)', () => {
+    expect(historySourceLine('post-release')).toBeNull();
+    expect(historySourceLine('scheduled-run')).toBeNull();
   });
 });

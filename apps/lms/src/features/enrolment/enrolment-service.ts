@@ -5,7 +5,10 @@ import { enrolmentAcceptedSchema, publicCampusesSchema, publicClassesSchema, typ
 
 export type CampusOption = { id: string; name: string };
 export type ClassOption = { id: string; name: string; campusId: string };
-export type EnrolmentChoices = { campuses: CampusOption[]; classes: ClassOption[] };
+export type EnrolmentChoices = { campuses: CampusOption[]; classes: ClassOption[]; classesTruncated: boolean };
+
+/** A very long public class list is cut, in server order, rather than failing the page (lms-class-campus). */
+export const MAX_PUBLIC_CLASSES = 1000;
 export type SubmitOutcome = { status: 'submitted' } | { status: 'rate-limited'; retryAt?: number } | { status: 'invalid' } | { status: 'unavailable' };
 
 const MAX_CAMPUS_PAGES = 5;
@@ -32,10 +35,11 @@ export function createEnrolmentService(options: LmsPublicClientOptions) {
         const parsed = publicClassesSchema.safeParse(data);
         if (!parsed.success) return { status: 'unavailable', reason: 'malformed' };
         const known = new Set(campuses.map(campus => campus.id));
-        const classes = parsed.data.data
+        const classesTruncated = parsed.data.data.length > MAX_PUBLIC_CLASSES;
+        const classes = parsed.data.data.slice(0, MAX_PUBLIC_CLASSES)
           .filter(row => row.campus && known.has(row.campus))
           .map(row => ({ id: row.documentId, name: row.className?.trim() || 'Unnamed class', campusId: row.campus! }));
-        return { status: 'available', data: { campuses, classes } };
+        return { status: 'available', data: { campuses, classes, classesTruncated } };
       } catch (error) {
         return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' };
       }

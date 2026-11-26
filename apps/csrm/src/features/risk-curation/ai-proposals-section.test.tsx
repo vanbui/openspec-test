@@ -247,8 +247,8 @@ describe('Open AI changes (§2.5; X-10; 17-UI-SPEC §10.2, UI-D18)', () => {
     renderClient(proposals({ openCount: 6, runs: [run, rewriteRunFixture as unknown as RiskAiRunFacts, residualRun], items: [...items, ...changes, residualOpen], openByRisk: [{ riskId: 'r3', count: 2 }, { riskId: 'r4', count: 1 }] }), { risks: [{ id: 'r3', riskNumber: 'R-3' }, { id: 'r4', riskNumber: 'R-4' }] });
     expect(screen.getByText('6 open proposals')).toBeInTheDocument();
     const index = screen.getByRole('heading', { level: 3, name: 'Open AI changes' }).closest('section')!;
-    expect(within(index).getByRole('link', { name: 'R-3 · 2 AI changes to review' })).toHaveAttribute('href', '#risk-r3-rewrite');
-    expect(within(index).getByRole('link', { name: 'R-4 · 1 AI change to review' })).toHaveAttribute('href', '#risk-r4-residual');
+    expect(within(index).getByRole('link', { name: 'R-3 · 2 AI changes to review' })).toHaveAttribute('href', '/app/review/assessments/a1/risks?risk=R-3#risk-r3-rewrite');
+    expect(within(index).getByRole('link', { name: 'R-4 · 1 AI change to review' })).toHaveAttribute('href', '/app/review/assessments/a1/risks?risk=R-4#risk-r4-residual');
   });
 
   it('is not rendered when no Risk has open AI changes', () => {

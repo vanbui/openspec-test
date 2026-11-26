@@ -284,15 +284,6 @@ export async function requestAssessmentOwnership(strapi: OwnershipReader, reques
   return (await requestsAssessmentOwnership(strapi, [requestDocumentId])).get(requestDocumentId) ?? ownershipOf(undefined);
 }
 
-/**
- * The named risk owners of the request's assessment (G-11, D-18): the current owners of its non-withdrawn Risks, empty
- * when it has none. The assignment operation reads it inside its request lock, the eligible-analyst read before it
- * filters, and both note AI-input paths inside theirs, so every one of them decides on the same set.
- */
-export async function namedOwnerDocumentIdsOf(strapi: OwnershipReader, requestDocumentId: string): Promise<ReadonlySet<string>> {
-  return (await requestAssessmentOwnership(strapi, requestDocumentId)).namedOwnerDocumentIds;
-}
-
 async function loadEligibilityUser(strapi: AssignmentStrapi, documentId: string) {
   if (await isRegisteredSourceServiceUser(strapi, documentId)) return null;
   const user = await strapi.documents(USER_UID).findOne({

@@ -1,4 +1,5 @@
 import type { ExportFixedTable } from '@/components/csrm/export/export-button';
+import { decisionCountsOf, type DecisionBlock, type DecisionCounts } from '@/features/acceptance/decision-record-model';
 import { exportVocabulary } from '@/features/exports/export-vocabulary';
 
 import type {
@@ -21,7 +22,12 @@ export type AssessmentReportRisk = {
   /** The released risks read's Risk, Phase 10 §15.2's fields with each relation named. */
   readonly risk: AssessmentRiskListItem;
   readonly controls: readonly ControlImplementation[];
+  /** Phase 17.1 (D-51): the risk's decision block, or null when the read carries none. */
+  readonly decision: DecisionBlock | null;
 };
+
+/** A released risk as either loader reads it: the released item and, for a participant, its decision block. */
+export type AssessmentReportRiskInput = AssessmentRiskListItem & { readonly decision?: DecisionBlock | null };
 
 export type AssessmentReportModel = {
   readonly assessmentNumber: string;
@@ -42,12 +48,14 @@ export type AssessmentReportModel = {
   readonly risks: readonly AssessmentReportRisk[];
   /** The mitigation control implementations of those Risks. */
   readonly controlCount: number;
+  /** Phase 17.1 (17.1-UI-SPEC §9): the overview's decision counts, or null for a release before this flow. */
+  readonly decisionCounts: DecisionCounts | null;
 };
 
 /** Either actor's released reads: the detail, the released risks read and each Risk's control implementations. */
 export type AssessmentReportInput =
-  | { readonly actor: 'requestor'; readonly assessment: ReleasedAssessmentDetailForActor; readonly risks: readonly AssessmentRiskListItem[]; readonly controlsByRisk: ControlsByRisk }
-  | { readonly actor: 'analyst'; readonly assessment: AnalystAssessmentDetail; readonly risks: readonly AssessmentRiskListItem[]; readonly controlsByRisk: ControlsByRisk };
+  | { readonly actor: 'requestor'; readonly assessment: ReleasedAssessmentDetailForActor; readonly risks: readonly AssessmentReportRiskInput[]; readonly controlsByRisk: ControlsByRisk }
+  | { readonly actor: 'analyst'; readonly assessment: AnalystAssessmentDetail; readonly risks: readonly AssessmentReportRiskInput[]; readonly controlsByRisk: ControlsByRisk };
 
 /*
  * Strapi's isAiAssistedAssessment, which decides the Requestor's aiAssisted, read from the analyst's generation facts:
@@ -72,7 +80,7 @@ function aiAssistedOf(input: AssessmentReportInput): boolean {
  * already active-only in Strapi (ACTIVE_RISK_FILTER); the analyst detail keeps withdrawn Risks for its cards, so a Risk
  * it shows withdrawn is dropped here too, and both actors' reports are equal.
  */
-function activeRisks(input: AssessmentReportInput): readonly AssessmentRiskListItem[] {
+function activeRisks(input: AssessmentReportInput): readonly AssessmentReportRiskInput[] {
   if (input.actor === 'requestor') return input.risks;
   const active = new Set(input.assessment.risks.filter((risk) => risk.withdrawal === null).map((risk) => risk.documentId));
   return input.risks.filter((risk) => active.has(risk.documentId));
@@ -80,12 +88,26 @@ function activeRisks(input: AssessmentReportInput): readonly AssessmentRiskListI
 
 const riskOrder = new Intl.Collator('en', { numeric: true });
 
+/*
+ * Phase 17.1 (D-51): each risk's decision block. A participant's risk read carries its own; the analyst's risk list does
+ * not, so the analyst's come from the analyst detail's risks, which serve the same rows.
+ */
+function decisionOf(input: AssessmentReportInput, risk: AssessmentReportRiskInput): DecisionBlock | null {
+  const detail = input.actor === 'analyst' ? input.assessment.risks.find((entry) => entry.documentId === risk.documentId) : null;
+  const block = input.actor === 'requestor' ? risk.decision ?? null : detail ? { authority: detail.authority, decisions: detail.decisions } : null;
+  // A block with no rows records nothing, whichever read it came from, so both actors' papers stay equal.
+  return block && Array.isArray(block.decisions) && block.decisions.length > 0 ? block : null;
+}
+
 /** The released assessment as the report shows it, from either actor's reads. */
 export function toAssessmentReportModel(input: AssessmentReportInput): AssessmentReportModel {
   const { assessment } = input;
   const risks = [...activeRisks(input)]
     .sort((left, right) => riskOrder.compare(left.riskNumber, right.riskNumber))
-    .map((risk) => ({ risk, controls: input.controlsByRisk[risk.documentId] ?? [] }));
+    .map((entry) => {
+      const { decision: _decision, ...risk } = entry;
+      return { risk, controls: input.controlsByRisk[risk.documentId] ?? [], decision: decisionOf(input, entry) };
+    });
   return {
     assessmentNumber: assessment.assessmentNumber,
     requestNumber: assessment.assessmentRequest.requestNumber,
@@ -101,13 +123,14 @@ export function toAssessmentReportModel(input: AssessmentReportInput): Assessmen
     aiAssisted: aiAssistedOf(input),
     risks,
     controlCount: risks.reduce((total, { controls }) => total + controls.length, 0),
+    decisionCounts: decisionCountsOf(risks.map(({ decision }) => decision)),
   };
 }
 
 const counts = new Intl.NumberFormat('en-AU');
 
 /** 19-UI-SPEC §2.2: `{assessment number} as released: its summary, {r} {risk|risks} and {c} mitigation {control|controls}.` */
-export function releasedAssessmentScopeSentence(model: Pick<AssessmentReportModel, 'assessmentNumber' | 'controlCount' | 'risks'>): string {
+export function releasedAssessmentScopeSentence(model: Pick<AssessmentReportModel, 'assessmentNumber' | 'controlCount'> & { readonly risks: readonly unknown[] }): string {
   const risks = model.risks.length;
   const controls = model.controlCount;
   return `${model.assessmentNumber} as released: its summary, ${counts.format(risks)} ${risks === 1 ? 'risk' : 'risks'} and ${counts.format(controls)} mitigation ${controls === 1 ? 'control' : 'controls'}.`;
@@ -148,7 +171,8 @@ export function analystReportHref(documentId: string): string {
 export function releasedAssessmentActions({ canExport, documentId, model, reportHref }: {
   canExport: boolean;
   documentId: string;
-  model: AssessmentReportModel;
+  /* All it reads (18-17; D-27): the Overview passes the analyst read's own counts, with no implementation list read. */
+  model: Pick<AssessmentReportModel, 'assessmentNumber' | 'controlCount'> & { readonly risks: readonly unknown[] };
   reportHref: string;
 }): ReleasedAssessmentActions {
   return {

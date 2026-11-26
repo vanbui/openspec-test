@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import type { Knex } from "knex";
-import { readExamConfig, redeemedWindowExpiresAt } from "../src/lms/exam/config";
+import { EXAM_PUBLIC_URL_WARNING, examPublicUrlWarning, readExamConfig, redeemedWindowExpiresAt } from "../src/lms/exam/config";
 import { examFailure, hashExamToken, isExamToken, newExamToken } from "../src/lms/exam/token-service";
 import { consumeExamDatabaseWrite, runExamWrite } from "../src/lms/exam/capability";
 import { assignmentDeliveryDatabaseWrite, examTokenDatabaseWrite } from "../src/lms/model/attempt";
@@ -26,6 +26,19 @@ test("exam TTL defaults to 48, accepts 1..168 and refuses invalid values without
       error instanceof Error && error.message === "LMS_EXAM_LINK_TTL_HOURS must be an integer from 1 to 168.");
   }
   assert.ok(Object.isFrozen(readExamConfig({})));
+});
+
+test("a malformed LMS_PUBLIC_URL warns by name only; a valid or unset origin does not", () => {
+  assert.equal(EXAM_PUBLIC_URL_WARNING, "LMS_PUBLIC_URL is not a valid public origin (an absolute http or https origin with no path, query, fragment or trailing slash); exam-link sends are unavailable until it is corrected.");
+  for (const url of ["relative", "https://school.example/", "https://school.example/path", "https://school.example?x=y", "https://school.example#x",
+    "https://user:pass@school.example", "file:///tmp/exam", "javascript:alert(1)"]) {
+    const warning = examPublicUrlWarning({ LMS_PUBLIC_URL: url });
+    assert.equal(warning, EXAM_PUBLIC_URL_WARNING);
+    assert.equal(warning!.includes(url), false);
+  }
+  for (const environment of [{}, { LMS_PUBLIC_URL: "" }, { LMS_PUBLIC_URL: "https://school.example" }, { LMS_PUBLIC_URL: "http://localhost:3010" }]) {
+    assert.equal(examPublicUrlWarning(environment), null);
+  }
 });
 
 test("only an absolute http(s) origin enables sending", () => {

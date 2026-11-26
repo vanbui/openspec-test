@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createResendTransport, MAIL_RESPONSE_LIMIT_BYTES, MAIL_TIMEOUT_MS, type MailHttp } from "../src/platform/mailer/resend-transport";
-import { createMailer } from "../src/platform/mailer/service";
+import { createMailer, stubEmailTransport } from "../src/platform/mailer/service";
+import { fetchMailHttp } from "../src/platform/mailer/fetch-http";
 import type { ResolvedEmailMessage } from "../src/platform/mailer/contracts";
 
 const message: ResolvedEmailMessage = { from: "sender@example.test", to: "reader@example.test", subject: "Hello", html: "<p>Hello</p>", text: "Hello" };
@@ -51,8 +52,11 @@ test("missing configuration and invalid messages make zero HTTP calls", async ()
     { ...message, text: "a".repeat(1_048_577) }]) {
     assert.deepEqual(await transport.send(value), { ok: false, provider: "resend", errorName: "MAIL_INVALID_MESSAGE" });
   }
-  assert.deepEqual(await createMailer({ environment }).send(message),
-    { ok: false, provider: "resend", errorName: "MAIL_NOT_CONFIGURED" });
+  // Resend without a usable key or sender is unconfigured before any HTTP, even with the default fetch adapter.
+  for (const broken of [{ ...environment, IDAMBOX_MAIL_API_KEY: "" }, { ...environment, IDAMBOX_MAIL_API_KEY: "test-only\nkey" }, { ...environment, IDAMBOX_MAIL_FROM: undefined }]) {
+    assert.deepEqual(await createMailer({ environment: broken, http }).send({ ...message, from: undefined }),
+      { ok: false, provider: "resend", errorName: "MAIL_NOT_CONFIGURED" });
+  }
   assert.deepEqual(await createMailer({ environment: { ...environment, IDAMBOX_MAIL_API_KEY: "" }, transport }).send(message),
     { ok: false, provider: "resend", errorName: "MAIL_NOT_CONFIGURED" });
   assert.equal(calls, 0);
@@ -184,4 +188,53 @@ test("concurrent calls capture sender and recipient independently before awaitin
     { ...message, to: ["second@example.test"], from: "second-sender@example.test" },
   ]);
   assert.notEqual(requests[0].signal, requests[1].signal);
+});
+
+test("createMailer composes the Resend transport over injected HTTP, and creation never calls HTTP", async () => {
+  const requests: Parameters<MailHttp>[] = [];
+  const http: MailHttp = async (...args) => { requests.push(args); return response(); };
+  const mailer = createMailer({ environment, http });
+  for (const provider of ["stub", "resend", "unconfigured"]) createMailer({ environment: { ...environment, IDAMBOX_MAIL_PROVIDER: provider }, http });
+  assert.equal(requests.length, 0);
+  const result = await mailer.send(message, { application: "lms" });
+  assert.deepEqual(result, { ok: true, provider: "resend", statusCode: 200 });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0][0], "https://api.resend.com/emails");
+  assert.equal(requests[0][1].headers.Authorization, "Bearer fixture-key");
+  assert.equal(JSON.stringify(result).includes("fixture-key"), false);
+});
+
+test("without injected HTTP the Resend transport uses the runtime fetch looked up at call time", async () => {
+  const original = globalThis.fetch;
+  const seen: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    seen.push({ url: String(url), init: init ?? {} });
+    return new Response('{"id":"fixture-id"}', { status: 200 });
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(await createMailer({ environment }).send(message), { ok: true, provider: "resend", statusCode: 200 });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, "https://api.resend.com/emails");
+    assert.equal(seen[0].init.redirect, "error");
+    assert.ok(seen[0].init.signal instanceof AbortSignal);
+    assert.equal(seen[0].init.method, "POST");
+  } finally { globalThis.fetch = original; }
+  assert.equal(globalThis.fetch, original);
+  assert.equal(typeof fetchMailHttp, "function");
+});
+
+test("stub, unconfigured and explicit transports behave as before; failures never echo private values", async () => {
+  let calls = 0;
+  const http: MailHttp = async () => { calls++; return response(); };
+  assert.deepEqual(await createMailer({ environment: { NODE_ENV: "test" }, http }).send(message), { ok: true, provider: "stub" });
+  assert.deepEqual(await createMailer({ environment: { NODE_ENV: "production" }, http }).send(message), { ok: false, provider: "unconfigured", errorName: "MAIL_NOT_CONFIGURED" });
+  assert.deepEqual(await createMailer({ environment: { ...environment, IDAMBOX_MAIL_PROVIDER: "stub" }, http }).send(message), { ok: true, provider: "stub" });
+  const explicit = { name: "resend" as const, async send() { return { ok: true, provider: "resend" as const, statusCode: 202 }; } };
+  assert.deepEqual(await createMailer({ environment, transport: explicit, http }).send(message), { ok: true, provider: "resend", statusCode: 202 });
+  assert.equal(calls, 0);
+  assert.equal(stubEmailTransport.name, "stub");
+  const failing: MailHttp = async () => response("private-provider-body", 500);
+  const failed = await createMailer({ environment, http: failing }).send(message);
+  assert.equal(failed.ok, false);
+  for (const value of secret.split(" ").concat([message.subject, message.text])) assert.equal(JSON.stringify(failed).includes(value), false);
 });

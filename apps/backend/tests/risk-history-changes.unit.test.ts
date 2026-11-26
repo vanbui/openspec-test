@@ -29,10 +29,28 @@ test("the history kinds and sources are the record's closed lists", () => {
     "control-implementation-added",
     "control-implementation-updated",
     "control-implementation-removed",
+    // Phase 20 (D-19; the Phase 16 record's Phase 20 amendment, "post-release history"): the fourteen post-release kinds.
+    "release-baseline",
+    "progress-set",
+    "progress-noted",
+    "treatment-completed",
+    "treatment-reopened",
+    "treatment-changed",
+    "status-derived",
+    "evidence-added",
+    "evidence-removed",
+    "evidence-restored",
+    "residual-reviewed",
+    "risk-closed",
+    "risk-reopened",
+    "decision-reviewed",
   ]);
   // Phase 17 (D-19; the Phase 16 record's Phase 17 amendment): the nomination batch and an accepted response item;
-  // Phase 17.1 (the Phase 16 record's Phase 17.1 amendment): the decision release and close writes.
-  assert.deepEqual([...RISK_HISTORY_SOURCES], ["analyst", "ai-run", "nomination", "response", "decision"]);
+  // Phase 17.1 (the Phase 16 record's Phase 17.1 amendment): the decision release and close writes; Phase 18 (the Phase
+  // 16 record's Phase 18 amendment, "table and import sources"): a risk table save and an import commit, each one act
+  // with its batch id, and the Security Analyst Agent's own edits, fixed when written (ruling 9); Phase 20 (the Phase 16
+  // record's Phase 20 amendment): a person's act on a released risk and the scheduled run.
+  assert.deepEqual([...RISK_HISTORY_SOURCES], ["analyst", "ai-run", "nomination", "response", "decision", "table", "import", "analyst-agent", "post-release", "scheduled-run"]);
   assert.ok(Object.isFrozen(RISK_HISTORY_KINDS));
   assert.ok(Object.isFrozen(RISK_HISTORY_SOURCES));
   assert.equal(RISK_HISTORY_CHANGES_SCHEMA_VERSION, 1);
@@ -164,6 +182,10 @@ test("the parser returns null on anything else and never throws", () => {
   const malformed: unknown[] = [
     { schemaVersion: 2, fields: [] },
     { schemaVersion: 1, fields: [], extra: true },
+    // Phase 20 (D-19): a part off the closed list, and a release baseline, are not field envelopes.
+    { schemaVersion: 1, fields: [], actorPart: "requestor" },
+    { schemaVersion: 1, fields: [], actorPart: null },
+    { schemaVersion: 1, baseline: { risk: {}, controlImplementations: [] } },
     { schemaVersion: 1, fields: fortyOne },
     { schemaVersion: 1 },
     { schemaVersion: 1, fields: [{ field: "riskStatement", from: "a" }] },
@@ -215,7 +237,7 @@ const historyEntry = (entry: Record<string, unknown>): RiskHistoryEntry => ({
   kind: "updated", riskDocumentId: "risk-1", assessmentDocumentId: "assessment-1", actorDocumentId: "user-bob", changes: ownerChange, ...entry,
 }) as unknown as RiskHistoryEntry;
 
-test("the writer requires a batchId on a nomination row and a proposalItem on a response row, and keeps ai-run's optional item", async () => {
+test("the writer requires a batchId on a nomination, table or import row and a proposalItem on a response row, and keeps ai-run's optional item", async () => {
   const accepted: Array<[string, Record<string, unknown>, { batchId: unknown; proposalItem: unknown }]> = [
     ["NOMINATION_WITH_BATCH", { sourceKind: "nomination", batchId: BATCH_ID }, { batchId: BATCH_ID, proposalItem: null }],
     ["RESPONSE_WITH_ITEM", { sourceKind: "response", proposalItem: "response-item-1" }, { batchId: null, proposalItem: "response-item-1" }],
@@ -223,6 +245,11 @@ test("the writer requires a batchId on a nomination row and a proposalItem on a 
     ["AI_RUN_WITH_ITEM", { sourceKind: "ai-run", aiRunDocumentId: "run-1", proposalItem: "change-1" }, { batchId: null, proposalItem: "change-1" }],
     ["AI_RUN_WITHOUT_ITEM", { sourceKind: "ai-run", aiRunDocumentId: "run-1" }, { batchId: null, proposalItem: null }],
     ["ANALYST", { sourceKind: "analyst" }, { batchId: null, proposalItem: null }],
+    // Phase 18 (the Phase 16 record's Phase 18 amendment): a table save's and an import commit's rows carry their batch id.
+    ["TABLE_WITH_BATCH", { sourceKind: "table", batchId: BATCH_ID }, { batchId: BATCH_ID, proposalItem: null }],
+    ["IMPORT_WITH_BATCH", { sourceKind: "import", batchId: BATCH_ID }, { batchId: BATCH_ID, proposalItem: null }],
+    // Phase 18 (ruling 9): the Security Analyst Agent's edit names no run, item or batch.
+    ["ANALYST_AGENT", { sourceKind: "analyst-agent" }, { batchId: null, proposalItem: null }],
   ];
   for (const [label, entry, expected] of accepted) {
     const { rows, strapi } = capturingHistoryStrapi();
@@ -244,6 +271,19 @@ test("the writer requires a batchId on a nomination row and a proposalItem on a 
     ["AI_RUN_WITH_BATCH", { sourceKind: "ai-run", aiRunDocumentId: "run-1", batchId: BATCH_ID }],
     ["NOMINATION_WITH_RUN", { sourceKind: "nomination", batchId: BATCH_ID, aiRunDocumentId: "run-1" }],
     ["RESPONSE_WITH_RUN", { sourceKind: "response", proposalItem: "item-1", aiRunDocumentId: "run-1" }],
+    // Phase 18: a table or import row needs its batch id, a UUID, and carries no AI run or proposal item.
+    ["TABLE_WITHOUT_BATCH", { sourceKind: "table" }],
+    ["TABLE_WITH_MALFORMED_BATCH", { sourceKind: "table", batchId: "batch-1" }],
+    ["IMPORT_WITHOUT_BATCH", { sourceKind: "import" }],
+    ["IMPORT_WITH_NULL_BATCH", { sourceKind: "import", batchId: null }],
+    ["TABLE_WITH_ITEM", { sourceKind: "table", batchId: BATCH_ID, proposalItem: "item-1" }],
+    ["IMPORT_WITH_RUN", { sourceKind: "import", batchId: BATCH_ID, aiRunDocumentId: "run-1" }],
+    ["ANALYST_AGENT_WITH_BATCH", { sourceKind: "analyst-agent", batchId: BATCH_ID }],
+    ["ANALYST_AGENT_WITH_RUN", { sourceKind: "analyst-agent", aiRunDocumentId: "run-1" }],
+    ["ANALYST_AGENT_WITH_ITEM", { sourceKind: "analyst-agent", proposalItem: "item-1" }],
+    // The read's fallback is never written (ruling 8).
+    ["UNRECOGNISED", { sourceKind: "unrecognised" }],
+    ["UNRECOGNISED_KIND", { sourceKind: "analyst", kind: "unrecognised" }],
   ];
   for (const [label, entry] of refused) {
     const { rows, strapi } = capturingHistoryStrapi();

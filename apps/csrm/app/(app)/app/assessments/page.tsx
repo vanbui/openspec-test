@@ -2,10 +2,11 @@ import { PageHeader } from '@/components/csrm/page-header';
 import { myRiskAssessmentFilterChips } from '@/features/assessments/assessment-list-chips';
 import { exportMyRiskAssessmentsAction } from '@/features/exports/export-actions';
 import { ListExportButton } from '@/features/exports/list-export-button';
-import { ReleasedAssessmentList } from '@/features/assessments/released-assessment';
+import { ReleasedAssessmentList } from '@/features/assessments/released-assessment-list';
 import { listMyRiskAssessments, parseMyRiskAssessmentQuery } from '@/features/assessments/assessment-service';
 import { myRiskAssessmentListItem } from '@/features/assessments/assessment-schema';
 import { E2eUiStateBoundary, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
+import { pageDescriptions } from '@/config/navigation/page-descriptions';
 import { pageHeadings, routeTitle } from '@/config/navigation/page-headings';
 import { canViewerReviewAssessments } from '@/lib/capabilities/analyst-review-gate';
 import { can } from '@/lib/capabilities/capability-adapter';
@@ -40,7 +41,7 @@ export default async function AssessmentsPage({ searchParams }: AssessmentsPageP
 
   return (
     <>
-      <PageHeader action={exportButton} title={pageHeadings.myRiskAssessments} description="Risk assessments you take part in, as the Requestor or a risk owner. Open one to read it, and respond while it’s released for response." />
+      <PageHeader action={exportButton} title={pageHeadings.myRiskAssessments} description={pageDescriptions.myRiskAssessments} />
       {fixtureState ? <E2eUiStateBoundary state={fixtureState}>{list}</E2eUiStateBoundary> : list}
     </>
   );

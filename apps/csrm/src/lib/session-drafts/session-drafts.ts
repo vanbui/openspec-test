@@ -46,7 +46,19 @@ export type SessionDraftKind =
   | 'response-reject-reason'
   | 'response-add-form'
   /* Phase 17 (17-UI-SPEC §10.1): Reassess residual risk's instruction (the Risk, or the assessment for every Risk). */
-  | 'risk-residual-instruction';
+  | 'risk-residual-instruction'
+  /* Phase 17.1 (17.1-UI-SPEC §2.4; D-21): the submit confirmation's message to the people deciding (the assessment). */
+  | 'acceptance-round-message'
+  /*
+   * Phase 17.1 (17.1-14; 17.1-UI-SPEC §4, §5.3; D-25): the recall's reason and the executive approver sheet's choice (as
+   * JSON), each keyed by the assessment until the act applies.
+   */
+  | 'acceptance-recall-reason'
+  | 'executive-approver-nomination'
+  /* Phase 17.1 (17.1-15; 17.1-UI-SPEC §7.1; D-34): the decider's prepared and unprepared decisions (as JSON), per round. */
+  | 'prepared-risk-decisions'
+  /* Phase 18 (18-12; 18-UI-SPEC §3.1; D-12): the risk table's unsaved change set (as JSON), keyed by the assessment. */
+  | 'risk-table-changes';
 
 /** Every kept draft's key starts with it: `csrm-draft:{kind}:{ownerKey}:{requestId}`. */
 export const SESSION_DRAFT_PREFIX = 'csrm-draft:';

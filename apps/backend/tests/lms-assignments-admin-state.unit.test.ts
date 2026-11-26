@@ -18,7 +18,9 @@ test("assignment page state: status, allowed actions and a confirmation that nam
   assert.equal(canRevoke({ ...row, revokedAt: "x" }), false);
   assert.equal(recipient({ ...row.student, email: null }), "Ada Lovelace");
   assert.deepEqual(confirmationText({ kind: "send", row }), { title: "Send the exam link?", body: 'Email a link for "Algebra" to Ada Lovelace (ada@example.test).' });
-  assert.match(confirmationText({ kind: "send", row: { ...row, sendCount: 1 } }).body, /link sent before stops working/);
+  assert.deepEqual(confirmationText({ kind: "send", row: { ...row, sendCount: 1 } }), { title: "Resend the exam link?",
+    body: 'Email a link for "Algebra" to Ada Lovelace (ada@example.test). The earlier link stops working; the student keeps their saved answers.' });
+  assert.equal(confirmationText({ kind: "send", row }).body.includes("earlier link"), false);
   assert.match(confirmationText({ kind: "revoke", row }).body, /^Ada Lovelace \(ada@example.test\) loses access/);
   assert.equal(confirmationText({ kind: "assign", count: 1 }).body, "Assign the test to 1 Student. No link is sent until you send it.");
 });

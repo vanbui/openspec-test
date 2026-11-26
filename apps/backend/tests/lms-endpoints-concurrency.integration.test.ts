@@ -233,8 +233,12 @@ bothEngines("cross-cutting transactional HTTP races", async (dialect, t) => {
         } finally { if (typeof unsubscribe === "function") unsubscribe(); }
         const counts = await Promise.all([USER, PROFILE, EVENT].map(uid => query(uid).count({})));
         const responses = await Promise.all([sendApproval(), sendApproval(), sendApproval()]);
-        const first = await ok(responses[0], "47");
-        for (const response of responses.slice(1)) assert.deepEqual(await ok(response, "47"), first);
+        // Amendment 2 (docs/contract-gaps/lms-enrolment-approval-amendment-2.md): only the committing approval reports
+        // passwordSetup; an idempotent replay omits it. Otherwise every concurrent response is the same.
+        const bodies = await Promise.all(responses.map(response => ok(response, "47"))) as { data: Record<string, unknown> }[];
+        assert.equal(bodies.filter(body => body.data.passwordSetup !== undefined).length, 1, "exactly one committing approval");
+        const withoutSetup = bodies.map(({ data: { passwordSetup: _setup, ...rest } }) => ({ data: rest }));
+        for (const body of withoutSetup.slice(1)) assert.deepEqual(body, withoutSetup[0]);
         assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => query(uid).count({}))), counts.map(n => n + 1));
         assert.equal(await query(EVENT).count({ where: { sourceDocumentId: f.lead.documentId, eventType: "APPROVED" } }), 1);
       });

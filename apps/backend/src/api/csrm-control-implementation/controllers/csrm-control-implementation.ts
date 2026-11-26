@@ -7,6 +7,8 @@ import {
   AssessmentScopeError,
 } from "../../csrm-assessment/services/assessment-scope";
 import { AssessmentWorkflowError } from "../../csrm-assessment/services/assessment-workflow";
+import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
+import { CSRM_CONTROL_IMPLEMENTATION_OPERATIONS } from "../operations";
 import {
   createRiskControlImplementation,
   deleteControlImplementation,
@@ -41,6 +43,15 @@ function analystDocumentId(ctx: RecordValue): string | null {
   const state = isRecord(ctx.state) ? ctx.state : null;
   const identity = state && isRecord(state.idamboxUser) ? state.idamboxUser : null;
   return identity && typeof identity.documentId === "string" ? identity.documentId : null;
+}
+
+/*
+ * Phase 18 (ruling 9; F-B16): whether the caller holds the operation through the human Security Analyst role, computed
+ * from the resolved IdamBox User as the risk controller computes it, so its history source is fixed when written.
+ */
+function humanAnalystFor(strapi: unknown, ctx: RecordValue, operation: string): Promise<boolean> {
+  const state = isRecord(ctx.state) ? ctx.state : null;
+  return isHumanSecurityAnalyst(strapi as never, state?.idamboxUser as never, operation);
 }
 
 function mutationBody(ctx: RecordValue): unknown {
@@ -84,6 +95,7 @@ export function controlImplementationControllerExtension({ strapi }: { strapi: u
           strapi: workflowStrapi,
           riskDocumentId: riskId,
           analystDocumentId: analystId,
+          humanAnalyst: await humanAnalystFor(strapi, ctx, CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.create),
           body: mutationBody(ctx),
         });
         ctx.status = 201;
@@ -103,6 +115,7 @@ export function controlImplementationControllerExtension({ strapi }: { strapi: u
           strapi: workflowStrapi,
           implementationDocumentId: implementationId,
           analystDocumentId: analystId,
+          humanAnalyst: await humanAnalystFor(strapi, ctx, CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.update),
           body: mutationBody(ctx),
         });
         return { data: projectControlImplementationSummary(document) };
@@ -121,6 +134,7 @@ export function controlImplementationControllerExtension({ strapi }: { strapi: u
           strapi: workflowStrapi,
           implementationDocumentId: implementationId,
           analystDocumentId: analystId,
+          humanAnalyst: await humanAnalystFor(strapi, ctx, CSRM_CONTROL_IMPLEMENTATION_OPERATIONS.delete),
         });
         ctx.status = 204;
         return undefined;

@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { InsightsOutcome } from './tutor-test-service';
 import type { ScoreSummary, CohortRow } from './tutor-test-schema';
+import { PageHeader } from '@/components/page/page-header';
+import { Breadcrumb } from '@/components/ui/breadcrumb';
+import { EmptyState, FailureNotice, LiveMessage } from '@/features/shell/states';
 
 type Section<T> = { outcome?: InsightsOutcome<T>; previous?: T; pending: boolean };
 type Props = { testId: string; scope: string; denied?: 'refused' | 'expired'; loadScore: () => Promise<InsightsOutcome<ScoreSummary>>; loadCohort: () => Promise<InsightsOutcome<CohortRow[]>> };
@@ -65,22 +68,22 @@ function InsightsSession({ testId, scope, denied, loadScore, loadCohort }: Props
     window.addEventListener('storage', storage); window.addEventListener('pagehide', hide);
     return () => { versions.current.score++; versions.current.cohort++; channel?.close(); window.removeEventListener('storage', storage); window.removeEventListener('pagehide', hide); };
   }, [read, refuse]);
-  if (blocked) return <section className="space-y-4"><h1 className="lms-page-title">Test insights unavailable.</h1><p role="alert">{blocked === 'expired' ? 'Your session has ended. Sign in again to continue.' : 'Return to your classes to choose an available test.'}</p>{blocked === 'expired' && <Link prefetch={false} className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(`/tests/${testId}/insights`)}`}>Sign in again</Link>}<Link prefetch={false} className="lms-inline-link" href="/classes">View my classes</Link></section>;
+  if (blocked) return <section className="space-y-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My Classes' }]} current="Test insights" />} title="Test insights unavailable" /><FailureNotice message={blocked === 'expired' ? 'Your session has ended. Sign in again to continue.' : 'Return to your classes to choose an available test.'}><div className="lms-recovery-actions">{blocked === 'expired' && <Link prefetch={false} className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(`/tests/${testId}/insights`)}`}>Sign in again</Link>}<Link prefetch={false} className="lms-inline-link" href="/classes">View my classes</Link></div></FailureNotice></section>;
   const status = <T,>(state: Section<T>, name: string) => <>
-    {state.pending && <p role="status">Loading {name}…</p>}
-    {state.previous !== undefined && (state.pending || state.outcome?.status !== 'available') && <p role="status">Previous evidence. This view changed. Refresh it to see the latest available information.</p>}
-    {!state.pending && state.outcome?.status !== 'available' && <p role="alert">{name === 'score statistics' ? 'Score statistics could not be loaded.' : 'Knowledge point evidence could not be loaded.'}</p>}
+    {state.pending && <LiveMessage>Loading {name}…</LiveMessage>}
+    {state.previous !== undefined && (state.pending || state.outcome?.status !== 'available') && <LiveMessage>Previous evidence. This view changed. Refresh it to see the latest available information.</LiveMessage>}
+    {!state.pending && state.outcome?.status !== 'available' && <LiveMessage urgent>{name === 'score statistics' ? 'Score statistics could not be loaded.' : 'Knowledge point evidence could not be loaded.'}</LiveMessage>}
   </>;
   return <section aria-label="Test insights" className="min-w-0 space-y-6 wrap-anywhere">
-    <h1 className="lms-page-title">Test insights</h1>
+    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My Classes' }]} current="Test insights" />} title="Test insights" />
     <p>Evidence from submitted module-test attempts by current Students in this test&apos;s linked class.</p>
     <Button variant="outline" onClick={() => { void read('score'); void read('cohort'); }}>Refresh test insights</Button>
     <section aria-labelledby="score-heading" aria-busy={score.pending} className="space-y-4">
       <h2 id="score-heading" ref={scoreHeading} tabIndex={-1} className="lms-section-title">Score statistics</h2>
       {status(score, 'score statistics')}
-      {score.previous && <>{score.previous.count === 0 && <p>No scored attempts yet.</p>}<dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[
+      {score.previous && <>{score.previous.count === 0 && <EmptyState message="No scored attempts yet." />}<dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[
         ['Scored attempts', score.previous.count], ['Mean score (%)', percent(score.previous.meanScore)], ['Lowest score (%)', percent(score.previous.minScore)], ['Highest score (%)', percent(score.previous.maxScore)],
-      ].map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd>{value}</dd></div>)}</dl></>}
+      ].map(([label, value]) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value}</dd></div>)}</dl></>}
       <p>Mean score is unweighted. Zero-point tests and unscored observations are excluded. Scored attempts counts observations, not Students.</p>
       <Button variant="outline" disabled={score.pending || (score.outcome?.status === 'rate-limited' && (score.outcome.retryAt ?? 0) > now)} onClick={() => void read('score', true)}>Retry score statistics</Button>
     </section>
@@ -88,12 +91,12 @@ function InsightsSession({ testId, scope, denied, loadScore, loadCohort }: Props
       <h2 id="cohort-heading" ref={cohortHeading} tabIndex={-1} className="lms-section-title">Knowledge point evidence</h2>
       {status(cohort, 'knowledge point evidence')}
       <p id="cohort-help">Total counts answer–knowledge-point links, including ungraded links. Correct counts links marked correct. This is evidence, not a percentage of Students.</p>
-      <table aria-describedby="cohort-help" className="w-full table-fixed border-collapse text-left text-sm">
-        <caption className="text-left font-semibold">Knowledge point evidence from the linked class</caption>
+      <table aria-describedby="cohort-help" className="w-full table-fixed border-collapse text-left lms-metadata">
+        <caption className="text-left font-medium">Knowledge point evidence from the linked class</caption>
         <thead><tr>{['Knowledge point', 'Correct', 'Total', 'Mastery (%)'].map(label => <th className="border-b border-border p-1 align-top" scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{cohort.previous?.map((row, index) => <tr key={row.knowledgePointId}><th scope="row" className="border-b border-border p-1 font-normal"><span>Knowledge point name unavailable</span><span className="block">Row {index + 1}</span><span className="block">Knowledge point ID: {row.knowledgePointId}</span></th><td className="border-b border-border p-1">{row.correct}</td><td className="border-b border-border p-1">{row.total}</td><td className="border-b border-border p-1">{row.total === 0 ? 'No answer evidence yet' : row.mastery === null ? 'Unavailable' : `${Math.round(row.mastery * 100)}%`}</td></tr>)}</tbody>
       </table>
-      {cohort.previous?.length === 0 && <p>No knowledge point evidence yet.</p>}
+      {cohort.previous?.length === 0 && <EmptyState message="No knowledge point evidence yet." />}
       <Button variant="outline" disabled={cohort.pending || (cohort.outcome?.status === 'rate-limited' && (cohort.outcome.retryAt ?? 0) > now)} onClick={() => void read('cohort', true)}>Retry knowledge point evidence</Button>
     </section>
     <Link prefetch={false} href="/classes" className="lms-inline-link">View my classes</Link>

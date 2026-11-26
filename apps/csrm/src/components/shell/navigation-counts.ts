@@ -47,8 +47,9 @@ const readers: Record<NavigationCountKey, () => Promise<number | undefined>> = {
   requestsWaitingForPickUp: () => figure(() => countReviewQueue('requires-attention', { assignee: 'unassigned' }), (total) => total),
   // Overdue alerts, the figure the Alerts list's overdue filter totals.
   overdueAlerts: () => figure(getAlertSummary, (summary) => summary.byUrgency.overdue),
-  // Plan 17-18 (D-28; X-10): the responses awaited from the viewer, the total of My risk assessments with awaiting=me.
-  myRiskAssessmentsAwaitingResponse: () => figure(() => countMyRiskAssessments({ awaiting: 'me' }), (total) => total),
+  // Plan 17-18 (D-28; X-10), widened by 17.1-16 (UI-D13): the assessments waiting for the viewer, a response or a decision,
+  // the total of My risk assessments with awaiting=me (sent as filters[awaiting]=any), so it equals the list it opens.
+  myRiskAssessmentsAwaitingYou: () => figure(() => countMyRiskAssessments({ awaiting: 'me' }), (total) => total),
 };
 
 /** The count keys of the items the viewer's navigation shows, collapsed sections included. */

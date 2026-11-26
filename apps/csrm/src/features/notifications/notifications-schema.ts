@@ -15,6 +15,9 @@ import {
  * Phase 19.1 (D-02, D-03, D-17): the closed parsers of the notification responses, exactly as the specification declares
  * them. Every object is strict, so a key the contract does not declare (a recipient above all) fails the parse, and a
  * destination is accepted only as one of the in-app page shapes, so a server fault can never yield an outside link.
+ * Phase 17.2 (D-17, D-18): the closed kind list (`NOTIFICATION_KINDS`, kept in the schema-free `notifications-domain.ts`
+ * so client components may import it) holds `contest-point-raised`, `contest-point-answered`, `contest-point-replied`
+ * and `assessment-returned`, and the destination check accepts a contest point's `#point-{k}` on an assessment page.
  */
 
 const isoInstantSchema = z.iso.datetime({ offset: true });

@@ -62,7 +62,11 @@ const recordRoutes = [
   { route: '/app/questionnaires/{documentId}', page: '(app)/app/questionnaires/[documentId]/page', title: 'Questionnaire | IdamBox CSRM', read: mocks.getRequestorQuestionnaire },
   { route: '/app/review/questionnaires/{documentId}', page: '(app)/app/review/questionnaires/[documentId]/page', title: 'Questionnaire Review | IdamBox CSRM', read: mocks.getQuestionnaire },
   { route: '/app/review/requests/{documentId}', page: '(app)/app/review/requests/[documentId]/page', title: 'Assessment Request Review | IdamBox CSRM', read: mocks.getRequest },
-  { route: '/app/review/assessments/{documentId}', page: '(app)/app/review/assessments/[documentId]/page', title: 'Risk Assessment Review | IdamBox CSRM', read: mocks.getAnalystAssessment },
+  /*
+   * 18-17 (18-UI-SPEC pilot amendment 7; F-W13): the Overview, moved into the record's group, names the read record by its
+   * assessment number (`{assessment number} overview`); a refused viewer and a refused or failed read keep the static title.
+   */
+  { route: '/app/review/assessments/{documentId}', page: '(app)/app/review/assessments/[documentId]/(record)/page', title: 'Risk Assessment Review | IdamBox CSRM', read: mocks.getAnalystAssessment, readTitle: 'ASM-2026-0042 overview | IdamBox CSRM' },
 ] as const;
 
 async function loadRoute(page: string): Promise<RecordRoute> {
@@ -81,14 +85,16 @@ beforeEach(() => {
   mocks.granted.mockResolvedValue(new Set(['assessment-request:read', 'assessment-request:create', 'assessment:review', 'risk:manage']));
 });
 
-describe.each(recordRoutes)('the $route title', ({ page, read, title }) => {
-  it('names the page, never the record, while the record can be read, is refused or fails', async () => {
+describe.each(recordRoutes)('the $route title', (entry) => {
+  const { page, read, title } = entry;
+  const readTitle = 'readTitle' in entry ? entry.readTitle : title;
+  it('names the page, never the record\u2019s own title, while the record can be read, is refused or fails', async () => {
     const route = await loadRoute(page);
     expect(route.generateMetadata, 'the route resolves its title through the record read').toBeTypeOf('function');
     expect(route, 'a route exports its metadata one way only').not.toHaveProperty('metadata');
 
-    read.mockResolvedValue({ data: { documentId: 'record-under-test', title: 'A record title that must not appear' }, error: null });
-    await expect(route.generateMetadata!(props())).resolves.toEqual({ title });
+    read.mockResolvedValue({ data: { documentId: 'record-under-test', assessmentNumber: 'ASM-2026-0042', title: 'A record title that must not appear' }, error: null });
+    await expect(route.generateMetadata!(props())).resolves.toEqual({ title: readTitle });
     for (const status of [403, 500]) {
       read.mockResolvedValue({ data: null, error: { status, message: 'Refused' } });
       await expect(route.generateMetadata!(props())).resolves.toEqual({ title });

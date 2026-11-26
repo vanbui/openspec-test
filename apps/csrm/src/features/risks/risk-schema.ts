@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { parseAdministrationListPayload } from '../administration/administration-schema';
+import { registerRiskDecisionSchema } from '../acceptance/decision-schema';
 import { riskWithdrawalSchema } from '../assessments/assessment-schema';
 import {
   calendarDate,
@@ -45,6 +46,13 @@ export {
   type RiskTreatmentDueState,
 } from './risk-domain';
 
+/*
+ * Phase 20 (D-03 item 6, D-09; 20-04): the closed parser takes exactly the published dueState vocabulary, in the one
+ * rule's order (TREATMENT_DUE_STATES, specification TreatmentDueState), so 'not-tracked' parses on the row and in the
+ * query; the type check fails the build if the list drifts from that order.
+ */
+const riskRegisterDueStates = riskTreatmentDueStates satisfies readonly ['overdue', 'due-soon', 'later', 'no-target-date', 'complete-or-closed', 'not-tracked'];
+
 const firstValue = (value: unknown): unknown => Array.isArray(value) ? value[0] : value;
 const queryText = z.preprocess(firstValue, z.string().trim().max(200).catch(''));
 const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
@@ -76,7 +84,7 @@ export const riskRegisterQuerySchema = z.object({
   asset: optionalOpaqueId,
   stage: optionalEnum(riskRegisterStages),
   treatmentAction: optionalEnum(riskTreatmentActions),
-  dueState: optionalEnum(riskTreatmentDueStates),
+  dueState: optionalEnum(riskRegisterDueStates),
   mitigationEffectiveness: optionalEnum(riskRegisterEffectivenessValues),
   impactedSystem: optionalEnum(riskRegisterImpactedSystemValues),
   mitigationStatus: optionalEnum(riskRegisterMitigationStatuses),
@@ -169,7 +177,7 @@ export const riskRegisterItemSchema = z.object({
   treatmentStatus: z.enum(riskRegisterTreatmentStatuses).nullable(),
   treatmentOwner: userSchema.nullable(),
   targetDate: z.iso.date().nullable(),
-  treatmentDueState: z.enum(riskTreatmentDueStates),
+  treatmentDueState: z.enum(riskRegisterDueStates),
   assessment: assessmentSchema,
   // D-44: the server decides the stage from the Risk's assessment; the client only says it in words.
   stage: z.enum(riskRegisterStages),
@@ -272,6 +280,11 @@ export const riskDetailSchema = z.object({
   controlImplementations: z.array(detailControlImplementationSchema).max(1_000),
   /** Null on an active Risk; who withdrew it, when and why otherwise (Phase 16 D-45). */
   withdrawal: riskWithdrawalSchema.nullable(),
+  /**
+   * Phase 17.1 (D-52; RegisterRiskDecision): a released Risk's decision group, its authority and its decision rows; null
+   * under assessment and for a Risk released before risk owners recorded decisions in CSRM.
+   */
+  decision: registerRiskDecisionSchema.nullable(),
 }).strict();
 
 export const riskDetailPayloadSchema = z.object({ data: riskDetailSchema }).strict();
@@ -313,6 +326,8 @@ const assessmentSummarySchema = z.object({
   stage: z.enum(['not-shared', 'released-for-response', 'with-security-analyst', 'released', 'awaiting-acceptance']),
   // Phase 17.1 (UI-D14): an open acceptance round with every risk decided.
   readyToReleaseAndClose: z.boolean(),
+  // Phase 17.2 (17.2-07; D-16): the assessment's open contest points.
+  openContestPointCount: z.number().int().nonnegative(),
 }).strict();
 
 const pickerSchemas = {

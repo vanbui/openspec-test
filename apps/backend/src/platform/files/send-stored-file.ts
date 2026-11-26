@@ -42,6 +42,18 @@ export type SignedPrivateReadOptions = StorageNamespace & {
   readonly http: (url: URL, options: { redirect: "error"; signal: AbortSignal }) => Promise<Response>;
 };
 
+/** A signed read URL: X-Amz-Signature present and https only. The URL never appears in an error. */
+function signedReadUrl(value: unknown): URL {
+  let url: URL;
+  try { url = new URL(typeof value === "string" ? value : ""); }
+  catch { throw new PrivateStorageError("STORAGE_URL_UNSIGNED"); }
+  if (!url.searchParams.get("X-Amz-Signature") || (url.protocol !== "https:" && url.protocol !== "http:")) {
+    throw new PrivateStorageError("STORAGE_URL_UNSIGNED");
+  }
+  if (url.protocol !== "https:") throw new PrivateStorageError("STORAGE_URL_INSECURE");
+  return url;
+}
+
 /** Inject as PrivateObjectTransport.read. There is no default HTTP client or development HTTP exception. */
 export function createSignedPrivateReader(options: SignedPrivateReadOptions) {
   const namespace = storageNamespace(options);
@@ -63,13 +75,7 @@ export function createSignedPrivateReader(options: SignedPrivateReadOptions) {
     async function read(): Promise<Buffer> {
       const signed = await getSignedUrl(record, objectKey, PRIVATE_READ_TTL_SECONDS);
       if (controller.signal.aborted) throw new PrivateStorageError("STORAGE_READ_FAILED");
-      let url: URL;
-      try { url = new URL(typeof signed?.url === "string" ? signed.url : ""); }
-      catch { throw new PrivateStorageError("STORAGE_URL_UNSIGNED"); }
-      if (!url.searchParams.get("X-Amz-Signature") || (url.protocol !== "https:" && url.protocol !== "http:")) {
-        throw new PrivateStorageError("STORAGE_URL_UNSIGNED");
-      }
-      if (url.protocol !== "https:") throw new PrivateStorageError("STORAGE_URL_INSECURE");
+      const url = signedReadUrl(signed?.url);
       const response = await http(url, { redirect: "error", signal: controller.signal });
       reader = response.body?.getReader();
       if (controller.signal.aborted) { cancel(); throw new PrivateStorageError("STORAGE_READ_FAILED"); }
@@ -95,6 +101,49 @@ export function createSignedPrivateReader(options: SignedPrivateReadOptions) {
       throw error instanceof PrivateStorageError ? error : new PrivateStorageError("STORAGE_READ_FAILED");
     } finally { clearTimeout(timer); }
   };
+}
+
+export type SignedRangeStreamOptions = {
+  readonly url: unknown;
+  readonly start: number;
+  readonly maxBytes: number;
+  readonly http: (url: URL, options: { method: "GET"; headers: Record<string, string>; redirect: "error"; signal?: AbortSignal }) => Promise<Response>;
+  readonly signal?: AbortSignal;
+};
+
+/**
+ * A ranged, streaming read through a signed object URL (quick task 261119-cxl, D-02): the LMS video upload job sends a
+ * Media Library video stored on S3 to the video provider from `start`, without buffering it. A 206 must start at
+ * `start` and report a total within `maxBytes`; a 200 is accepted only from offset 0 with a bounded length. Anything
+ * else cancels the body and refuses with a closed code.
+ */
+export async function openSignedRangeStream(options: SignedRangeStreamOptions): Promise<{ size: number; body: AsyncIterable<Uint8Array>; cancel: () => void }> {
+  const url = signedReadUrl(options.url);
+  const { start, maxBytes, http, signal } = options;
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new PrivateStorageError("STORAGE_READ_FAILED");
+  let response: Response;
+  try { response = await http(url, { method: "GET", headers: { range: `bytes=${start}-` }, redirect: "error", ...(signal ? { signal } : {}) }); }
+  catch { throw new PrivateStorageError("STORAGE_READ_FAILED"); }
+  const reader = response.body?.getReader();
+  const cancel = () => { void reader?.cancel().catch(() => undefined); };
+  let size: number | null = null;
+  if (response.status === 206) {
+    const range = /^bytes ([0-9]{1,15})-([0-9]{1,15})\/([0-9]{1,15})$/.exec(response.headers.get("content-range") ?? "");
+    if (range && Number(range[1]) === start && Number(range[2]) + 1 === Number(range[3]) && Number(range[3]) <= maxBytes) size = Number(range[3]);
+  } else if (response.status === 200 && start === 0) {
+    const length = response.headers.get("content-length");
+    if (length !== null && /^[0-9]{1,15}$/.test(length) && Number(length) <= maxBytes) size = Number(length);
+  }
+  if (size === null || !reader) { cancel(); throw new PrivateStorageError("STORAGE_READ_FAILED"); }
+  async function* body(): AsyncGenerator<Uint8Array> {
+    for (;;) {
+      let next: { done: boolean; value?: Uint8Array };
+      try { next = await reader!.read(); } catch { throw new PrivateStorageError("STORAGE_READ_FAILED"); }
+      if (next.done) return;
+      if (next.value) yield next.value;
+    }
+  }
+  return { size, body: body(), cancel };
 }
 
 /**

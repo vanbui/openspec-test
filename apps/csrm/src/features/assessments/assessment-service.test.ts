@@ -29,13 +29,16 @@ import {
   myRiskAssessmentListResponseSchema,
   participantAssessmentDetailSchema,
   participantRiskListResponseSchema,
+  releasedRiskListResponseSchema,
   releasedAssessmentDetailForActorSchema,
+  riskDecisionViewSchema,
+  viewerDecisionActSchema,
 } from './assessment-server-schema';
 import {
   assessmentRatingPresentation,
 } from './assessment-domain';
 import { riskPickerContractParsers } from '../risks/risk-schema';
-import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
+import { analystAcceptanceFacts, publishedRiskScaleFixture, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
 
 const get = vi.hoisted(() => vi.fn());
 const post = vi.hoisted(() => vi.fn());
@@ -132,6 +135,12 @@ const persistedRisk = { documentId: 'risk-1', riskNumber: 'RSK-0001', ...riskInp
  * read while the Security Analyst decides, before release.
  */
 const { generatedBy: _participantGenerator, ...participantAssessmentFacts } = assessment;
+/* Phase 17.2 (17.2-07; D-04): the raise form's vocabulary as Strapi serves it (contest-targets.ts), trimmed to a few entries. */
+const contestTargetVocabulary = {
+  assessmentFields: [{ key: 'summary', label: 'Summary', covers: ['summary'] }, { key: 'overallRating', label: 'Overall rating', covers: ['overallRating', 'overallRiskRationale'] }],
+  riskFields: [{ key: 'treatmentPlan', label: 'Treatment plan', covers: ['treatmentPlan'] }, { key: 'residualRating', label: 'Residual rating', covers: ['residualLikelihood', 'highestResidualConsequence', 'residualRating', 'residualRatingRationale'] }],
+  controlImplementationCovers: ['control', 'controlOwner', 'controlStatus', 'effectivenessRating', 'evidence', 'implementationDueDate', 'implementedDate', 'reviewDate'],
+};
 const participantDetail = {
   ...participantAssessmentFacts,
   actor: 'participant' as const,
@@ -152,6 +161,11 @@ const participantDetail = {
   acceptanceRound: null,
   review: { reviewed: true, peerApproved: false },
   viewerPendingActCount: 0,
+  // Phase 17.2 (17.2-07; D-04, D-16): the served target vocabulary, no point yet, no round closed and the viewer's acts.
+  contestTargetVocabulary,
+  contestPoints: { counts: { open: 0, answered: 0, closed: 0 }, byTarget: [], byRisk: [] },
+  latestRoundOutcome: null,
+  viewerContestActs: { raise: { allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' as const }, sendBack: { allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' as const, ownOpenPointCount: 0 } },
 };
 const releasedParticipantDetail = {
   ...participantDetail,
@@ -174,6 +188,8 @@ const assessmentRiskItem = {
   residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate' as const,
   treatmentAction: 'Treat' as const, treatmentPlan: 'Reduce privileged membership.', treatmentStatus: 'In Progress' as const,
   riskOwner: analyst, treatmentOwner: null, targetDate: '2026-10-30',
+  // Phase 18 (18-06; D-22): the two override reasons beside their ratings.
+  inherentRatingOverrideReason: null, residualRatingOverrideReason: 'Monitoring is weekly, not daily.',
 };
 const participantRiskItem = {
   ...assessmentRiskItem,
@@ -202,7 +218,7 @@ const acceptanceRound = {
 const awaitingParticipantDetail = { ...participantDetail, stage: 'awaiting-acceptance' as const, acceptanceRound, viewerPendingActCount: 2 };
 const decideAct = {
   act: 'decide' as const, part: 'risk-owner' as const, allowed: true, pending: true, because: null, previewReviewDate: '2027-11-09',
-  acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null,
+  acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null, standsFromRound: null,
 };
 const decisionRow = {
   id: 'decision-1', riskId: 'risk-1', riskNumber: 'RSK-0001', roundNumber: 1, act: 'decide' as const, part: 'risk-owner' as const, actor: analyst,
@@ -254,7 +270,7 @@ const responseStage = {
 };
 
 /* Phase 17.1 (17.1-09): the analyst detail's acceptance facts before any review or round, and each risk's. */
-const analystReadFacts = { ...analystAcceptanceFacts, risks: analystDetail.risks.map(withRiskAcceptance) };
+const analystReadFacts = { ...analystAcceptanceFacts, riskScale: publishedRiskScaleFixture, risks: analystDetail.risks.map(withRiskAcceptance) };
 
 const controlInput = {
   control: 'control-1',
@@ -428,6 +444,47 @@ describe('assessment contract schemas', () => {
    * Phase 17.1 (17.1-09; D-26, D-36, D-47 as amended; 06.9 lesson): the participant detail and risk list parse what a
    * decider reads while a round is open, closed at every level, in server-only code (ruling 9's budgets).
    */
+  /*
+   * Phase 17.2 (17.2-07; D-04, D-11, D-13, D-16; 06.9 lesson): the participant detail's contest facts, the latest closed
+   * round's outcome and the viewer's acts, parsed closed in server-only code beside the rest of the participant read.
+   */
+  it('parses the contest counts per target and per risk, the returned round and the viewer’s acts closed, and refuses an unknown contest status', () => {
+    const returned = {
+      ...awaitingParticipantDetail,
+      stage: 'with-security-analyst' as const,
+      acceptanceRound: { ...acceptanceRound, closedAt: timestamp, outcome: 'returned' as const, outcomeReason: 'Point 1 needs a new plan owner.' },
+      contestPoints: {
+        counts: { open: 1, answered: 1, closed: 0 },
+        byTarget: [{ key: 'risk:risk-1:treatmentPlan', open: 1, answered: 0, closed: 0 }, { key: 'assessment:overallRating', open: 0, answered: 1, closed: 0 }],
+        byRisk: [{ riskId: 'risk-1', open: 1, answered: 0, closed: 0 }],
+      },
+      latestRoundOutcome: { number: 1, outcome: 'returned' as const, closedAt: timestamp, closedByName: 'Rita Owner', closedByParts: ['risk-owner' as const], message: 'Point 1 needs a new plan owner.' },
+      viewerContestActs: { raise: { allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' as const }, sendBack: { allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN' as const, ownOpenPointCount: 0 } },
+    };
+    expect(participantAssessmentDetailSchema.parse(returned)).toEqual(returned);
+    const open = { ...awaitingParticipantDetail, viewerContestActs: { raise: { allowed: true }, sendBack: { allowed: true, ownOpenPointCount: 1 } } };
+    expect(participantAssessmentDetailSchema.parse(open)).toEqual(open);
+    const recalled = { ...returned, latestRoundOutcome: { ...returned.latestRoundOutcome, outcome: 'recalled' as const, closedByName: 'Bob Doe', closedByParts: null, message: 'Reworking.' } };
+    expect(participantAssessmentDetailSchema.safeParse(recalled).success).toBe(true);
+    for (const field of ['contestTargetVocabulary', 'contestPoints', 'latestRoundOutcome', 'viewerContestActs'] as const) {
+      const { [field]: _missing, ...without } = returned;
+      expect(participantAssessmentDetailSchema.safeParse(without).success, `MISSING_${field}`).toBe(false);
+    }
+    const refused: Array<[string, Record<string, unknown>]> = [
+      ['UNKNOWN_CONTEST_STATUS', { contestPoints: { ...returned.contestPoints, counts: { ...returned.contestPoints.counts, reopened: 1 } } }],
+      ['UNKNOWN_TARGET_STATUS', { contestPoints: { ...returned.contestPoints, byTarget: [{ key: 'assessment:summary', open: 1, answered: 0, closed: 0, reopened: 0 }] } }],
+      ['NEGATIVE_COUNT', { contestPoints: { ...returned.contestPoints, counts: { open: -1, answered: 0, closed: 0 } } }],
+      ['BLANK_TARGET_KEY', { contestPoints: { ...returned.contestPoints, byTarget: [{ key: '', open: 1, answered: 0, closed: 0 }] } }],
+      ['UNKNOWN_OUTCOME', { latestRoundOutcome: { ...returned.latestRoundOutcome, outcome: 'abandoned' } }],
+      ['UNKNOWN_PART', { latestRoundOutcome: { ...returned.latestRoundOutcome, closedByParts: ['security-analyst'] } }],
+      ['UNKNOWN_REASON', { viewerContestActs: { ...returned.viewerContestActs, raise: { allowed: false, reason: 'NOT_TODAY' } } }],
+      ['NO_POINT_COUNT', { viewerContestActs: { ...returned.viewerContestActs, sendBack: { allowed: false } } }],
+      ['EXTRA_ACT', { viewerContestActs: { ...returned.viewerContestActs, answer: { allowed: true } } }],
+      ['EXTRA_VOCABULARY', { contestTargetVocabulary: { ...contestTargetVocabulary, treatmentStatus: [] } }],
+    ];
+    for (const [label, change] of refused) expect(participantAssessmentDetailSchema.safeParse({ ...returned, ...change }).success, label).toBe(false);
+  });
+
   it('parses a decider’s round, pending acts, recommendation, authority, acts and trail closed, and refuses an unknown key', () => {
     expect(participantAssessmentDetailSchema.parse(awaitingParticipantDetail)).toEqual(awaitingParticipantDetail);
     const recalled = { ...awaitingParticipantDetail, acceptanceRound: { ...acceptanceRound, closedAt: timestamp, outcome: 'recalled', outcomeReason: 'Executive approver is on leave' } };
@@ -464,15 +521,25 @@ describe('assessment contract schemas', () => {
   });
 
   /* Phase 17 (D-25, D-26; W9): the participant risk list is its own closed branch; the analyst list is unchanged. */
+  it('parses an outstanding Ratings follow the scale item through the readiness parser unchanged (18-06, F-W6)', () => {
+    // Phase 18 (D-21): the readiness parser reads `key` as a free string, so the new per-risk key needs no client change.
+    const item = { scope: 'risk' as const, key: 'ratingsFollowScale', label: 'Ratings follow the scale', state: 'outstanding' as const, riskNumber: 'RSK-0001', destination: 'risk-risk-1' };
+    expect(releaseReadinessSchema.parse({ ready: false, requirements: [item] })).toEqual({ ready: false, requirements: [item] });
+  });
+
   it('parses a participant risk list, full and masked, closed, and keeps the analyst risk list unchanged', () => {
     expect(participantRiskListResponseSchema.parse({ data: [participantRiskItem, maskedParticipantRiskItem] })).toEqual({ data: [participantRiskItem, maskedParticipantRiskItem] });
     expect(participantRiskListResponseSchema.safeParse({ data: [{ ...participantRiskItem, comments: null }] }).success).toBe(false);
     expect(participantRiskListResponseSchema.safeParse({ data: [{ ...maskedParticipantRiskItem, riskNumber: null }] }).success).toBe(false);
     const { beingPrepared: _flag, ...withoutFlag } = participantRiskItem;
     expect(participantRiskListResponseSchema.safeParse({ data: [withoutFlag] }).success).toBe(false);
-    expect(assessmentRiskListResponseSchema.parse({ data: [assessmentRiskItem] })).toEqual({ data: [assessmentRiskItem] });
-    expect(assessmentRiskListResponseSchema.safeParse({ data: [participantRiskItem] }).success).toBe(false);
-    expect(Object.keys(assessmentRiskListResponseSchema.shape.data.element.shape).sort()).toEqual(Object.keys(assessmentRiskItem).sort());
+    // Phase 18 (18-06; D-22): the released list item is parsed server-side with its two reasons; the client-loaded schema
+    // stays the base shape, and the reasons are typed only.
+    expect(releasedRiskListResponseSchema.parse({ data: [assessmentRiskItem] })).toEqual({ data: [assessmentRiskItem] });
+    expect(releasedRiskListResponseSchema.safeParse({ data: [participantRiskItem] }).success).toBe(false);
+    expect(Object.keys(releasedRiskListResponseSchema.shape.data.element.shape).sort()).toEqual(Object.keys(assessmentRiskItem).sort());
+    const { inherentRatingOverrideReason: _inherent, residualRatingOverrideReason: _residual, ...baseItem } = assessmentRiskItem;
+    expect(Object.keys(assessmentRiskListResponseSchema.shape.data.element.shape).sort()).toEqual(Object.keys(baseItem).sort());
   });
 
   /*
@@ -492,10 +559,19 @@ describe('assessment contract schemas', () => {
       'nextReviewDate', 'overallControlEffectiveness', 'overallRating', 'overallRiskRationale', 'recommendationsSummary', 'reviewedBy', 'stage', 'summary'];
     /* 17-17 (D-25, D-27; 17-UI-SPEC §6.1): a participant's view adds the facts the stage-aware page renders, and only those. */
     expect(Object.keys(requestorView).sort()).toEqual([...viewKeys, 'aiAssisted', 'participation'].sort());
-    expect(Object.keys((requestorView as { participation: object }).participation).sort()).toEqual(['ownRiskIds', 'parts', 'request', 'requestorName', 'responseRound']);
+    /*
+     * 17.1-15 (17.1-UI-SPEC §6.1 to §6.3): the acceptance round, the review disclosure, the pending acts and the assigned
+     * analyst; 17.2-11 (ruling 27): the served raise and send back, which the points panel reads; 17.2-12: the raise
+     * form's vocabulary and the counts the markers read; 17.2-13: the latest closed round's outcome, which the returned
+     * round panel and the stage notice read.
+     */
+    expect(Object.keys((requestorView as { participation: object }).participation).sort()).toEqual([
+      'acceptanceRound', 'assignedAnalystName', 'contestPoints', 'contestTargetVocabulary', 'latestRoundOutcome', 'ownRiskIds', 'parts', 'request', 'requestorName', 'responseRound', 'returnedStageNotice', 'review', 'viewerContestActs', 'viewerPendingActCount',
+    ]);
     expect(requestorView).toMatchObject({ actor: 'participant', aiAssisted: true, stage: 'released' });
     // FE4-01 (19-UI-SPEC §4.3): the analyst's view keeps whether AI assisted, by Strapi's rule, so the paper discloses it.
-    expect(Object.keys(analystView).sort()).toEqual([...viewKeys, 'aiAssisted'].sort());
+    // Phase 17.1 (D-51): and each risk's decision block, by risk id, which the released record shows.
+    expect(Object.keys(analystView).sort()).toEqual([...viewKeys, 'aiAssisted', 'decisionsByRisk'].sort());
     expect(analystView).toMatchObject({ actor: 'analyst', aiAssisted: true, stage: 'released' });
     // Phase 17 (D-27): a participant's view before release keeps its stage and needs no release facts.
     const sharedView = releasedAssessmentDetailForActorSchema.parse(participantDetail)!;
@@ -506,6 +582,20 @@ describe('assessment contract schemas', () => {
     }
     // An analyst's view carries no participant facts.
     expect(JSON.stringify(analystView)).not.toMatch(/participation|ownRiskIds|requestorName/);
+  });
+
+  /*
+   * 17.2-13 (§6.3; pilot amendment 3; 17.2-PLAN-CHECK rulings 23 and 33): the returned round's stage notice is worded on
+   * the server from the served latest outcome, named or nameless, and is null for any other round.
+   */
+  it('words a returned round’s stage notice on the server, named or nameless, and none for another round', () => {
+    const closedAt = '2026-11-14T06:00:00.000Z';
+    const returnedRound = { number: 1, message: null, openedAt: '2026-11-12T01:00:00.000Z', openedByName: 'Bob Doe', closedAt, outcome: 'returned' as const, outcomeReason: 'Point 1 needs a new owner.' };
+    const outcome = (closedByName: string | null) => ({ number: 1, outcome: 'returned' as const, closedAt, closedByName, closedByParts: ['risk-owner' as const], message: 'Point 1 needs a new owner.' });
+    const noticeOf = (detail: Record<string, unknown>) => (releasedAssessmentDetailForActorSchema.parse({ ...participantDetail, ...detail }) as { participation?: { returnedStageNotice?: string | null } } | null)?.participation?.returnedStageNotice;
+    expect(noticeOf({ acceptanceRound: returnedRound, latestRoundOutcome: outcome('Riley Chen') })).toBe('Riley Chen sent the assessment back in acceptance round 1. The Security Analyst is answering the contest points and reworking it. You’ll be told when there’s more to do.');
+    expect(noticeOf({ acceptanceRound: returnedRound, latestRoundOutcome: outcome(' ') })).toBe('The assessment was sent back in acceptance round 1. The Security Analyst is answering the contest points and reworking it. You’ll be told when there’s more to do.');
+    expect(noticeOf({ acceptanceRound: { ...returnedRound, outcome: 'recalled' as const }, latestRoundOutcome: null })).toBeNull();
   });
 
   /* Phase 13 D-16, D-25: the analyst's request summary names the assignee, the pick-up state and the notes figures. */
@@ -612,6 +702,31 @@ describe('release readiness response boundary', () => {
     expect(releaseReadinessSchema.safeParse({ ready: false, requirements: [{ ...assessmentRequirement, riskNumber: 'RSK-0001' }] }).success).toBe(false);
     expect(releaseReadinessSchema.safeParse({ ready: false, requirements: [{ ...riskRequirement, extra: 'forbidden' }] }).success).toBe(false);
   });
+
+  /* Phase 17.2 (17.2-06; D-12): the two contest items carry their open points; a risk requirement never does. */
+  const contestRequirement = {
+    scope: 'assessment' as const, key: 'contestPointsAnswered', label: 'Every contest point answered', state: 'outstanding' as const,
+    destination: 'contest-points', contestPoints: [{ number: 1, targetLabel: 'RSK-0002 · Treatment plan' }, { number: 3, targetLabel: 'Summary' }],
+  };
+
+  it('accepts the contest items with their open points, met or outstanding', () => {
+    const release = { ...contestRequirement, key: 'noContestPointOpen', label: 'No contest point open', contestPoints: [{ number: 3, targetLabel: 'Summary' }] };
+    const met = { scope: 'assessment' as const, key: 'contestPointsAnswered', label: 'Every contest point answered', state: 'met' as const, destination: 'contest-points' };
+    expect(releaseReadinessSchema.parse({ ready: false, requirements: [contestRequirement] })).toEqual({ ready: false, requirements: [contestRequirement] });
+    expect(releaseReadinessSchema.parse({ ready: false, requirements: [release] })).toEqual({ ready: false, requirements: [release] });
+    expect(releaseReadinessSchema.parse({ ready: true, requirements: [met] })).toEqual({ ready: true, requirements: [met] });
+  });
+
+  it('rejects open points as an unknown key on a risk requirement, and malformed open points', () => {
+    const points = contestRequirement.contestPoints;
+    expect(releaseReadinessSchema.safeParse({ ready: false, requirements: [{ ...riskRequirement, contestPoints: points }] }).success).toBe(false);
+    for (const contestPoints of [
+      [], [{ number: 0, targetLabel: 'Summary' }], [{ number: 1.5, targetLabel: 'Summary' }], [{ number: 1, targetLabel: '' }], [{ number: 1 }],
+      [{ number: 1, targetLabel: 'Summary', status: 'open' }], [{ number: 1, targetLabel: 'Summary' }, { number: 1, targetLabel: 'Summary' }],
+    ]) {
+      expect(releaseReadinessSchema.safeParse({ ready: false, requirements: [{ ...contestRequirement, contestPoints }] }).success, JSON.stringify(contestPoints)).toBe(false);
+    }
+  });
 });
 
 describe('assessment generated-client service boundary', () => {
@@ -656,6 +771,8 @@ describe('assessment generated-client service boundary', () => {
     treatmentStatus: 'In Progress',
     riskOwner: analyst,
     treatmentOwner: null,
+    inherentRatingOverrideReason: null,
+    residualRatingOverrideReason: null,
     targetDate: '2026-12-31',
   };
   const implementation = {
@@ -670,11 +787,11 @@ describe('assessment generated-client service boundary', () => {
     get
       .mockResolvedValueOnce(response({ data: [{ documentId: 'request-1', requestNumber: 'REQ-0001', title: 'Review me', requestStatus: 'submitted', submittedDate: timestamp, requestorName: 'Jane Doe', assessmentType: 'Project', businessCriticality: 'High', dueDate: '2026-10-30', daysSinceSubmission: 1, assignee: null, pickUp: 'allowed', unreadNotes: 0 }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, viewer: { documentId: 'bob-id', displayName: 'Bob Doe' } } }))
       .mockResolvedValueOnce(response({ data: job }))
-      .mockResolvedValueOnce(response({ data: [{ ...summary, readyToReleaseAndClose: false }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }))
+      .mockResolvedValueOnce(response({ data: [{ ...summary, readyToReleaseAndClose: false, openContestPointCount: 0 }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }))
       .mockResolvedValueOnce(response({ data: { draft: 1, inReview: 1, approved: 0, total: 2 } }))
       .mockResolvedValueOnce(response({ data: { ...analystDetail, ...responseStage, ...analystReadFacts, released: false } }))
       // Phase 17 (D-28): a My list item, a legacy released record's facts.
-      .mockResolvedValueOnce(response({ data: [{ ...summary, assessmentStatus: 'approved', approvalDate: timestamp, stage: 'released', parts: ['requestor'], ownRiskCount: 0, roundNumber: null, awaitingYourResponse: false, roundOpenedAt: null, yourResponseDraft: false, pendingDecideCount: 0, pendingApproveCount: 0 }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }))
+      .mockResolvedValueOnce(response({ data: [{ ...summary, assessmentStatus: 'approved', approvalDate: timestamp, stage: 'released', parts: ['requestor'], ownRiskCount: 0, roundNumber: null, awaitingYourResponse: false, roundOpenedAt: null, yourResponseDraft: false, pendingDecideCount: 0, pendingApproveCount: 0, openContestPointCount: 0, viewerAnsweredPointCount: 0 }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }))
       .mockResolvedValueOnce(response({ data: { Low: 0, Moderate: 0, High: 1, Critical: 0, total: 1 } }))
       .mockResolvedValueOnce(response({ data: { ...releasedParticipantDetail, aiAssisted: false } }));
     post
@@ -727,7 +844,8 @@ describe('assessment generated-client service boundary', () => {
   it('routes only exact assessment, Risk, and ControlImplementation bodies', async () => {
     patch
       .mockResolvedValueOnce(response({ data: assessment }))
-      .mockResolvedValueOnce(response({ data: risk }))
+      // Phase 18 (D-22 step 6): the risk update also names each override it cleared.
+      .mockResolvedValueOnce(response({ data: risk, overridesCleared: [{ stage: 'residual', reason: 'Board-level exposure' }] }))
       .mockResolvedValueOnce(response({ data: implementation }));
     post
       .mockResolvedValueOnce(response({ data: risk }, 201))
@@ -752,6 +870,16 @@ describe('assessment generated-client service boundary', () => {
     // Phase 17.1 (D-41, D-42): release and close sends the round and the newest decision the analyst saw.
     expect(post.mock.calls[2]).toEqual(['/v1/risk_assessments/{assessmentId}/release', { params: { path: { assessmentId: 'assessment-1' } }, body: { roundNumber: 2, lastDecisionId: 'decision-9' } }]);
     expect(service).not.toHaveProperty('deleteRisk');
+  });
+
+  /* 18-15 (D-14): a single-risk save's bases are one top-level key of the flat body, never a { data, bases } wrapper. */
+  it('sends bases beside the fields in one flat risk update body', async () => {
+    patch.mockResolvedValueOnce(response({ data: risk, overridesCleared: [] }));
+    await service.updateRisk('risk-1', { riskStatement: 'A sharper statement' }, { riskStatement: 'Original statement' });
+    const body = (patch.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }])[1].body;
+    expect(body).toEqual({ riskStatement: 'A sharper statement', bases: { riskStatement: 'Original statement' } });
+    expect(Object.keys(body).sort()).toEqual(['bases', 'riskStatement']);
+    expect(body).not.toHaveProperty('data');
   });
 
   it('parses descendants and bounded reference pickers through their generated paths', async () => {
@@ -842,6 +970,65 @@ describe('assessment generated-client service boundary', () => {
    * Phase 17 (17-09; D-06, D-10, D-13, D-37): the analyst detail carries the response stage, parsed closed in server-only
    * code beside the released flag, so the client-loaded assessment-schema.ts gains no runtime code (ruling 9's budgets).
    */
+  /*
+   * Phase 17.2 (17.2-07; D-08, D-16, D-19; 17.2-PLAN-CHECK ruling 16; 06.9 lesson): the analyst detail's contest counts,
+   * the viewer's answer permission and, for an analyst who takes part, the participant's acts; null for one who takes none.
+   */
+  it('parses the analyst detail’s contest counts, answer permission and acts, null or the participant’s, and refuses an unknown key inside them', () => {
+    const read = { ...analystDetail, ...responseStage, ...analystReadFacts, released: false };
+    expect(analystAssessmentReadSchema.parse(read)).toEqual(read);
+    const counted = { contestPoints: { counts: { open: 1, answered: 0, closed: 0 }, byTarget: [{ key: 'risk:risk-1:treatmentPlan', open: 1, answered: 0, closed: 0 }], byRisk: [{ riskId: 'risk-1', open: 1, answered: 0, closed: 0 }] } };
+    const named = {
+      ...read, ...counted,
+      viewerContestAnswer: { allowed: false, reason: 'ACTOR_IS_RISK_OWNER' as const },
+      viewerContestActs: { raise: { allowed: true }, sendBack: { allowed: false, reason: 'SEND_BACK_NEEDS_OPEN_POINT' as const, ownOpenPointCount: 0 } },
+    };
+    expect(analystAssessmentReadSchema.parse(named)).toEqual(named);
+    expect(analystAssessmentReadSchema.safeParse({ ...read, viewerContestAnswer: { allowed: false, reason: 'OWN_REQUEST' } }).success).toBe(true);
+    /* 17.2-13 (ruling 31): beside the acts, the participant's raise vocabulary; null for an analyst who takes no part. */
+    expect(read.contestTargetVocabulary).toBeNull();
+    const withVocabulary = { ...named, contestTargetVocabulary };
+    expect(analystAssessmentReadSchema.parse(withVocabulary)).toEqual(withVocabulary);
+    expect(analystAssessmentReadSchema.safeParse({ ...withVocabulary, contestTargetVocabulary: { ...contestTargetVocabulary, treatmentStatus: [] } }).success, 'VOCABULARY_EXTRA').toBe(false);
+    {
+      const { contestTargetVocabulary: _missing, ...without } = withVocabulary;
+      expect(analystAssessmentReadSchema.safeParse(without).success, 'MISSING_contestTargetVocabulary').toBe(false);
+    }
+    for (const field of ['contestPoints', 'viewerContestAnswer', 'viewerContestActs'] as const) {
+      const { [field]: _missing, ...without } = named;
+      expect(analystAssessmentReadSchema.safeParse(without).success, `MISSING_${field}`).toBe(false);
+    }
+    const refused: Array<[string, Record<string, unknown>]> = [
+      ['ACTS_EXTRA', { viewerContestActs: { ...named.viewerContestActs, answer: { allowed: true } } }],
+      ['RAISE_EXTRA', { viewerContestActs: { ...named.viewerContestActs, raise: { allowed: true, until: timestamp } } }],
+      ['ANSWER_EXTRA', { viewerContestAnswer: { allowed: true, outcomes: ['kept'] } }],
+      ['ANSWER_UNKNOWN_REASON', { viewerContestAnswer: { allowed: false, reason: 'NOT_ASSIGNED_ANALYST' } }],
+      ['COUNTS_EXTRA', { contestPoints: { ...counted.contestPoints, counts: { open: 1, answered: 0, closed: 0, reopened: 0 } } }],
+    ];
+    for (const [label, change] of refused) expect(analystAssessmentReadSchema.safeParse({ ...named, ...change }).success, label).toBe(false);
+  });
+
+  /*
+   * Phase 17.2 (17.2-07; D-14; 17.1 D-35): a decision row's comparison, which the acceptance read serves on each of its
+   * rows, and a viewer act's standsFromRound, parsed by the one decision row and viewer act parsers.
+   */
+  it('parses a decision row’s comparison and a viewer act’s standsFromRound, closed', () => {
+    const comparison = {
+      fields: [{ key: 'treatmentPlan', state: 'changed' as const, before: 'Accept within appetite.', after: 'Payroll Operations implements the signing.' }],
+      controlImplementations: [],
+      nothingChanged: false,
+    };
+    expect(riskDecisionViewSchema.parse({ ...decisionRow, comparison })).toEqual({ ...decisionRow, comparison });
+    expect(riskDecisionViewSchema.parse({ ...decisionRow, comparison: null })).toEqual({ ...decisionRow, comparison: null });
+    expect(riskDecisionViewSchema.parse(decisionRow)).toEqual(decisionRow);
+    expect(riskDecisionViewSchema.safeParse({ ...decisionRow, comparison: { ...comparison, fingerprint: 'x' } }).success).toBe(false);
+    expect(riskDecisionViewSchema.safeParse({ ...decisionRow, snapshot: {} }).success).toBe(false);
+    expect(viewerDecisionActSchema.parse({ ...decideAct, standsFromRound: 1 })).toEqual({ ...decideAct, standsFromRound: 1 });
+    expect(viewerDecisionActSchema.safeParse({ ...decideAct, standsFromRound: 0 }).success).toBe(false);
+    const { standsFromRound: _missing, ...withoutStands } = decideAct;
+    expect(viewerDecisionActSchema.safeParse(withoutStands).success).toBe(false);
+  });
+
   it('parses the analyst detail’s response stage in server-only code and refuses an unknown part, stage, key or a missing field', () => {
     const read = { ...analystDetail, ...responseStage, ...analystReadFacts, released: false, ...responseStage };
     expect(analystAssessmentReadSchema.parse(read)).toEqual(read);
@@ -874,7 +1061,7 @@ describe('assessment generated-client service boundary', () => {
    * allowed actions and each risk's decision facts, parsed closed in server-only code (ruling 9's budgets).
    */
   it('parses the analyst detail’s review, readiness, round, actions and risk decision facts closed, and refuses an unknown key or value', () => {
-    const round = { number: 1, openedAt: timestamp, openedBy: analyst, message: 'Please decide.', closedAt: null, closedBy: null, outcome: null, outcomeReason: null };
+    const round = { number: 1, openedAt: timestamp, openedBy: analyst, message: 'Please decide.', closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
     const acceptance = {
       review: {
         state: 'withdrawn' as const, reviewedAt: timestamp, reviewedBy: analyst,
@@ -888,9 +1075,16 @@ describe('assessment generated-client service boundary', () => {
         { action: 'mark-reviewed' as const, allowed: true, reason: null },
         { action: 'submit' as const, allowed: false, reason: 'SUBMISSION_NOT_READY' as const },
       ],
+      contestPoints: analystAcceptanceFacts.contestPoints,
+      viewerContestAnswer: analystAcceptanceFacts.viewerContestAnswer,
+      viewerContestActs: null,
+      contestTargetVocabulary: null,
+      riskTableMode: analystAcceptanceFacts.riskTableMode,
+      riskScale: publishedRiskScaleFixture,
       risks: analystDetail.risks.map((risk) => ({
         ...risk, executiveApprover: null, acceptanceState: 'decided' as const, authority: participantRiskItem.authority, decisions: [decisionRow],
         decisionOutlook: { stands: false, decidedBy: analyst, roundNumber: 1 }, viewerActs: [],
+        inherentRatingOverrideReason: null, residualRatingOverrideReason: null, controlImplementations: [],
       })),
     };
     const read = { ...analystDetail, ...responseStage, released: false, ...acceptance };
@@ -1124,6 +1318,9 @@ describe('the My risk assessments item and the stage on both lists', () => {
     yourResponseDraft: true,
     pendingDecideCount: 0,
     pendingApproveCount: 0,
+    // Phase 17.2 (17.2-07; D-16): the assessment's open points and the viewer's own answered ones.
+    openContestPointCount: 1,
+    viewerAnsweredPointCount: 0,
   };
   const released = {
     ...mine,
@@ -1137,6 +1334,27 @@ describe('the My risk assessments item and the stage on both lists', () => {
     roundOpenedAt: null,
     yourResponseDraft: false,
   };
+
+  /*
+   * Phase 17.2 (17.2-07; D-16; 17.2-PLAN-CHECK ruling 7; 17.2-01's participant-read amendment): the point counts, required,
+   * and ruling 7's open round, re-decide count and approver risk count, each optional, served for 17.2-14's Home.
+   */
+  it('parses the item’s contest point counts and ruling 7’s three optional fields, and an item without the three', () => {
+    const ruling7 = { ...mine, acceptanceRound: { number: 2, submittedAt: timestamp }, pendingRedecideCount: 1, executiveApproverRiskCount: 3 };
+    expect(myRiskAssessmentListResponseSchema.parse(page([ruling7, mine]))).toEqual(page([ruling7, mine]));
+    expect(myRiskAssessmentListResponseSchema.safeParse(page([{ ...ruling7, acceptanceRound: null }])).success).toBe(true);
+    for (const key of ['openContestPointCount', 'viewerAnsweredPointCount'] as const) {
+      const { [key]: _omitted, ...without } = mine;
+      expect(myRiskAssessmentListResponseSchema.safeParse(page([without])).success, key).toBe(false);
+    }
+    for (const invalid of [
+      { ...ruling7, openContestPointCount: -1 },
+      { ...ruling7, pendingRedecideCount: -1 },
+      { ...ruling7, executiveApproverRiskCount: 1.5 },
+      { ...ruling7, acceptanceRound: { number: 0, submittedAt: timestamp } },
+      { ...ruling7, acceptanceRound: { number: 1, submittedAt: timestamp, openedBy: 'bob' } },
+    ]) expect(myRiskAssessmentListResponseSchema.safeParse(page([invalid])).success, JSON.stringify(invalid)).toBe(false);
+  });
 
   it('parses every participation with its stage, parts and round pair, and refuses an unknown stage, part or round value', () => {
     expect(myRiskAssessmentListResponseSchema.parse(page([mine, released]))).toEqual(page([mine, released]));
@@ -1173,7 +1391,7 @@ describe('the My risk assessments item and the stage on both lists', () => {
   });
 
   it('carries the stage on the analyst list item and refuses an item without one', () => {
-    const analystItem = { ...listed, readyToReleaseAndClose: false };
+    const analystItem = { ...listed, readyToReleaseAndClose: false, openContestPointCount: 0 };
     expect(assessmentSummarySchema.parse({ ...analystItem, stage: 'not-shared' })).toEqual({ ...analystItem, stage: 'not-shared' });
     const { stage: _stage, ...withoutStage } = analystItem;
     expect(assessmentSummarySchema.safeParse(withoutStage).success).toBe(false);
@@ -1210,17 +1428,18 @@ describe('the full My risk assessments read (17-18)', () => {
     generatedDate: null, generatedBy: null, approvalDate: null, requestTitle: 'Payroll access review', riskCount: 2,
     highestResidualRating: null, stage: 'released-for-response', parts: ['risk-owner'], ownRiskCount: 1, roundNumber: 1,
     awaitingYourResponse: true, roundOpenedAt: timestamp, yourResponseDraft: false, pendingDecideCount: 0, pendingApproveCount: 0,
+    openContestPointCount: 0, viewerAnsweredPointCount: 0,
   };
   const page = (data: readonly unknown[], total = data.length) => ({ data, meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total } } });
 
-  it('sends the part, the stage and awaiting=me as their filters with the collection’s own, and nothing absent', async () => {
+  it('sends the part, the stage and awaiting=me (any, 17.1-16) as their filters with the collection’s own, and nothing absent', async () => {
     get.mockResolvedValueOnce(response(page([]))).mockResolvedValueOnce(response(page([])));
 
     await service.listMyRiskAssessments({ ...base, q: 'payroll', overallRating: 'High', part: 'risk-owner', stage: 'released-for-response', awaiting: 'me' });
     await service.listMyRiskAssessments(base);
 
     expect(get.mock.calls[0]).toEqual(['/v1/my_risk_assessments', {
-      params: { query: { sort: 'generatedDate:desc', page: 1, pageSize: 25, q: 'payroll', overallRating: 'High', 'filters[part]': 'risk-owner', 'filters[stage]': 'released-for-response', 'filters[awaiting]': 'me' } },
+      params: { query: { sort: 'generatedDate:desc', page: 1, pageSize: 25, q: 'payroll', overallRating: 'High', 'filters[part]': 'risk-owner', 'filters[stage]': 'released-for-response', 'filters[awaiting]': 'any' } },
     }]);
     expect(Object.keys(get.mock.calls[1][1].params.query).sort()).toEqual(['page', 'pageSize', 'sort']);
   });
@@ -1236,7 +1455,7 @@ describe('the full My risk assessments read (17-18)', () => {
       ...base, overallRating: 'Low', part: 'risk-owner', stage: 'with-security-analyst', awaiting: 'me',
     });
     expect(service.parseMyRiskAssessmentQuery({ part: ['requestor', 'risk-owner'], stage: ['released'] })).toEqual({ ...base, part: 'requestor', stage: 'released' });
-    for (const bad of [{ part: 'executive' }, { stage: 'not-shared' }, { stage: 'awaiting-acceptance' }, { awaiting: 'them' }, { awaiting: '' }]) {
+    for (const bad of [{ part: 'executive' }, { stage: 'not-shared' }, { stage: 'closed' }, { awaiting: 'them' }, { awaiting: '' }]) {
       expect(service.parseMyRiskAssessmentQuery(bad), JSON.stringify(bad)).toEqual(base);
     }
     expect(service.parseMyRiskAssessmentQuery({ approvedFrom: '2026-09-21', approvedTo: '2026-09-20', stage: 'released' })).toEqual({ ...base, stage: 'released' });
@@ -1246,7 +1465,7 @@ describe('the full My risk assessments read (17-18)', () => {
     get.mockResolvedValueOnce(response(page([mine], 4)));
 
     await expect(service.countMyRiskAssessments({ awaiting: 'me' })).resolves.toEqual({ data: 4, error: null });
-    expect(get.mock.calls[0]).toEqual(['/v1/my_risk_assessments', { params: { query: { 'filters[awaiting]': 'me', page: 1, pageSize: 1 } } }]);
+    expect(get.mock.calls[0]).toEqual(['/v1/my_risk_assessments', { params: { query: { 'filters[awaiting]': 'any', page: 1, pageSize: 1 } } }]);
 
     const forbidden = { data: null, error: { message: 'The CSRM service is unavailable. Please try again later.', status: 403 } };
     normalizeTransportError.mockReturnValue(forbidden);
@@ -1258,5 +1477,72 @@ describe('the full My risk assessments read (17-18)', () => {
   it('guards the read with the full My parser in the contract parity inventory, never narrowed', () => {
     const entry = service.contractResponseParsers.find((parser) => parser.label === 'listMyRiskAssessments');
     expect(entry).toEqual({ label: 'listMyRiskAssessments', component: 'MyRiskAssessmentListResponse', parser: myRiskAssessmentListResponseSchema });
+  });
+
+  /*
+   * Plan 17.1-16 (B4 as 17.1-11 applies it; X-10): the web's URL values map onto Strapi's closed filters[awaiting] in one
+   * place. awaiting=me, the link the sidebar and Home open, selects any (a response or a decision); response selects the
+   * viewer's awaited response (Strapi's me); decision selects decision. So the sidebar figure equals the list it opens.
+   */
+  it.each([
+    ['me', 'any'],
+    ['response', 'me'],
+    ['decision', 'decision'],
+  ] as const)('sends the URL value awaiting=%s as filters[awaiting]=%s on the list and its count', async (value, served) => {
+    get.mockResolvedValueOnce(response(page([]))).mockResolvedValueOnce(response(page([], 2)));
+
+    await service.listMyRiskAssessments({ ...base, awaiting: value });
+    await expect(service.countMyRiskAssessments({ awaiting: value })).resolves.toEqual({ data: 2, error: null });
+
+    expect(get.mock.calls[0][1].params.query['filters[awaiting]']).toBe(served);
+    expect(get.mock.calls[1]).toEqual(['/v1/my_risk_assessments', { params: { query: { 'filters[awaiting]': served, page: 1, pageSize: 1 } } }]);
+  });
+
+  it('reads the executive approver’s part and the acceptance stage from the URL (17.1-16; D-50)', () => {
+    expect(service.parseMyRiskAssessmentQuery({ part: 'executive-approver', stage: 'awaiting-acceptance' })).toEqual({ ...base, part: 'executive-approver', stage: 'awaiting-acceptance' });
+  });
+
+  /*
+   * Plan 17.1-16 (UI-D14; X-10): the analyst Home's Peer approvals for you is the total of the Risk assessments list with
+   * filters[peer]=me, read as a one-row page of the same read, so the figure equals the list its row opens.
+   */
+  it('sends peer=me as filters[peer] on the analyst list and its count, and reads it from the URL', async () => {
+    const analystPage = (total: number) => ({ data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total } } });
+    get.mockResolvedValueOnce(response(analystPage(3))).mockResolvedValueOnce(response(analystPage(3))).mockResolvedValueOnce(response(analystPage(9)));
+
+    await service.listAnalystAssessments({ ...base, peer: 'me' });
+    await expect(service.countAnalystAssessments({ peer: 'me' })).resolves.toEqual({ data: 3, error: null });
+    await service.listAnalystAssessments(base);
+
+    expect(get.mock.calls[0]).toEqual(['/v1/risk_assessments', { params: { query: { sort: 'generatedDate:desc', page: 1, pageSize: 25, 'filters[peer]': 'me' } } }]);
+    expect(get.mock.calls[1]).toEqual(['/v1/risk_assessments', { params: { query: { 'filters[peer]': 'me', page: 1, pageSize: 1 } } }]);
+    expect(get.mock.calls[2][1].params.query).not.toHaveProperty('filters[peer]');
+    expect(service.parseAssessmentCollectionQuery({ peer: 'me' })).toEqual({ ...base, peer: 'me' });
+    for (const bad of ['you', 'any', '']) expect(service.parseAssessmentCollectionQuery({ peer: bad }), bad).toEqual(base);
+  });
+
+  /*
+   * Phase 17.2 (17.2-07; D-16; X-10; 17.2-PLAN-CHECK ruling 15): the analyst list's closed contestPoints=open and
+   * assigned=me, read from the URL and sent as filters[contestPoints] and filters[assigned] on the list and its count, so
+   * the analyst Home's figure is the total of the list it opens. The export's request is 17.2-14's (ruling 21).
+   */
+  it('sends contestPoints=open and assigned=me as their filters on the analyst list and its count, and reads them from the URL', async () => {
+    const analystPage = (total: number) => ({ data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total } } });
+    get.mockResolvedValueOnce(response(analystPage(2))).mockResolvedValueOnce(response(analystPage(2)));
+
+    await service.listAnalystAssessments({ ...base, assigned: 'me', contestPoints: 'open' });
+    await expect(service.countAnalystAssessments({ assigned: 'me', contestPoints: 'open' })).resolves.toEqual({ data: 2, error: null });
+
+    expect(get.mock.calls[0]).toEqual(['/v1/risk_assessments', { params: { query: { sort: 'generatedDate:desc', page: 1, pageSize: 25, 'filters[assigned]': 'me', 'filters[contestPoints]': 'open' } } }]);
+    expect(get.mock.calls[1]).toEqual(['/v1/risk_assessments', { params: { query: { 'filters[assigned]': 'me', 'filters[contestPoints]': 'open', page: 1, pageSize: 1 } } }]);
+    expect(service.parseAssessmentCollectionQuery({ assigned: 'me', contestPoints: 'open' })).toEqual({ ...base, assigned: 'me', contestPoints: 'open' });
+    expect(service.parseAssessmentCollectionQuery({ assigned: ['me', 'you'], contestPoints: ['open'] })).toEqual({ ...base, assigned: 'me', contestPoints: 'open' });
+    for (const bad of ['you', 'unassigned', '']) expect(service.parseAssessmentCollectionQuery({ assigned: bad }), bad).toEqual(base);
+    for (const bad of ['closed', 'answered', '']) expect(service.parseAssessmentCollectionQuery({ contestPoints: bad }), bad).toEqual(base);
+  });
+
+  it('reads the three awaiting values from the URL and drops any other', () => {
+    for (const value of ['me', 'response', 'decision'] as const) expect(service.parseMyRiskAssessmentQuery({ awaiting: value })).toEqual({ ...base, awaiting: value });
+    for (const bad of ['any', 'them', 'decisions', '']) expect(service.parseMyRiskAssessmentQuery({ awaiting: bad }), bad).toEqual(base);
   });
 });

@@ -131,6 +131,15 @@ export function CapabilityNavigation({ granted, counts, profile: suppliedProfile
     setOpenSections((open) => (open[currentCollapsibleId] ? open : { ...open, [currentCollapsibleId]: true }));
   }, [currentCollapsibleId, pathname]);
 
+  /* Code review WD-03 (X-10): once the counts settle, an item whose count shows opens the list it counts (countHref). */
+  const [settled, setSettled] = useState<NavigationCounts | null>(null);
+  useEffect(() => {
+    let live = true;
+    counts?.then((figures) => { if (live) setSettled(figures); }, () => {});
+    return () => { live = false; };
+  }, [counts]);
+  const hrefOf = (item: NavigationItem) => (item.countHref && item.count && settled && shownNavigationCount(settled[item.count]) !== null ? item.countHref : item.href);
+
   const itemCount = (item: NavigationItem): CountSource | undefined => {
     const key = item.count;
     return counts && key ? { counts, countKey: key, read: (figures) => figures[key] } : undefined;
@@ -148,8 +157,9 @@ export function CapabilityNavigation({ granted, counts, profile: suppliedProfile
     const Icon = item.icon;
     const isPrimaryAction = options.variant === 'primary-action';
     /* An occasional destination is fetched only once the person shows intent (UI-D8). */
+    const href = hrefOf(item);
     const intentPrefetch = options.prefetch === 'intent'
-      ? { prefetch: false, onFocus: () => router.prefetch(item.href), onPointerEnter: () => router.prefetch(item.href) }
+      ? { prefetch: false, onFocus: () => router.prefetch(href), onPointerEnter: () => router.prefetch(href) }
       : {};
 
     /*
@@ -162,12 +172,12 @@ export function CapabilityNavigation({ granted, counts, profile: suppliedProfile
         {...intentPrefetch}
         aria-current={!isPrimaryAction && item.href === activeHref ? 'page' : undefined}
         className={isPrimaryAction ? 'nav-primary-action' : 'nav-link'}
-        href={item.href}
+        href={href}
         onClick={(event) => {
           activated.current = event.currentTarget;
           if (!guard.blocking) onNavigated?.();
         }}
-        onNavigate={(event) => guard.guardLink(event, { href: item.href, trigger: activated.current, onLeave: onNavigated })}
+        onNavigate={(event) => guard.guardLink(event, { href, trigger: activated.current, onLeave: onNavigated })}
       >
         <Icon aria-hidden="true" className="nav-link-icon" />
         <LabelWithCount label={item.label} count={itemCount(item)} />
@@ -260,6 +270,20 @@ function NavigationSheetContent({
       </Dialog.Content>
     </Dialog.Portal>
   );
+}
+
+/**
+ * 18-18 (UAT-063; WCAG 2.4.1; 18-UI-SPEC §1.3, §8; form 15): the route's own skip link, first in the shell's list. From 768px, on
+ * the Risks route itself (not its sub-routes, such as the import, which hold no grid; WR-18) it moves focus to the grid's
+ * caption (below 768px the risks are cards, and the grid's caption is not shown); on that route's permission, not-found and
+ * error states there is no caption, and the link lands nowhere, as the shell renders it before the page's read; on the participant page to `Identified risks`, because the cards stay its first view (ruling
+ * 16). Elsewhere it renders nothing. The caption's id is `risks-grid`, since a `risk-` fragment names a risk's card (18-17).
+ */
+export function RouteSkipLinks() {
+  const pathname = usePathname();
+  if (/^\/app\/review\/assessments\/[^/]+\/risks\/?$/.test(pathname)) return <a className="skip-link max-md:hidden" href="#risks-grid">Skip to risks</a>;
+  if (/^\/app\/assessments\/[^/]+$/.test(pathname)) return <a className="skip-link max-md:hidden" href="#released-risks">Skip to risks</a>;
+  return null;
 }
 
 export function MobileNavigation({ granted, counts, footer }: MobileNavigationProps) {

@@ -329,7 +329,9 @@ test("a response round puts its request where its work waits, and the SQL equals
  * approver waits on the business, so its request is in awaiting-requestor ("Awaiting the business"); an open round with
  * every active risk decided is the analyst's to release and close, so requires-attention; a recalled round (none open)
  * leaves the request in the analyst's bucket as before; a closed request is released. The SQL buckets equal
- * selectReviewQueueBucket over the same round facts.
+ * selectReviewQueueBucket over the same round facts. Phase 17.2 (D-13; 17.2-06): a returned round leaves it in
+ * requires-attention as a recall does, and an open round with every risk decided and a contest point open is still the
+ * analyst's (they answer, then release and close).
  */
 test("an acceptance round puts its request where its decisions wait, and the SQL equals the oracle over the round facts (D-49)", async () => {
   const harness = await harnessPromise;
@@ -337,7 +339,7 @@ test("an acceptance round puts its request where its decisions wait, and the SQL
   const at = (minute: number) => `2026-11-08T04:${String(minute).padStart(2, "0")}:00.000Z`;
   type RiskFacts = { owner: string; approver?: string; rating: "Moderate" | "High" | "Critical"; state: string; withdrawn?: boolean };
   const cases: Array<{ label: string; documentId: string; expected: Bucket }> = [];
-  const build = async (label: string, round: "open" | "recalled" | "completed", risks: readonly RiskFacts[], expected: Bucket) => {
+  const build = async (label: string, round: "open" | "recalled" | "returned" | "completed", risks: readonly RiskFacts[], expected: Bucket, openPoints = 0) => {
     const closed = round === "completed";
     const documentId = await harness.createAssessmentRequestFixture({
       requestNumber: `RQB-ACC-${label}`, title: `Acceptance round ${label}`, requestStatus: closed ? "closed" : "under-review", requestor: "owner",
@@ -349,10 +351,18 @@ test("an acceptance round puts its request where its decisions wait, and the SQL
       assessmentStatus: closed ? "approved" : "in-review", reviewedBy: analyst, sharedWithParticipantsAt: at(1), sharedWithParticipantsBy: analyst,
       ...(closed ? { approvedBy: analyst, approvalDate: at(9), assessmentDate: at(9) } : {}),
     });
-    await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+    const roundId = await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
       assessment, kind: "acceptance", number: 1, openedAt: at(1), openedBy: analyst,
-      ...(round === "open" ? {} : { closedAt: at(8), closedBy: analyst, outcome: round === "recalled" ? "recalled" : "completed" }),
+      ...(round === "open" ? {} : round === "returned"
+        ? { closedAt: at(8), closedBy: riskOwner, closedByParts: { schemaVersion: 1, parts: ["risk-owner"] }, outcome: "returned" }
+        : { closedAt: at(8), closedBy: analyst, outcome: round === "recalled" ? "recalled" : "completed" }),
     });
+    for (let number = 1; number <= openPoints; number += 1) {
+      await harness.createFixtureDocument("api::csrm-contest-point.csrm-contest-point", {
+        assessment, round: roundId, number, raisedBy: riskOwner, raiserParts: ["risk-owner"], raisedAt: at(4), targetKind: "assessment-field",
+        targetField: "summary", targetSnapshot: {}, reason: `Acceptance round ${label} point ${number}`, status: "open",
+      });
+    }
     for (const [index, risk] of risks.entries()) {
       await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
         riskNumber: `RSK-RQB-ACC-${label}-${index + 1}`, riskStatement: `Acceptance round ${label} risk ${index + 1}`, assessment,
@@ -372,8 +382,17 @@ test("an acceptance round puts its request where its decisions wait, and the SQL
   ], "requires-attention");
   await build("RECALLED", "recalled", [{ owner: riskOwner, rating: "Moderate", state: "awaiting-owner" }], "requires-attention");
   await build("CLOSED", "completed", [{ owner: riskOwner, rating: "Moderate", state: "decided" }], "released");
+  // Phase 17.2 (17.2-06): the risk owner sent round 1 back with a point open; and round 1 open, decided, a point open.
+  await build("RETURNED", "returned", [{ owner: riskOwner, rating: "Moderate", state: "awaiting-owner" }], "requires-attention", 1);
+  await build("CONTESTED", "open", [{ owner: riskOwner, rating: "Moderate", state: "decided" }], "requires-attention", 2);
 
   const rounds = await harness.withBackendFixture((backend) => loadLifecycleRoundFacts(backend, cases.map((entry) => entry.documentId)));
+  // The lifecycle facts the oracle reads (17.2-06): the returned round counts closed, and each request's open points.
+  const acceptanceOf = (label: string) => rounds.get(cases.find((entry) => entry.label === label)?.documentId ?? "")?.acceptance;
+  assert.deepEqual([acceptanceOf("RETURNED")?.closedCount, acceptanceOf("RETURNED")?.openNumber, (acceptanceOf("RETURNED") as Record<string, unknown> | undefined)?.openContestPointCount,
+    (acceptanceOf("RETURNED") as Record<string, unknown> | undefined)?.latestAcceptanceRound], [1, null, 1, { number: 1, outcome: "returned", closedByName: "Risk Owner", closedByPart: "risk-owner" }], "RETURNED_FACTS");
+  assert.deepEqual([(acceptanceOf("CONTESTED") as Record<string, unknown> | undefined)?.openContestPointCount, acceptanceOf("CONTESTED")?.allRisksDecided], [2, true], "CONTESTED_FACTS");
+  assert.equal((acceptanceOf("RECALLED") as Record<string, unknown> | undefined)?.openContestPointCount, 0, "RECALLED_HAS_NO_POINT");
   const scope: Array<readonly [string, string]> = [["filters[requestNumber]", "RQB-ACC-"], ["pagination[pageSize]", "100"]];
   for (const bucket of BUCKETS) {
     const members = new Set(idsOf(await readQueue([...scope, ["filters[queue]", bucket]])));

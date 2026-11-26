@@ -172,17 +172,19 @@ describe('loadNavigationCounts for a Security Analyst (D-10, D-11)', () => {
 });
 
 /*
- * Plan 17-18 (D-28; 17-UI-SPEC §14.2; X-10): My risk assessments carries the count of responses awaited from the viewer,
- * the total of the My list with awaiting=me, so the list it opens holds exactly that many. Zero and a failed read show
- * nothing (11 D-10, D-11); the analyst's navigation has no My risk assessments item, so it issues no such read.
+ * Plan 17-18 (D-28; X-10), as plan 17.1-16 widens it (UI-D13; 17.1-UI-SPEC §11.2): My risk assessments carries the count
+ * of assessments waiting for the viewer, a response or a decision: the total of the My list with awaiting=me, which the
+ * service sends as filters[awaiting]=any, so the list it opens holds exactly that many. It counts assessments, never acts.
+ * Zero and a failed read show nothing (11 D-10, D-11); the analyst's navigation has no My risk assessments item, so it
+ * issues no such read.
  */
-describe('the awaited responses count on My risk assessments (17-18)', () => {
+describe('the count of assessments waiting for the viewer on My risk assessments (17-18, 17.1-16)', () => {
   it('reads the My list’s awaiting=me total for a Requestor and keeps it beside the other counts', async () => {
     mocks.getMyRequestStatusSummary.mockResolvedValue(statusSummary({ requestor: 3, analyst: 0, none: 0 }));
     mocks.getMyQuestionnaireSummary.mockResolvedValue(questionnaireSummary({ notStarted: 0, draft: 0, submitted: 0 }));
     mocks.countMyRiskAssessments.mockResolvedValue({ data: 2, error: null });
 
-    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 3, questionnairesToAnswer: 0, myRiskAssessmentsAwaitingResponse: 2 });
+    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 3, questionnairesToAnswer: 0, myRiskAssessmentsAwaitingYou: 2 });
     expect(mocks.countMyRiskAssessments).toHaveBeenCalledTimes(1);
     expect(mocks.countMyRiskAssessments).toHaveBeenCalledWith({ awaiting: 'me' });
   });
@@ -191,7 +193,7 @@ describe('the awaited responses count on My risk assessments (17-18)', () => {
     mocks.getMyRequestStatusSummary.mockResolvedValue(statusSummary({ requestor: 1, analyst: 0, none: 0 }));
     mocks.getMyQuestionnaireSummary.mockResolvedValue(questionnaireSummary({ notStarted: 0, draft: 0, submitted: 0 }));
     mocks.countMyRiskAssessments.mockResolvedValueOnce({ data: 0, error: null });
-    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0, myRiskAssessmentsAwaitingResponse: 0 });
+    await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0, myRiskAssessmentsAwaitingYou: 0 });
 
     mocks.countMyRiskAssessments.mockResolvedValueOnce(failure(403));
     await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0 });
@@ -205,10 +207,24 @@ describe('the awaited responses count on My risk assessments (17-18)', () => {
     expect(mocks.countMyRiskAssessments).not.toHaveBeenCalled();
   });
 
-  it('puts the count on the Requestor’s My risk assessments item, named needs or need your response', () => {
+  it('puts the count on the Requestor’s My risk assessments item, named "My risk assessments, {n} needs you" or "need you"', () => {
     const item = requestorNavigationProfile.sections.flatMap((section) => section.items).find((entry) => entry.href === '/app/assessments');
-    expect(item?.count).toBe('myRiskAssessmentsAwaitingResponse');
-    expect(navigationCountMeaning('myRiskAssessmentsAwaitingResponse', 1)).toBe('needs your response');
-    expect(navigationCountMeaning('myRiskAssessmentsAwaitingResponse', 2)).toBe('need your response');
+    expect(item?.count).toBe('myRiskAssessmentsAwaitingYou');
+    expect(navigationCountMeaning('myRiskAssessmentsAwaitingYou', 1)).toBe('needs you');
+    expect(navigationCountMeaning('myRiskAssessmentsAwaitingYou', 2)).toBe('need you');
+  });
+
+  /*
+   * Code review WL-06: the web passes the awaiting=me list's total through. That the total counts assessments, never acts,
+   * is Strapi's filters[awaiting]=any predicate, proven in apps/backend/tests/acceptance-lists.integration.test.ts.
+   */
+  it('passes the awaiting=me list’s total through as the count', async () => {
+    mocks.getMyRequestStatusSummary.mockResolvedValue(statusSummary({ requestor: 0, analyst: 0, none: 0 }));
+    mocks.getMyQuestionnaireSummary.mockResolvedValue(questionnaireSummary({ notStarted: 0, draft: 0, submitted: 0 }));
+    mocks.countMyRiskAssessments.mockResolvedValue({ data: 2, error: null });
+
+    const counts = await loadNavigationCounts(requestorGranted);
+    expect(counts.myRiskAssessmentsAwaitingYou).toBe(2);
+    expect(mocks.countMyRiskAssessments).toHaveBeenCalledWith({ awaiting: 'me' });
   });
 });

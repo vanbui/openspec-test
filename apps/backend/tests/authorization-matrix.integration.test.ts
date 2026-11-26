@@ -15,6 +15,8 @@ import {
   SERVICE_IDENTITY_REFUSED_OPERATIONS,
   LEAK_PATTERN,
   MATRIX_ACTORS,
+  MATRIX_SAVED_VIEW_DEFINITION,
+  MATRIX_SHARED_VIEW_NAME,
   MISSING_TOKEN_STATUS_BY_FAMILY,
   matrixRows,
   tokenFamilyOf,
@@ -218,7 +220,27 @@ async function seedAcceptanceFixture(harness: AuthorizationHttpHarness): Promise
     residualRating: "Moderate", riskOwner: harness.users.riskOwner, treatmentAction: "Accept", treatmentPlan: "Accept within appetite.",
     acceptanceState: "awaiting-owner",
   });
-  return { request, assessment, risk };
+  // Phase 17.2 (17.2-04; D-22): the risk owner's contest point on the Risk's treatment plan, raised through the API so its
+  // snapshot is the risk owner's projection: the contest rows' subject.
+  const raised = await harness.request({
+    path: `/api/v1/risk_assessments/${encodeURIComponent(assessment)}/contest_points`,
+    identity: harness.identities.riskOwner,
+    init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      roundNumber: 1, target: { kind: "risk-field", riskId: risk, field: "treatmentPlan" }, reason: "Matrix contest point: the risk owner's own challenge.",
+    }) },
+  });
+  const raisedText = await raised.text();
+  assert.equal(raised.status, 201, `MATRIX_CONTEST_FIXTURE: ${raisedText.slice(0, 300)}`);
+  const point = (JSON.parse(raisedText) as { data: { number: number } }).data.number;
+  return { request, assessment, risk, point };
+}
+
+/* Phase 18 (18-10; D-09): one view of Bob's shared with the analysts, written directly, for the saved-view rows. */
+async function seedSavedViewsFixture(harness: AuthorizationHttpHarness): Promise<MatrixFixtures["savedViews"]> {
+  const shared = await harness.createFixtureDocument("api::csrm-saved-view.csrm-saved-view", {
+    owner: harness.users.analyst, viewKey: "assessment-risks", name: MATRIX_SHARED_VIEW_NAME, visibility: "analysts", definition: MATRIX_SAVED_VIEW_DEFINITION,
+  });
+  return { shared };
 }
 
 let fixturesPromise: Promise<MatrixFixtures> | null = null;
@@ -242,7 +264,8 @@ function fixtures(): Promise<MatrixFixtures> {
     const riskAiProposals = await seedRiskAiProposalsFixture(harness);
     const notifications = await seedNotificationsFixture(harness, notes);
     const acceptance = await seedAcceptanceFixture(harness);
-    return { harness, users: harness.users, requests: harness.requests, workflow, questionnaires, governance, assessments, administration, aiDecision, notes, attachments, questionnaireAi, curation, riskAiProposals, notifications, participant, participantQuestionnaire, acceptance };
+    const savedViews = await seedSavedViewsFixture(harness);
+    return { harness, users: harness.users, requests: harness.requests, workflow, questionnaires, governance, assessments, administration, aiDecision, notes, attachments, questionnaireAi, curation, riskAiProposals, notifications, participant, participantQuestionnaire, acceptance, savedViews };
   })();
   return fixturesPromise;
 }
@@ -335,8 +358,9 @@ test("every human-analyst-only operation is served and its row denies the owner,
   // 17-05 to 42 (risk owner nomination); 17-09 to 44 (opening and closing a response round); 17-13 to 45 (the
   // response decisions); 17-14 to 46 (residual reassessment); 17.1-05 to 48 (mark reviewed and its undo) and to 51
   // (peer approval); 17.1-06 to 52 (executive approver naming); 17.1-07 to 53 (submitting the final assessment) and to 54
-  // (recalling an acceptance round).
-  assert.equal(HUMAN_ANALYST_ONLY_OPERATIONS.length, 54 + insightOperations.size, "HUMAN_ANALYST_ONLY_COUNT");
+  // (recalling an acceptance round); 17.2-04 to 55 (answering a contest point); 18-07 to 56 (saving risk table changes);
+  // 18-09 to 60 (importing risk table rows) and to 61 (exporting the risk table view); 18-10 to 65 (managing saved views).
+  assert.equal(HUMAN_ANALYST_ONLY_OPERATIONS.length, 65 + insightOperations.size, "HUMAN_ANALYST_ONLY_COUNT");
   for (const operation of HUMAN_ANALYST_ONLY_OPERATIONS) {
     if (!insightOperations.has(operation)) {
       assert.ok(policySource.includes(`"${operation}"`), `HUMAN_ANALYST_GUARD_LITERAL_MISSING_${operation}`);

@@ -7,6 +7,7 @@ import { buildAsciiCheckboxDocx } from "../src/lms/docx/fixtures/build-fixtures"
 import { buildDocx } from "../src/lms/docx/docx-writer";
 const compositeDocx = () => buildDocx({ blocks: ["Test title: Composite fixture", "Duration (min): 10", "【QUESTION】 single · 1 pt", "Standalone question", "☑ Correct", "☐ Other", "【PASSAGE】", "Read this passage", "【PQUESTION】 single · 1 pt", "Passage question", "☑ Correct", "☐ Other"].map(text => ({ kind: "paragraph" as const, paragraph: { runs: [{ kind: "text" as const, text }] } })) });
 import type { AuthoringTestInput, LoadedTestOutput } from "../src/lms/authoring/types";
+import { AUTHORING_PAYLOAD_LIMIT_BYTES } from "../src/lms/authoring/service";
 const AUTHOR = "admin::lms.online-test.author", IMPORT = "admin::lms.online-test.import";
 const TEST = "api::lms-online-test.lms-online-test";
 test("registration and handler guards follow the flag and exact action", async () => {
@@ -64,6 +65,43 @@ test("admin HTTP authoring, reviewed import and frozen definitions", { timeout: 
       const choices = await list.clone().json() as { targets: { subjectLevels: { documentId: string; label: string }[] } };
       assert.ok(choices.targets.subjectLevels.some(target => target.documentId === level.documentId && target.label.length > 0));
       assert.equal((await list.json() as { data: { documentId: string; questionCount: number }[] }).data.find(x => x.documentId === saved.documentId)?.questionCount, 2);
+    });
+    await t.test("a 2.5 MiB authoring save reaches its handler; oversized, malformed and other routes keep their bounds", { timeout: 300000 }, async () => {
+      // B-WR-05: the route-scoped parser admits up to AUTHORING_PAYLOAD_LIMIT_BYTES; everything else keeps strapi::body.
+      const long = "Large question body ".repeat(512);
+      const large: AuthoringTestInput = { ...payload, title: "Large authoring fixture", passages: [], questions: Array.from({ length: 250 }, (_, index) => ({
+        questionType: "single" as const, body: `${index + 1}. ${long}`, points: 1, order: index + 1, imageIds: [], knowledgePointDocumentIds: [],
+        options: [{ text: "Yes", isCorrect: true, imageId: null }, { text: "No", isCorrect: false, imageId: null }] })) };
+      const text = JSON.stringify({ data: large });
+      const bytes = Buffer.byteLength(text);
+      assert.ok(bytes > 2.4 * 1024 * 1024 && bytes < AUTHORING_PAYLOAD_LIMIT_BYTES, String(bytes));
+      const created = await request("", "POST", { data: large }); assert.equal(created.status, 200, (await created.clone().text()).slice(0, 300));
+      const big = (await created.json() as { data: LoadedTestOutput }).data; assert.equal(big.questions.length, 250);
+      const updated = await request(`/${big.documentId}`, "PUT", { data: { ...big, title: "Large authoring fixture, updated" } });
+      assert.equal(updated.status, 200, (await updated.clone().text()).slice(0, 300));
+      assert.equal((await updated.json() as { data: LoadedTestOutput }).data.title, "Large authoring fixture, updated");
+
+      const before = await host.documents(TEST).count({});
+      const over = `{"data":"${"x".repeat(AUTHORING_PAYLOAD_LIMIT_BYTES - 10)}"}`; assert.equal(Buffer.byteLength(over), AUTHORING_PAYLOAD_LIMIT_BYTES + 1);
+      const declared = await runtime.request("/lms/online-tests", { method: "POST", headers: { Authorization: `Bearer ${author}`, "Content-Type": "application/json" }, body: over });
+      assert.equal(declared.status, 413);
+      assert.equal((await declared.json() as { error: { name: string } }).error.name, "PayloadTooLargeError");
+      const chunked = await runtime.request("/lms/online-tests", { method: "POST", headers: { Authorization: `Bearer ${author}`, "Content-Type": "application/json" },
+        body: new Blob([over]).stream(), duplex: "half" } as RequestInit);
+      assert.equal(chunked.status, 413);
+      const malformed = await runtime.request("/lms/online-tests", { method: "POST", headers: { Authorization: `Bearer ${author}`, "Content-Type": "application/json" }, body: '{"data":"echo-marker' });
+      assert.equal(malformed.status, 400);
+      assert.equal((await malformed.text()).includes("echo-marker"), false);
+      const plain = await runtime.request("/lms/online-tests", { method: "POST", headers: { Authorization: `Bearer ${author}`, "Content-Type": "text/plain" }, body: text });
+      assert.notEqual(plain.status, 200);
+      assert.equal(await host.documents(TEST).count({}), before);
+
+      // The shared parser keeps its JSON limit everywhere else, and for an authoring request without Authorization.
+      for (const [path, headers] of [["/lms/test-assignments", { Authorization: `Bearer ${author}` }], ["/api/v1/csrm/assessments", {}], ["/lms/online-tests", {}]] as const) {
+        const response = await runtime.request(path, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: text });
+        assert.equal(response.status, 413, path);
+      }
+      assert.equal((await request(`/${big.documentId}`, "DELETE")).status, 200);
     });
     await t.test("reconcile removes children and rejects foreign identity and invalid options atomically", async () => {
       const foreign = await request(`/${saved.documentId}`, "PUT", { data: { ...saved, questions: [{ ...saved.questions[0], documentId: "a".repeat(24) }] } }); assert.equal(foreign.status, 400);

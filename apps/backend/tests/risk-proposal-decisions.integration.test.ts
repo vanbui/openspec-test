@@ -4,8 +4,8 @@ import test, { after } from "node:test";
 import { PAYMENT_FILE_RISK } from "../src/csrm/ai/risk-proposals/deterministic-risk-proposal-provider";
 import { fieldRunId, parseRiskAiProvenance } from "../src/api/csrm-assessment/services/ai-provenance";
 import { AiRunRecordError } from "../src/api/csrm-ai-run/services/ai-run-record";
-import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness, fieldCompletenessOf } from "./helpers/strapi-http-harness";
-import { AssessmentWorkflowError } from "../src/api/csrm-assessment/services/assessment-workflow";
+import { releaseThroughAcceptance, servedSubmissionReadiness, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { aiValuesAwaitingReview, AssessmentWorkflowError } from "../src/api/csrm-assessment/services/assessment-workflow";
 import * as riskWorkflowModule from "../src/api/csrm-risk/services/risk-workflow";
 import * as riskProposalDecisionsModule from "../src/csrm/ai/risk-proposals/risk-proposal-decisions";
 
@@ -282,8 +282,10 @@ test("on a release-ready in-review assessment the addition withdraws its review,
   assert.equal(withdrawal.assessmentStatus, "in-review", "THE_ADDITION_RETURNED_THE_ASSESSMENT_TO_DRAFT");
   assert.ok(withdrawal.withdrawnAt, "ADDITION_DID_NOT_WITHDRAW_THE_REVIEW");
   assert.deepEqual(withdrawal.entries.map((entry) => entry.edit), [{ target: "risk", riskId: addedRiskId, riskNumber: risk?.riskNumber, kind: "ai-accepted" }], "THE_WITHDRAWAL_DOES_NOT_NAME_THE_ADDED_RISK");
-  // Phase 17.1 (17.1-10): the review of AI proposals of one record is field completeness's (v1's checklist retired).
-  assert.equal((await fieldCompletenessOf(harness, assessmentId)).isMissing("aiProposalsReviewed", addedRiskId), true, "ADDED_RISK_REVIEW_NOT_OUTSTANDING");
+  // Code review TS-03: the served Review of AI proposals is outstanding, and the added risk is one the production
+  // per-record rule (aiValuesAwaitingReview, which submission readiness reads) holds awaiting review.
+  assert.equal((await servedSubmissionReadiness(harness, assessmentId)).row("aiProposalsReviewed")?.state, "outstanding", "AI_REVIEW_NOT_OUTSTANDING");
+  assert.equal(aiValuesAwaitingReview(await harness.getRisk(addedRiskId), "risk"), true, "ADDED_RISK_REVIEW_NOT_OUTSTANDING");
 });
 
 test("readiness lists Decisions on AI proposals outstanding while a proposal is open and release refuses with nothing written; a batch rejecting the rest meets it and release succeeds (D-42)", async () => {
@@ -315,8 +317,7 @@ test("readiness lists Decisions on AI proposals outstanding while a proposal is 
   assert.equal((await harness.getAssessment(assessmentId))?.assessmentStatus, "in-review", "REJECTIONS_WITHDREW_THE_REVIEW");
   readiness = (await detail(harness, assessmentId)).submissionReadiness as Json;
   assert.equal(requirement(readiness, "aiProposalsDecided")?.state, "met");
-  const complete = await fieldCompletenessOf(harness, assessmentId);
-  assert.equal(complete.ready, true, `NOT_READY_${JSON.stringify(complete.missing)}`);
+  assert.deepEqual((await servedSubmissionReadiness(harness, assessmentId)).outstandingContent, [], "NOT_READY");
   await releaseAndClose(harness, assessmentId);
 });
 
@@ -801,15 +802,17 @@ test("an added risk is reviewed on its suggestion run: a human analyst's edit of
 
   // The item fold reads only the v2 events: the proposals read is as it was before the field review.
   assert.deepEqual(await readProposals(harness, assessmentId), foldBefore, "THE_FIELD_REVIEW_CHANGED_THE_ITEM_FOLD");
-  assert.equal((await fieldCompletenessOf(harness, assessmentId)).isMissing("aiProposalsReviewed", riskId), false, "THE_ADDED_RISK_REVIEW_IS_STILL_OUTSTANDING");
+  // Code review TS-03: by the production per-record rule, and the served row no longer points at the added risk.
+  assert.equal(aiValuesAwaitingReview(await harness.getRisk(riskId), "risk"), false, "THE_ADDED_RISK_REVIEW_IS_STILL_OUTSTANDING");
+  const aiRow = (await servedSubmissionReadiness(harness, assessmentId)).row("aiProposalsReviewed");
+  assert.ok(aiRow?.state === "met" || aiRow?.destination !== `risk-${encodeURIComponent(riskId)}`, `THE_SERVED_AI_REVIEW_STILL_NAMES_THE_ADDED_RISK: ${JSON.stringify(aiRow)}`);
 
   // The E1 journey ends in release with the added risk kept.
   await completeReleaseFields(harness, assessmentId);
   await markReviewed(harness, assessmentId);
   const open = ((await readProposals(harness, assessmentId)).items as Json[]).filter((entry) => entry.runId === runId && entry.state === "open").map((entry) => String(entry.itemKey));
   if (open.length) assert.equal((await decide(harness, assessmentId, open.map((key) => proposal(runId, key, "reject", "Not a risk for this request")))).status, 200, "REJECT_REST_FAILED");
-  const ready = await fieldCompletenessOf(harness, assessmentId);
-  assert.equal(ready.ready, true, `NOT_READY_${JSON.stringify(ready.missing)}`);
+  assert.deepEqual((await servedSubmissionReadiness(harness, assessmentId)).outstandingContent, [], "NOT_READY");
   await releaseAndClose(harness, assessmentId);
   assert.ok(!(await harness.getRisk(riskId))?.withdrawnAt, "THE_ADDED_RISK_WAS_WITHDRAWN_TO_RELEASE");
 });

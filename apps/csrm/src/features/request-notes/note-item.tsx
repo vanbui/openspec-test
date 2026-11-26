@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { LocalInstant } from '@/components/csrm/local-time';
+import { ThreadEntry } from '@/components/csrm/thread';
 import { Button } from '@/components/ui/button';
 import { AttachmentStatusBadge } from '@/features/attachments/attachment-status-badge';
 import type { RequestAttachment } from '@/features/attachments/attachments-domain';
@@ -98,26 +99,22 @@ function useClampOverflow(body: string, expanded: boolean) {
 
 export function NoteItem({ canMarkAiInputs = false, fileQueue = null, files = [], note, unread, pending = false, pendingFiles = [], leaving = false, requestId }: NoteItemProps) {
   const id = useId();
-  const nameId = `${id}-name`;
   const headerId = `${id}-header`;
   const bodyId = `${id}-body`;
   const { name, part } = noteHeader(note);
   const [expanded, setExpanded] = useState(false);
   const { ref, overflows } = useClampOverflow(note.body, expanded);
   return (
-    <li
-      className="border-t border-border py-4 first:border-t-0 transition-opacity duration-(--duration-base) ease-standard data-[leaving=true]:opacity-0 data-[pending=true]:opacity-60 data-[pending=true]:transition-none"
-      data-leaving={leaving}
-      data-pending={pending && !leaving}
+    /* 17.2-11 (D-25): X-16's entry, shared with the contest point thread (components/csrm/thread.tsx). */
+    <ThreadEntry
+      headerExtra={unread && !pending ? <UnreadDot /> : null}
+      id={`note-${note.documentId}`}
+      idBase={id}
+      leaving={leaving}
+      meta={<>{part} · {pending ? <span>{notesCopy.adding}</span> : <LocalInstant style="date-time" value={note.postedAt} />}</>}
+      name={name}
+      pending={pending}
     >
-      <article aria-labelledby={nameId} className="grid min-w-0 scroll-mt-24 gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" id={`note-${note.documentId}`} tabIndex={-1}>
-        <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1" id={headerId}>
-          <span className="text-sm font-medium text-foreground break-words" id={nameId}>{name}</span>
-          <span className="text-xs text-foreground-secondary">
-            {part} · {pending ? <span>{notesCopy.adding}</span> : <LocalInstant style="date-time" value={note.postedAt} />}
-          </span>
-          {unread && !pending ? <UnreadDot /> : null}
-        </p>
         <p
           className={cn('text-sm text-foreground whitespace-pre-wrap [overflow-wrap:anywhere] print:line-clamp-none', !expanded && 'line-clamp-10')}
           data-note-body=""
@@ -148,7 +145,6 @@ export function NoteItem({ canMarkAiInputs = false, fileQueue = null, files = []
             {aiMarkCopy.label}
           </p>
         ) : null}
-      </article>
-    </li>
+    </ThreadEntry>
   );
 }

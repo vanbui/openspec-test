@@ -96,7 +96,7 @@ describe('assigned tests and explicit attempts', () => {
   });
   it('formats supplied metadata in UTC with missing duration distinct', () => {
     const parsed = detailResponseSchema.parse({ data: definition() }).data;
-    expect(introMetadata(parsed)).toContainEqual(['Duration', '600 seconds']);
+    expect(introMetadata(parsed)).toContainEqual(['Duration', '10 min']);
     expect(introMetadata({ ...parsed, durationSeconds: undefined, dueDate: '2026-11-13T09:00:00Z' })).toContainEqual(['Due', '13 Nov 2026, 9:00 am UTC']);
   });
 });

@@ -8,7 +8,7 @@ import { quickFindViewer } from '@/features/quick-find/quick-find-domain';
 import { AttachmentFileStoreProvider } from '@/features/attachments/file-store';
 export { PageHeader, type PageHeaderProps } from '@/components/csrm/page-header';
 import { AccountMenu } from './account-menu';
-import { CapabilityNavigation, MobileNavigation } from './capability-navigation';
+import { CapabilityNavigation, MobileNavigation, RouteSkipLinks } from './capability-navigation';
 import { NotificationTrigger } from './notification-trigger';
 import { QuickFindTrigger } from './quick-find-trigger';
 import { RoleSwitcher } from './role-switcher';
@@ -47,6 +47,8 @@ export function AppShell({ children, granted, counts, notificationSummary, role,
       <ViewerTimeZoneSync />
       {/* Every in-app link the shell renders, and a page's own guarded links, consult this (D-12). */}
       <NavigationGuardProvider>
+        {/* 18-18 (UAT-063): a route's own skip link comes first, then the shell's. */}
+        <RouteSkipLinks />
         <a className="skip-link" href="#main-content">Skip to main content</a>
         <div className="shell">
           <aside className="sidebar">

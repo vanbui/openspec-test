@@ -1,14 +1,23 @@
 import { readMailConfig, type MailEnvironment } from "./config";
 import { assertEmailMessage, isMailbox, type EmailContext, type EmailMessage, type EmailResult, type EmailTransport } from "./contracts";
+import { fetchMailHttp } from "./fetch-http";
+import { createResendTransport, type MailHttp } from "./resend-transport";
 
 export const stubEmailTransport: EmailTransport = Object.freeze({
   name: "stub",
   async send(): Promise<EmailResult> { return { ok: true, provider: "stub" }; },
 });
 
-export function createMailer(options: Readonly<{ environment?: MailEnvironment; transport?: EmailTransport }> = {}) {
+/** Creation never sends: the Resend transport calls HTTP only from send (lms-platform-delivery). */
+function resolveTransport(config: ReturnType<typeof readMailConfig>, http: MailHttp | undefined): EmailTransport | undefined {
+  if (config.provider === "stub") return stubEmailTransport;
+  if (config.provider === "resend" && !config.errorName) return createResendTransport({ apiKey: config.apiKey, http: http ?? fetchMailHttp });
+  return undefined;
+}
+
+export function createMailer(options: Readonly<{ environment?: MailEnvironment; transport?: EmailTransport; http?: MailHttp }> = {}) {
   const config = readMailConfig(options.environment);
-  const transport = options.transport ?? (config.provider === "stub" ? stubEmailTransport : undefined);
+  const transport = options.transport ?? resolveTransport(config, options.http);
   return Object.freeze({
     async send(message: EmailMessage, context?: EmailContext): Promise<EmailResult> {
       const failure = (errorName: NonNullable<EmailResult["errorName"]>): EmailResult => ({ ok: false, provider: config.provider, errorName });

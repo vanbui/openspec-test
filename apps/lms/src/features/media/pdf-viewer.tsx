@@ -1,11 +1,17 @@
 'use client';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ComponentProps, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { ChevronLeft, ChevronRight, CornerDownLeft, Download, Ellipsis, ExternalLink, Maximize2, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import './pdf-text-layer.css';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAnnouncementRefusal } from '@/features/announcements/announcement-content';
 import { loadPrivatePdf } from './private-file-actions';
 import { pdfHasText, pdfPage, pdfZoom, pdfReadingText } from './pdf-model';
+import { LiveMessage, UnavailableSection } from '@/features/shell/states';
 const subscribe = () => () => {};
 export function PdfViewer(props: { fileId: string; scope: string }) {
   return <Reader key={`${props.scope}:${props.fileId}`} {...props} />;
@@ -13,6 +19,8 @@ export function PdfViewer(props: { fileId: string; scope: string }) {
 function Reader({ fileId, scope }: { fileId: string; scope: string }) {
   const ready = useSyncExternalStore(subscribe, () => true, () => false);
   const refuse = useAnnouncementRefusal();
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [attempt, setAttempt] = useState(0), [page, setPage] = useState(1), [input, setInput] = useState('1');
   const [zoom, setZoom] = useState(100), [fit, setFit] = useState(true), [width, setWidth] = useState(0);
   const [document, setDocument] = useState<PDFDocumentProxy>(), [url, setUrl] = useState<string>();
@@ -100,33 +108,63 @@ function Reader({ fileId, scope }: { fileId: string; scope: string }) {
   useEffect(() => { const hide = () => { dispose.current(); setUrl(undefined); setDocument(undefined); setStatus('cancelled'); refuse(); }; window.addEventListener('pagehide', hide); return () => window.removeEventListener('pagehide', hide); }, [refuse]);
   function cancel() { dispose.current(); setUrl(undefined); setDocument(undefined); setStatus('cancelled'); }
   const controlsDisabled = !ready || status !== 'ready';
+  const total = document?.numPages;
+  const zoomOut = () => { setFit(false); setZoom(pdfZoom(zoom, -1)); };
+  const zoomIn = () => { setFit(false); setZoom(pdfZoom(zoom, 1)); };
+  // One refresh action (P14-03): re-read the material on the server and re-request the file, so both are re-authorized.
+  const reload = () => { startRefresh(() => router.refresh()); setAttempt(value => value + 1); };
   return <section aria-label="PDF material" className="min-w-0 space-y-4">
-    <div className="flex flex-wrap items-end gap-3" aria-label="PDF controls" role="group">
-      <Button variant="outline" disabled={controlsDisabled || page <= 1} onClick={() => changePage(page - 1)}>Previous page</Button>
-      <Button variant="outline" disabled={controlsDisabled || !document || page >= document.numPages} onClick={() => changePage(page + 1)}>Next page</Button>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); const next = pdfPage(input, document?.numPages ?? 0); if (next) changePage(next); else setInvalidPage(true); }}>
-        <div><label htmlFor="pdf-page">Page</label><input id="pdf-page" className="block w-24 rounded border border-border bg-background p-2 text-foreground" inputMode="numeric" value={input} disabled={controlsDisabled} aria-invalid={invalidPage} aria-describedby={invalidPage ? 'pdf-page-error' : undefined} onChange={event => setInput(event.target.value)} /></div>
-        <Button type="submit" disabled={controlsDisabled}>Go to page</Button>
+    <div className="lms-pdf-toolbar" aria-label="PDF controls" role="toolbar">
+      <div className="lms-pdf-group">
+        <IconButton label="Previous page" disabled={controlsDisabled || page <= 1} onClick={() => changePage(page - 1)}><ChevronLeft className="lms-icon" aria-hidden="true" /></IconButton>
+        <p className="lms-pdf-indicator lms-metadata"><span aria-hidden="true">{total ? `${page} / ${total}` : '– / –'}</span><span className="sr-only">{total ? `Page ${page} of ${total}` : 'Page count not available yet'}</span></p>
+        <IconButton label="Next page" disabled={controlsDisabled || !document || page >= document.numPages} onClick={() => changePage(page + 1)}><ChevronRight className="lms-icon" aria-hidden="true" /></IconButton>
+      </div>
+      <form className="lms-pdf-group" onSubmit={event => { event.preventDefault(); const next = pdfPage(input, document?.numPages ?? 0); if (next) changePage(next); else setInvalidPage(true); }}>
+        <Label htmlFor="pdf-page" className="sr-only">Page</Label><Input id="pdf-page" className="w-18 lms-pdf-page-input" inputMode="numeric" value={input} disabled={controlsDisabled} aria-invalid={invalidPage} aria-describedby={invalidPage ? 'pdf-page-error' : undefined} onChange={event => setInput(event.target.value)} />
+        <IconButton type="submit" label="Go to page" disabled={controlsDisabled}><CornerDownLeft className="lms-icon" aria-hidden="true" /></IconButton>
       </form>
-      <Button variant="outline" disabled={controlsDisabled || zoom <= 50} onClick={() => { setFit(false); setZoom(pdfZoom(zoom, -1)); }}>Zoom out</Button>
-      <Button variant="outline" disabled={controlsDisabled || zoom >= 200} onClick={() => { setFit(false); setZoom(pdfZoom(zoom, 1)); }}>Zoom in</Button>
-      <Button variant="outline" disabled={controlsDisabled} onClick={() => setFit(true)}>Fit page width</Button>
+      <div className="lms-pdf-group lms-pdf-zoom-inline">
+        <IconButton label="Zoom out" disabled={controlsDisabled || zoom <= 50} onClick={zoomOut}><ZoomOut className="lms-icon" aria-hidden="true" /></IconButton>
+        <IconButton label="Zoom in" disabled={controlsDisabled || zoom >= 200} onClick={zoomIn}><ZoomIn className="lms-icon" aria-hidden="true" /></IconButton>
+        <IconButton label="Fit page width" disabled={controlsDisabled} onClick={() => setFit(true)}><Maximize2 className="lms-icon" aria-hidden="true" /></IconButton>
+      </div>
+      <div className="lms-pdf-zoom-menu">
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild><Button variant="outline" className="lms-icon-button" aria-label="More PDF options" title="More PDF options" disabled={controlsDisabled}><Ellipsis className="lms-icon" aria-hidden="true" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent aria-label="More PDF options">
+            <DropdownMenuItem disabled={zoom <= 50} onSelect={zoomOut}><ZoomOut className="lms-icon" aria-hidden="true" />Zoom out</DropdownMenuItem>
+            <DropdownMenuItem disabled={zoom >= 200} onSelect={zoomIn}><ZoomIn className="lms-icon" aria-hidden="true" />Zoom in</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setFit(true)}><Maximize2 className="lms-icon" aria-hidden="true" />Fit page width</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <div className="lms-pdf-group lms-pdf-secondary">
+        {url && pageStatus !== 'inaccessible' && <>
+          <a className={buttonVariants({ variant: 'outline', className: 'lms-pdf-secondary-action' })} href={url} target="_blank" rel="noopener noreferrer" title="Open PDF (opens in a new tab)"><ExternalLink className="lms-icon" aria-hidden="true" /><span className="lms-pdf-label">Open PDF</span><span className="sr-only"> (opens in a new tab)</span></a>
+          <a className={buttonVariants({ variant: 'outline', className: 'lms-pdf-secondary-action' })} href={url} download="material.pdf" title="Download PDF"><Download className="lms-icon" aria-hidden="true" /><span className="lms-pdf-label">Download PDF</span></a>
+        </>}
+        {/* A failed or cancelled load offers Retry PDF instead, so there is never more than one refresh action. */}
+        {status === 'ready' && <Button variant="outline" className="lms-pdf-secondary-action" title="Reload material" disabled={!ready || refreshing || clock < retryAt} onClick={reload}><RotateCw className="lms-icon" aria-hidden="true" /><span className="lms-pdf-label">{refreshing ? 'Reloading material…' : 'Reload material'}</span></Button>}
+      </div>
     </div>
-    {invalidPage && <p role="alert" id="pdf-page-error">Enter a whole page number from 1 to {document?.numPages}.</p>}
-    <p role="status" aria-live="polite">{status === 'loading' ? 'Loading material…' : document ? `Page ${page} of ${document.numPages}. ${fit ? 'Fit page width' : `${zoom}% zoom`}.` : 'PDF unavailable.'}</p>
+    {invalidPage && <LiveMessage urgent id="pdf-page-error">Enter a whole page number from 1 to {document?.numPages}.</LiveMessage>}
+    <LiveMessage aria-live="polite" className="sr-only">{status === 'loading' ? 'Loading material…' : document ? `Page ${page} of ${document.numPages}. ${fit ? 'Fit page width' : `${zoom}% zoom`}.` : 'PDF unavailable.'}</LiveMessage>
     {status === 'loading' && <Button variant="outline" disabled={!ready} onClick={cancel}>Cancel PDF loading</Button>}
-    {(status === 'failed' || status === 'cancelled') && <div role="alert"><p>This PDF could not be loaded.</p><Button disabled={!ready || clock < retryAt} onClick={() => setAttempt(value => value + 1)}>Retry PDF</Button></div>}
-    {status === 'ready' && pageStatus === 'inaccessible' && <p role="alert">An accessible version is not available for this document yet. Ask your tutor for an accessible version. Return to class to continue.</p>}
-    {status === 'ready' && pageStatus === 'failed' && <div role="alert"><p>This PDF page could not be displayed.</p><Button disabled={!ready} onClick={() => setPageAttempt(value => value + 1)}>Retry page</Button></div>}
+    {(status === 'failed' || status === 'cancelled') && <UnavailableSection tone="error" message="This PDF could not be loaded." action={<Button disabled={!ready || clock < retryAt} onClick={() => setAttempt(value => value + 1)}>Retry PDF</Button>} />}
+    {status === 'ready' && pageStatus === 'inaccessible' && <UnavailableSection message="An accessible version of this document isn’t available yet. Ask your tutor for one, or return to your class to continue." />}
+    {status === 'ready' && pageStatus === 'failed' && <UnavailableSection tone="error" message="This PDF page could not be displayed." action={<Button disabled={!ready} onClick={() => setPageAttempt(value => value + 1)}>Retry page</Button>} />}
     <div ref={viewport} role="region" aria-label="Document viewport" tabIndex={0} className="min-w-0 max-w-full overflow-auto">
       <div className="relative w-fit border border-border" hidden={status !== 'ready' || pageStatus !== 'ready'}>
         <canvas ref={canvas} aria-hidden="true" />
         <div ref={text} className="lms-pdf-text-layer" aria-hidden="true" />
       </div>
     </div>
-    {status === 'ready' && pageStatus === 'ready' && <section aria-label="PDF page text" className="space-y-2"><h2 className="lms-section-title">Page text</h2><p>{readingText.join(' ')}</p></section>}
-    {url && pageStatus !== 'inaccessible' && <div className="flex flex-wrap gap-4"><a className="lms-inline-link" href={url} target="_blank" rel="noopener noreferrer">Open PDF (opens in a new tab)</a><a className="lms-inline-link" href={url} download="material.pdf">Download PDF</a></div>}
-    <Button variant="outline" disabled={!ready || status === 'loading' || clock < retryAt} onClick={() => setAttempt(value => value + 1)}>Reload PDF</Button>
+    {/* The page's text alternative, on demand (P14-03): a closed disclosure instead of a second copy below the page. */}
+    {status === 'ready' && pageStatus === 'ready' && <details className="lms-disclosure"><summary className="lms-disclosure-summary">Page text</summary><section aria-label="PDF page text" className="pt-2"><p>{readingText.join(' ')}</p></section></details>}
   </section>;
+}
+function IconButton({ label, children, ...props }: { label: string; children: ReactNode } & Omit<ComponentProps<typeof Button>, 'aria-label' | 'title' | 'variant'>) {
+  return <Button variant="outline" className="lms-icon-button" aria-label={label} title={label} {...props}>{children}</Button>;
 }
 export { PdfViewer as PDFViewer };

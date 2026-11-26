@@ -43,6 +43,24 @@ const IMPORT_OPERATIONS = ['risk_types', 'controls', 'information_systems', 'inf
   `POST /v1/${collection}/import`,
 ]);
 
+/*
+ * Phase 17.2 (17.2-10; D-02, D-20): the contest point and history operations, each with its one web caller, the typed
+ * service that holds its client call. No page, component or action calls Strapi for them.
+ */
+const CONTEST_SERVICE = 'src/features/contest-points/contest-service.ts';
+const CONTEST_OPERATIONS: ReadonlyArray<readonly [string, string]> = [
+  ['GET /v1/risk_assessments/{assessmentId}/contest_points', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/contest_points', CONTEST_SERVICE],
+  ['GET /v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/resolve', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/withdraw', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/undo', CONTEST_SERVICE],
+  ['POST /v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return', CONTEST_SERVICE],
+  ['GET /v1/risk_assessments/{assessmentId}/history', 'src/features/assessment-history/history-service.ts'],
+];
+
 type JsonObject = Record<string, any>;
 type WebCall = { file: string; method: string; path: string };
 type ServedRow = { catalogueUrl: string; functionApiIds: string[]; roleIds: string[]; webCallers?: string[] };
@@ -196,6 +214,18 @@ describe('contract operation chain', () => {
       .filter((file) => !readFileSync(file, 'utf8').trimStart().startsWith("import 'server-only';"))
       .map((file) => `SERVICE_MODULE_NOT_SERVER_ONLY ${toPosix(file)}`);
     expect(notServerOnly).toEqual([]);
+  });
+
+  it('calls every contest point and history operation from its one typed service, as the inventory records (17.2-10, D-02, D-20)', () => {
+    for (const [key, caller] of CONTEST_OPERATIONS) {
+      const [method, path] = key.split(' ') as [string, string];
+      const callers = [...new Set(scan.calls.filter((call) => call.method === method && call.path === path).map((call) => call.file))];
+      expect(callers, key).toEqual([caller]);
+      const row = servedRowFor({ method, path });
+      expect(row, key).toBeDefined();
+      expect(row?.webCallers, key).toEqual([caller]);
+      expect(row?.functionApiIds.length, key).toBeGreaterThan(0);
+    }
   });
 
   it('calls the eight CSV import operations through the contract, served for the human Security Analyst only (D-06)', () => {

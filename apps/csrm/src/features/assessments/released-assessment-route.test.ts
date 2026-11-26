@@ -56,6 +56,15 @@ beforeEach(() => {
   });
 });
 
+
+/* Phase 17.2 (17.2-07; D-04, D-16): the contest facts every participant read carries, none here. */
+const participantContestFacts = {
+  contestTargetVocabulary: { assessmentFields: [{ key: 'summary', label: 'Summary', covers: ['summary'] }], riskFields: [{ key: 'treatmentPlan', label: 'Treatment plan', covers: ['treatmentPlan'] }], controlImplementationCovers: ['control'] },
+  contestPoints: { counts: { open: 0, answered: 0, closed: 0 }, byTarget: [], byRisk: [] },
+  latestRoundOutcome: null,
+  viewerContestActs: { raise: { allowed: false, reason: 'ASSESSMENT_NOT_MUTABLE' as const }, sendBack: { allowed: false, reason: 'ASSESSMENT_NOT_MUTABLE' as const, ownOpenPointCount: 0 } },
+};
+
 describe('the Requestor released assessment route title', () => {
   // UL-03 (17-UI-SPEC UI-D6): participants read before release, so the title is Risk Assessment at every stage.
   it('names the page Risk Assessment while the assessment can be read', async () => {
@@ -110,6 +119,8 @@ describe('the released assessment route passes its client view only what it rend
       ...released, actor: 'participant', aiAssisted: true, stage: 'released', parts: ['requestor'], ownRiskIds: [], requestorName: 'Jane Doe',
       assignedAnalystName: 'Rae Reviewer', releasedAt: '2026-09-01T00:00:00.000Z', releasedByName: 'Rae Reviewer', responseRound: null,
       acceptanceRound: null, review: { reviewed: true, peerApproved: false }, viewerPendingActCount: 0,
+      // Phase 17.2 (17.2-07): the participant read's contest facts.
+      ...participantContestFacts,
       request: { requestNumber: 'RAR-2026-0001', title: 'Customer portal', description: null, assessmentType: null, division: null, businessUnit: null, businessCriticality: null, informationSystems: [], informationAssets: [] },
     }],
     ['an analyst', {
@@ -149,6 +160,7 @@ describe('the Requestor’s released assessment list passes its client list only
       overallRating: 'High', generatedDate: '2026-08-30T00:00:00.000Z', generatedBy: { documentId: 'analyst-9', displayName: 'Gen Analyst' },
       approvalDate: '2026-09-01T00:00:00.000Z', requestTitle: 'Customer portal', riskCount: 2, highestResidualRating: 'Moderate',
       stage: 'released', parts: ['requestor'], ownRiskCount: 0, roundNumber: null, awaitingYourResponse: false, roundOpenedAt: null, yourResponseDraft: false,
+      pendingDecideCount: 0, pendingApproveCount: 0, openContestPointCount: 0, viewerAnsweredPointCount: 0, acceptanceRound: null, pendingRedecideCount: 0,
     };
     mocks.parseMyRiskAssessmentQuery.mockReturnValue({ q: '', sort: 'approvalDate:desc', page: 1, pageSize: 25 });
     mocks.listMyRiskAssessments.mockResolvedValue({ data: { records: [served], pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } }, error: null });
@@ -159,11 +171,13 @@ describe('the Requestor’s released assessment list passes its client list only
     const list = page.props.children[1];
     const assessments = list?.props.assessments as Array<Record<string, unknown>>;
 
-    // 17-18: the stage, the parts, the owned count, the round and whether a response is awaited, which the list renders.
-    expect(assessments.map((assessment) => Object.keys(assessment).sort())).toEqual([['approvalDate', 'assessmentNumber', 'awaitingYourResponse', 'documentId', 'overallRating', 'ownRiskCount', 'parts', 'requestTitle', 'roundNumber', 'stage']]);
+    // 17-18: the stage, the parts, the owned count, the round and whether a response is awaited, which the list renders;
+    // 17.1-16: the counts of the viewer's acts in the open acceptance round, which the Stage cell's link counts;
+    // 17.2-14: the contest counts the Stage cell's captions show (the approver's count only when served).
+    expect(assessments.map((assessment) => Object.keys(assessment).sort())).toEqual([['approvalDate', 'assessmentNumber', 'awaitingYourResponse', 'documentId', 'openContestPointCount', 'overallRating', 'ownRiskCount', 'parts', 'pendingApproveCount', 'pendingDecideCount', 'requestTitle', 'roundNumber', 'stage', 'viewerAnsweredPointCount']]);
     const serialised = JSON.stringify(page.props);
     expect(serialised).toContain('ASM-0001');
-    expect(serialised).not.toMatch(/Gen Analyst|analyst-9|generatedBy|Released summary text|riskCount|highestResidualRating|roundOpenedAt|yourResponseDraft/);
+    expect(serialised).not.toMatch(/Gen Analyst|analyst-9|generatedBy|Released summary text|riskCount|highestResidualRating|roundOpenedAt|yourResponseDraft|acceptanceRound|pendingRedecideCount/);
   });
 });
 
@@ -191,13 +205,16 @@ describe('the participant page and My risk assessments follow the viewer (WD-01;
     documentId: 'risk-1', riskNumber: 'RSK-0001', riskStatement: 'An attacker could misuse privileged access.', informationSystemImpacted: null, informationAssetImpacted: null,
     inherentLikelihood: 'Likely', highestInherentConsequence: 'Major', inherentRating: 'Critical', residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate',
     treatmentAction: 'Treat', treatmentPlan: 'Enforce MFA for administrators.', treatmentStatus: 'In Progress', riskOwner: reviewer, treatmentOwner: null, targetDate: '2027-03-31',
+    // Phase 18 (18-06; D-22): the two override reasons beside their ratings.
+    inherentRatingOverrideReason: 'Privileged access to payroll is irreversible.', residualRatingOverrideReason: null,
   };
 
   it('reads an analyst’s risks with the analyst’s risk list, so their released assessment is populated', async () => {
     const { releasedAssessmentDetailForActorSchema } = await import('@/features/assessments/assessment-server-schema');
-    const { assessmentRiskListResponseSchema } = await import('@/features/assessments/assessment-schema');
+    // Phase 18 (18-06): the released list item, with its two reasons, is parsed server-side.
+    const { releasedRiskListResponseSchema } = await import('@/features/assessments/assessment-server-schema');
     mocks.getParticipantAssessment.mockResolvedValue({ data: releasedAssessmentDetailForActorSchema.parse(analystDetail), error: null });
-    mocks.listAssessmentRisks.mockResolvedValue({ data: assessmentRiskListResponseSchema.parse({ data: [analystRisk] }).data, error: null });
+    mocks.listAssessmentRisks.mockResolvedValue({ data: releasedRiskListResponseSchema.parse({ data: [analystRisk] }).data, error: null });
     /* The participant's parser refuses an analyst's item: a parser failure reaches the loader as a transport error. */
     mocks.listReleasedAssessmentRisks.mockResolvedValue({ data: null, error: { message: 'The CSRM service is unavailable. Please try again later.' } });
     mocks.listReleasedControlImplementations.mockResolvedValue({ data: [], error: null });
@@ -217,9 +234,11 @@ describe('the participant page and My risk assessments follow the viewer (WD-01;
       ...analystDetail, actor: 'participant', aiAssisted: false, stage: 'released', parts: ['requestor'], ownRiskIds: [], requestorName: 'Jane Doe',
       assignedAnalystName: 'Rae Reviewer', releasedAt: '2026-09-01T00:00:00.000Z', releasedByName: 'Rae Reviewer', responseRound: null,
       acceptanceRound: null, review: { reviewed: true, peerApproved: false }, viewerPendingActCount: 0,
+      // Phase 17.2 (17.2-07): the participant read's contest facts.
+      ...participantContestFacts,
       request: { requestNumber: 'RAR-2026-0001', title: 'Customer portal', description: null, assessmentType: null, division: null, businessUnit: null, businessCriticality: null, informationSystems: [], informationAssets: [] },
     };
-    for (const key of ['released', 'generatedBy', 'generation', 'aiProvenance', 'risks', 'ownerLabels', 'releaseReadiness', 'participants', 'responseRounds', 'releaseForResponseReadiness', 'releaseForResponse', 'viewerParticipation', 'submissionReadiness', 'actions'] as const) delete (participantDetail as Record<string, unknown>)[key];
+    for (const key of ['released', 'generatedBy', 'generation', 'aiProvenance', 'risks', 'ownerLabels', 'releaseReadiness', 'participants', 'responseRounds', 'releaseForResponseReadiness', 'releaseForResponse', 'viewerParticipation', 'submissionReadiness', 'actions', 'viewerContestAnswer', 'riskTableMode', 'riskScale'] as const) delete (participantDetail as Record<string, unknown>)[key];
     const participantRisk = {
       ...analystRisk, issueStatement: 'Access is broader than required.', riskCause: 'Excessive permissions', potentialImpact: 'Restricted data disclosure',
       inherentRatingRationale: 'Broad access increases exposure.', residualRatingRationale: 'Monitoring reduces likelihood.', beingPrepared: false,
@@ -261,10 +280,27 @@ describe('the My list carries the overall rating only once released (UL-11)', ()
       overallRating: 'High', generatedDate: '2026-08-30T00:00:00.000Z', generatedBy: null,
       approvalDate: null, requestTitle: 'Customer portal', riskCount: 2, highestResidualRating: null,
       stage: 'released-for-response', parts: ['risk-owner'], ownRiskCount: 1, roundNumber: 1, awaitingYourResponse: true, roundOpenedAt: '2026-11-07T01:00:00.000Z', yourResponseDraft: false,
+      pendingDecideCount: 0, pendingApproveCount: 0, openContestPointCount: 0, viewerAnsweredPointCount: 0,
     } as Parameters<typeof myRiskAssessmentListItem>[0];
     for (const stage of ['released-for-response', 'with-security-analyst'] as const) {
       expect(myRiskAssessmentListItem({ ...served, stage }).overallRating).toBeNull();
     }
     expect(myRiskAssessmentListItem({ ...served, stage: 'released', approvalDate: '2026-09-01T00:00:00.000Z' }).overallRating).toBe('High');
+  });
+
+  /* 17.2-14 (D-16; ruling 7): the client list carries the contest counts and the approver's count it renders, nothing more. */
+  it('hands the client list the contest counts and the executive approver’s count, when served', async () => {
+    const { myRiskAssessmentListItem } = await import('@/features/assessments/assessment-schema');
+    const served = {
+      documentId: 'assessment-1', assessmentNumber: 'ASM-0001', requestTitle: 'Customer portal', stage: 'awaiting-acceptance', parts: ['executive-approver'],
+      ownRiskCount: 0, roundNumber: 1, awaitingYourResponse: false, overallRating: null, approvalDate: null, pendingDecideCount: 0, pendingApproveCount: 1,
+      openContestPointCount: 2, viewerAnsweredPointCount: 1, executiveApproverRiskCount: 3, pendingRedecideCount: 0, acceptanceRound: { number: 1, submittedAt: '2026-11-07T01:00:00.000Z' },
+    } as Parameters<typeof myRiskAssessmentListItem>[0];
+    const item = myRiskAssessmentListItem(served);
+    expect(item).toMatchObject({ openContestPointCount: 2, viewerAnsweredPointCount: 1, executiveApproverRiskCount: 3 });
+    expect(item).not.toHaveProperty('acceptanceRound');
+    expect(item).not.toHaveProperty('pendingRedecideCount');
+    const { executiveApproverRiskCount: _count, ...withoutCount } = served;
+    expect(myRiskAssessmentListItem(withoutCount)).not.toHaveProperty('executiveApproverRiskCount');
   });
 });

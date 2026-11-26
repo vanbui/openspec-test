@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatRemaining, remainingSeconds } from './timer';
+import { effectiveRemainingSeconds, formatRemaining, LINK_SUBMIT_MARGIN_SECONDS, linkRemainingSeconds, remainingSeconds } from './timer';
 const startedAt = '2026-11-13T09:00:00Z', start = Date.parse(startedAt);
 const timing = { startedAt, durationSeconds: 600, elapsedSeconds: 30, receivedAt: start + 20_000 };
 it('uses persisted elapsed as a floor and wall time passage through backgrounding', () => {
@@ -19,4 +19,28 @@ it('unknown timing fails closed and dates in the future cannot exceed server dur
 });
 it('formats zero, minutes and hours without negative seconds', () => {
   expect([0, -1, 61, 3601].map(formatRemaining)).toEqual(['00:00', '00:00', '01:01', '1:00:01']);
+});
+
+it('link remaining time is measured on the server clock, so device skew cannot move it', () => {
+  // Server now at receipt = startedAt + elapsedSeconds = 09:00:30; the link ends at 09:10:30.
+  const link = { startedAt, elapsedSeconds: 30, linkExpiresAt: '2026-11-13T09:10:30Z' };
+  for (const skew of [0, 3600_000, -3600_000]) {
+    const receivedAt = start + 20_000 + skew;
+    expect(linkRemainingSeconds({ ...link, receivedAt }, receivedAt)).toBe(600);
+    expect(linkRemainingSeconds({ ...link, receivedAt }, receivedAt + 300_000)).toBe(300);
+    expect(linkRemainingSeconds({ ...link, receivedAt }, receivedAt + 900_000)).toBe(0);
+  }
+  for (const broken of [{ ...link, linkExpiresAt: 'soon' }, { ...link, startedAt: 'x' }, { ...link, elapsedSeconds: -1 }, { ...link, elapsedSeconds: Number.NaN }]) {
+    expect(linkRemainingSeconds({ ...broken, receivedAt: start }, start)).toBe(0);
+  }
+});
+it('effective remaining time applies the submit margin and the smaller of duration and link', () => {
+  const linkExpiresAt = '2026-11-13T09:10:30Z';
+  expect(LINK_SUBMIT_MARGIN_SECONDS).toBe(60);
+  const untimed = { startedAt, elapsedSeconds: 30, receivedAt: start + 20_000, linkExpiresAt };
+  expect(effectiveRemainingSeconds(untimed, untimed.receivedAt)).toBe(540);
+  expect(effectiveRemainingSeconds(untimed, untimed.receivedAt + 600_000)).toBe(0);
+  expect(effectiveRemainingSeconds({ ...timing, linkExpiresAt }, timing.receivedAt)).toBe(540);
+  expect(effectiveRemainingSeconds({ ...timing, durationSeconds: 120, linkExpiresAt }, timing.receivedAt)).toBe(90);
+  for (const now of [timing.receivedAt, timing.receivedAt + 300_000]) expect(effectiveRemainingSeconds(timing, now)).toBe(remainingSeconds(timing, now));
 });

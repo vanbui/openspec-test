@@ -15,7 +15,7 @@ const filterModules = [
   'src/features/administration/administration-workspace.tsx',
   'src/features/alerts/alert-list.tsx',
   'src/features/assessments/assessment-list.tsx',
-  'src/features/assessments/released-assessment.tsx',
+  'src/features/assessments/released-assessment-list.tsx',
   'src/features/questionnaires/questionnaire-list.tsx',
   'src/features/questionnaires/questionnaire-review-list.tsx',
   'src/features/requests/request-table.tsx',

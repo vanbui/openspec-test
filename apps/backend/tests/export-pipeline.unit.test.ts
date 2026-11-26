@@ -48,6 +48,16 @@ const ASSESSMENT = {
   assessmentRequest: { title: "Payroll upgrade", assessmentType: "Project" },
 };
 
+/* Phase 20 D-04, D-09: only a released Risk has a tracked treatment, so the overdue fixture sits under this parent. */
+const RELEASED_ASSESSMENT = {
+  documentId: "assessment-2",
+  assessmentNumber: "ASM-002",
+  assessmentStatus: "approved",
+  approvedBy: { documentId: "user-bob" },
+  approvalDate: "2026-08-20T10:00:00.000Z",
+  assessmentRequest: { title: "Payroll upgrade", assessmentType: "Project" },
+};
+
 function risk(documentId: string, riskNumber: string, changes: Doc = {}): Doc {
   return {
     documentId,
@@ -75,7 +85,7 @@ function risk(documentId: string, riskNumber: string, changes: Doc = {}): Doc {
 const RISKS: readonly Doc[] = [
   risk("risk-1", "RSK-001", { riskStatement: HYPERLINK }),
   risk("risk-2", "RSK-002", { riskStatement: "Nobody owns the treatment", treatmentOwner: null }),
-  risk("risk-3", "RSK-003", { riskStatement: "Past its target date", targetDate: "2026-09-01", treatmentStatus: "Not Started" }),
+  risk("risk-3", "RSK-003", { riskStatement: "Past its target date", targetDate: "2026-09-01", treatmentStatus: "Not Started", assessment: RELEASED_ASSESSMENT }),
   risk("risk-4", "RSK-004", { riskStatement: "Taken out of the assessment", withdrawnAt: "2026-09-15T00:00:00.000Z" }),
   risk("risk-5", "RSK-005", { riskStatement: "Closed and done", closureDate: "2026-09-20", treatmentStatus: "Complete" }),
 ];

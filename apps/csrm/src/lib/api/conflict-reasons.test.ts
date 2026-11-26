@@ -164,7 +164,7 @@ describe('conflict reasons', () => {
   /*
    * Phase 17.1 (D-03 item 11): the review, peer approval, acceptance round, executive approver, decision and release and
    * close refusals in 17.1-01's recorded order, then the five assessment-side reasons (W-1, BE2-11). They are appended
-   * after Phase 17's and close the list.
+   * after Phase 17's; Phase 17.2's follow them.
    */
   const phase17_1Reasons = [
     'REVIEW_NOT_READY',
@@ -193,17 +193,77 @@ describe('conflict reasons', () => {
     'RELEASE_NOT_CONFIRMED',
   ];
   it.each(phase17_1Reasons)('recognises the Phase 17.1 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
+  /*
+   * Phase 17.2 (D-02 item 10): the contest point, send back and undo refusals in 17.2-01's recorded order; 409 except the
+   * 403s CONTEST_POINT_NOT_RAISER and SEND_BACK_NOT_PERMITTED. They are appended after Phase 17.1's and close the list.
+   */
+  const phase17_2Reasons = [
+    'CONTEST_POINT_NOT_RAISER',
+    'CONTEST_POINT_CLOSED',
+    'CONTEST_POINT_NOT_ANSWERED',
+    'CONTEST_POINT_CHANGED',
+    'CONTEST_POINT_LIMIT',
+    'SEND_BACK_NOT_PERMITTED',
+    'SEND_BACK_NEEDS_OPEN_POINT',
+    'UNDO_NOT_AVAILABLE',
+  ];
+  it.each(phase17_2Reasons)('recognises the Phase 17.2 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
+  /*
+   * Phase 18 (D-03 item 8): the risk table, rating, import and saved view refusals in 18-01's recorded order, each with
+   * its status. They are appended after Phase 17.2's and close the list. A duplicate riskId or key in the bulk body is
+   * RISK_CHANGES_INVALID, not RISK_CHANGES_TOO_LARGE (the approved record's "Bounds" table).
+   */
+  const phase18Statuses: ReadonlyArray<readonly [code: string, status: 400 | 403 | 409]> = [
+    ['RISK_CHANGES_CONFLICT', 409],
+    ['RISK_CHANGES_INVALID', 400],
+    ['RISK_CHANGES_TOO_LARGE', 400],
+    ['ASSESSMENT_RISK_LIMIT', 409],
+    ['SCALE_VALUE_INVALID', 400],
+    ['RATING_SCALE_VALUES_REQUIRED', 400],
+    ['RATING_OVERRIDE_REASON_REQUIRED', 400],
+    ['RISK_IMPORT_DRIFTED', 409],
+    ['NOT_VIEW_OWNER', 403],
+    ['SAVED_VIEW_NAME_TAKEN', 409],
+    ['SAVED_VIEW_LIMIT', 409],
+    ['SAVED_VIEW_INVALID', 400],
+  ];
+  const phase18Reasons = phase18Statuses.map(([code]) => code);
+  it.each(phase18Reasons)('recognises the Phase 18 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
+  it('keeps the Phase 18 refusals, in 18-01’s recorded order, directly after the Phase 17.2 refusals, closing the list', () => {
+    expect(phase18Reasons).toHaveLength(12);
+    expect(CONFLICT_REASONS.slice(-phase18Reasons.length)).toEqual(phase18Reasons);
+    expect(CONFLICT_REASONS.indexOf('UNDO_NOT_AVAILABLE')).toBe(CONFLICT_REASONS.length - phase18Reasons.length - 1);
+    // The cell-only reasons stay a cell's facts inside RISK_CHANGES_INVALID, never a response's reason.
+    for (const cellOnly of ['DATE_INVALID', 'VALUE_REQUIRED', 'VALUE_TOO_LONG', 'VALUE_NOT_ALLOWED', 'RECORD_NOT_FOUND']) {
+      expect(isConflictReason(cellOnly)).toBe(false);
+    }
+  });
+  it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
+    'name every Phase 18 refusal with its status in the reason description %s publishes',
+    (schemaName) => {
+      const reason = specification.components.schemas[schemaName]?.properties.error.properties.details.properties?.reason as
+        | { description?: string }
+        | undefined;
+      for (const [code, status] of phase18Statuses) expect(String(reason?.description)).toContain(`${status} ${code} (`);
+    },
+  );
   it('keeps the Phase 19 refusals, in their recorded order, directly before the Phase 17 refusals, with no parallel not-released code', () => {
-    const end = CONFLICT_REASONS.length - phase17_1Reasons.length - phase17Reasons.length;
+    const end = CONFLICT_REASONS.length - phase18Reasons.length - phase17_2Reasons.length - phase17_1Reasons.length - phase17Reasons.length;
     expect(CONFLICT_REASONS.slice(end - phase19Reasons.length, end)).toEqual(phase19Reasons);
     expect(isConflictReason('EXPORT_NOT_RELEASED')).toBe(false);
   });
-  it('keeps the Phase 17 refusals, in their recorded order, directly before the Phase 17.1 refusals, which close the list', () => {
+  it('keeps the Phase 17 refusals, in their recorded order, directly before the Phase 17.1 refusals, which sit directly before Phase 17.2’s', () => {
     expect(phase17Reasons).toHaveLength(19);
     expect(phase17_1Reasons).toHaveLength(24);
-    const end = CONFLICT_REASONS.length - phase17_1Reasons.length;
+    const end = CONFLICT_REASONS.length - phase18Reasons.length - phase17_2Reasons.length - phase17_1Reasons.length;
     expect(CONFLICT_REASONS.slice(end - phase17Reasons.length, end)).toEqual(phase17Reasons);
-    expect(CONFLICT_REASONS.slice(-phase17_1Reasons.length)).toEqual(phase17_1Reasons);
+    expect(CONFLICT_REASONS.slice(end, end + phase17_1Reasons.length)).toEqual(phase17_1Reasons);
+  });
+  it('keeps the Phase 17.2 refusals, in 17.2-01’s recorded order, directly after the Phase 17.1 refusals and directly before Phase 18’s', () => {
+    expect(phase17_2Reasons).toHaveLength(8);
+    const end = CONFLICT_REASONS.length - phase18Reasons.length;
+    expect(CONFLICT_REASONS.slice(end - phase17_2Reasons.length, end)).toEqual(phase17_2Reasons);
+    expect(CONFLICT_REASONS.indexOf('RELEASE_NOT_CONFIRMED')).toBe(CONFLICT_REASONS.length - phase18Reasons.length - phase17_2Reasons.length - 1);
   });
   it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
     'name every Phase 17 refusal in the reason description %s publishes',
@@ -212,6 +272,16 @@ describe('conflict reasons', () => {
         | { description?: string }
         | undefined;
       for (const code of phase17Reasons) expect(String(reason?.description)).toMatch(new RegExp(`\\b${code}\\b`));
+    },
+  );
+  it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
+    'name every Phase 17.2 refusal in the reason description %s publishes, the two 403s as 403s',
+    (schemaName) => {
+      const reason = specification.components.schemas[schemaName]?.properties.error.properties.details.properties?.reason as
+        | { description?: string }
+        | undefined;
+      for (const code of phase17_2Reasons) expect(String(reason?.description)).toMatch(new RegExp(`\\b${code}\\b`));
+      for (const code of ['CONTEST_POINT_NOT_RAISER', 'SEND_BACK_NOT_PERMITTED']) expect(String(reason?.description)).toContain(`403 ${code}`);
     },
   );
 
@@ -304,6 +374,86 @@ describe('conflict reasons', () => {
     expect(conforms(schema, incomplete(Array.from({ length: 501 }, () => ({ riskId: 'risk-1', field: 'title' }))))).toBe(false);
     expect(conforms(schema, incomplete([{ riskId: 'risk-1', field: 'title' }], { outstanding: ['noRoundOpen'] }))).toBe(false);
   });
+  /*
+   * Phase 17.2 (D-02 item 10): CONTEST_POINT_LIMIT names which limit refused the act in its own closed error schema, and
+   * RELEASE_NOT_READY may name the open contest points by number, an optional detail so Phase 17.1's shape still conforms.
+   */
+  const limited = (limit: unknown, extra: Record<string, unknown> = {}) => ({
+    error: { status: 409, name: 'ConflictError', message: 'CSRM contest point limit reached.', details: { reason: 'CONTEST_POINT_LIMIT', limit, ...extra } },
+  });
+  const releaseNotReady = (extra: Record<string, unknown> = {}) => ({
+    error: { status: 409, name: 'ConflictError', message: 'CSRM assessment is not ready to release and close.', details: { reason: 'RELEASE_NOT_READY', outstanding: [], risks: [], ...extra } },
+  });
+  it('publishes CONTEST_POINT_LIMIT with its closed limit and refuses an unknown limit or an extra detail', () => {
+    const schema = schemaNodes.ContestPointLimitErrorResponse;
+    expect(schema).toBeDefined();
+    for (const limit of ['per-person', 'per-round', 'replies']) expect(conforms(schema, limited(limit))).toBe(true);
+    expect(conforms(schema, limited('daily'))).toBe(false);
+    expect(conforms(schema, limited('per-round', { number: 3 }))).toBe(false);
+    expect(conforms(schema, { error: { status: 409, name: 'ConflictError', message: 'x', details: { reason: 'CONTEST_POINT_LIMIT' } } })).toBe(false);
+    expect(conforms(schema, { error: { status: 409, name: 'ConflictError', message: 'x', details: { reason: 'CONTEST_POINT_CLOSED', limit: 'per-round' } } })).toBe(false);
+    expect(conforms(schema, { error: { status: 403, name: 'ForbiddenError', message: 'x', details: { reason: 'CONTEST_POINT_LIMIT', limit: 'per-round' } } })).toBe(false);
+  });
+  it('lets RELEASE_NOT_READY name the open contest points by number and still accepts Phase 17.1’s shape without them', () => {
+    const schema = schemaNodes.ReleaseNotReadyErrorResponse;
+    expect(schema).toBeDefined();
+    expect(conforms(schema, releaseNotReady())).toBe(true);
+    expect(conforms(schema, releaseNotReady({ contestPoints: [{ number: 2 }] }))).toBe(true);
+    expect(conforms(schema, releaseNotReady({ contestPoints: [{ number: 2 }, { number: 5 }] }))).toBe(true);
+    expect(conforms(schema, releaseNotReady({ contestPoints: [{ number: 2, target: 'risk' }] }))).toBe(false);
+    expect(conforms(schema, releaseNotReady({ contestPoints: [{ number: 2 }, { number: 2 }] }))).toBe(false);
+    expect(conforms(schema, releaseNotReady({ contestPoints: [{ number: '2' }] }))).toBe(false);
+    expect(conforms(schema, releaseNotReady({ contestPoints: [{}] }))).toBe(false);
+  });
+  /*
+   * Phase 18 (D-03 item 8, D-14): the two bulk refusals that carry more than a reason, each in its own closed error
+   * schema. RISK_CHANGES_CONFLICT lists every stale cell with its base, current value and who changed it when (or null);
+   * RISK_CHANGES_INVALID lists every invalid cell with one of the 14 closed cell reasons.
+   */
+  const staleCell = (extra: Record<string, unknown> = {}) => ({
+    riskId: 'risk-doc-1', field: 'residualLikelihood', base: 'Possible', current: 'Likely',
+    changedBy: { documentId: 'user-doc-2', displayName: 'Avery Chen' }, changedAt: '2026-11-19T04:00:00.000Z', ...extra,
+  });
+  const conflicted = (conflicts: unknown, extra: Record<string, unknown> = {}) => ({
+    error: { status: 409, name: 'ConflictError', message: 'CSRM risk changes conflict.', details: { reason: 'RISK_CHANGES_CONFLICT', conflicts, ...extra } },
+  });
+  const invalid = (cells: unknown, extra: Record<string, unknown> = {}) => ({
+    error: { status: 400, name: 'ValidationError', message: 'CSRM risk changes are invalid.', details: { reason: 'RISK_CHANGES_INVALID', cells, ...extra } },
+  });
+  it('publishes RiskCellReason as the 14 closed cell reasons', () => {
+    expect((schemaNodes.RiskCellReason?.enum ?? []).length).toBe(14);
+    for (const reason of ['SCALE_VALUE_INVALID', 'DATE_INVALID', 'VALUE_REQUIRED', 'RECORD_NOT_FOUND', 'CONTROL_ALREADY_ON_RISK']) {
+      expect(conforms(schemaNodes.RiskCellReason, reason)).toBe(true);
+    }
+    expect(conforms(schemaNodes.RiskCellReason, 'RISK_CHANGES_INVALID')).toBe(false);
+  });
+  it('publishes RISK_CHANGES_CONFLICT with every stale cell and refuses an empty list, an unknown key or a wrong status', () => {
+    const schema = schemaNodes.RiskChangesConflictErrorResponse;
+    expect(schema).toBeDefined();
+    expect(conforms(schema, conflicted([staleCell()]))).toBe(true);
+    // Who changed the cell and when are a narrative read: null when the history names no change of that field.
+    expect(conforms(schema, conflicted([staleCell({ changedBy: null, changedAt: null })]))).toBe(true);
+    expect(conforms(schema, conflicted([staleCell({ base: null, current: true }), staleCell({ field: 'isExempted', base: false, current: true })]))).toBe(true);
+    expect(conforms(schema, conflicted([]))).toBe(false);
+    expect(conforms(schema, conflicted([staleCell({ merged: true })]))).toBe(false);
+    expect(conforms(schema, conflicted([staleCell({ changedBy: { documentId: 'user-doc-2' } })]))).toBe(false);
+    expect(conforms(schema, conflicted([staleCell({ base: ['Possible'] })]))).toBe(false);
+    expect(conforms(schema, conflicted([staleCell()], { cells: [] }))).toBe(false);
+    expect(conforms(schema, { error: { status: 400, name: 'ConflictError', message: 'x', details: { reason: 'RISK_CHANGES_CONFLICT', conflicts: [staleCell()] } } })).toBe(false);
+  });
+  it('publishes RISK_CHANGES_INVALID with every invalid cell and its closed reason, and refuses an unknown reason or key', () => {
+    const schema = schemaNodes.RiskChangesInvalidErrorResponse;
+    expect(schema).toBeDefined();
+    expect(conforms(schema, invalid([{ riskId: 'risk-doc-1', field: 'inherentRating', reason: 'RATING_OVERRIDE_REASON_REQUIRED' }]))).toBe(true);
+    expect(conforms(schema, invalid([{ newRowKey: 'new-1', field: 'riskStatement', reason: 'VALUE_REQUIRED' }, { riskId: 'risk-doc-2', field: 'targetDate', reason: 'DATE_INVALID' }]))).toBe(true);
+    expect(conforms(schema, invalid([]))).toBe(false);
+    expect(conforms(schema, invalid([{ riskId: 'risk-doc-1', field: 'inherentRating', reason: 'NOT_A_CELL_REASON' }]))).toBe(false);
+    expect(conforms(schema, invalid([{ riskId: 'risk-doc-1', field: 'inherentRating', reason: 'VALUE_REQUIRED', value: 'x' }]))).toBe(false);
+    expect(conforms(schema, invalid([{ riskId: 'risk-doc-1', reason: 'VALUE_REQUIRED' }]))).toBe(false);
+    expect(conforms(schema, invalid([{ newRowKey: 'k'.repeat(65), field: 'riskStatement', reason: 'VALUE_REQUIRED' }]))).toBe(false);
+    expect(conforms(schema, { error: { status: 409, name: 'ValidationError', message: 'x', details: { reason: 'RISK_CHANGES_INVALID', cells: [{ field: 'x', reason: 'VALUE_REQUIRED' }] } } })).toBe(false);
+  });
+
   it('keeps one "no longer open" code for a proposal', () => {
     expect(isConflictReason('AI_PROPOSAL_NOT_OPEN')).toBe(false);
     expect(isConflictReason('AI_PROPOSAL_ALREADY_DECIDED')).toBe(true);

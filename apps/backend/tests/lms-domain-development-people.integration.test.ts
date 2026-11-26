@@ -60,7 +60,7 @@ test("the realm import holds the four LMS people with ids equal to their subject
   const realm = JSON.parse(readFileSync(path.join(repoRoot, "docker", "keycloak", "import", "idambox-realm.json"), "utf8")) as {
     users: Array<{ id?: string; email?: string; username?: string }>;
   };
-  assert.equal(realm.users.length, 8);
+  assert.equal(realm.users.length, 9);
   for (const entry of development().LMS_DEVELOPMENT_PEOPLE) {
     const user = realm.users.find((candidate) => candidate.email === entry.email);
     assert.deepEqual([user?.id, user?.username], [DEVELOPMENT_FIXTURE_SUBJECTS[entry.email], entry.username], entry.email);

@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
 import { expectActiveElementNotObscured, expectFocusNotObscured, expectFocusVisible } from './helpers/focus';
 import { signInAs, type SignInRole } from './helpers/navigation';
+import { openRiskSheet, riskNumbersOf, sheetRiskForm } from './helpers/assessment-release';
 import { expectSettled, type SettledExpectation } from './helpers/settle';
 
 /*
@@ -382,7 +383,7 @@ test('has no axe violations on phase 06.9 assessment lifecycle detail surfaces',
   await signInAs(page, 'Security Analyst');
   await page.goto('/app/review/assessments');
   await page.getByRole('link', { name: analystAssessmentNumber }).click();
-  await expectAccessibleAtBothWidths(page, 'analyst assessment lifecycle editor', { url: /\/app\/review\/assessments\/[^/?]+$/, title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review' }, shows(page, 'its lifecycle', lifecycle));
+  await expectAccessibleAtBothWidths(page, 'analyst assessment lifecycle editor', { url: /\/app\/review\/assessments\/[^/?]+$/, title: `${analystAssessmentNumber} overview | IdamBox CSRM`, heading: 'Risk assessment review' }, shows(page, 'its lifecycle', lifecycle));
 
   await switchActor(page, 'Requestor');
   await page.goto('/app/assessments');
@@ -462,7 +463,7 @@ test('has no axe violations on the analyst lists, create forms, records and admi
     { route: '/app/assessments', surface: 'analyst My risk assessments', expected: myAssessments, guard: populatedOrEmptyList(page) },
     { route: '/app/review/questionnaires', surface: 'analyst questionnaire review list', expected: { url: /\/app\/review\/questionnaires$/, title: 'Questionnaires | IdamBox CSRM', heading: 'Questionnaires' }, guard: populatedList(page, analystReviewTitle) },
     { route: '/app/review/assessments', surface: 'analyst risk assessment review list', expected: { url: /\/app\/review\/assessments$/, title: 'Risk assessments | IdamBox CSRM', heading: 'Risk assessments' }, guard: populatedList(page, analystAssessmentNumber) },
-    { route: analystAssessment, surface: 'analyst risk assessment editor', expected: { url: routeUrl(analystAssessment), title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review' }, guard: shows(page, 'its identified Risks', (current) => current.getByRole('main').getByRole('heading', { name: 'Identified Risks', exact: true })) },
+    { route: analystAssessment, surface: 'analyst risk assessment overview', expected: { url: routeUrl(analystAssessment), title: `${analystAssessmentNumber} overview | IdamBox CSRM`, heading: 'Risk assessment review' }, guard: shows(page, 'its Risks section', (current) => current.getByRole('main').getByRole('heading', { name: 'Risks', exact: true })) },
     { route: '/app/risks', surface: 'analyst Risk Register', expected: riskRegister, guard: populatedList(page, mutableRiskNumber) },
     { route: risk, surface: 'analyst Risk details', expected: { url: routeUrl(risk), title: 'Risk Details | IdamBox CSRM', heading: mutableRiskNumber }, guard: shows(page, 'its statement and classification', (current) => current.getByRole('region', { name: 'Risk statement and classification' })) },
     // Phase 19.1 (D-27, D-40): the analyst's own notifications, in All and Unread.
@@ -788,7 +789,7 @@ test('focus is never obscured and text reflows', async ({ page }) => {
   await switchActor(page, 'Security Analyst');
   const analystAssessment = await recordHref(page, '/app/review/assessments', analystAssessmentNumber);
   journeyPages.push(
-    { role: 'Security Analyst', route: analystAssessment, surface: 'the risk assessment editor', expected: { url: routeUrl(analystAssessment), title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review' } },
+    { role: 'Security Analyst', route: analystAssessment, surface: 'the risk assessment overview', expected: { url: routeUrl(analystAssessment), title: `${analystAssessmentNumber} overview | IdamBox CSRM`, heading: 'Risk assessment review' } },
     { role: 'Security Analyst', route: '/app/risks', surface: 'the Risk Register', expected: riskRegister },
     { role: 'Security Analyst', route: '/app/admin/risk-types/import', surface: 'the CSV import', expected: { url: /\/app\/admin\/risk-types\/import$/, title: 'Import Risk Types | IdamBox CSRM', heading: 'Import Risk Types' } },
   );
@@ -963,11 +964,16 @@ test('picker lists pass axe while open at 1440 and 375', async ({ page }) => {
   for (const width of widths) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
 
-    // The assessment editor: the system, asset and owner pickers on a Risk, and the Control and Control owner pickers.
+    /*
+     * The assessment's risks (18-17; D-06): the Overview holds no risk card, so the system, asset and owner pickers on a
+     * Risk, and the Control and Control owner pickers, are the first risk's, in its detail sheet on the Risks route.
+     */
     await page.goto(editableAssessment);
-    await expectSettled(page, { url: routeUrl(editableAssessment), title: 'Risk Assessment Review | IdamBox CSRM', heading: 'Risk assessment review' }, `the assessment editor at ${width}px`);
-    const identifiedRisks = page.getByRole('region', { name: 'Identified Risks' });
-    const riskForm = identifiedRisks.locator('form').first();
+    await expectSettled(page, { url: routeUrl(editableAssessment), title: 'ASM-E2E-P7-MUTABLE-001 overview | IdamBox CSRM', heading: 'Risk assessment review' }, `the assessment overview at ${width}px`);
+    const assessmentDocumentId = decodeURIComponent(editableAssessment.split('/').pop()!);
+    const [firstRisk] = await riskNumbersOf(page, assessmentDocumentId);
+    const identifiedRisks = await openRiskSheet(page, { assessmentDocumentId, riskNumber: firstRisk! });
+    const riskForm = sheetRiskForm(identifiedRisks);
     for (const [name, search] of [['Information system impacted', 'Customer'], ['Information asset impacted', 'Customer'], ['Risk owner', 'Bob']] as const) {
       results.push(await expectOpenListAccessible(page, riskForm.getByRole('combobox', { name, exact: true }), search, `assessment editor ${name} at ${width}px`));
     }

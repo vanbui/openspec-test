@@ -98,6 +98,12 @@ const guardedDirectories = [
   'src/features/risk-curation',
   // Phase 17 (17-UI-SPEC; plan 17-15): every shipped module of the response stage.
   'src/features/responses',
+  // Phase 18 (18-UI-SPEC; plan 18-03): every shipped module of the risk table.
+  'src/features/risk-table',
+  // Phase 18 (18-UI-SPEC; plan 18-13): the web's spreadsheet modules.
+  'src/lib/spreadsheets',
+  // Phase 18 (18-UI-SPEC; plan 18-14): every shipped module of saved views.
+  'src/features/saved-views',
 ] as const;
 const excludedModules = new Set(['src/components/shell/role-switcher.tsx']);
 const directoryModules = guardedDirectories.flatMap((directory) => readdirSync(resolve(webRoot, directory), { recursive: true, encoding: 'utf8' })
@@ -169,13 +175,26 @@ export const guardedFiles = [...new Set([
   ...directoryModules,
   ...requestAssignmentModules,
   ...requestNotesModules,
+  // Phase 18 (18-UI-SPEC §1.3, pilot amendments 7 and 9; plan 18-05): the Risks route, its titles and its states.
+  'app/(app)/app/review/assessments/[documentId]/(record)/risks/page.tsx',
+  // Phase 18 (18-UI-SPEC §1.1, §1.2, pilot amendment 7; plan 18-17): the record's layout, the Overview and its title.
+  'app/(app)/app/review/assessments/[documentId]/(record)/layout.tsx',
+  'app/(app)/app/review/assessments/[documentId]/(record)/page.tsx',
+  'src/features/assessments/assessment-record-header.tsx',
   'app/(app)/app/review/requests/error.tsx',
   'app/(app)/app/risks/(register)/page.tsx',
   'app/(app)/not-found.tsx',
   'app/not-found.tsx',
+  // Phase 18 (18-UI-SPEC §5.3; plan 18-03): the column chooser and the DataTable's grid mode.
+  'src/components/csrm/column-chooser.tsx',
   'src/components/csrm/confirm-dialog.tsx',
+  'src/components/csrm/data-grid.tsx',
   'src/components/csrm/local-time.tsx',
   'src/components/csrm/navigation-guard.tsx',
+  // Phase 18 (X-58; 18-UI-SPEC §1.1; plan 18-05): the record's local navigation.
+  'src/components/csrm/record-local-nav.tsx',
+  // Phase 18 (18-UI-SPEC §1.1; plan 18-17): the record header's outlets, which carry no words of their own.
+  'src/components/csrm/record-header-actions.tsx',
   'src/components/csrm/relation-picker.tsx',
   'src/components/csrm/revert-audit-summary.tsx',
   'src/components/csrm/save-status.tsx',
@@ -197,6 +216,8 @@ export const guardedFiles = [...new Set([
   'src/features/administration/csv-client-parser.ts',
   'src/features/administration/csv-import-flow.tsx',
   // Phase 19 (19-15; 19-UI-SPEC §5.3 to §5.8): the import flow's rules build its visible sentence parts.
+  'src/features/administration/import-file-field.tsx',
+  'src/features/administration/import-flow-copy.ts',
   'src/features/administration/import-flow-rules.ts',
   // Phase 19 (19-UI-SPEC §6; plan 19-02): family S, the export and import refusal copy.
   'src/features/administration/import-refusal-copy.ts',
@@ -226,6 +247,8 @@ export const guardedFiles = [...new Set([
   'src/features/assessments/assessment-detail.tsx',
   'src/features/assessments/assessment-draft-job.tsx',
   'src/features/assessments/assessment-editor.tsx',
+  // Phase 18 (plan 18-15; F-W23): the editor's per-risk card, moved out of the editor with its Phase 12 copy.
+  'src/features/assessments/risk-card.tsx',
   'src/features/assessments/assessment-request-link.tsx',
   'src/features/assessments/control-implementation-editor.tsx',
   'src/features/assessments/control-label.ts',
@@ -233,6 +256,8 @@ export const guardedFiles = [...new Set([
   'src/features/assessments/questionnaire-generation-job.tsx',
   'src/features/assessments/release-readiness-summary.ts',
   'src/features/assessments/released-assessment.tsx',
+  // 17.2-14 (ruling 33): My risk assessments, moved out of released-assessment.tsx unchanged.
+  'src/features/assessments/released-assessment-list.tsx',
   'src/features/assessments/released-risk-details.tsx',
   // Phase 13 (13-UI-SPEC §11; plan 13-18): the assignee and notes lines under the originating request link.
   'src/features/assessments/request-context-lines.tsx',
@@ -312,6 +337,8 @@ export const guardedFiles = [...new Set([
   'src/features/risks/risk-register-filters.tsx',
   'src/features/risks/risk-register.tsx',
   'src/lib/api/refusal-copy.ts',
+  // Phase 18 (18-UI-SPEC §12, pilot amendment 10; plan 18-11): family X in its own module.
+  'src/lib/api/risk-table-refusal-copy.ts',
   'src/lib/time/format-instant.ts',
 ])].sort();
 
@@ -549,7 +576,7 @@ describe('the AI assistance copy terms (plan 12-15; WR-406)', () => {
   it('guards the Phase 12 copy outside the AI assistance modules', () => {
     for (const path of [
       'src/components/csrm/status-badge.tsx', 'src/features/assessments/assessment-draft-job.tsx', 'src/features/assessments/assessment-editor.tsx',
-      'src/features/assessments/released-assessment.tsx', 'src/features/assessments/risk-editor.tsx', 'src/features/questionnaires/questionnaire-governance.tsx',
+      'src/features/assessments/released-assessment.tsx', 'src/features/assessments/risk-card.tsx', 'src/features/assessments/risk-editor.tsx', 'src/features/questionnaires/questionnaire-governance.tsx',
       'src/features/questionnaires/questionnaire-introduction.tsx', 'src/lib/api/refusal-copy.ts',
     ]) expect(guardedFiles).toContain(path);
   });
@@ -723,6 +750,8 @@ describe('the risk curation copy (plan 16-14; D-49)', () => {
 const phase19ContractRoot = resolve(webRoot, 'src/lib/performance/approved-copy');
 const phase19Contract = readFileSync(resolve(phase19ContractRoot, '19-UI-SPEC.md'), 'utf8');
 const phase17Contract = readFileSync(resolve(phase19ContractRoot, '17-UI-SPEC.md'), 'utf8');
+/* Phase 18 (18-19; pilot amendments 7, 10 and 17): the risk import and the current view's export, whose copy 18-UI-SPEC writes. */
+const phase18Contract = readFileSync(resolve(phase19ContractRoot, '18-UI-SPEC.md'), 'utf8');
 const supersededContracts = ['10-UI-SPEC.md', '06-UI-SPEC.md'].map((path) => readFileSync(resolve(phase19ContractRoot, path), 'utf8'));
 
 /** The export, report and import modules whose every readable literal the contract must admit. */
@@ -731,6 +760,8 @@ export const phase19CopyModules = [
   'app/(app)/app/assessments/[documentId]/report/error.tsx',
   'app/(app)/app/assessments/[documentId]/report/loading.tsx',
   'app/(app)/app/assessments/[documentId]/report/page.tsx',
+  'app/(app)/app/review/assessments/[documentId]/(record)/risks/import/loading.tsx',
+  'app/(app)/app/review/assessments/[documentId]/(record)/risks/import/page.tsx',
   'app/(app)/app/review/assessments/[documentId]/report/error.tsx',
   'app/(app)/app/review/assessments/[documentId]/report/loading.tsx',
   'app/(app)/app/review/assessments/[documentId]/report/page.tsx',
@@ -751,6 +782,11 @@ export const phase19CopyModules = [
   'src/features/exports/export-refusal-copy.ts',
   'src/features/exports/export-scope.ts',
   'src/features/exports/list-export-button.tsx',
+  'src/features/risk-table/keyboard-shortcuts-dialog.tsx',
+  'src/features/risk-table/risk-import-flow.tsx',
+  'src/features/risk-table/risk-import-model.ts',
+  'src/features/risk-table/risk-table-export-copy.ts',
+  'src/features/risk-table/risk-table-export.tsx',
 ] as const;
 
 /** A contract string with each `{a|b}` choice written out, so `{semicolons|tabs}` admits `semicolons` and `tabs`. */
@@ -793,7 +829,23 @@ const retiredByAmendmentR2 = ['{} CSV columns', 'CSV row', 'Future step'];
  */
 const awaitingThePilot: Readonly<Record<string, readonly string[]>> = {};
 
-const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...supersededContracts.flatMap(contractStrings)];
+const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...contractStrings(phase18Contract), ...supersededContracts.flatMap(contractStrings)];
+
+/*
+ * 18-REVIEW WD-16 (18-19 finding 4): §2.5's keymap is a table whose cells are table text, not backticked strings, so they
+ * are read cell by cell, their key names' backticks dropped and the record's straight apostrophe read as the typographic
+ * one the interface writes. They admit the Keyboard shortcuts dialog's copy only.
+ */
+function keymapCells(contract: string): string[] {
+  const section = contract.slice(contract.indexOf('### 2.5 Keymap'), contract.indexOf('**Announcements**'));
+  return section.split(/\r?\n/)
+    .filter((line) => line.startsWith('| ') && !line.startsWith('|---'))
+    .flatMap((line) => line.split('|').slice(1, -1).map((cell) => cell.replace(/`/g, '').replace(/'/g, '’').trim()))
+    .filter((cell) => cell !== '');
+}
+const keymapDialog = 'src/features/risk-table/keyboard-shortcuts-dialog.tsx';
+const phase18Keymap = keymapCells(phase18Contract);
+const approvedFor = (path: string): readonly string[] => (path === keymapDialog ? [...phase19Approved, ...phase18Keymap] : phase19Approved);
 const phase19Retired = [...retiredBySection10(phase19Contract), ...retiredByAmendmentR1, ...retiredByAmendmentR2];
 
 /** JSX attributes a person reads or hears; every other attribute (a class, a variant, a type, an id) is not copy. */
@@ -918,6 +970,12 @@ describe('the Phase 19 export, report and import copy is drawn from the contract
     }
   });
 
+  it('reads §2.5’s keymap cells for the Keyboard shortcuts dialog only (18-REVIEW WD-16)', () => {
+    expect(phase18Keymap).toEqual(expect.arrayContaining(['Keys', 'Not editing', 'Editing', 'Move one cell', 'Home, End', 'Move the caret, or the editor’s list', 'Ctrl+Z, Ctrl+Y (and Ctrl+Shift+Z)']));
+    expect(phase18Keymap).not.toContain('Edit committed');
+    expect(approvedFor('src/features/risk-table/risk-table-export.tsx')).not.toContain('Move one cell');
+  });
+
   it('retires §10’s Phase 10 strings, R1’s and R2’s, wherever an older contract still holds them', () => {
     expect(phase19Retired).toEqual(expect.arrayContaining(['Import CSV', 'Download error report CSV', 'The selected file is unavailable.', '{} CSV columns', 'CSV row', 'Future step']));
   });
@@ -925,7 +983,7 @@ describe('the Phase 19 export, report and import copy is drawn from the contract
   it.each(phase19CopyModules)('%s shows only copy the contract approves', (path) => {
     const literals = readableLiterals(readFileSync(resolve(webRoot, path), 'utf8'), path);
     const awaiting = awaitingThePilot[path] ?? [];
-    const unapproved = literals.filter(({ text }) => !admittedBy(phase19Approved, text) && !awaiting.includes(text)).map(({ line, text }) => `${path}:${line} ${text}`);
+    const unapproved = literals.filter(({ text }) => !admittedBy(approvedFor(path), text) && !awaiting.includes(text)).map(({ line, text }) => `${path}:${line} ${text}`);
     const retired = literals.filter(({ text }) => phase19Retired.includes(text)).map(({ line, text }) => `${path}:${line} ${text}`);
     expect(unapproved, 'copy outside the contract').toEqual([]);
     expect(retired, 'copy the contract retires').toEqual([]);

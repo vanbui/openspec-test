@@ -1,8 +1,10 @@
 import { createWriteStream } from "node:fs";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+
+import { PrivateStorageError } from "./namespace";
 
 /*
  * The shared private local provider (14-04; D-06). It replaces the upload plugin's local provider methods in the
@@ -61,6 +63,35 @@ function storedName(file: PrivateLocalFile): string {
     throw new Error("Private storage refused a file key.");
   }
   return `${hash}${ext}`;
+}
+
+/**
+ * A ranged, streaming read of one stored file (quick task 261119-cxl, D-02): the LMS video upload job sends a Media
+ * Library video of up to its own size bound to the video provider without ever holding the whole file in memory. The
+ * key is refused exactly as the provider methods refuse it, and no error carries a key or path.
+ */
+export async function openPrivateLocalStream(directory: string, file: { hash: string; ext?: string | null },
+  options: { start: number; maxBytes: number }): Promise<{ size: number; body: Readable }> {
+  let name: string;
+  try { name = storedName({ hash: file.hash, ext: file.ext ?? "" }); }
+  catch { throw new PrivateStorageError("STORAGE_KEY_INVALID"); }
+  const { start, maxBytes } = options;
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new PrivateStorageError("STORAGE_READ_FAILED");
+  }
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(path.join(path.resolve(directory), name), "r");
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.size > maxBytes || start > stats.size) throw new PrivateStorageError("STORAGE_READ_FAILED");
+    const body = handle.createReadStream({ start, highWaterMark: 1_048_576, autoClose: true });
+    return { size: stats.size, body };
+  } catch (error) {
+    await handle?.close().catch(() => undefined);
+    if (error instanceof PrivateStorageError) throw error;
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") throw new PrivateStorageError("STORAGE_FILE_MISSING");
+    throw new PrivateStorageError("STORAGE_READ_FAILED");
+  }
 }
 
 export function createPrivateLocalProvider(directory: string): PrivateLocalProvider {

@@ -668,6 +668,7 @@ export interface ApiCsrmAssessmentRoundCsrmAssessmentRound
       'manyToOne',
       'api::idambox-user.idambox-user'
     >;
+    closedByParts: Schema.Attribute.JSON;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -705,7 +706,7 @@ export interface ApiCsrmAssessmentRoundCsrmAssessmentRound
       }>;
     outcomeReason: Schema.Attribute.Text &
       Schema.Attribute.SetMinMaxLength<{
-        maxLength: 500;
+        maxLength: 2000;
       }>;
     publishedAt: Schema.Attribute.DateTime;
     updatedAt: Schema.Attribute.DateTime;
@@ -800,6 +801,140 @@ export interface ApiCsrmAssessmentCsrmAssessment
     > &
       Schema.Attribute.Private;
     summary: Schema.Attribute.Text;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiCsrmContestPointCsrmContestEntry
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_contest_entries';
+  info: {
+    description: 'One act on one contest point (Phase 17.2, docs/contract-gaps/phase-17.2-contest-points.md): a reply, an answer, a resolution, a withdrawal or an undo, with its author and parts. Append-only; written only by the contest operations, never updated and never by a core route.';
+    displayName: 'CSRM Contest Entry';
+    pluralName: 'csrm-contest-entries';
+    singularName: 'csrm-contest-entry';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    answerOutcome: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 16;
+      }>;
+    author: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    authorParts: Schema.Attribute.JSON;
+    body: Schema.Attribute.Text;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    kind: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-contest-point.csrm-contest-entry'
+    > &
+      Schema.Attribute.Private;
+    point: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-contest-point.csrm-contest-point'
+    >;
+    postedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    sequence: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      >;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    viaUndo: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+  };
+}
+
+export interface ApiCsrmContestPointCsrmContestPoint
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_contest_points';
+  info: {
+    description: "One point a participant contests in an assessment's acceptance round (Phase 17.2, docs/contract-gaps/phase-17.2-contest-points.md): its target, the target's snapshot as the raiser's projection showed it, and why. Created only by raising; its cached status is the only attribute written after creation, never by a core route.";
+    displayName: 'CSRM Contest Point';
+    pluralName: 'csrm-contest-points';
+    singularName: 'csrm-contest-point';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    assessment: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-assessment.csrm-assessment'
+    >;
+    controlImplementation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-control-implementation.csrm-control-implementation'
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    followsUp: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-contest-point.csrm-contest-point'
+    >;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-contest-point.csrm-contest-point'
+    > &
+      Schema.Attribute.Private;
+    number: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      >;
+    publishedAt: Schema.Attribute.DateTime;
+    raisedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    raisedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    raiserParts: Schema.Attribute.JSON;
+    reason: Schema.Attribute.Text & Schema.Attribute.Required;
+    risk: Schema.Attribute.Relation<'manyToOne', 'api::csrm-risk.csrm-risk'>;
+    round: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-assessment-round.csrm-assessment-round'
+    >;
+    status: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    targetField: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    targetKind: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    targetSnapshot: Schema.Attribute.JSON & Schema.Attribute.Required;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1165,6 +1300,85 @@ export interface ApiCsrmQuestionnaireCsrmQuestionnaire
     >;
     revertReason: Schema.Attribute.Text;
     title: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiCsrmReminderDeliveryCsrmReminderDelivery
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_reminder_deliveries';
+  info: {
+    description: 'One reminder per recipient per period, claimed exactly once through its unique reminder key, with its email delivery state (Phase 20, docs/contract-gaps/phase-20-reminders-and-email.md).';
+    displayName: 'CSRM Reminder Delivery';
+    pluralName: 'csrm-reminder-deliveries';
+    singularName: 'csrm-reminder-delivery';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    assessment: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-assessment.csrm-assessment'
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    emailAttempts: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<0>;
+    emailErrorCode: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    emailLastAttemptAt: Schema.Attribute.DateTime;
+    emailSentAt: Schema.Attribute.DateTime;
+    emailSkipReason: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    emailStatus: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 16;
+      }>;
+    kind: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-reminder-delivery.csrm-reminder-delivery'
+    > &
+      Schema.Attribute.Private;
+    notification: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-notification.csrm-notification'
+    >;
+    periodKey: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    publishedAt: Schema.Attribute.DateTime;
+    recipient: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    reminderKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 255;
+      }>;
+    risk: Schema.Attribute.Relation<'manyToOne', 'api::csrm-risk.csrm-risk'>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1652,7 +1866,12 @@ export interface ApiCsrmRiskCsrmRisk extends Struct.CollectionTypeSchema {
       'manyToOne',
       'api::csrm-assessment.csrm-assessment'
     >;
+    closedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
     closureDate: Schema.Attribute.Date;
+    closureReason: Schema.Attribute.Text;
     comments: Schema.Attribute.Text;
     controlEffectiveness: Schema.Attribute.Enumeration<
       ['Effective', 'Partially Effective', 'Ineffective', 'Not Assessed']
@@ -1666,6 +1885,10 @@ export interface ApiCsrmRiskCsrmRisk extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     dataClassification: Schema.Attribute.Enumeration<
       ['Public', 'Internal', 'Restricted', 'Critical Infrastructure Sensitive']
+    >;
+    decisionReviewDate: Schema.Attribute.Date;
+    decisionReviewOutcome: Schema.Attribute.Enumeration<
+      ['confirmed', 'not-confirmed']
     >;
     escalationDetails: Schema.Attribute.Text;
     executiveApprover: Schema.Attribute.Relation<
@@ -1686,6 +1909,10 @@ export interface ApiCsrmRiskCsrmRisk extends Struct.CollectionTypeSchema {
     >;
     inherentLikelihood: Schema.Attribute.String;
     inherentRating: Schema.Attribute.String;
+    inherentRatingOverrideReason: Schema.Attribute.Text &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
+      }>;
     inherentRatingRationale: Schema.Attribute.Text;
     isExempted: Schema.Attribute.Boolean;
     issueStatement: Schema.Attribute.Text;
@@ -1699,6 +1926,10 @@ export interface ApiCsrmRiskCsrmRisk extends Struct.CollectionTypeSchema {
     publishedAt: Schema.Attribute.DateTime;
     residualLikelihood: Schema.Attribute.String;
     residualRating: Schema.Attribute.String;
+    residualRatingOverrideReason: Schema.Attribute.Text &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
+      }>;
     residualRatingRationale: Schema.Attribute.Text;
     riskCategory: Schema.Attribute.String;
     riskCause: Schema.Attribute.Text;
@@ -1721,11 +1952,20 @@ export interface ApiCsrmRiskCsrmRisk extends Struct.CollectionTypeSchema {
     >;
     targetDate: Schema.Attribute.Date;
     treatmentAction: Schema.Attribute.Enumeration<['Accept', 'Treat']>;
+    treatmentCompletedAt: Schema.Attribute.DateTime;
+    treatmentCompletedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    treatmentEvidence: Schema.Attribute.Text;
     treatmentOwner: Schema.Attribute.Relation<
       'manyToOne',
       'api::idambox-user.idambox-user'
     >;
     treatmentPlan: Schema.Attribute.Text;
+    treatmentProgress: Schema.Attribute.Enumeration<
+      ['Not Started', 'In Progress', 'Complete']
+    >;
     treatmentResolveDate: Schema.Attribute.Date;
     treatmentStatus: Schema.Attribute.Enumeration<
       ['Not Started', 'In Progress', 'Overdue', 'Complete']
@@ -1791,6 +2031,153 @@ export interface ApiCsrmRoundResponseCsrmRoundResponse
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+  };
+}
+
+export interface ApiCsrmSavedViewCsrmSavedView
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_saved_views';
+  info: {
+    description: "One analyst's named arrangement of a CSRM table (Phase 18, docs/contract-gaps/phase-18-saved-views.md): its view key, name, visibility and definition, owned by the analyst who created it. Written only by the saved-view operations, never by a core route.";
+    displayName: 'CSRM Saved View';
+    pluralName: 'csrm-saved-views';
+    singularName: 'csrm-saved-view';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    definition: Schema.Attribute.JSON & Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-saved-view.csrm-saved-view'
+    > &
+      Schema.Attribute.Private;
+    name: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 80;
+      }>;
+    owner: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    viewKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    visibility: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 16;
+      }>;
+  };
+}
+
+export interface ApiCsrmTreatmentEvidenceCsrmTreatmentEvidence
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_treatment_evidence';
+  info: {
+    description: "One evidence file on a released risk's treatment, screened, scanned and stored privately through Phase 14's pipeline, with no AI fact (Phase 20, docs/contract-gaps/phase-20-treatment-tracking.md).";
+    displayName: 'CSRM Treatment Evidence';
+    pluralName: 'csrm-treatment-evidences';
+    singularName: 'csrm-treatment-evidence';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    assessment: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-assessment.csrm-assessment'
+    >;
+    byteSize: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 26214400;
+          min: 1;
+        },
+        number
+      >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    eventLog: Schema.Attribute.JSON;
+    file: Schema.Attribute.Media<'files' | 'images'> & Schema.Attribute.Private;
+    fileName: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 255;
+        minLength: 1;
+      }>;
+    fileType: Schema.Attribute.Enumeration<
+      ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'png', 'jpeg']
+    > &
+      Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-treatment-evidence.csrm-treatment-evidence'
+    > &
+      Schema.Attribute.Private;
+    progressNote: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-risk-history-event.csrm-risk-history-event'
+    >;
+    publishedAt: Schema.Attribute.DateTime;
+    removedAt: Schema.Attribute.DateTime;
+    removedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    risk: Schema.Attribute.Relation<'manyToOne', 'api::csrm-risk.csrm-risk'>;
+    scanAttempts: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<0>;
+    scanCheckedAt: Schema.Attribute.DateTime;
+    scanDetection: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 128;
+      }>;
+    scanEngine: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 255;
+      }>;
+    scanStatus: Schema.Attribute.Enumeration<['pending', 'clean', 'blocked']> &
+      Schema.Attribute.Required;
+    sha256: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+        minLength: 64;
+      }>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    uploadedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    uploadedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    uploaderPart: Schema.Attribute.Enumeration<
+      ['treatment-owner', 'risk-owner', 'security-analyst']
+    > &
+      Schema.Attribute.Required;
   };
 }
 
@@ -2206,6 +2593,7 @@ export interface ApiLmsCampusLmsCampus extends Struct.CollectionTypeSchema {
     draftAndPublish: false;
   };
   attributes: {
+    classes: Schema.Attribute.Relation<'oneToMany', 'api::lms-class.lms-class'>;
     code: Schema.Attribute.String &
       Schema.Attribute.SetMinMaxLength<{
         maxLength: 32;
@@ -2296,6 +2684,10 @@ export interface ApiLmsClassLmsClass extends Struct.CollectionTypeSchema {
     announcements: Schema.Attribute.Relation<
       'manyToMany',
       'api::lms-announcement.lms-announcement'
+    >;
+    campus: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-campus.lms-campus'
     >;
     classDayTime: Schema.Attribute.String;
     className: Schema.Attribute.String & Schema.Attribute.Required;
@@ -4312,6 +4704,8 @@ declare module '@strapi/strapi' {
       'api::csrm-assessment-request.csrm-assessment-request': ApiCsrmAssessmentRequestCsrmAssessmentRequest;
       'api::csrm-assessment-round.csrm-assessment-round': ApiCsrmAssessmentRoundCsrmAssessmentRound;
       'api::csrm-assessment.csrm-assessment': ApiCsrmAssessmentCsrmAssessment;
+      'api::csrm-contest-point.csrm-contest-entry': ApiCsrmContestPointCsrmContestEntry;
+      'api::csrm-contest-point.csrm-contest-point': ApiCsrmContestPointCsrmContestPoint;
       'api::csrm-control-implementation.csrm-control-implementation': ApiCsrmControlImplementationCsrmControlImplementation;
       'api::csrm-control.csrm-control': ApiCsrmControlCsrmControl;
       'api::csrm-information-asset.csrm-information-asset': ApiCsrmInformationAssetCsrmInformationAsset;
@@ -4319,6 +4713,7 @@ declare module '@strapi/strapi' {
       'api::csrm-notification.csrm-notification': ApiCsrmNotificationCsrmNotification;
       'api::csrm-question.csrm-question': ApiCsrmQuestionCsrmQuestion;
       'api::csrm-questionnaire.csrm-questionnaire': ApiCsrmQuestionnaireCsrmQuestionnaire;
+      'api::csrm-reminder-delivery.csrm-reminder-delivery': ApiCsrmReminderDeliveryCsrmReminderDelivery;
       'api::csrm-request-attachment.csrm-request-attachment': ApiCsrmRequestAttachmentCsrmRequestAttachment;
       'api::csrm-request-note.csrm-request-note': ApiCsrmRequestNoteCsrmRequestNote;
       'api::csrm-request-note.csrm-request-note-read-state': ApiCsrmRequestNoteCsrmRequestNoteReadState;
@@ -4328,6 +4723,8 @@ declare module '@strapi/strapi' {
       'api::csrm-risk-type.csrm-risk-type': ApiCsrmRiskTypeCsrmRiskType;
       'api::csrm-risk.csrm-risk': ApiCsrmRiskCsrmRisk;
       'api::csrm-round-response.csrm-round-response': ApiCsrmRoundResponseCsrmRoundResponse;
+      'api::csrm-saved-view.csrm-saved-view': ApiCsrmSavedViewCsrmSavedView;
+      'api::csrm-treatment-evidence.csrm-treatment-evidence': ApiCsrmTreatmentEvidenceCsrmTreatmentEvidence;
       'api::function-api.function-api': ApiFunctionApiFunctionApi;
       'api::function.function': ApiFunctionFunction;
       'api::idambox-job.idambox-job': ApiIdamboxJobIdamboxJob;

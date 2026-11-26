@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState } from "react";
 import { Box, Button, Field, Flex, Typography } from "@strapi/design-system";
-import { EditorState, Compartment } from "@codemirror/state";
+import { Annotation, EditorState, Compartment, Transaction } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
@@ -10,6 +10,8 @@ import { renderMathMarkdown } from "@idambox/math-markdown/render-math-markdown"
 import "@idambox/math-markdown/styles.css";
 import "mathlive/fonts.css";
 
+/** 08-REVIEW B-WR-07: prop syncs are not edits, so they skip onChange and the undo history. */
+const external = Annotation.define<boolean>();
 MathfieldElement.fontsDirectory = null;
 MathfieldElement.soundsDirectory = null;
 type Props = { name: string; value?: string | null; disabled?: boolean; required?: boolean; label?: string; hint?: string; error?: string; onChange: (event: { target: { name: string; type: "text"; value: string } }) => void };
@@ -47,14 +49,17 @@ const MathInput = forwardRef<HTMLDivElement, Props>(function MathInput(props, fo
         writable.current.of(EditorState.readOnly.of(props.disabled ?? false)),
         EditorView.focusChangeEffect.of((_state, focusing) => { setFocused(focusing); return null; }),
         EditorView.updateListener.of(update => {
-          if (update.docChanged) { const value = update.state.doc.toString(); setText(value); callback.current({ target: { name: props.name, type: "text", value } }); }
+          if (!update.docChanged) return;
+          const value = update.state.doc.toString(); setText(value);
+          if (!update.transactions.some(transaction => transaction.annotation(external))) callback.current({ target: { name: props.name, type: "text", value } });
         }),
       ],
     }) });
     editor.current = view;
     return () => { view.destroy(); editor.current = undefined; };
   }, [props.name]);
-  useEffect(() => { const view = editor.current; if (view && (props.value ?? "") !== view.state.doc.toString()) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.value ?? "" } }); }, [props.value]);
+  useEffect(() => { const view = editor.current; if (view && (props.value ?? "") !== view.state.doc.toString()) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.value ?? "" },
+    annotations: [external.of(true), Transaction.addToHistory.of(false)] }); }, [props.value]);
   useEffect(() => { editor.current?.dispatch({ effects: writable.current.reconfigure(EditorState.readOnly.of(props.disabled ?? false)) }); }, [props.disabled]);
   useEffect(() => {
     if (!formula || !mathMount.current) return;

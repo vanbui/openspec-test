@@ -3,7 +3,9 @@ import {
   appendAiRunDecisionsWithinMutation,
   assertNoDecisionOnlyRiskFields,
   parseWritableRiskFields,
+  ratingRefusal,
   riskEditDescriptor,
+  validateWritableRiskFields,
   type AssessmentMutationStrapi,
   type EditDescriptorKind,
   withMutableAssessmentMutation,
@@ -12,13 +14,13 @@ import { createWithRiskNumber } from "./risk-number";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { findEligiblePeopleByName } from "../../../csrm/people/eligible-person";
 import { assertEligiblePersonOwner, assertEligibleRiskOwner, requestAssignedAnalyst } from "../../csrm-assessment/services/risk-owner-nomination";
-import { withRequestLock } from "../../csrm-assessment-request/services/request-lock";
 import { RISK_AI_FIELDS, applyAiFieldEdit, fieldEventsByRun, parseRiskAiProvenance } from "../../csrm-assessment/services/ai-provenance";
 import { isActiveRisk } from "../../../csrm/active-risk";
 import { RISK_HISTORY_FIELDS, RISK_HISTORY_RELATIONS_POPULATE, riskChanges } from "../../../csrm/risk-history-changes";
-import { recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
+import { latestFieldChangeAuthors, recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
 import { assertEligibleExecutiveApprover } from "../../csrm-assessment/services/executive-approvers";
-import { executiveApproverRequired, isRiskRating } from "../../../csrm/risk-scale";
+import { executiveApproverRequired, overlayStageWrite, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, scaleLabel, type RatingStage } from "../../../csrm/risk-scale";
+import { compareCellBases } from "../../../csrm/risk-table/compare-and-set";
 
 type RecordValue = Record<string, unknown>;
 type DocumentService = {
@@ -201,13 +203,18 @@ export async function loadAnalystAssessmentOwnerLabels(
 /**
  * Where a change to a Risk comes from, for its history row (D-19): the analyst, an AI run whose proposal the analyst
  * accepted (the run, and the proposal item when there is one), (Phase 17) the owner nomination batch, with its id, or
- * (Phase 17, 17-13) the response item whose proposal the analyst decided, with its documentId.
+ * (Phase 17, 17-13) the response item whose proposal the analyst decided, with its documentId, or (Phase 18, the Phase 16
+ * record's Phase 18 amendment) a risk table save or an import commit, with the act's one batch id.
  */
 export type HistorySource =
   | { kind: "analyst" }
   | { kind: "ai-run"; runDocumentId: string; proposalItem?: string }
   | { kind: "nomination"; batchId: string }
-  | { kind: "response"; proposalItem: string };
+  | { kind: "response"; proposalItem: string }
+  | { kind: "table"; batchId: string }
+  | { kind: "import"; batchId: string }
+  // Phase 18 (ruling 9): an edit by a caller the policy admitted without the human Security Analyst role.
+  | { kind: "analyst-agent" };
 
 /** The history row's source fields for `source`: one mapping per kind, so no source falls to another's. */
 export function historySourceFields(source: HistorySource): Pick<RiskHistoryEntry, "sourceKind" | "aiRunDocumentId" | "proposalItem" | "batchId"> {
@@ -216,11 +223,26 @@ export function historySourceFields(source: HistorySource): Pick<RiskHistoryEntr
       return { sourceKind: "ai-run", aiRunDocumentId: source.runDocumentId, ...(source.proposalItem ? { proposalItem: source.proposalItem } : {}) };
     case "nomination":
       return { sourceKind: "nomination", batchId: source.batchId };
+    case "table":
+      return { sourceKind: "table", batchId: source.batchId };
+    case "import":
+      return { sourceKind: "import", batchId: source.batchId };
     case "response":
       return { sourceKind: "response", proposalItem: source.proposalItem };
     case "analyst":
       return { sourceKind: "analyst" };
+    case "analyst-agent":
+      return { sourceKind: "analyst-agent" };
   }
+}
+
+/**
+ * Phase 18 (ruling 9; F-B16): an analyst route's source, from the fact the controller computed from the resolved IdamBox
+ * User (`isHumanSecurityAnalyst`), never from the request: the human Security Analyst's edit is `analyst`, and an edit
+ * by a caller admitted without that role (the Security Analyst Agent) is `analyst-agent`.
+ */
+export function analystEditSource(humanAnalyst: boolean): HistorySource {
+  return humanAnalyst ? { kind: "analyst" } : { kind: "analyst-agent" };
 }
 
 /**
@@ -232,9 +254,64 @@ export function assertRiskActive(risk: unknown): void {
   if (!isActiveRisk(risk)) throw new AssessmentWorkflowError(409, "CSRM Risk has been withdrawn.", "RISK_WITHDRAWN");
 }
 
-/** Whether a Risk at this residual rating needs a named executive approver (D-17), through the appetite, never a literal. */
+/**
+ * Whether a Risk at this residual rating needs a named executive approver (D-17), through the appetite, never a literal,
+ * with the stored rating read through readScaleValue (18-REVIEW BS-02), as readiness reads it.
+ */
 function needsExecutiveApprover(residualRating: unknown): boolean {
-  return isRiskRating(residualRating) && executiveApproverRequired(residualRating);
+  const rating = scaleLabel("rating", residualRating);
+  return rating !== null && executiveApproverRequired(rating);
+}
+
+/** Phase 18 (D-22 step 6): an override reason a write dropped because it changed its stage's likelihood or consequence. */
+export type OverrideCleared = Readonly<{ stage: RatingStage; reason: string }>;
+
+/**
+ * Phase 18 (D-20, D-22; the record's "The Derived Rating and Its Override"): the write's fields with each stage resolved
+ * by the one rule against `current` (the stored Risk; an empty record for a create). The first rating cell error is a
+ * 400 naming its reason and nothing is written; otherwise the stage's derived rating and reason join the fields, and
+ * each reason the write dropped is reported.
+ */
+function applyRatingRules(parsed: RecordValue, current: RecordValue, overrideHumanOnly = false): { fields: RecordValue; overridesCleared: OverrideCleared[] } {
+  const [first] = validateWritableRiskFields(parsed, current);
+  if (first) throw ratingRefusal(first);
+  const fields: RecordValue = { ...parsed };
+  const overridesCleared: OverrideCleared[] = [];
+  let writesOverride = false;
+  for (const stage of RATING_STAGES) {
+    const resolution = resolveRatingWrite({ stage, current, incoming: parsed });
+    if (!resolution.ok) throw ratingRefusal({ field: resolution.field, reason: resolution.reason });
+    // 18-REVIEW BS-01: a value the rule judged not sent is stored trimmed, never verbatim.
+    overlayStageWrite(fields, stage, resolution.write);
+    if (resolution.overrideCleared !== null) overridesCleared.push({ stage, reason: resolution.overrideCleared });
+    if (typeof resolution.write[RATING_FIELDS[stage].overrideReason] === "string") writesOverride = true;
+  }
+  // The Phase 18 code review amendment R1 (BS-03): after the rule's own 400s and before anything is written, a caller
+  // without the human Security Analyst Role whose write the rule resolves to an override reason (a departing rating that
+  // keeps a person's stored reason) is refused; the body's own reasons were refused before the lock.
+  if (overrideHumanOnly && writesOverride) throw new AssessmentWorkflowError(403, RATING_OVERRIDE_HUMAN_ONLY);
+  return { fields, overridesCleared };
+}
+
+/** Phase 18 (D-14): the base values a single PATCH may carry, by the body's own field keys. */
+export type RiskFieldBases = Readonly<Record<string, string | number | boolean | null>>;
+
+const INVALID_RISK_MUTATION = "CSRM Risk mutation data is invalid.";
+
+/**
+ * Phase 18 (D-14): a risk PATCH's flat body without its optional top-level `bases` key, and the bases. `bases` is an
+ * object whose every key is a field the same body carries and whose every value is text, a number, a boolean or null;
+ * anything else is 400 and nothing is read or written.
+ */
+export function splitRiskBases(body: unknown): { body: unknown; bases: RiskFieldBases | null } {
+  if (typeof body !== "object" || body === null || Array.isArray(body) || !Object.prototype.hasOwnProperty.call(body, "bases")) return { body, bases: null };
+  const { bases, ...fields } = body as RecordValue;
+  if (typeof bases !== "object" || bases === null || Array.isArray(bases)) throw new AssessmentWorkflowError(400, INVALID_RISK_MUTATION);
+  for (const [field, value] of Object.entries(bases)) {
+    if (!Object.prototype.hasOwnProperty.call(fields, field)) throw new AssessmentWorkflowError(400, INVALID_RISK_MUTATION);
+    if (value !== null && !["string", "number", "boolean"].includes(typeof value)) throw new AssessmentWorkflowError(400, INVALID_RISK_MUTATION);
+  }
+  return { body: fields, bases: bases as RiskFieldBases };
 }
 
 type InnerRiskInput = {
@@ -254,21 +331,44 @@ function lockedAssessmentId(assessment: RecordValue): string {
 }
 
 /**
+ * The Phase 18 code review amendment R4 (TS-01; record 3, "Bounds"; D-04): an assessment holds at most 1,000 risks on
+ * every create path. Inside the assessment's lock, on the transaction, before the create, every stored risk of the
+ * assessment counts, withdrawn ones included (a withdrawn risk keeps its row and number, D-06, and nothing deletes one,
+ * D-16), as the bulk save counts them, so two concurrent creates can't both pass. A full assessment refuses with the bulk
+ * save's 409 ASSESSMENT_RISK_LIMIT and its message. The single create and an AI risk suggestion's accept call it; the
+ * bulk save and the import keep their own checks.
+ */
+export async function assertAssessmentRiskRoom(strapi: RiskWorkflowStrapi, assessmentDocumentId: string): Promise<void> {
+  const stored = await strapi.documents(RISK_UID).findMany({
+    filters: { assessment: { documentId: { $eq: assessmentDocumentId } } },
+    fields: ["documentId"],
+    limit: MAX_ASSESSMENT_RISKS,
+  });
+  if (stored.length >= MAX_ASSESSMENT_RISKS) throw new AssessmentWorkflowError(409, "CSRM assessment Risk limit is exceeded.", "ASSESSMENT_RISK_LIMIT");
+}
+
+/**
  * Creates one Risk inside the caller's locked transaction and records its `created` history row there (D-19). It
  * never serialises, so a batch may call it repeatedly. The caller owns the guard and the transition.
  */
-export async function createRiskWithinMutation(input: InnerRiskInput & { fields: unknown }): Promise<RecordValue & { changed: boolean }> {
+export async function createRiskWithinMutation(input: InnerRiskInput & {
+  fields: unknown;
+  /** Research Answer 4's test seam: the risk number generator `createWithRiskNumber` retries with. */
+  generateRiskNumber?: () => string;
+}): Promise<RecordValue & { changed: boolean; overridesCleared: readonly OverrideCleared[] }> {
   const assessmentDocumentId = lockedAssessmentId(input.assessment);
   const parsed = parseWritableRiskFields(input.fields);
   assertRequiredRiskStatement(parsed, true);
   // Phase 17.1 (D-44): the exception is the executive's, written only by release and close.
   assertNoDecisionOnlyRiskFields(parsed, "create");
-  const data = await resolveRelations(input.strapi, parsed, input.assessment);
+  // Phase 18 (D-20, D-22): the scales, the derived ratings and their override reasons, from an empty start.
+  const ruled = applyRatingRules(parsed, {});
+  const data = await resolveRelations(input.strapi, ruled.fields, input.assessment);
   const created = await createWithRiskNumber((riskNumber) => input.strapi.documents(RISK_UID).create({ data: {
     ...data,
     riskNumber,
     assessment: assessmentDocumentId,
-  } }));
+  } }), input.generateRiskNumber);
   const riskDocumentId = documentId(created);
   if (!riskDocumentId) throw new AssessmentWorkflowError(409, "CSRM Risk persistence is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
   // Phase 17.1 (D-16, D-17; W9): a created Risk that names an executive approver passes the one validation, in this
@@ -295,7 +395,7 @@ export async function createRiskWithinMutation(input: InnerRiskInput & { fields:
     ...historySourceFields(input.source),
     changes: { fields: riskChanges(null, stored, RISK_HISTORY_FIELDS) },
   });
-  return { ...created, changed: true };
+  return { ...created, changed: true, overridesCleared: ruled.overridesCleared };
 }
 
 /**
@@ -317,18 +417,47 @@ export async function updateRiskWithinMutation(input: InnerRiskInput & {
   humanAnalyst: boolean;
   /** The history row reverses a confirmed AI change (only with an `ai-run` source). */
   undo?: boolean;
-}): Promise<RecordValue & { changed: boolean; changedFields: readonly string[] }> {
+  /**
+   * Phase 18 (D-14): the values the editor changed each field from, compared with the stored Risk inside this
+   * transaction before anything is written; a stale one refuses the whole update with 409 RISK_CHANGES_CONFLICT.
+   */
+  bases?: RiskFieldBases | null;
+  /**
+   * The Phase 18 code review amendment R1 (BS-03): the risk update's caller lacks the human Security Analyst Role, so a
+   * write the rule resolves to an override reason is 403. Only `updateRisk` sets it; AI decisions keep their own rule.
+   */
+  overrideHumanOnly?: boolean;
+}): Promise<RecordValue & { changed: boolean; changedFields: readonly string[]; overridesCleared: readonly OverrideCleared[] }> {
   assertDocumentId(input.riskDocumentId, "CSRM Risk identifier is invalid.");
   const assessmentDocumentId = lockedAssessmentId(input.assessment);
-  const parsed = parseWritableRiskFields(input.fields);
-  assertRequiredRiskStatement(parsed, false);
+  const parsedFields = parseWritableRiskFields(input.fields);
+  assertRequiredRiskStatement(parsedFields, false);
   // Phase 17.1 (D-44): the exception is the executive's, written only by release and close.
-  assertNoDecisionOnlyRiskFields(parsed, "update");
+  assertNoDecisionOnlyRiskFields(parsedFields, "update");
   const risks = input.strapi.documents(RISK_UID);
   const before = await risks.findOne({ documentId: input.riskDocumentId, populate: RISK_HISTORY_POPULATE });
   if (!before) throw new RiskWorkflowError(404, "CSRM Risk was not found.");
   if (documentId(before.assessment) !== assessmentDocumentId) throw new AssessmentWorkflowError(409, "CSRM Risk ancestor changed.", "ASSESSMENT_CHANGED");
   assertRiskActive(before);
+  // Phase 18 (D-14): every stale base, with who last changed its field and when (narrative only; no gate reads it).
+  if (input.bases && Object.keys(input.bases).length > 0) {
+    const stale = compareCellBases({ current: before, bases: input.bases });
+    if (stale.length > 0) {
+      const authors = await latestFieldChangeAuthors(input.strapi, { cells: stale.map((cell) => ({ riskId: input.riskDocumentId, field: cell.field })) });
+      const byField = authors.get(input.riskDocumentId);
+      throw new AssessmentWorkflowError(409, "CSRM Risk changed since it was read.", "RISK_CHANGES_CONFLICT", undefined, undefined, stale.map((cell) => ({
+        riskId: input.riskDocumentId,
+        field: cell.field,
+        base: cell.base,
+        current: cell.current,
+        changedBy: byField?.get(cell.field)?.changedBy ?? null,
+        changedAt: byField?.get(cell.field)?.changedAt ?? null,
+      })));
+    }
+  }
+  // Phase 18 (D-20, D-22): the scales and the derived ratings against the stored Risk; a changed input clears its override.
+  const ruled = applyRatingRules(parsedFields, before, input.overrideHumanOnly === true);
+  const parsed = ruled.fields;
   // Phase 17.1 (D-16, D-17): the residual rating and owner the change leaves, and the executive approver it keeps.
   const previousApprover = documentId(before.executiveApprover);
   const needsApprover = needsExecutiveApprover("residualRating" in parsed ? parsed.residualRating : before.residualRating);
@@ -350,7 +479,7 @@ export async function updateRiskWithinMutation(input: InnerRiskInput & {
       approverDocumentId: approverAfter, riskOwnerDocumentId: ownerAfter, residualRating: "residualRating" in parsed ? parsed.residualRating : before.residualRating });
   }
   // Relations compare by documentId, so whether anything changes is known before any label is read.
-  if (riskChanges(before, { ...before, ...data }, RISK_HISTORY_FIELDS).length === 0) return { ...before, changed: false, changedFields: [] };
+  if (riskChanges(before, { ...before, ...data }, RISK_HISTORY_FIELDS).length === 0) return { ...before, changed: false, changedFields: [], overridesCleared: [] };
 
   const provenance = input.source.kind === "ai-run" ? null : parseRiskAiProvenance(before.aiProvenance);
   const relationFields = new Set(["riskType", "informationSystemImpacted", "informationAssetImpacted"]);
@@ -375,7 +504,7 @@ export async function updateRiskWithinMutation(input: InnerRiskInput & {
   const after = await risks.findOne({ documentId: input.riskDocumentId, populate: RISK_HISTORY_POPULATE });
   if (!after) throw new RiskWorkflowError(404, "CSRM Risk was not found.");
   const fields = riskChanges(before, after, RISK_HISTORY_FIELDS);
-  if (fields.length === 0) return { ...after, changed: false, changedFields: [] };
+  if (fields.length === 0) return { ...after, changed: false, changedFields: [], overridesCleared: [] };
   await recordRiskHistory(input.strapi, {
     kind: "updated",
     riskDocumentId: input.riskDocumentId,
@@ -386,7 +515,7 @@ export async function updateRiskWithinMutation(input: InnerRiskInput & {
     occurredAt: new Date(at),
     changes: { fields },
   });
-  return { ...after, changed: true, changedFields: fields.map((change) => change.field) };
+  return { ...after, changed: true, changedFields: fields.map((change) => change.field), overridesCleared: ruled.overridesCleared };
 }
 
 /**
@@ -400,23 +529,38 @@ export function riskUpdateEditKind(changedFields: readonly string[]): EditDescri
 }
 
 /*
- * Phase 17 (research §G lock order; T-17-11): a change that names riskOwner reads the request's assigned analyst, so it
- * takes Phase 13's request lock first, then the assessment serialisation, the order reassignment and nomination take;
- * any other change keeps the assessment serialisation alone. Phase 17.1 (D-16): so does a change that names an
- * executive approver, who is never the assigned analyst.
+ * Phase 17 (research §G lock order; T-17-11) and 18-REVIEW BB-03: a change that names riskOwner or an executive approver
+ * reads the request's assigned analyst under Phase 13's request lock, and the accepted-edit transition writes the request
+ * row; withMutableAssessmentMutation takes that lock before the assessment serialisation for every write, so the create
+ * and the update take no lock of their own.
  */
-async function withOwnerRequestLock<T>(strapi: RiskWorkflowStrapi, parsed: RecordValue, assessmentDocumentId: string, work: () => Promise<T>): Promise<T> {
-  const namesPerson = (field: string) => field in parsed && parsed[field] !== null;
-  if (!namesPerson("riskOwner") && !namesPerson("executiveApprover")) return work();
-  const assessment = await strapi.documents("api::csrm-assessment.csrm-assessment").findOne({
-    documentId: assessmentDocumentId,
-    fields: ["documentId"],
-    populate: { assessmentRequest: { fields: ["documentId"] } },
-  });
-  if (!assessment) throw new AssessmentWorkflowError(404, "CSRM assessment was not found.");
-  const requestDocumentId = documentId(assessment.assessmentRequest);
-  if (!requestDocumentId) throw new AssessmentWorkflowError(409, "CSRM Risk ancestor is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
-  return withRequestLock(strapi, requestDocumentId, work);
+
+/*
+ * Phase 17.1 code review BA-01 (D-15, D-59; record 2 "Executive Approvers"): naming an executive approver is a human
+ * Security Analyst's act on every path. The batch's literal is human-only in the policy; the risk update and the risk
+ * create stay granted to the service identity for its other edits, so here the field is refused, not the route: any
+ * `executiveApprover` in the body, `null` included, from a caller without the human grant is 403 in the batch's own
+ * approved sentence (csrm-authorization.ts humanAnalystDenialMessage), before any lock, read or write.
+ */
+const EXECUTIVE_APPROVER_NAMING_HUMAN_ONLY = "CSRM executive approver naming requires a human Security Analyst.";
+
+function assertHumanExecutiveApproverNaming(parsed: RecordValue, humanAnalyst: boolean): void {
+  if ("executiveApprover" in parsed && humanAnalyst !== true) throw new AssessmentWorkflowError(403, EXECUTIVE_APPROVER_NAMING_HUMAN_ONLY);
+}
+
+/*
+ * The Phase 18 code review amendment R1 (BS-03; record 1, "rating overrides are a human Security Analyst's"): an
+ * override is a person's judgement (17.1 D-47), so a caller without the human Security Analyst Role can't set or change
+ * one. Any override reason in the body, `null` included, is refused here, on the update and the create, before any lock,
+ * read or write, in the established human-only form and with no `details.reason`. On a create this is the whole rule;
+ * the update's one remaining case, a departing rating alone that keeps a person's stored reason, is refused by
+ * `applyRatingRules` inside the lock.
+ */
+const RATING_OVERRIDE_HUMAN_ONLY = "CSRM rating overrides require a human Security Analyst.";
+
+function assertHumanRatingOverride(parsed: RecordValue, humanAnalyst: boolean): void {
+  if (humanAnalyst === true) return;
+  if (RATING_STAGES.some((stage) => RATING_FIELDS[stage].overrideReason in parsed)) throw new AssessmentWorkflowError(403, RATING_OVERRIDE_HUMAN_ONLY);
 }
 
 function withoutChanged(result: RecordValue & { changed: boolean; changedFields?: readonly string[] }): RecordValue {
@@ -428,39 +572,58 @@ export async function createAssessmentRisk(input: {
   strapi: RiskWorkflowStrapi;
   assessmentDocumentId: string;
   analystDocumentId: string;
+  /** BA-01: whether the caller holds the create through the human Security Analyst Role (it may name an approver). */
+  humanAnalyst: boolean;
   body: unknown;
 }): Promise<RecordValue> {
   assertDocumentId(input.assessmentDocumentId, "CSRM assessment identifier is invalid.");
+  // Phase 18 (D-14): bases belong to an update of a stored Risk; the create shares the schema and refuses them.
+  if (typeof input.body === "object" && input.body !== null && Object.prototype.hasOwnProperty.call(input.body, "bases")) {
+    throw new AssessmentWorkflowError(400, INVALID_RISK_MUTATION);
+  }
   const parsed = parseWritableRiskFields(input.body);
   assertRequiredRiskStatement(parsed, true);
-  return withoutChanged(await withOwnerRequestLock(input.strapi, parsed, input.assessmentDocumentId, () => withMutableAssessmentMutation({
+  assertHumanExecutiveApproverNaming(parsed, input.humanAnalyst);
+  assertHumanRatingOverride(parsed, input.humanAnalyst);
+  return withoutChanged(await withMutableAssessmentMutation({
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.analystDocumentId,
     transition: (result) => result.changed ? "accepted-edit" : "none",
     // Phase 17.1 (D-07): the Risk it created.
     editDescriptor: (result) => riskEditDescriptor(result, "created"),
-    mutate: ({ assessment }) => createRiskWithinMutation({
-      strapi: input.strapi,
-      assessment,
-      actorDocumentId: input.analystDocumentId,
-      source: { kind: "analyst" },
-      fields: parsed,
-    }),
-  })));
+    mutate: async ({ assessment }) => {
+      // R4: the 1,000-risk bound, counted under the lock before the create.
+      await assertAssessmentRiskRoom(input.strapi, input.assessmentDocumentId);
+      return createRiskWithinMutation({
+        strapi: input.strapi,
+        assessment,
+        actorDocumentId: input.analystDocumentId,
+        source: analystEditSource(input.humanAnalyst),
+        fields: parsed,
+      });
+    },
+  }));
 }
 
 export async function updateRisk(input: {
   strapi: RiskWorkflowStrapi;
   riskDocumentId: string;
   analystDocumentId: string;
-  /** Verifier W-3: the editor holds the update through the human Security Analyst Role, so its edit reviews an AI field. */
+  /**
+   * Verifier W-3: the editor holds the update through the human Security Analyst Role, so its edit reviews an AI field.
+   * BA-01: and only such a caller names or clears the executive approver.
+   */
   humanAnalyst: boolean;
   body: unknown;
 }): Promise<RecordValue> {
   assertDocumentId(input.riskDocumentId, "CSRM Risk identifier is invalid.");
-  const parsed = parseWritableRiskFields(input.body);
+  // Phase 18 (D-14): the flat body's optional `bases`; a caller without it keeps today's behaviour.
+  const { body, bases } = splitRiskBases(input.body);
+  const parsed = parseWritableRiskFields(body);
   assertRequiredRiskStatement(parsed, false);
+  assertHumanExecutiveApproverNaming(parsed, input.humanAnalyst);
+  assertHumanRatingOverride(parsed, input.humanAnalyst);
   const candidate = await input.strapi.documents(RISK_UID).findOne({
     documentId: input.riskDocumentId,
     populate: { assessment: true },
@@ -468,7 +631,7 @@ export async function updateRisk(input: {
   if (!candidate) throw new RiskWorkflowError(404, "CSRM Risk was not found.");
   const assessmentDocumentId = documentId(candidate.assessment);
   if (!assessmentDocumentId) throw new AssessmentWorkflowError(409, "CSRM Risk ancestor is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
-  return withoutChanged(await withOwnerRequestLock(input.strapi, parsed, assessmentDocumentId, () => withMutableAssessmentMutation({
+  return withoutChanged(await withMutableAssessmentMutation({
     strapi: input.strapi,
     assessmentDocumentId,
     analystDocumentId: input.analystDocumentId,
@@ -480,12 +643,14 @@ export async function updateRisk(input: {
       strapi: input.strapi,
       assessment,
       actorDocumentId: input.analystDocumentId,
-      source: { kind: "analyst" },
+      source: analystEditSource(input.humanAnalyst),
       riskDocumentId: input.riskDocumentId,
       fields: parsed,
       humanAnalyst: input.humanAnalyst,
+      bases,
+      overrideHumanOnly: input.humanAnalyst !== true,
     }),
-  })));
+  }));
 }
 
 /**

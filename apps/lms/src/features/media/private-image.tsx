@@ -5,6 +5,7 @@ import { useAnnouncementRefusal } from '@/features/announcements/announcement-co
 import { useRequiredMedia } from './required-media';
 import { imageAdmission } from './image-admission';
 import { loadPrivateFile } from './private-file-actions';
+import { LiveMessage, UnavailableSection } from '@/features/shell/states';
 const subscribe = () => () => {};
 export function PrivateImage({ fileId, scope, alt = 'Announcement attachment', onReady }: { fileId: string; scope: string; alt?: string; onReady?: (fileId: string, loaded: boolean) => void }) {
   const ready = useSyncExternalStore(subscribe, () => true, () => false);
@@ -51,7 +52,7 @@ export function PrivateImage({ fileId, scope, alt = 'Announcement attachment', o
   }, [fileId, scope, attempt, refuse, report]);
   const current = state.key === key ? state : undefined;
   return <section aria-label={alt === 'Announcement attachment' ? 'Announcement image' : alt} className="min-w-0 space-y-4">
-    {current?.url ? <img src={current.url} alt={alt} onLoad={() => report(fileId, true)} className="h-auto max-w-full" onError={() => { report(fileId, false); release(); setState({ key, error: true }); refuse(); }} /> : current?.error ? <div role="alert"><p>This image could not be loaded.</p><p>{alt === 'Announcement attachment' ? 'Some announcement content could not be displayed.' : 'Required image content could not be displayed. Dependent work is blocked until it loads.'}</p><Button disabled={!ready || !retryAllowed || (current.retryAt !== undefined && Date.now() < current.retryAt)} onClick={() => setAttempt(value => value + 1)}>Retry image</Button></div> : <><p role="status">{alt === 'Announcement attachment' ? 'Loading announcement image…' : 'Loading required image…'}</p><Button disabled={!ready} onClick={cancel}>Cancel image loading</Button></>}
+    {current?.url ? <img src={current.url} alt={alt} onLoad={() => report(fileId, true)} className="h-auto max-w-full" onError={() => { report(fileId, false); release(); setState({ key, error: true }); refuse(); }} /> : current?.error ? <UnavailableSection tone="error" message="This image could not be loaded." detail={alt === 'Announcement attachment' ? 'Some announcement content could not be displayed.' : 'Required image content could not be displayed. Dependent work is blocked until it loads.'} action={<Button disabled={!ready || !retryAllowed || (current.retryAt !== undefined && Date.now() < current.retryAt)} onClick={() => setAttempt(value => value + 1)}>Retry image</Button>} /> : <><LiveMessage>{alt === 'Announcement attachment' ? 'Loading announcement image…' : 'Loading required image…'}</LiveMessage><Button disabled={!ready} onClick={cancel}>Cancel image loading</Button></>}
     <p>An accessible version is not available for this image yet. Ask your tutor for an accessible version if the image contains instructions.</p>
   </section>;
 }

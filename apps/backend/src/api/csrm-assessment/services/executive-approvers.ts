@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 
 import { executiveApproverEligibility, type EligibilityCandidate } from "../../../csrm/acceptance/eligibility";
 import { isActiveRisk } from "../../../csrm/active-risk";
-import { executiveApproverRequired, isRiskRating } from "../../../csrm/risk-scale";
+import { executiveApproverRequired, scaleLabel } from "../../../csrm/risk-scale";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../csrm-risk/services/risk-workflow";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
@@ -124,7 +124,9 @@ export async function assertEligibleExecutiveApprover(input: {
   residualRating: unknown;
   facts?: ExecutiveApproverFacts;
 }): Promise<void> {
-  if (!isRiskRating(input.residualRating) || !executiveApproverRequired(input.residualRating)) {
+  // 18-REVIEW BS-02: the residual rating read through readScaleValue, as every approver rule reads it.
+  const residualRating = scaleLabel("rating", input.residualRating);
+  if (residualRating === null || !executiveApproverRequired(residualRating)) {
     throw new AssessmentWorkflowError(409, NOT_NEEDED, "EXECUTIVE_APPROVER_NOT_NEEDED");
   }
   const user = await input.strapi.documents(USER_UID).findOne({
@@ -212,6 +214,8 @@ export async function setExecutiveApprovers(input: {
   if (input.items.length < 1 || input.items.length > EXECUTIVE_APPROVER_BATCH_MAX) invalid();
   const requestDocumentId = await assessmentRequestId(input.strapi, input.assessmentDocumentId);
   return withRequestLock(input.strapi, requestDocumentId, () => withMutableAssessmentMutation<ExecutiveApproverBatchResult>({
+    // 18-REVIEW BB-03: the request lock is taken above, before the assessment queue.
+    requestLock: "held",
     strapi: input.strapi,
     assessmentDocumentId: input.assessmentDocumentId,
     analystDocumentId: input.actor.documentId,

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "specification": [
+    {
+      "pointer": "/components/schemas/ReleaseReadinessAssessmentRequirement",
+      "before": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "const": "assessment"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "met",
+              "outstanding"
+            ]
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "key",
+          "label",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "after": "ReleaseReadinessRequirement"
+    }
+  ],
+  "catalogue": []
+}

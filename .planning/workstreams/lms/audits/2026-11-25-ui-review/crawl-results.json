@@ -1,0 +1,1361 @@
+[
+  {
+    "actor": "public",
+    "path": "/sign-in",
+    "views": {
+      "desktop": {
+        "file": "public__sign-in__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "public__sign-in__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "public__sign-in__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/sign-in",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Sign in"
+    ],
+    "heads": [
+      "H1:Sign in",
+      "H2:DEVELOPMENT IDENTITIES — TEST FIXTURES O"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": false,
+    "text": "BProton IDAMBOX LMS Sign in Welcome back. Your classes are ready when you are. Continue to sign in securely with your IdamBox account. DEVELOPMENT IDENTITIES — TEST FIXTURES ONLY Student One Student Two Tutor One Tutor Analyst New to the learning centre? Enrol here Access is granted by your organisation’s authorization service, never by navigation alone.",
+    "consoleErrors": []
+  },
+  {
+    "actor": "public",
+    "path": "/enrol",
+    "views": {
+      "desktop": {
+        "file": "public__enrol__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "public__enrol__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "public__enrol__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/enrol",
+    "axe": [],
+    "title": "Enrol | IdamBox LMS",
+    "h1": [
+      "Enrol at a learning centre"
+    ],
+    "heads": [
+      "H1:Enrol at a learning centre"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": false,
+    "text": "BProton Enrol at a learning centre Tell us about the learner and choose a campus. The centre reviews every enrolment and sends sign-in details by email. Fields marked * are required. Learner First name * Last name * Email * Phone (optional) Parent or guardian Parent or guardian name (optional) Parent or guardian email (optional) Parent or guardian phone (optional) Campus Campus * Choose a camp",
+    "consoleErrors": []
+  },
+  {
+    "actor": "public",
+    "path": "/exam/not-a-real-token",
+    "views": {
+      "desktop": {
+        "file": "public__exam-not-a-real-token__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "public__exam-not-a-real-token__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "public__exam-not-a-real-token__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/exam/not-a-real-token",
+    "axe": [],
+    "title": "Online test",
+    "h1": [
+      "This link is not valid or has expired"
+    ],
+    "heads": [
+      "H1:This link is not valid or has expired"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": false,
+    "text": "This link is not valid or has expired",
+    "consoleErrors": []
+  },
+  {
+    "actor": "public",
+    "path": "/does-not-exist",
+    "views": {
+      "desktop": {
+        "file": "public__does-not-exist__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "public__does-not-exist__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "public__does-not-exist__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 404,
+    "final": "/does-not-exist",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "404"
+    ],
+    "heads": [
+      "H1:404",
+      "H2:This page could not be found."
+    ],
+    "unlabeled": [],
+    "main": false,
+    "skip": false,
+    "text": "404 This page could not be found.",
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  {
+    "actor": "student-one",
+    "path": "/dashboard",
+    "views": {
+      "desktop": {
+        "file": "student-one__dashboard__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "student-one__dashboard__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "student-one__dashboard__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/dashboard",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Welcome back, Student One"
+    ],
+    "heads": [
+      "H1:Welcome back, Student One",
+      "H2:Your classes",
+      "H3:LMS Development Class A"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Welcome back, Student One Continue with your classes, or check your profile. View profile Your classes View all classes LMS Development Class A Subject / level English Grade 3 Period 2026 Term 1 Schedule Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/classes",
+    "views": {
+      "desktop": {
+        "file": "student-one__classes__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "student-one__classes__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "student-one__classes__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/classes",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "My Classes"
+    ],
+    "heads": [
+      "H1:My Classes",
+      "H2:LMS Development Class A"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account My Classes LMS Development Class A Subject / level English Grade 3 Period 2026 Term 1 Schedule Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/homework",
+    "views": {
+      "desktop": {
+        "file": "student-one__homework__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "student-one__homework__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "student-one__homework__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/homework",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Homework"
+    ],
+    "heads": [
+      "H1:Homework",
+      "H2:UAT narrative: a small challenge"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Homework UAT narrative: a small challenge Open homework",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/tests",
+    "views": {
+      "desktop": {
+        "file": "student-one__tests__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "student-one__tests__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "student-one__tests__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/tests",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Online tests"
+    ],
+    "heads": [
+      "H1:Online tests",
+      "H2:UAT module test",
+      "H2:Fixture Test"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Online tests UAT module test Test type Module Delivery Online Duration No time limit Starts Not provided Ends Not provided Due Not provided Fixture Test Test type Module Delivery Online Duration 600 seconds Starts Not provided Ends Not provided Due Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/practice",
+    "views": {
+      "desktop": {
+        "file": "student-one__practice__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "student-one__practice__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "student-one__practice__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/practice",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Practice"
+    ],
+    "heads": [
+      "H1:Practice",
+      "H2:Practice is not available yet."
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Practice Practice is not available yet. Submit an assigned test, then add its questions to practice when that option is available. Choose another subject",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/progress",
+    "views": {
+      "desktop": {
+        "file": "student-one__progress__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "student-one__progress__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "student-one__progress__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/progress",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Progress"
+    ],
+    "heads": [
+      "H1:Progress",
+      "H2:Subject and level statistics",
+      "H2:Score trend",
+      "H2:Knowledge point evidence"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Progress Your recorded class test history. Practice answers and entrance tests are not included. View knowledge point mastery Filter own progress Subject All subjects Level All levels From (UTC) To (UTC) Apply filters Clear filters Dates include the whole UTC day: from 00:00:00.",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/profile",
+    "views": {
+      "desktop": {
+        "file": "student-one__profile__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "student-one__profile__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "student-one__profile__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/profile",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Profile"
+    ],
+    "heads": [
+      "H1:Profile",
+      "H2:Identity",
+      "H2:Learner details",
+      "H3:No learner details"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Profile Identity Session name Student One Email lms.student.one@idambox.com Display name Student One Identity details are managed by Keycloak. Learner details No learner details Your account is available, but no learner profile is linked. If you expected learner details, contact",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/classes/yiphf0mmfi2hb0b55h6yhruc",
+    "views": {
+      "desktop": {
+        "file": "student-one__classes-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 7
+      },
+      "tablet": {
+        "file": "student-one__classes-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 7
+      },
+      "mobile": {
+        "file": "student-one__classes-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 7
+      }
+    },
+    "status": 200,
+    "final": "/classes/yiphf0mmfi2hb0b55h6yhruc",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "LMS Development Class A"
+    ],
+    "heads": [
+      "H1:LMS Development Class A",
+      "H2:Announcements",
+      "H2:Materials",
+      "H2:Modules",
+      "H3:UAT writing and tests"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account My Classes LMS Development Class A LMS Development Class A Subject / level English Grade 3 Period 2026 Term 1 Schedule Not provided Meeting link not available Check your class schedule or contact your learning centre. No class description has been provided. Announcements Welcom",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/homework/dr92t5akvljx632ml9hsv6xh",
+    "views": {
+      "desktop": {
+        "file": "student-one__homework-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "student-one__homework-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "student-one__homework-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/homework/dr92t5akvljx632ml9hsv6xh",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "UAT narrative: a small challenge"
+    ],
+    "heads": [
+      "H1:UAT narrative: a small challenge",
+      "H2:Writing prompt",
+      "H2:",
+      "H2:",
+      "H2:Your writing submissions"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Back to homework UAT narrative: a small challenge Writing prompt Write a short story about a small challenge you faced and how you solved it. Writing criteria Your writing submissions View writing submission 1",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/tests/ebj08sacjjzsiabbypzm49l2",
+    "views": {
+      "desktop": {
+        "file": "student-one__tests-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "student-one__tests-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "student-one__tests-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/tests/ebj08sacjjzsiabbypzm49l2",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "UAT module test"
+    ],
+    "heads": [
+      "H1:UAT module test",
+      "H2:Before you start"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account UAT module test Test type Module Delivery Online Duration No time limit Starts Not provided Ends Not provided Due Not provided 1 question Before you start Choose Start / Resume test only when you are ready. If you have already started, this checks the same attempt. Question ans",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/progress/mastery",
+    "views": {
+      "desktop": {
+        "file": "student-one__progress-mastery__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "student-one__progress-mastery__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "student-one__progress-mastery__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/progress/mastery",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Knowledge point mastery"
+    ],
+    "heads": [
+      "H1:Knowledge point mastery",
+      "H2:Knowledge point evidence"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Knowledge point mastery Your recorded class test history. Practice answers and entrance tests are not included. View score trend Filter own progress Subject All subjects Level All levels From (UTC) To (UTC) Apply filters Clear filters Dates include the whole UTC day: from 00:00:",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/announcements/n8oofa8ka3gvx6nmnpnz107b",
+    "views": {
+      "desktop": {
+        "file": "student-one__announcements-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "student-one__announcements-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "student-one__announcements-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/announcements/n8oofa8ka3gvx6nmnpnz107b",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Announcement unavailable"
+    ],
+    "heads": [
+      "H1:Announcement unavailable"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Announcement unavailable This announcement is not available to you. Return to your classes to view work you can access. View my classes",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/materials/p4zis8v9a42kjz7kb6keq16e",
+    "views": {
+      "desktop": {
+        "file": "student-one__materials-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "student-one__materials-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "student-one__materials-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/materials/p4zis8v9a42kjz7kb6keq16e",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Material unavailable"
+    ],
+    "heads": [
+      "H1:Material unavailable"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Material unavailable This material is not available to you. Retry material View my classes",
+    "consoleErrors": []
+  },
+  {
+    "actor": "student-one",
+    "path": "/submissions/m7hdjhpj0bqt7tnw13cfwnsb",
+    "views": {
+      "desktop": {
+        "file": "student-one__submissions-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 3
+      },
+      "tablet": {
+        "file": "student-one__submissions-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 3
+      },
+      "mobile": {
+        "file": "student-one__submissions-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 3
+      }
+    },
+    "status": 200,
+    "final": "/submissions/m7hdjhpj0bqt7tnw13cfwnsb",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "UAT narrative: a small challenge"
+    ],
+    "heads": [
+      "H1:UAT narrative: a small challenge",
+      "H2:Writing prompt",
+      "H2:",
+      "H2:",
+      "H2:Your writing submissions",
+      "H2:Writing submitted",
+      "H2:Feedback"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Homework Online tests Practice Progress Profile Account Back to homework UAT narrative: a small challenge Writing prompt Write a short story about a small challenge you faced and how you solved it. Writing criteria Your writing submissions View writing submission 1 Writing submitted Submitted Submitted 15 Nov 2026, 3:21 am UTC Last",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/dashboard",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__dashboard__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "tutor-one__dashboard__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "tutor-one__dashboard__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/dashboard",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Welcome back, Tutor One"
+    ],
+    "heads": [
+      "H1:Welcome back, Tutor One",
+      "H2:Your classes",
+      "H3:LMS Development Class A"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Welcome back, Tutor One Continue with your classes, or check your profile. View profile Your classes View all classes LMS Development Class A Subject / level English Grade 3 Period 2026 Term 1 Schedule Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/classes",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__classes__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "tutor-one__classes__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "tutor-one__classes__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/classes",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "My Classes"
+    ],
+    "heads": [
+      "H1:My Classes",
+      "H2:LMS Development Class A"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account My Classes LMS Development Class A Subject / level English Grade 3 Period 2026 Term 1 Schedule Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/marking",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__marking__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "tutor-one__marking__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "tutor-one__marking__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/marking",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Marking"
+    ],
+    "heads": [
+      "H1:Marking",
+      "H2:Awaiting publish"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Marking LMS Development Class A Submitted 1 Awaiting publish 1 Published 0 Awaiting publish 1 submission awaiting publish Submissions awaiting publish Student Homework Submitted Saved state Marking Student One UAT narrative: a small challenge 15 Nov 2026, 3:21 am UTC Not provided Open marking for Student One:",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/profile",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__profile__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "tutor-one__profile__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "tutor-one__profile__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/profile",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Profile"
+    ],
+    "heads": [
+      "H1:Profile",
+      "H2:Identity",
+      "H2:Learner details",
+      "H3:No learner details"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Profile Identity Session name Tutor One Email lms.tutor@idambox.com Display name Tutor One Identity details are managed by Keycloak. Learner details No learner details Your account is available, but no learner profile is linked. If you expected learner details, contact your learning centre.",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/classes/yiphf0mmfi2hb0b55h6yhruc",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__classes-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 7
+      },
+      "tablet": {
+        "file": "tutor-one__classes-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 7
+      },
+      "mobile": {
+        "file": "tutor-one__classes-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 7
+      }
+    },
+    "status": 200,
+    "final": "/classes/yiphf0mmfi2hb0b55h6yhruc",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "LMS Development Class A"
+    ],
+    "heads": [
+      "H1:LMS Development Class A",
+      "H2:Modules",
+      "H3:UAT writing and tests"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account My Classes LMS Development Class A LMS Development Class A Subject / level English Grade 3 Period 2026 Term 1 Schedule Not provided Meeting link not available Check your class schedule or contact your learning centre. No class description has been provided. Modules UAT writing and tests No module description",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/marking/m7hdjhpj0bqt7tnw13cfwnsb",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__marking-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 9
+      },
+      "tablet": {
+        "file": "tutor-one__marking-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 9
+      },
+      "mobile": {
+        "file": "tutor-one__marking-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 9
+      }
+    },
+    "status": 200,
+    "final": "/marking/m7hdjhpj0bqt7tnw13cfwnsb",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "UAT narrative: a small challenge"
+    ],
+    "heads": [
+      "H1:UAT narrative: a small challenge",
+      "H2:Submitted essay",
+      "H2:Reviewed marking",
+      "H3:Rubric",
+      "H2:AI suggestions"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account UAT narrative: a small challenge No marking saved yet. Unsaved marking is kept only on this page. Closing or reloading this tab can lose your edits. Browser departure warnings are best effort. Student One · Not published Go to essay Go to feedback Go to rubric Writing prompt Write a short story about a small",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/tests/ebj08sacjjzsiabbypzm49l2/insights",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__tests-id-insights__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "tutor-one__tests-id-insights__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "tutor-one__tests-id-insights__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/tests/ebj08sacjjzsiabbypzm49l2/insights",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Test insights"
+    ],
+    "heads": [
+      "H1:Test insights",
+      "H2:Score statistics",
+      "H2:Knowledge point evidence"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Test insights Evidence from submitted module-test attempts by current Students in this test's linked class. Refresh test insights Score statistics No scored attempts yet. Scored attempts 0 Mean score (%) Unavailable Lowest score (%) Unavailable Highest score (%) Unavailable Mean score is unweighted. Zero-poi",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/tests/ebj08sacjjzsiabbypzm49l2/preview",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__tests-id-preview__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "tutor-one__tests-id-preview__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "tutor-one__tests-id-preview__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/tests/ebj08sacjjzsiabbypzm49l2/preview",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Test preview"
+    ],
+    "heads": [
+      "H1:Test preview",
+      "H2:UAT module test",
+      "H3:Question 1"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Test preview UAT module test Read-only Tutor preview — no attempt or progress is recorded. Refresh test preview Question 1 Question 1 Which word is a verb? run ✓ Correct answer blue Explanation A verb is a doing word. View my classes",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/materials/p4zis8v9a42kjz7kb6keq16e",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__materials-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "tutor-one__materials-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "tutor-one__materials-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/materials/p4zis8v9a42kjz7kb6keq16e",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Material unavailable"
+    ],
+    "heads": [
+      "H1:Material unavailable"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Material unavailable This material is not available to you. Retry material View my classes",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-one",
+    "path": "/homework/dr92t5akvljx632ml9hsv6xh",
+    "views": {
+      "desktop": {
+        "file": "tutor-one__homework-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "tutor-one__homework-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "tutor-one__homework-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/homework/dr92t5akvljx632ml9hsv6xh",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Homework"
+    ],
+    "heads": [
+      "H1:Homework"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Homework You are not enrolled in a class yet. Your learning work will appear after enrolment. View profile",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-analyst",
+    "path": "/dashboard",
+    "views": {
+      "desktop": {
+        "file": "tutor-analyst__dashboard__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "tutor-analyst__dashboard__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "tutor-analyst__dashboard__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/dashboard",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Welcome back, Tutor Analyst"
+    ],
+    "heads": [
+      "H1:Welcome back, Tutor Analyst",
+      "H2:Your classes",
+      "H3:LMS Development Class B"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Welcome back, Tutor Analyst Continue with your classes, or check your profile. View profile Your classes View all classes LMS Development Class B Subject / level Maths Grade 3 Period 2026 Term 1 Schedule Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-analyst",
+    "path": "/classes",
+    "views": {
+      "desktop": {
+        "file": "tutor-analyst__classes__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "tutor-analyst__classes__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "tutor-analyst__classes__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/classes",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "My Classes"
+    ],
+    "heads": [
+      "H1:My Classes",
+      "H2:LMS Development Class B"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account My Classes LMS Development Class B Subject / level Maths Grade 3 Period 2026 Term 1 Schedule Not provided",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-analyst",
+    "path": "/marking",
+    "views": {
+      "desktop": {
+        "file": "tutor-analyst__marking__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "tablet": {
+        "file": "tutor-analyst__marking__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      },
+      "mobile": {
+        "file": "tutor-analyst__marking__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 2
+      }
+    },
+    "status": 200,
+    "final": "/marking",
+    "axe": [
+      {
+        "id": "target-size",
+        "impact": "serious",
+        "n": 2,
+        "help": "All touch targets must be 24px large, or leave sufficient space",
+        "sample": [
+          "div[role=\"status\"] > a[href$=\"marking\"]",
+          "p:nth-child(4) > a[href$=\"classes\"]"
+        ]
+      }
+    ],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Marking"
+    ],
+    "heads": [
+      "H1:Marking",
+      "H2:Awaiting publish"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Marking LMS Development Class B Submitted 0 Awaiting publish 0 Published 0 Awaiting publish No submissions awaiting publish. Submitted writing for your tutored classes will appear here until it is published. Refresh marking queue View my classes Refresh marking queue",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-analyst",
+    "path": "/profile",
+    "views": {
+      "desktop": {
+        "file": "tutor-analyst__profile__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "tablet": {
+        "file": "tutor-analyst__profile__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      },
+      "mobile": {
+        "file": "tutor-analyst__profile__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 0
+      }
+    },
+    "status": 200,
+    "final": "/profile",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "Profile"
+    ],
+    "heads": [
+      "H1:Profile",
+      "H2:Identity",
+      "H2:Learner details",
+      "H3:No learner details"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account Profile Identity Session name Tutor Analyst Email lms.tutor.analyst@idambox.com Display name Tutor Analyst Identity details are managed by Keycloak. Learner details No learner details Your account is available, but no learner profile is linked. If you expected learner details, contact your learning centre.",
+    "consoleErrors": []
+  },
+  {
+    "actor": "tutor-analyst",
+    "path": "/classes/mozl0rntzgtuprir1a9225a5",
+    "views": {
+      "desktop": {
+        "file": "tutor-analyst__classes-id__desktop.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "tablet": {
+        "file": "tutor-analyst__classes-id__tablet.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      },
+      "mobile": {
+        "file": "tutor-analyst__classes-id__mobile.png",
+        "overflow": false,
+        "wide": [],
+        "smallTargets": 1
+      }
+    },
+    "status": 200,
+    "final": "/classes/mozl0rntzgtuprir1a9225a5",
+    "axe": [],
+    "title": "IdamBox LMS",
+    "h1": [
+      "LMS Development Class B"
+    ],
+    "heads": [
+      "H1:LMS Development Class B",
+      "H2:Modules",
+      "H3:No modules yet"
+    ],
+    "unlabeled": [],
+    "main": true,
+    "skip": true,
+    "text": "Skip to main content BProton IdamBox LMS Dashboard My Classes Marking Profile Account My Classes LMS Development Class B LMS Development Class B Subject / level Maths Grade 3 Period 2026 Term 1 Schedule Not provided Meeting link not available Check your class schedule or contact your learning centre. No class description has been provided. Modules No modules yet Module summaries will appear h",
+    "consoleErrors": []
+  }
+]

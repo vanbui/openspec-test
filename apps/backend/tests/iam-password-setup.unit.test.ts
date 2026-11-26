@@ -338,6 +338,35 @@ test("admin transport sends one exact action-email PUT without optional paramete
   } finally { globalThis.fetch = original; }
 });
 
+test("action-email options add only the given query parameters in order; invalid options refuse before any request", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  const config = { baseUrl: "http://keycloak.test", realm: "idambox", adminClientId: "test", adminClientSecret: "secret", requestTimeoutMs: 100 };
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).endsWith("/token")) return Response.json({ access_token: "private-token", expires_in: 300 });
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const client = new KeycloakAdminClient(config);
+    const signal = new AbortController().signal;
+    await client.executeActionsEmail("subject", ["UPDATE_PASSWORD"], signal, { clientId: "idambox-lms", redirectUri: "http://localhost:3001/sign-in", lifespanSeconds: 259200 });
+    assert.equal(calls.at(-1), "http://keycloak.test/admin/realms/idambox/users/subject/execute-actions-email?client_id=idambox-lms&redirect_uri=http%3A%2F%2Flocalhost%3A3001%2Fsign-in&lifespan=259200");
+    await client.executeActionsEmail("subject", ["UPDATE_PASSWORD"], signal, { lifespanSeconds: 3600 });
+    assert.equal(calls.at(-1), "http://keycloak.test/admin/realms/idambox/users/subject/execute-actions-email?lifespan=3600");
+    await client.executeActionsEmail("subject", ["UPDATE_PASSWORD"], signal, {});
+    assert.equal(calls.at(-1), "http://keycloak.test/admin/realms/idambox/users/subject/execute-actions-email");
+    const count = calls.length;
+    for (const options of [{ clientId: "bad client" }, { clientId: "" }, { redirectUri: "http://localhost:3001/sign-in" },
+      { clientId: "idambox-lms", redirectUri: "javascript:alert(1)" }, { clientId: "idambox-lms", redirectUri: "http://user:pass@localhost/x" },
+      { clientId: "idambox-lms", redirectUri: "http://localhost:3001/sign-in#x" }, { clientId: "idambox-lms", redirectUri: "/sign-in" },
+      { lifespanSeconds: 0 }, { lifespanSeconds: 1.5 }, { lifespanSeconds: Number.MAX_SAFE_INTEGER + 1 }]) {
+      await assert.rejects(client.executeActionsEmail("subject", ["UPDATE_PASSWORD"], signal, options), /KEYCLOAK_CONFIG/, JSON.stringify(options));
+    }
+    assert.equal(calls.length, count, "an invalid option never reaches Keycloak");
+  } finally { globalThis.fetch = original; }
+});
+
 test("admin deadline covers unresolved token body, response body and ignored fetch abort", async () => {
   const original = globalThis.fetch;
   const config = { baseUrl: "http://keycloak.test", realm: "test", adminClientId: "test", adminClientSecret: "secret", requestTimeoutMs: 10 };

@@ -1,0 +1,62 @@
+{
+  "tabOrderDesktop": [
+    "A \"Skip to main content\" outline=solid/2px/rgb(20, 20, 19)",
+    "A \"BProton\nIdamBox LMS\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Dashboard\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"My Classes\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Homework\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Online tests\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Practice\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Progress\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Profile\" outline=solid/2px/rgb(246, 245, 242)",
+    "BUTTON \"Account\" outline=solid/2px/rgb(20, 20, 19)",
+    "A \"View profile\" outline=solid/2px/rgb(20, 20, 19)",
+    "A \"View all classes\" outline=solid/2px/rgb(20, 20, 19)",
+    "A \"LMS Development Class A\nSubjec\" outline=solid/2px/rgb(20, 20, 19)",
+    "NEXTJS-PORTAL \"\" outline=none/0px/rgb(117, 117, 117)",
+    "BODY \"Skip to main content\nBProton\nI\" outline=none/0px/rgb(20, 20, 19)",
+    "A \"Skip to main content\" outline=solid/2px/rgb(20, 20, 19)",
+    "A \"BProton\nIdamBox LMS\" outline=solid/2px/rgb(246, 245, 242)",
+    "A \"Dashboard\" outline=solid/2px/rgb(246, 245, 242)"
+  ],
+  "tabOrderMobile": [
+    "A \"Skip to main content\" expanded=null",
+    "BUTTON \"Menu\" expanded=false",
+    "A \"BProton\nIdamBox LMS\" expanded=null",
+    "BUTTON \"Account\" expanded=false",
+    "A \"View profile\" expanded=null",
+    "A \"View all classes\" expanded=null"
+  ],
+  "drawerFocus": "<button data-slot=\"button\" type=\"button\" class=\"lms-button inline-flex items-center justify-center gap-2 rounded-full disabled:pointer-events-none dis",
+  "afterEscapeFocus": "<button data-slot=\"button\" type=\"button\" class=\"lms-button inline-flex items-center justify-center gap-2 rounded-full disabled:pointer-events-none dis",
+  "os-dark": "rgb(246, 245, 242) / rgb(20, 20, 19) scheme=light",
+  "forced-colors": "rgb(255, 255, 255) / rgb(0, 0, 0) scheme=light dark",
+  "reduced-motion": "rgb(246, 245, 242) / rgb(20, 20, 19) scheme=light",
+  "reflow320": {
+    "/dashboard": 0,
+    "/marking": 0,
+    "/classes": 0,
+    "/profile": 0
+  },
+  "enrolFields": [
+    "INPUT[hidden] name=$ACTION_REF_1 req=false label=false aria-invalid=null",
+    "INPUT[hidden] name=$ACTION_1:0 req=false label=false aria-invalid=null",
+    "INPUT[hidden] name=$ACTION_1:1 req=false label=false aria-invalid=null",
+    "INPUT[hidden] name=$ACTION_KEY req=false label=false aria-invalid=null",
+    "INPUT[text] name=firstName req=true label=true aria-invalid=null",
+    "INPUT[text] name=lastName req=true label=true aria-invalid=null",
+    "INPUT[email] name=contactEmail req=true label=true aria-invalid=null",
+    "INPUT[tel] name=contactPhone req=false label=true aria-invalid=null",
+    "INPUT[text] name=guardianName req=false label=true aria-invalid=null",
+    "INPUT[email] name=guardianEmail req=false label=true aria-invalid=null",
+    "INPUT[tel] name=guardianPhone req=false label=true aria-invalid=null",
+    "SELECT[select-one] name=campus req=true label=true aria-invalid=null"
+  ],
+  "enrolAfterSubmit": {
+    "invalid": 4,
+    "alerts": [],
+    "focus": "INPUT firstName",
+    "native": 3
+  },
+  "loadingText": "My Classes\nLMS Development Class A\nSubject / level\nEnglish Grade 3\nPeriod\n2026 Term 1\nSchedule\nNot provided"
+}

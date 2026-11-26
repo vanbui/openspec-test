@@ -13,6 +13,8 @@ const criterion = z.object({
 const submissionLink = z.object({
   documentId: documentIdSchema, submissionStatus: z.enum(['DRAFT', 'SUBMITTED']).optional(),
   submittedAt: instant.optional(), writingHomework: z.object({ documentId: documentIdSchema.optional() }).optional(),
+  // Strapi supplies releasedAt only after a Tutor publishes; it is a status signal, never a mark (P13-11).
+  releasedAt: instant.optional(),
 }).transform(row => ({ ...row, href: `/submissions/${row.documentId}` }));
 // The own projection has no student relation or Tutor-only fields. Never forward essay/mark data
 // through discovery models; the dedicated own-submission route reauthorizes the supplied link.

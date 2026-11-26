@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { renderToString } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 vi.mock('./private-file-actions', () => ({ loadPrivatePdf: vi.fn() }));
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const pdf = vi.hoisted(() => {
   const cancel = vi.fn(), destroy = vi.fn(async () => {}), getPage = vi.fn();
   const options = { workerSrc: '' };
@@ -52,7 +54,7 @@ it('passes bytes directly, uses local resources and renders accessible page cont
 it('blocks a scan instead of accepting an empty text state or offering its download as an equivalent', async () => {
   pdf.getPage.mockResolvedValue({ getTextContent: async () => ({ items: [] }), getStructTree: async () => null });
   render(<PdfViewer {...props} />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('An accessible version is not available');
+  expect(await screen.findByRole('alert')).toHaveTextContent('An accessible version of this document');
   expect(screen.queryByRole('link', { name: 'Download PDF' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'PDF page text' })).toBeNull();
 });
@@ -75,7 +77,7 @@ it('removes all sensitive content after a reload refusal and retains it on visib
   render(<AnnouncementContent title="Material unavailable"><p>Sensitive metadata</p><PdfViewer {...props} /></AnnouncementContent>);
   await screen.findByText('Page 1 instructions'); fireEvent(document, new Event('visibilitychange'));
   expect(screen.getByText('Sensitive metadata')).toBeVisible();
-  vi.mocked(loadPrivatePdf).mockResolvedValue({ status: 'refused' }); fireEvent.click(screen.getByRole('button', { name: 'Reload PDF' }));
+  vi.mocked(loadPrivatePdf).mockResolvedValue({ status: 'refused' }); fireEvent.click(screen.getByRole('button', { name: 'Reload material' }));
   await waitFor(() => expect(screen.queryByText('Sensitive metadata')).toBeNull());
   expect(revoke).toHaveBeenCalled(); expect(screen.queryByRole('link', { name: 'Download PDF' })).toBeNull();
 });
@@ -84,4 +86,17 @@ it('offers retry after corruption and discards earlier fallback URLs on retry', 
   render(<PdfViewer {...props} />); await screen.findByRole('button', { name: 'Retry PDF' });
   expect(screen.getByRole('link', { name: /^Open PDF/ })).toHaveAttribute('href', 'blob:document');
   fireEvent.click(screen.getByRole('button', { name: 'Retry PDF' })); await screen.findByText('Page 1 instructions'); expect(revoke).toHaveBeenCalled();
+});
+it('keeps a compact toolbar: page indicator, zoom menu, page text in a closed disclosure, one reload that re-reads both', async () => {
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Page 1 instructions');
+  expect(screen.getByRole('toolbar', { name: 'PDF controls' })).toHaveTextContent('1 / 2');
+  expect(screen.getByText('Page 1 of 2', { selector: '.sr-only' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'More PDF options' })).toBeEnabled();
+  const disclosure = screen.getByText('Page text', { selector: 'summary' }).closest('details');
+  expect(disclosure).not.toHaveAttribute('open');
+  expect(screen.getAllByRole('button', { name: /reload|refresh/i })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Reload material' }));
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(loadPrivatePdf).toHaveBeenCalledTimes(2));
 });

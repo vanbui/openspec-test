@@ -866,7 +866,10 @@ type AssessmentDocuments = {
  * riskSummariesFor, the lists' one active-risk-ruled aggregate, and its stage (Phase 17 D-06) from assessmentStagesFor,
  * each read once per hydrated batch. No Risk is read here otherwise.
  */
-export function riskAssessmentsExportView(strapi: unknown, options: { peerAskedIds?: readonly string[] } = {}): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
+export function riskAssessmentsExportView(
+  strapi: unknown,
+  options: { peerAskedIds?: readonly string[]; openPointAssessmentIds?: readonly string[] } = {},
+): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
   const meta = exportViewMeta("risk-assessments");
   const documents = () => (strapi as { documents: (uid: string) => unknown }).documents(ASSESSMENT_UID) as AssessmentDocuments;
   const connection = () => (strapi as { db: { connection: Parameters<typeof riskSummariesFor>[0] } }).db.connection;
@@ -893,8 +896,9 @@ export function riskAssessmentsExportView(strapi: unknown, options: { peerAskedI
     parseExportQuery(query, state) {
       assertScope(state);
       try {
-        // Phase 17.1 (UI-D14): filters[peer]=me matches the assessments the controller resolved (peerApprovalsAskedOf).
-        const parsed = buildAssessmentExportQuery(query, state, options.peerAskedIds);
+        // Phase 17.1 (UI-D14): filters[peer]=me matches the assessments the controller resolved (peerApprovalsAskedOf);
+        // Phase 17.2 (ruling 21): filters[contestPoints]=open and filters[assigned]=me through the list's own parser.
+        const parsed = buildAssessmentExportQuery(query, state, options.peerAskedIds, options.openPointAssessmentIds);
         populate = parsed.populate;
         scopeFilters = isRecord(parsed.countQuery.filters) ? parsed.countQuery.filters : null;
         return parsed;
@@ -904,22 +908,27 @@ export function riskAssessmentsExportView(strapi: unknown, options: { peerAskedI
         throw error;
       }
     },
-    auditQuery({ q, status, overallRating, approvedFrom, approvedTo, peer, sort }) {
+    auditQuery({ q, status, overallRating, approvedFrom, approvedTo, peer, assigned, contestPoints, sort }) {
       const filters: Record<string, string> = {};
       if (status !== undefined) filters.status = status;
       if (overallRating !== undefined) filters.overallRating = overallRating;
       if (approvedFrom !== undefined) filters.approvedFrom = approvedFrom;
       if (approvedTo !== undefined) filters.approvedTo = approvedTo;
       if (peer !== undefined) filters.peer = peer;
+      if (assigned !== undefined) filters.assigned = assigned;
+      if (contestPoints !== undefined) filters.contestPoints = contestPoints;
       return { filters, search: q ?? null, sort: sort.join(",") };
     },
-    async describe({ q, status, overallRating, approvedFrom, approvedTo, peer, sort }) {
+    async describe({ q, status, overallRating, approvedFrom, approvedTo, peer, assigned, contestPoints, sort }) {
       const [field, direction] = (sort[0] ?? "").split(":");
       return {
         search: q ?? null,
         filters: chipsOf([
           // Phase 17.1 (17.1-UI-SPEC §11.3): the chip "Peer approval: Asked of you".
           ["Peer approval", peer && "Asked of you"],
+          // Phase 17.2 (ruling 21; 17.2-UI-SPEC pilot amendment 4 and §11): the list's chip words.
+          ["Assigned to", assigned && "Me"],
+          ["Contest points", contestPoints && "Open"],
           ["Status", status && exportLabel("assessmentStatus", status)],
           ["Overall rating", overallRating],
           ["Released from (UTC)", releasedDateChip(approvedFrom)],
@@ -955,7 +964,10 @@ export function riskAssessmentsExportView(strapi: unknown, options: { peerAskedI
       ready = await readyToReleaseAndCloseIds(strapi, found);
       return inIdOrder(ids, found);
     },
-    project: (document) => projectAssessmentSummary(document, summaries.get(Number(document.id)), stages.get(Number(document.id)) ?? "not-shared", ready.has(Number(document.id))),
+    // BR-05: no column of this export extracts the open contest points (RISK_ASSESSMENTS_EXTRACTORS), so they are not read.
+    project: (document) => projectAssessmentSummary(
+      document, summaries.get(Number(document.id)), stages.get(Number(document.id)) ?? "not-shared", ready.has(Number(document.id)), 0,
+    ),
     extractors: RISK_ASSESSMENTS_EXTRACTORS,
   };
 }
@@ -964,12 +976,18 @@ export function riskAssessmentsExportView(strapi: unknown, options: { peerAskedI
 const PART_CHIP_LABELS: Readonly<Record<string, string>> = Object.freeze({ requestor: "Requestor", "risk-owner": "Risk owner", "executive-approver": "Executive approver" });
 
 /*
- * My risk assessments' awaiting filter as its chip names it (17.1-UI-SPEC §11.1: Awaiting your response, Awaiting your
- * decision); `any`, the sidebar figure's filter, names both.
+ * My risk assessments' awaiting filter as the list's chips name it (17.1-UI-SPEC §11.1: `Waiting for you`, with
+ * `Awaiting your response` and `Awaiting your decision`; code review BA-03). `any`, the sidebar figure's filter (the
+ * web's awaiting=me), is both chips, as the web's myRiskAssessmentFilterChips shows it.
  */
-const AWAITING_CHIP_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  me: "Awaiting your response", decision: "Awaiting your decision", any: "Awaiting your response or decision",
+const AWAITING_CHIP_LABEL = "Waiting for you";
+const AWAITING_CHIP_VALUES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  me: ["Awaiting your response"], decision: ["Awaiting your decision"], any: ["Awaiting your response", "Awaiting your decision"],
 });
+
+function awaitingChips(awaiting: string | undefined): Array<readonly [string, string | undefined]> {
+  return (awaiting === undefined ? [] : AWAITING_CHIP_VALUES[awaiting] ?? []).map((value) => [AWAITING_CHIP_LABEL, value] as const);
+}
 
 /**
  * The My risk assessments export view (19-10; D-04, D-13; Phase 17 D-28, D-29; 19 D-05): every person, a Security
@@ -1032,7 +1050,7 @@ export function myRiskAssessmentsExportView(strapi: unknown): ListExportView<MyR
         filters: chipsOf([
           ["Part", part && PART_CHIP_LABELS[part]],
           ["Stage", stage && exportLabel("stage", stage)],
-          ["Response", awaiting && AWAITING_CHIP_LABELS[awaiting]],
+          ...awaitingChips(awaiting),
           ["Status", status && exportLabel("assessmentStatus", status)],
           ["Overall rating", overallRating],
           ["Released from (UTC)", releasedDateChip(approvedFrom)],

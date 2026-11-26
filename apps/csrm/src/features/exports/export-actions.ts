@@ -222,7 +222,15 @@ export async function exportMyQuestionnairesAction(input: unknown): Promise<Expo
 
 const assessmentQueryKeys = ['q', 'status', 'overallRating', 'approvedFrom', 'approvedTo', 'sort'] as const;
 
-const riskAssessmentsExportInputSchema = listExportInputSchema(urlQuerySchema(assessmentQueryKeys, parseAssessmentCollectionQuery), 'risk-assessments');
+/*
+ * Plan 17.1-16 (UI-D14): the analyst list's peer=me, closed, so the file holds exactly the list's rows; 17.2-14
+ * (17.2-PLAN-CHECK ruling 21): its assigned=me and contestPoints=open too, each closed, so another value is refused.
+ */
+const riskAssessmentFilterKeys = ['peer', 'assigned', 'contestPoints'] as const;
+const riskAssessmentsExportInputSchema = listExportInputSchema(
+  urlQuerySchema([...assessmentQueryKeys, ...riskAssessmentFilterKeys], parseAssessmentCollectionQuery, riskAssessmentFilterKeys),
+  'risk-assessments',
+);
 /* Plan 17-18 (D-28): My risk assessments' export takes the list's Part, Stage and Response filters too, each closed. */
 const myRiskAssessmentFilterKeys = ['part', 'stage', 'awaiting'] as const;
 const myRiskAssessmentsExportInputSchema = listExportInputSchema(

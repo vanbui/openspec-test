@@ -54,3 +54,12 @@ test("option image references remain explicit until a reviewer links media", asy
   assert.ok(result.images.length > 0);
   assert.match(JSON.stringify(result.payload), /⟦image:/);
 });
+
+test("importDocx hands the provider only order and body", async () => {
+  const prompts: string[] = [];
+  await importDocx(buildFormulaDocx(), { provider: "openai-compatible", baseURL: "https://provider.example.test/v1", apiKey: "test-only", model: "fixture", temperature: "0", requestTimeoutMs: "1000" },
+    async request => { prompts.push(request.userPrompt); return { suggestions: [] }; });
+  assert.equal(prompts.length, 1);
+  for (const item of JSON.parse(prompts[0]) as Record<string, unknown>[]) assert.deepEqual(Object.keys(item).sort(), ["body", "order"]);
+  assert.equal(/isCorrect|options|explanation|points/.test(prompts[0]), false);
+});

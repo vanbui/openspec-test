@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
-import { getDashboard } from '@/features/dashboard/dashboard-service';
-import { DashboardClasses, DashboardSkeleton, DashboardView } from '@/features/dashboard/dashboard-view';
+import { getDashboard, getNextUp, getToMark } from '@/features/dashboard/dashboard-service';
+import { LoadingState } from '@/features/shell/states';
+import { DashboardClasses, DashboardSkeleton, DashboardView, NextUpView, ToMarkView } from '@/features/dashboard/dashboard-view';
 import { SectionRefusal, StatePanel } from '@/features/shell/state-panel';
 import { AccessRecovery } from '../error';
 
@@ -15,8 +16,12 @@ async function retryClasses() {
 async function DashboardContent() {
   const result = await getDashboard();
   if (result.status !== 'available') return <AccessRecovery refused={result.status === 'refused'} rateLimited={result.status === 'rate-limited'} retryAt={result.status === 'rate-limited' ? result.retryAt : undefined} />;
-  return <DashboardView model={result.data} retry={retryClasses} />;
+  return <DashboardView model={result.data} retry={retryClasses}
+    toMark={<Suspense fallback={<LoadingState label="marking counts" rows={1} />}><ToMarkContent /></Suspense>}
+    nextUp={<Suspense fallback={<LoadingState label="next up" rows={2} />}><NextUpContent /></Suspense>} />;
 }
+async function NextUpContent() { return <NextUpView model={await getNextUp()} />; }
+async function ToMarkContent() { return <ToMarkView model={await getToMark()} />; }
 
 export default function DashboardPage() {
   return <Suspense fallback={<DashboardSkeleton />}><DashboardContent /></Suspense>;

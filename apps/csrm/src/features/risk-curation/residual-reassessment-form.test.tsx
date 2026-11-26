@@ -147,7 +147,8 @@ describe('Reassess residual risk (§10.1; D-46, UI-D19)', () => {
   });
 
   it('loads on demand from both hosts, each through next/dynamic with a loading option', () => {
-    const editor = readFileSync(resolve(__dirname, '../assessments/assessment-editor.tsx'), 'utf8');
+    // 18-15 (F-B19): the editor's risk card, extracted from the editor, loads it.
+    const editor = readFileSync(resolve(__dirname, '../assessments/risk-card.tsx'), 'utf8');
     expect(editor).toContain("import('@/features/risk-curation/residual-reassessment-form')");
     const section = readFileSync(resolve(__dirname, 'ai-proposals-section-client.tsx'), 'utf8');
     expect(section).toContain("import('./residual-reassessment-form')");

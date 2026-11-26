@@ -216,3 +216,62 @@ describe('the Risk register relation search', () => {
     expect(result).toEqual({ ok: false, formError: 'Relation search is unavailable. Try again.' });
   });
 });
+
+/* 18-15 Task 4 (D-14; X-56): the Risk Register's form sends bases, and a stale field returns its conflicts. */
+describe('updateRiskDetailAction with bases (18-15)', () => {
+  const conflict = { riskId: 'risk-1', field: 'riskStatement', base: 'Old statement', current: 'Newer statement', changedBy: { documentId: 'cara-id', displayName: 'Cara Lee' }, changedAt: '2026-11-21T03:15:00.000Z' };
+
+  it('sends the bases for the changed fields', async () => {
+    updateRisk.mockResolvedValueOnce(success());
+    await actions.updateRiskDetailAction({ riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: 'Old statement' } });
+    expect(updateRisk).toHaveBeenCalledWith('risk-1', { riskStatement: 'Mine' }, { riskStatement: 'Old statement' });
+  });
+
+  it('returns each stale field on 409 RISK_CHANGES_CONFLICT, and reads the risk again only to name its people and records (WR-08)', async () => {
+    const owner = { ...conflict, field: 'riskOwner', base: 'user-alice', current: 'user-carol' };
+    const system = { ...conflict, field: 'informationSystemImpacted', base: null, current: 'system-new' };
+    updateRisk.mockResolvedValueOnce({ data: undefined, error: { status: 409, reason: 'RISK_CHANGES_CONFLICT', conflicts: [conflict, owner, system] } });
+    getRiskDetail.mockResolvedValueOnce(success({
+      documentId: 'risk-1',
+      riskOwner: { documentId: 'user-carol', displayName: 'Carol New' },
+      treatmentOwner: { documentId: 'user-bob', displayName: 'Bob Doe' },
+      informationSystemImpacted: { documentId: 'system-new', name: 'New ledger' },
+      informationAssetImpacted: null,
+    }));
+    const result = await actions.updateRiskDetailAction({ riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: 'Old statement' } });
+    expect(result).toMatchObject({ ok: false, reason: 'RISK_CHANGES_CONFLICT', conflicts: [conflict, owner, system], formError: '3 changes conflict with newer saves' });
+    expect(result).toMatchObject({ conflictNames: { 'user-carol': 'Carol New', 'system-new': 'New ledger' } });
+    expect(Object.keys((result as { conflictNames: object }).conflictNames)).toHaveLength(2);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('keeps the conflict when the re-read for names fails, with no names', async () => {
+    updateRisk.mockResolvedValueOnce({ data: undefined, error: { status: 409, reason: 'RISK_CHANGES_CONFLICT', conflicts: [conflict] } });
+    getRiskDetail.mockResolvedValueOnce({ data: undefined, error: { status: 503 } });
+    const result = await actions.updateRiskDetailAction({ riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: 'Old statement' } });
+    expect(result).toMatchObject({ ok: false, reason: 'RISK_CHANGES_CONFLICT', conflicts: [conflict], conflictNames: {} });
+  });
+
+  it('refuses a base for a field the save does not send', async () => {
+    const result = await actions.updateRiskDetailAction({ riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskCause: 'Old cause' } });
+    expect(result).toMatchObject({ ok: false });
+    expect(updateRisk).not.toHaveBeenCalled();
+  });
+});
+
+/* 18-REVIEW WD-01: a base is the stored value, bounded as the field is (65,535 characters), never at 10,000. */
+describe('updateRiskDetailAction bases bound (WD-01)', () => {
+  it('sends a 12,000-character base for a long stored statement', async () => {
+    const stored = 'S'.repeat(12_000);
+    updateRisk.mockResolvedValueOnce(success());
+    const result = await actions.updateRiskDetailAction({ riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: stored } });
+    expect(result).toMatchObject({ ok: true });
+    expect(updateRisk).toHaveBeenCalledWith('risk-1', { riskStatement: 'Mine' }, { riskStatement: stored });
+  });
+
+  it('refuses a base over the fields’ 65,535 characters', async () => {
+    const result = await actions.updateRiskDetailAction({ riskId: 'risk-1', values: { riskStatement: 'Mine' }, bases: { riskStatement: 'S'.repeat(65_536) } });
+    expect(result).toMatchObject({ ok: false });
+    expect(updateRisk).not.toHaveBeenCalled();
+  });
+});

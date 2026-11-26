@@ -94,7 +94,12 @@ export async function listAssignments(host: Core.Strapi, filter: { testDocumentI
       .map(row => (row.student as Row | null)?.documentId));
     let candidates: AssignmentPerson[] = [];
     try { candidates = (await eligibleStudents(host, await assignableTest(host, test.documentId))).filter(row => !assigned.has(row.documentId)).map(person); }
-    catch { candidates = []; }
+    catch (error) {
+      // 08-REVIEW B-WR-08: only the expected refusal means "no candidates"; anything else is a real failure.
+      const status = (error as { status?: unknown } | null)?.status;
+      if (status !== 404 && status !== 409) throw error;
+      candidates = [];
+    }
     context = { test: describeTest(test), candidates: candidates.sort((a, b) => a.displayName.localeCompare(b.displayName)) };
   } else {
     const student = await host.db.query(USER).findOne({ where: { documentId: filter.studentDocumentId } }) as Row | null;

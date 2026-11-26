@@ -2,7 +2,7 @@ import type { Core } from "@strapi/strapi";
 import { isApplicationEnabled } from "../../platform/application-config";
 
 // The offline exam (08-09) and test assignment (08-04, 08-10) admin paths. Online-test authoring keeps its own 08-08 boundary.
-const LMS_ADMIN_PATH = /^\/lms\/(?:offline-exams|test-assignments)(?:\/|$)/i;
+const LMS_ADMIN_PATH = /^\/lms\/(?:(?:offline-exams|test-assignments)(?:\/|$)|enrolments\/[^/]+\/password-setup\/?$)/i;
 
 /**
  * While LMS is off these routes are not registered, and the path would otherwise reach another router (405) or the

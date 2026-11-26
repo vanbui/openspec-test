@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
 import { reviewFingerprints } from "../src/csrm/decision-fingerprint";
+import { withAssessmentMovedUnderTheLock } from "./helpers/assessment-move";
 import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -342,7 +343,9 @@ const peerApprovalPath = (assessmentId: string) => `/api/v1/risk_assessments/${e
 /* A Critical residual risk, so the review policy's default (critical) needs a peer approval, with its executive approver. */
 function criticalRisk(harness: AuthorizationHttpHarness, overrides: Json = {}): Json {
   return {
-    inherentRating: "Critical", residualLikelihood: "Likely", highestResidualConsequence: "Major", residualRating: "Critical",
+    // 18-06 (D-29): Almost certain × Major derives Critical on both stages, so the risk follows the scale.
+    inherentLikelihood: "Almost certain", highestInherentConsequence: "Major", inherentRating: "Critical",
+    residualLikelihood: "Almost certain", highestResidualConsequence: "Major", residualRating: "Critical",
     executiveApprover: harness.users.executiveApprover, ...overrides,
   };
 }
@@ -556,6 +559,30 @@ test("only the named colleague approves the current review: the approval is stor
   assert.deepEqual(await frozen(harness, own.assessmentId), ownBefore, "AN_OWN_REQUEST_REFUSAL_WROTE");
 });
 
+/*
+ * Phase 17.1 code review BW-04: "Mark reviewed" on a review that is already current (from a stale second tab, or a
+ * double submit) records nothing new, so it never discards a standing ask or a given approval of that review: it answers
+ * the review block as it stands, and writes nothing.
+ */
+test("Mark reviewed on a current review writes nothing and keeps the standing ask and the given peer approval, answering the review block as it stands (BW-04; D-05, D-12, D-14)", async () => {
+  const harness = await harnessPromise;
+  const asked = await reviewedCritical(harness);
+  succeeded(await send(harness, harness.identities.analyst, "PUT", peerApproverPath(asked.assessmentId), { approverId: harness.users.secondAnalyst, expectedApproverId: null }), "ASK");
+  const askedBefore = await frozen(harness, asked.assessmentId);
+  const askedAgain = succeeded(await send(harness, harness.identities.analyst, "POST", reviewPath(asked.assessmentId), {}), "MARK_REVIEWED_WHILE_ASKED");
+  assert.deepEqual([askedAgain.state, askedAgain.reviewedAt, (askedAgain.peerApproval as Json).state], ["current", asked.review.reviewedAt, "asked"], "THE_REPEAT_DROPPED_THE_ASK");
+  assert.deepEqual(await frozen(harness, asked.assessmentId), askedBefore, "THE_REPEAT_WROTE_WHILE_ASKED");
+
+  const { assessmentId, review } = await reviewedCritical(harness);
+  succeeded(await send(harness, harness.identities.analyst, "PUT", peerApproverPath(assessmentId), { approverId: harness.users.secondAnalyst, expectedApproverId: null }), "ASK_AGAIN");
+  succeeded(await send(harness, harness.identities.secondAnalyst, "POST", peerApprovalPath(assessmentId), { reviewedAt: review.reviewedAt }), "APPROVE");
+  const before = await frozen(harness, assessmentId);
+  const again = succeeded(await send(harness, harness.identities.analyst, "POST", reviewPath(assessmentId), {}), "MARK_REVIEWED_WHILE_APPROVED");
+  assert.deepEqual([again.state, again.reviewedAt, (again.peerApproval as Json).state], ["current", review.reviewedAt, "approved"], "THE_REPEAT_VOIDED_THE_APPROVAL");
+  assert.deepEqual(await frozen(harness, assessmentId), before, "THE_REPEAT_WROTE_WHILE_APPROVED");
+  assert.equal((await projected(harness, assessmentId) as { peerApproval: Json }).peerApproval.state, "approved", "THE_APPROVAL_NO_LONGER_COUNTS");
+});
+
 test("a colleague who becomes a risk owner of the assessment after being asked is refused PEER_APPROVER_NOT_ELIGIBLE at approval, with nothing written (D-13, D-56; Pitfall 9)", async () => {
   const harness = await harnessPromise;
   const colleague = await analystUser(harness, "colleague");
@@ -604,4 +631,53 @@ test("an edit withdraws the review and with it the approval: the colleague's unr
   assert.equal((await notificationsOf(harness, harness.users.secondAnalyst, assessmentId, "peer-approval-requested")).length, 2, "THE_FRESH_ASK_WAS_NOT_TOLD");
   const reapproved = succeeded(await send(harness, harness.identities.secondAnalyst, "POST", peerApprovalPath(assessmentId), { reviewedAt: fresh.reviewedAt }), "FRESH_APPROVAL");
   assert.equal((reapproved.peerApproval as Json).state, "approved");
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Code review TS-02, TS-05: the review acts under the lock and under a race
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+test("Mark reviewed, its Undo, the ask and the approval while the assessment moves to another request under the lock are each 409 ASSESSMENT_CHANGED with nothing written, and the move rolls back with them (TS-02; Phase 17.1 decision 17)", async () => {
+  const harness = await harnessPromise;
+  sequence += 1;
+  const elsewhere = await harness.createFixtureDocument(REQUEST_UID, {
+    requestNumber: `REQ-REVIEW-MOVED-${sequence}`, title: `Review request elsewhere ${sequence}`, requestStatus: "under-review",
+    requestor: harness.users.owner, assignedAnalyst: harness.users.analyst,
+  });
+  const fixture = await readyFixture(harness, { risk: criticalRisk(harness) });
+  const movedCase = async (label: string, act: () => Promise<Reply>): Promise<void> => {
+    const before = await frozen(harness, fixture.assessmentId);
+    const moved = await withAssessmentMovedUnderTheLock(harness, { assessmentId: fixture.assessmentId, toRequestId: elsewhere }, act);
+    assert.equal(moved.moved, true, `${label}_WAS_NOT_MOVED`);
+    refused(moved.result, 409, "ASSESSMENT_CHANGED", `MOVED_${label}`);
+    assert.deepEqual(await frozen(harness, fixture.assessmentId), before, `A_MOVED_${label}_WROTE`);
+    const request = await harness.withBackendFixture(async (backend) => documents(backend, ASSESSMENT_UID).findOne({ documentId: fixture.assessmentId, populate: { assessmentRequest: { fields: ["documentId"] } } }));
+    assert.equal(relationId(request?.assessmentRequest), fixture.requestId, `THE_${label}_MOVE_WAS_NOT_ROLLED_BACK`);
+  };
+  await movedCase("MARK_REVIEWED", () => send(harness, harness.identities.analyst, "POST", reviewPath(fixture.assessmentId), {}));
+  const review = succeeded(await send(harness, harness.identities.analyst, "POST", reviewPath(fixture.assessmentId), {}), "MARK_REVIEWED");
+  await movedCase("UNDO", () => send(harness, harness.identities.analyst, "POST", undoPath(fixture.assessmentId), { reviewedAt: review.reviewedAt }));
+  const ask = { approverId: harness.users.secondAnalyst, expectedApproverId: null };
+  await movedCase("ASK", () => send(harness, harness.identities.analyst, "PUT", peerApproverPath(fixture.assessmentId), ask));
+  succeeded(await send(harness, harness.identities.analyst, "PUT", peerApproverPath(fixture.assessmentId), ask), "ASK");
+  await movedCase("APPROVAL", () => send(harness, harness.identities.secondAnalyst, "POST", peerApprovalPath(fixture.assessmentId), { reviewedAt: review.reviewedAt }));
+  succeeded(await send(harness, harness.identities.secondAnalyst, "POST", peerApprovalPath(fixture.assessmentId), { reviewedAt: review.reviewedAt }), "APPROVAL");
+});
+
+/*
+ * TS-05 (record 1: every review act is taken under the assessment's serialisation and row lock). Both calls are sent at
+ * once and the outcome is asserted whichever runs first, so the test is deterministic on correct code; the request
+ * lock's queue, the assessment's serialisation queue and the harness's single SQLite writer each order them.
+ */
+test("two Mark reviewed calls sent at once record one review: both answer 200 and the log holds one reviewed entry, never a torn log (TS-05; D-05, BW-04)", async () => {
+  const harness = await harnessPromise;
+  const { assessmentId } = await readyFixture(harness);
+  const request = { path: reviewPath(assessmentId), identity: harness.identities.analyst, init: json("POST", {}) };
+  const pair = await harness.simultaneousRequests([request, request]);
+  const statuses = await Promise.all(pair.map(async (response) => { await response.text(); return response.status; }));
+  assert.deepEqual(statuses, [200, 200], "REVIEW_RACE_STATUSES");
+  const facts = await stored(harness, assessmentId);
+  const entries = ((facts.reviewLog as Json | null)?.entries as Json[] | undefined) ?? [];
+  assert.deepEqual(entries.map((entry) => [entry.action, entry.by]), [["reviewed", harness.users.analyst]], "ONE_REVIEWED_ENTRY");
+  assert.equal(iso(entries[0].at), facts.reviewedAt, "THE_ENTRY_IS_THE_STORED_REVIEW");
 });

@@ -101,9 +101,9 @@ test.describe('navigation', () => {
   test('profile identity, allowlisted destinations and current state', async ({ page }) => {
     await signIn(page);
     await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
-    await expect(page.getByText('Identity details are managed by Keycloak.')).toBeVisible();
+    await expect(page.getByText('Your name and email come from your organisation’s sign-in.', { exact: false })).toBeVisible();
     await expect(page.getByText('lms.student.one@idambox.com', { exact: true })).toBeVisible();
-    const mobile = (page.viewportSize()?.width ?? 0) < 768;
+    const mobile = (page.viewportSize()?.width ?? 0) < 1024;
     if (mobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'My Classes', 'Homework', 'Profile']);
@@ -129,7 +129,7 @@ test.describe('navigation', () => {
   });
 
   test('mobile drawer traps focus, dismisses and moves focus after navigation', async ({ page }) => {
-    test.skip((page.viewportSize()?.width ?? 0) >= 768, 'Mobile drawer.');
+    test.skip((page.viewportSize()?.width ?? 0) >= 1024, 'Mobile drawer.');
     await signIn(page);
     const menu = page.getByRole('button', { name: 'Menu', exact: true });
     await menu.click();
@@ -163,7 +163,7 @@ test.describe('navigation', () => {
   for (const name of ['Tutor One', 'No enrolment fixture', 'Tutor and Student fixture']) {
     test(`common navigation survives membership for ${name}`, async ({ page }) => {
       await signIn(page, name);
-      if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveText(name === 'Tutor and Student fixture' ? ['Dashboard', 'My Classes', 'Homework', 'Profile'] : ['Dashboard', 'My Classes', 'Profile']);
     });
   }
@@ -186,7 +186,7 @@ test.describe('navigation', () => {
       await signIn(page, 'Tutor One');
       await expect(page.getByRole('heading', { name: 'Identity', exact: true })).toBeVisible();
       await expect(page.getByText('We couldn’t check your enrolment. Some navigation is unavailable.')).toHaveCount(0);
-      if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveText(['Dashboard', 'My Classes', 'Profile']);
       expect(fixtureRequests.some(url => url.startsWith('/api/v1/lms/me/membership'))).toBe(fault === 'membership-refused');
     });
@@ -247,7 +247,7 @@ test.describe('scoped shell journeys', () => {
     await expect(page.getByText('Opens in a new tab')).toBeVisible();
     await expect(page.getByRole('main')).not.toContainText(/roster secret|guardian secret|private material|foreign class secret/);
     expect(fixtureRequests.some(path => path.includes('/modules?') && path.includes('classId=' + firstClassId))).toBe(true);
-    if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).locator('[aria-current="page"]')).toHaveText('My Classes');
   });
 

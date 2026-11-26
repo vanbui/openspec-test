@@ -417,6 +417,122 @@ describe('normalizeTransportError', () => {
   });
 
   /*
+   * Phase 17.1 (17.1-14; 17.1-UI-SPEC §12 V5): release and close's RELEASE_NOT_READY names each risk without a valid
+   * decision and who it waits on (details.risks). The list crosses only beside that reason and only in the contract's
+   * closed, bounded shape, so the round panel can name the risks as text; anything else stays behind.
+   */
+  /* 17.1-14 Task 3 (17.1-UI-SPEC §12 V2): an executive approver refusal names the risk and why, as closed values. */
+  describe('an executive approver refusal', () => {
+    const refused = (details: unknown) => ({ error: { status: 409, name: 'ConflictError', message: 'x', details } });
+
+    it('keeps the risk and the closed eligibility beside EXECUTIVE_APPROVER_NOT_ELIGIBLE', () => {
+      expect(normalizeTransportError(refused({ reason: 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', riskId: 'r-2', eligibility: 'is-peer-approver' }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', refusedRiskId: 'r-2', eligibility: 'is-peer-approver' },
+      });
+    });
+
+    it('drops an eligibility outside the closed list, and both beside another reason', () => {
+      expect(normalizeTransportError(refused({ reason: 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', riskId: 'r-2', eligibility: 'is-friend' }), 409).error).toEqual({ message: genericMessage, status: 409, reason: 'EXECUTIVE_APPROVER_NOT_ELIGIBLE', refusedRiskId: 'r-2' });
+      expect(normalizeTransportError(refused({ reason: 'ACCEPTANCE_ROUND_OPEN', riskId: 'r-2', eligibility: 'is-reviewer' }), 409).error).toEqual({ message: genericMessage, status: 409, reason: 'ACCEPTANCE_ROUND_OPEN' });
+    });
+  });
+
+  /* 17.1-15 (17.1-UI-SPEC §12 V4; new decision 23): a decision batch's refusal names its item, and why where it says. */
+  describe('a decision refusal', () => {
+    const refused = (details: unknown) => ({ error: { status: 409, name: 'ConflictError', message: 'x', details } });
+
+    it('keeps the risk the refusal names, and the closed because beside DECISION_NOT_AVAILABLE', () => {
+      expect(normalizeTransportError(refused({ reason: 'DECISION_NOT_AVAILABLE', riskId: 'r-2', because: 'revision-limit' }), 409).error)
+        .toEqual({ message: genericMessage, status: 409, reason: 'DECISION_NOT_AVAILABLE', refusedRiskId: 'r-2', decisionBecause: 'revision-limit' });
+      for (const reason of ['ACCEPTANCE_ROUND_CHANGED', 'ACCEPTANCE_ROUND_NOT_OPEN', 'RISK_WITHDRAWN', 'DECISION_CHANGED', 'ACCEPT_NOT_AVAILABLE', 'OWNER_NOT_ELIGIBLE']) {
+        expect(normalizeTransportError(refused({ reason, riskId: 'r-2' }), 409).error, reason).toEqual({ message: genericMessage, status: 409, reason, refusedRiskId: 'r-2' });
+      }
+    });
+
+    it('drops a because outside the closed list, a because beside another reason and an unbounded risk id', () => {
+      expect(normalizeTransportError(refused({ reason: 'DECISION_NOT_AVAILABLE', riskId: 'r-2', because: 'whim' }), 409).error).toEqual({ message: genericMessage, status: 409, reason: 'DECISION_NOT_AVAILABLE', refusedRiskId: 'r-2' });
+      expect(normalizeTransportError(refused({ reason: 'DECISION_CHANGED', riskId: 'r-2', because: 'revision-limit' }), 409).error).toEqual({ message: genericMessage, status: 409, reason: 'DECISION_CHANGED', refusedRiskId: 'r-2' });
+      expect(normalizeTransportError(refused({ reason: 'DECISION_CHANGED', riskId: 'x'.repeat(256) }), 409).error).toEqual({ message: genericMessage, status: 409, reason: 'DECISION_CHANGED' });
+    });
+  });
+
+  describe('a release not ready refusal', () => {
+    const notReady = (details: unknown) => ({ error: { status: 409, name: 'ConflictError', message: 'x', details } });
+    const risks = [{ riskId: 'r-2', riskNumber: 'R-2', waitingOn: ['Riley Chen'] }, { riskId: 'r-3', riskNumber: 'R-3', waitingOn: [] }];
+
+    it('keeps the risks beside RELEASE_NOT_READY', () => {
+      expect(normalizeTransportError(notReady({ reason: 'RELEASE_NOT_READY', outstanding: [], risks }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'RELEASE_NOT_READY', waitingRisks: risks },
+      });
+    });
+
+    it.each([
+      ['an extra key', [{ ...risks[0], fingerprint: 'x' }]],
+      ['three names', [{ riskId: 'r-2', riskNumber: 'R-2', waitingOn: ['A', 'B', 'C'] }]],
+      ['a missing number', [{ riskId: 'r-2', waitingOn: [] }]],
+      ['an object for the list', { riskId: 'r-2' }],
+    ])('drops %s and keeps the reason', (_scenario, value) => {
+      expect(normalizeTransportError(notReady({ reason: 'RELEASE_NOT_READY', risks: value }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'RELEASE_NOT_READY' },
+      });
+    });
+
+    it('keeps no risks beside another reason', () => {
+      expect(normalizeTransportError(notReady({ reason: 'DECISION_CHANGED', risks }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'DECISION_CHANGED' },
+      });
+    });
+
+    /*
+     * Phase 17.2 (17.2-UI-SPEC §12 W4; WD-01): the open contest points the refusal names (details.contestPoints) cross by
+     * number, only in the contract's closed shape (at most 2,000 objects whose only key is a positive `number`, each once),
+     * so V5 can add W4's clause; anything else drops the whole list and keeps the reason and the risks.
+     */
+    it('keeps the open contest points beside RELEASE_NOT_READY, by number and as served', () => {
+      const waiting = [{ riskId: 'r1', riskNumber: 'R-001', waitingOn: ['Riley'] }];
+      expect(normalizeTransportError(notReady({ reason: 'RELEASE_NOT_READY', outstanding: ['noContestPointOpen'], risks: waiting, contestPoints: [{ number: 4 }, { number: 3 }] }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'RELEASE_NOT_READY', waitingRisks: waiting, contestPoints: [4, 3] },
+      });
+    });
+
+    it.each([
+      ['an extra key', [{ number: 4, title: 'x' }]],
+      ['a zero', [{ number: 0 }]],
+      ['a fraction', [{ number: 1.5 }]],
+      ['a string number', [{ number: '4' }]],
+      ['an unsafe integer', [{ number: Number.MAX_SAFE_INTEGER + 1 }]],
+      ['a repeated number', [{ number: 4 }, { number: 4 }]],
+      ['a bare number', [4]],
+      ['an array item', [[{ number: 4 }]]],
+      ['an object for the list', { number: 4 }],
+      ['more than 2,000 points', Array.from({ length: 2_001 }, (_item, index) => ({ number: index + 1 }))],
+    ])('drops the contest points for %s and keeps the reason and the risks', (_scenario, value) => {
+      /* One bad item drops the whole list, never only that item. */
+      if (Array.isArray(value)) {
+        expect(normalizeTransportError(notReady({ reason: 'RELEASE_NOT_READY', risks, contestPoints: [{ number: 2 }, ...value] }), 409).error).toEqual({
+          message: genericMessage, status: 409, reason: 'RELEASE_NOT_READY', waitingRisks: risks,
+        });
+      }
+      expect(normalizeTransportError(notReady({ reason: 'RELEASE_NOT_READY', risks, contestPoints: value }), 409).error).toEqual({
+        message: genericMessage, status: 409, reason: 'RELEASE_NOT_READY', waitingRisks: risks,
+      });
+    });
+
+    it('keeps 2,000 points, and no contest points beside another reason', () => {
+      const most = Array.from({ length: 2_000 }, (_item, index) => ({ number: index + 1 }));
+      expect(normalizeTransportError(notReady({ reason: 'RELEASE_NOT_READY', contestPoints: most }), 409).error?.contestPoints).toHaveLength(2_000);
+      expect(normalizeTransportError(notReady({ reason: 'DECISION_CHANGED', contestPoints: [{ number: 4 }] }), 409).error).toEqual({
+        message: genericMessage, status: 409, reason: 'DECISION_CHANGED',
+      });
+    });
+  });
+
+  /*
    * Phase 19 (D-16, D-17; T-19-03): an export over the row cap is refused 422 EXPORT_ROW_LIMIT with the rows it would
    * hold and the cap. Both cross only beside that reason, and only as non-negative safe integers, so the dialog can say
    * the count; any other value, or the same fields beside another reason, stays behind.
@@ -472,6 +588,33 @@ describe('normalizeTransportError', () => {
       expect(normalizeTransportError(rowLimitBody({ reason: 'EXPORT_ROW_LIMIT', rowCount: 12500, rowCap: 10000 }), 500)).toEqual({
         data: null,
         error: { message: genericMessage, status: 500 },
+      });
+    });
+  });
+
+  /*
+   * Phase 17.2 (17.2-UI-SPEC pilot amendment 5; 17.2-PLAN-CHECK ruling 24): a 409 CONTEST_POINT_LIMIT names which bound
+   * refused the act (ContestPointLimitErrorResponse's details.limit), and the refusal reads by it. The limit crosses only
+   * beside that reason and only from the contract's closed list.
+   */
+  describe('a contest point limit refusal', () => {
+    const limitBody = (details: unknown) => ({ error: { status: 409, name: 'ConflictError', message: 'x', details } });
+
+    it.each(['per-person', 'per-round', 'replies'] as const)('keeps the reason with the served limit %s', (limit) => {
+      expect(normalizeTransportError(limitBody({ reason: 'CONTEST_POINT_LIMIT', limit }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'CONTEST_POINT_LIMIT', contestLimit: limit },
+      });
+    });
+
+    it('drops a limit outside the closed list, or beside another reason', () => {
+      expect(normalizeTransportError(limitBody({ reason: 'CONTEST_POINT_LIMIT', limit: 'per-day' }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'CONTEST_POINT_LIMIT' },
+      });
+      expect(normalizeTransportError(limitBody({ reason: 'CONTEST_POINT_CHANGED', limit: 'replies' }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'CONTEST_POINT_CHANGED' },
       });
     });
   });
@@ -663,6 +806,80 @@ describe('normalizeTransportError', () => {
       expect(normalizeTransportError(fileBody({ reason: 'IMPORT_DELIMITER', found: { delimiter: 'tab' } }, 500), 500)).toEqual({
         data: null,
         error: { message: genericMessage, status: 500 },
+      });
+    });
+  });
+  /*
+   * Phase 18 (18-11; 18-07's RiskChangesConflictErrorResponse and RiskChangesInvalidErrorResponse): a refused save
+   * returns its conflicting cells (409 RISK_CHANGES_CONFLICT) or its invalid cells (400 RISK_CHANGES_INVALID), so the table
+   * marks each one. Each list crosses only beside its own reason and only as the contract publishes it (closed keys,
+   * bounded strings, at most 5,000 entries, a reason from the closed RiskCellReason list); anything else drops the list.
+   */
+  describe('a risk table save refused with cells', () => {
+    const body = (status: number, details: unknown) => ({ error: { status, name: 'Error', message: 'x', details } });
+    const conflict = {
+      riskId: 'risk-1',
+      field: 'inherentLikelihood',
+      base: 'Likely',
+      current: 'Possible',
+      changedBy: { documentId: 'user-bob', displayName: 'Bob Doe' },
+      changedAt: '2026-11-21T03:15:00.000Z',
+    };
+    const cell = { riskId: 'risk-2', field: 'riskStatement', reason: 'VALUE_REQUIRED' };
+
+    it('keeps the conflicts beside RISK_CHANGES_CONFLICT', () => {
+      const unnamed = { ...conflict, riskId: 'risk-3', field: 'comments', base: null, current: true, changedBy: null, changedAt: null };
+      expect(normalizeTransportError(body(409, { reason: 'RISK_CHANGES_CONFLICT', conflicts: [conflict, unnamed] }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'RISK_CHANGES_CONFLICT', conflicts: [conflict, unnamed] },
+      });
+    });
+
+    it('keeps the invalid cells beside RISK_CHANGES_INVALID, a new row by its key', () => {
+      const newRow = { newRowKey: 'new-1', field: 'riskStatement', reason: 'VALUE_REQUIRED' };
+      expect(normalizeTransportError(body(400, { reason: 'RISK_CHANGES_INVALID', cells: [cell, newRow] }), 400)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 400, reason: 'RISK_CHANGES_INVALID', cells: [cell, newRow] },
+      });
+    });
+
+    it.each([
+      ['an extra key', [{ ...conflict, note: 'x' }]],
+      ['an object value', [{ ...conflict, current: { id: 1 } }]],
+      ['an over-long field', [{ ...conflict, field: 'x'.repeat(65) }]],
+      ['a missing author key', [{ riskId: 'risk-1', field: 'comments', base: null, current: null, changedAt: null }]],
+      ['an empty list', []],
+      ['too many entries', Array.from({ length: 5_001 }, () => conflict)],
+    ])('drops conflicts with %s', (_label, conflicts) => {
+      expect(normalizeTransportError(body(409, { reason: 'RISK_CHANGES_CONFLICT', conflicts }), 409).error).toEqual({
+        message: genericMessage, status: 409, reason: 'RISK_CHANGES_CONFLICT',
+      });
+    });
+
+    it('drops a cell list with a reason outside the closed list, both keys, or neither, and any list beside another reason', () => {
+      for (const cells of [[{ ...cell, reason: 'NOT_A_REASON' }], [{ ...cell, newRowKey: 'new-1' }], [{ field: 'riskStatement', reason: 'VALUE_REQUIRED' }]]) {
+        expect(normalizeTransportError(body(400, { reason: 'RISK_CHANGES_INVALID', cells }), 400).error).toEqual({
+          message: genericMessage, status: 400, reason: 'RISK_CHANGES_INVALID',
+        });
+      }
+      expect(normalizeTransportError(body(409, { reason: 'ASSESSMENT_NOT_MUTABLE', conflicts: [conflict], cells: [cell] }), 409).error).toEqual({
+        message: genericMessage, status: 409, reason: 'ASSESSMENT_NOT_MUTABLE',
+      });
+    });
+
+    // 18-19 (18-UI-SPEC §12 X3; RiskImportDriftedErrorResponse): the drifted risks' numbers beside a 409 RISK_IMPORT_DRIFTED.
+    it('keeps the drifted risk numbers beside a 409 RISK_IMPORT_DRIFTED, and drops a list that is not the contract’s', () => {
+      expect(normalizeTransportError(body(409, { reason: 'RISK_IMPORT_DRIFTED', driftedRiskNumbers: ['RSK-1', 'RSK-2'] }), 409)).toEqual({
+        data: null,
+        error: { message: genericMessage, status: 409, reason: 'RISK_IMPORT_DRIFTED', driftedRiskNumbers: ['RSK-1', 'RSK-2'] },
+      });
+      for (const driftedRiskNumbers of [[], ['x'.repeat(256)], [1], Array.from({ length: 1_001 }, (_, index) => `RSK-${index}`), 'RSK-1']) {
+        expect(normalizeTransportError(body(409, { reason: 'RISK_IMPORT_DRIFTED', driftedRiskNumbers }), 409).error).toEqual({
+          message: genericMessage, status: 409, reason: 'RISK_IMPORT_DRIFTED',
+        });
+      }
+      expect(normalizeTransportError(body(409, { reason: 'ASSESSMENT_NOT_MUTABLE', driftedRiskNumbers: ['RSK-1'] }), 409).error).toEqual({
+        message: genericMessage, status: 409, reason: 'ASSESSMENT_NOT_MUTABLE',
       });
     });
   });

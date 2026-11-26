@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { RELEASED_REQUEST_STATUSES } from "../src/api/csrm-assessment-request/services/collection-scope";
 import {
   PARTICIPATION_POPULATE,
   RELEASED_ASSESSMENT_FILTERS,
+  RELEASED_OWNING_REQUEST_STATUSES,
   RELEASED_ASSESSMENT_POPULATE,
   findReadableAssessment,
   findReadableReleasedAssessment,
@@ -71,8 +73,9 @@ function rounds(open: number, queries: Json[] = []) {
   };
 }
 
-test("isReleasedAssessment is the released half alone: the complete release fact on an approved request", () => {
+test("isReleasedAssessment is the released half alone: the complete release fact on an approved or (Phase 17.1, D-45) closed request", () => {
   assert.equal(isReleasedAssessment(released()), true, "COMPLETE_RELEASE_REFUSED");
+  assert.equal(isReleasedAssessment(released({}, { requestStatus: "closed" })), true, "CLOSED_REQUEST_RELEASE_REFUSED");
   for (const [label, document] of [
     ["NO_APPROVER", released({ approvedBy: null })],
     ["NO_APPROVAL_DATE", released({ approvalDate: null })],
@@ -80,6 +83,8 @@ test("isReleasedAssessment is the released half alone: the complete release fact
     ["IN_REVIEW", released({ assessmentStatus: "in-review" })],
     ["DRAFT", released({ assessmentStatus: "draft" })],
     ["REQUEST_UNDER_REVIEW", released({}, { requestStatus: "under-review" })],
+    ["REQUEST_DRAFT", released({}, { requestStatus: "draft" })],
+    ["REQUEST_STATUS_MISSING", released({}, { requestStatus: undefined })],
     ["REQUEST_MISSING", released({ assessmentRequest: null })],
     ["SHARED_UNRELEASED", shared()],
   ] as const) {
@@ -112,8 +117,12 @@ test("RELEASED_ASSESSMENT_FILTERS, RELEASED_ASSESSMENT_POPULATE and PARTICIPATIO
     approvalDate: { $notNull: true },
     assessmentDate: { $notNull: true },
     approvedBy: { documentId: { $notNull: true } },
-    assessmentRequest: { requestStatus: { $eq: "approved" } },
+    assessmentRequest: { requestStatus: { $in: ["approved", "closed"] } },
   });
+  // Phase 17.1 (D-45): one list of the owning request's released statuses, the request collection's released bucket.
+  assert.deepEqual(RELEASED_OWNING_REQUEST_STATUSES, ["approved", "closed"]);
+  assert.deepEqual([...RELEASED_OWNING_REQUEST_STATUSES], [...RELEASED_REQUEST_STATUSES], "THE_RELEASED_STATUSES_DIFFER_FROM_THE_RELEASED_BUCKET");
+  assert.ok(Object.isFrozen(RELEASED_OWNING_REQUEST_STATUSES) && Object.isFrozen(RELEASED_ASSESSMENT_FILTERS.assessmentRequest.requestStatus.$in), "RELEASED_STATUSES_NOT_FROZEN");
   assert.deepEqual(RELEASED_ASSESSMENT_POPULATE, { assessmentRequest: { populate: { requestor: true } }, reviewedBy: true, approvedBy: true });
   // Phase 17.1 (D-18; 17.1-08): each Risk's named executive approver is a participation fact.
   assert.deepEqual(PARTICIPATION_POPULATE, { assessmentRequest: { populate: { requestor: true } }, risks: { sort: ["riskNumber:asc"], populate: { riskOwner: true, executiveApprover: true } }, approvedBy: true });

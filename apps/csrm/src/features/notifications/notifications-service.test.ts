@@ -18,7 +18,22 @@ vi.mock('../../lib/api/transport/server-client', async (importOriginal) => ({
   }),
 }));
 
-import { CornerUpLeft, Gavel, Inbox, ListChecks, MessageSquareReply, RotateCcw, ShieldCheck, Stamp, UserRoundSearch, UsersRound } from 'lucide-react';
+import {
+  CornerDownLeft,
+  CornerUpLeft,
+  Gavel,
+  Inbox,
+  ListChecks,
+  MessageSquareQuote,
+  MessageSquareReply,
+  MessageSquareWarning,
+  MessagesSquare,
+  RotateCcw,
+  ShieldCheck,
+  Stamp,
+  UserRoundSearch,
+  UsersRound,
+} from 'lucide-react';
 
 import { NOTIFICATION_KIND_ICONS } from './notification-item';
 import { isInAppNotificationDestination, NOTIFICATION_KINDS, NOTIFICATION_PAGE_SIZES, NOTIFICATION_VIEWS } from './notifications-domain';
@@ -112,6 +127,18 @@ const REFUSED_DESTINATIONS = [
   '/app/review/assessments/a3#review-and-submit-',
   '/app/review/assessments/a3#your-decision',
   '/app/assessments/a3#acceptance-rounds',
+  // Phase 17.2 (D-18): the point anchor is a positive whole number, on an assessment page only, one anchor at a time.
+  '/app/assessments/a3#point-x',
+  '/app/assessments/a3#point-0',
+  '/app/assessments/a3#point-01',
+  '/app/assessments/a3#point-',
+  '/app/assessments/a3#point--1',
+  '/app/review/assessments/a3#point-1.5',
+  '/app/review/assessments/a3#point-1#acceptance-round',
+  '/app/review/assessments/a3#POINT-1',
+  '/app/review/assessments/a3#point-1234567890',
+  '/app/requests/r1#point-1',
+  '/app/review/questionnaires/q5#point-1',
 ] as const;
 
 const ACCEPTED_DESTINATIONS = [
@@ -134,6 +161,10 @@ const ACCEPTED_DESTINATIONS = [
   '/app/review/assessments/a3#peer-approval',
   '/app/assessments/a3#review-and-submit',
   '/app/review/assessments/a3#review-and-submit',
+  // Phase 17.2 (D-18): a contest point on either page prefix.
+  '/app/assessments/a3#point-1',
+  '/app/review/assessments/a3#point-1',
+  '/app/assessments/a3#point-123456789',
 ] as const;
 
 /** Phase 17.1 (17.1-UI-SPEC §10): each acceptance kind with a destination Strapi serves for it. */
@@ -146,6 +177,16 @@ const ACCEPTANCE_KIND_DESTINATIONS = [
   ['acceptance-round-recalled', '/app/assessments/a3'],
   ['peer-approval-requested', '/app/review/assessments/a3#peer-approval'],
   ['peer-approval-given', '/app/review/assessments/a3#review-and-submit'],
+] as const;
+
+/** Phase 17.2 (17.2-UI-SPEC §10): each contest kind with a destination Strapi serves for it. */
+const CONTEST_KIND_DESTINATIONS = [
+  ['contest-point-raised', '/app/review/assessments/a3#point-1'],
+  ['contest-point-answered', '/app/assessments/a3#point-1'],
+  ['contest-point-replied', '/app/assessments/a3#point-12'],
+  ['contest-point-replied', '/app/review/assessments/a3#point-12'],
+  ['assessment-returned', '/app/review/assessments/a3#review-and-submit'],
+  ['assessment-returned', '/app/assessments/a3#acceptance-round'],
 ] as const;
 
 /** Phase 17 (17-UI-SPEC §12; decision 10): the response kinds' destination shapes. */
@@ -207,6 +248,7 @@ describe('notifications service: the list and the mark (D-03, D-17, D-19)', () =
       'request-assigned', 'questionnaire-released', 'questionnaire-submitted', 'assessment-released', 'note-added', 'response-requested', 'response-submitted',
       'acceptance-requested', 'decision-voided', 'executive-approval-requested', 'decision-recorded', 'acceptance-round-recalled',
       'peer-approval-requested', 'peer-approval-given',
+      'contest-point-raised', 'contest-point-answered', 'contest-point-replied', 'assessment-returned',
     ]);
     useMockClient();
     const submitted = { ...item, kind: 'response-submitted', destination: '/app/review/assessments/a3#participants' };
@@ -250,6 +292,38 @@ describe('notifications service: the list and the mark (D-03, D-17, D-19)', () =
     for (const kind of ['acceptance-request', 'decision-void', 'EXECUTIVE-APPROVAL-REQUESTED', 'peer-approval']) {
       useMockClient();
       get.mockResolvedValueOnce({ data: { data: [{ ...item, kind }], meta: { pagination, unread: 1, asOf } }, response: { status: 200 } });
+      await expect(service.listNotifications({ view: 'all', page: 1, pageSize: 25 })).resolves.toMatchObject({
+        data: null,
+        error: { kind: 'response-contract-mismatch', operation: 'notifications.listNotifications' },
+      });
+    }
+  });
+
+  it('gives each contest kind the icon 17.2-UI-SPEC §10 names', () => {
+    expect(NOTIFICATION_KIND_ICONS['contest-point-raised']).toBe(MessageSquareWarning);
+    expect(NOTIFICATION_KIND_ICONS['contest-point-answered']).toBe(MessageSquareQuote);
+    expect(NOTIFICATION_KIND_ICONS['contest-point-replied']).toBe(MessagesSquare);
+    expect(NOTIFICATION_KIND_ICONS['assessment-returned']).toBe(CornerDownLeft);
+  });
+
+  it.each(CONTEST_KIND_DESTINATIONS)('lists a %s notification whose destination is %s (Phase 17.2 D-17, D-18)', async (kind, destination) => {
+    useMockClient();
+    const notification = { ...item, kind, destination };
+    get.mockResolvedValueOnce({ data: { data: [notification], meta: { pagination, unread: 1, asOf } }, response: { status: 200 } });
+    await expect(service.listNotifications({ view: 'all', page: 1, pageSize: 25 })).resolves.toEqual({
+      data: { items: [notification], pagination, unread: 1, asOf },
+      error: null,
+    });
+  });
+
+  it('refuses a contest kind spelled otherwise, and a contest notification whose point anchor is not a number', async () => {
+    for (const notification of [
+      { ...item, kind: 'contest-point-raise', destination: '/app/review/assessments/a3#point-1' },
+      { ...item, kind: 'assessment-sent-back', destination: '/app/review/assessments/a3#review-and-submit' },
+      { ...item, kind: 'contest-point-raised', destination: '/app/review/assessments/a3#point-x' },
+    ]) {
+      useMockClient();
+      get.mockResolvedValueOnce({ data: { data: [notification], meta: { pagination, unread: 1, asOf } }, response: { status: 200 } });
       await expect(service.listNotifications({ view: 'all', page: 1, pageSize: 25 })).resolves.toMatchObject({
         data: null,
         error: { kind: 'response-contract-mismatch', operation: 'notifications.listNotifications' },

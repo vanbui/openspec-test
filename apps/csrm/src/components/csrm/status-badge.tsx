@@ -58,7 +58,10 @@ type StatusValues = {
   review: 'not-reviewed' | 'current' | 'withdrawn' | 'reviewed-before-reassignment' | 'reviewed-before-recall';
   peerApproval: 'not-asked' | 'asked' | 'approved';
   decisionState: 'awaiting-owner' | 'awaiting-executive' | 'decided';
-  viewerDecisionState: 'awaiting-your-decision' | 'awaiting-your-approval';
+  viewerDecisionState: 'awaiting-your-decision' | 'awaiting-your-approval' | 'awaiting-your-exception-decision';
+  /* Phase 17.2 (17.2-UI-SPEC §1, X-48): a contest point's status, and the one round outcome that takes a badge. */
+  contestPoint: 'open' | 'answered' | 'resolved' | 'withdrawn';
+  acceptanceRoundOutcome: 'returned';
 };
 export type StatusFamily = keyof StatusValues;
 export type StatusValue<F extends StatusFamily> = StatusValues[F];
@@ -104,6 +107,13 @@ export type ParticipationStatusIconName =
  */
 export type ParticipationStatusFamily = 'stage' | 'response' | 'proposal' | 'review' | 'peerApproval' | 'decisionState' | 'viewerDecisionState';
 
+/**
+ * Phase 17.2 (17.2-UI-SPEC §1; X-48; 17.2-07): the contest point and round outcome icons, by name. The editor loads this
+ * module statically, so the five icons live only in contest-status-badge.tsx, which resolves them (IN-506's pattern).
+ */
+export type ContestStatusIconName = 'MessageSquareWarning' | 'MessageSquareQuote' | 'MessageSquareCheck' | 'MessageSquareOff' | 'CornerDownLeft';
+export type ContestStatusFamily = 'contestPoint' | 'acceptanceRoundOutcome';
+
 /** A presentation whose icon is named rather than held, so this module ships no component for it (IN-506). */
 export type NamedIconStatusPresentation<N extends string = AttachmentStatusIconName> = {
   iconName: N;
@@ -116,9 +126,11 @@ type PresentationOf<F extends StatusFamily> = F extends 'attachment'
   ? NamedIconStatusPresentation
   : F extends ParticipationStatusFamily
     ? NamedIconStatusPresentation<ParticipationStatusIconName>
-    : StatusPresentation;
+    : F extends ContestStatusFamily
+      ? NamedIconStatusPresentation<ContestStatusIconName>
+      : StatusPresentation;
 
-type AnyStatusPresentation = StatusPresentation | NamedIconStatusPresentation<AttachmentStatusIconName | ParticipationStatusIconName>;
+type AnyStatusPresentation = StatusPresentation | NamedIconStatusPresentation<AttachmentStatusIconName | ParticipationStatusIconName | ContestStatusIconName>;
 
 /*
  * Icons never repeat a severity shape (direction section 3.6) or an urgency icon (section 4 Urgency). A draft
@@ -263,13 +275,35 @@ const decisionStateFamily = {
 } satisfies Record<StatusValues['decisionState'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
 
 /*
- * Phase 17.1 (§1): the decision state as the person it waits on reads it: their decision (an owner, or a Critical
- * risk's executive approver) or their approval (a High risk's executive approver), each with its state's icon.
+ * Phase 17.1 (§1): the decision state as the person it waits on reads it: the risk owner's decision (awaiting-owner's
+ * CircleDot), or the executive approver's approval (High) or decision (Critical), each with awaiting-executive's Stamp
+ * (code review WL-02).
  */
 const viewerDecisionStateFamily = {
   'awaiting-your-decision': { iconName: 'CircleDot', label: 'Awaiting your decision', tone: 'info' },
   'awaiting-your-approval': { iconName: 'Stamp', label: 'Awaiting your approval', tone: 'info' },
+  'awaiting-your-exception-decision': { iconName: 'Stamp', label: 'Awaiting your decision', tone: 'info' },
 } satisfies Record<StatusValues['viewerDecisionState'], NamedIconStatusPresentation<ParticipationStatusIconName>>;
+
+/*
+ * Phase 17.2 (17.2-UI-SPEC §1; D-13; X-48): a contest point waits on the Security Analyst while open (warning) and on its
+ * raiser once answered (info); resolved and withdrawn are terminal (neutral). Withdrawn names MessageSquareOff, never
+ * X-27's withdrawn-risk Archive, so the two never read alike.
+ */
+const contestPointFamily = {
+  open: { iconName: 'MessageSquareWarning', label: 'Open', tone: 'warning' },
+  answered: { iconName: 'MessageSquareQuote', label: 'Answered', tone: 'info' },
+  resolved: { iconName: 'MessageSquareCheck', label: 'Resolved', tone: 'neutral' },
+  withdrawn: { iconName: 'MessageSquareOff', label: 'Withdrawn', tone: 'neutral' },
+} satisfies Record<StatusValues['contestPoint'], NamedIconStatusPresentation<ContestStatusIconName>>;
+
+/*
+ * Phase 17.2 (17.2-UI-SPEC §1; D-13): a round sent back waits on the Security Analyst. Only `returned` takes a badge;
+ * recalled and completed keep 17.1's unbadged lines (17.1-UI-SPEC §6.3), so this family names no value for them.
+ */
+const acceptanceRoundOutcomeFamily = {
+  returned: { iconName: 'CornerDownLeft', label: 'Returned', tone: 'warning' },
+} satisfies Record<StatusValues['acceptanceRoundOutcome'], NamedIconStatusPresentation<ContestStatusIconName>>;
 
 /* Phase 17 (§1): a residual rationale the AI wrote that cites none of the controls it relies on. */
 const aiCitationFamily = {
@@ -300,6 +334,8 @@ export const statusPresentation: {
   peerApproval: peerApprovalFamily,
   decisionState: decisionStateFamily,
   viewerDecisionState: viewerDecisionStateFamily,
+  contestPoint: contestPointFamily,
+  acceptanceRoundOutcome: acceptanceRoundOutcomeFamily,
 };
 
 /*
@@ -349,7 +385,7 @@ const toneBadges = {
   danger: { variant: 'danger' },
 } satisfies Record<StatusTone, { className?: string; variant: BadgeVariant }>;
 
-type HeldIconFamily = Exclude<StatusFamily, 'attachment' | ParticipationStatusFamily>;
+type HeldIconFamily = Exclude<StatusFamily, 'attachment' | ParticipationStatusFamily | ContestStatusFamily>;
 
 type FamilyBadgeProps = {
   [F in HeldIconFamily]: { family: F; status?: never; value: StatusValue<F>; icons?: never };
@@ -373,23 +409,37 @@ type ParticipationBadgeProps = {
   };
 }[ParticipationStatusFamily];
 
+/** The contest families name their icons, so their caller passes the components (ContestStatusBadge; 17.2-07). */
+type ContestBadgeProps = {
+  [F in ContestStatusFamily]: {
+    family: F;
+    status?: never;
+    value: StatusValue<F>;
+    icons: Readonly<Record<ContestStatusIconName, LucideIcon>>;
+  };
+}[ContestStatusFamily];
+
 type RequestBadgeProps = { family?: never; status: RequestStatus; value?: never; icons?: never };
 
-export type StatusBadgeProps = (FamilyBadgeProps | AttachmentBadgeProps | ParticipationBadgeProps | RequestBadgeProps) & {
+export type StatusBadgeProps = (FamilyBadgeProps | AttachmentBadgeProps | ParticipationBadgeProps | ContestBadgeProps | RequestBadgeProps) & {
   className?: string;
   /** Announce status changes politely, for a badge that updates in place. */
   live?: boolean;
+  /** Read before the label by assistive technology only, where a list mixes families (17.2-UI-SPEC §1). */
+  noun?: string;
 };
 
 /**
  * A presented status: a tinted rounded-rect with a leading icon and its label, never colour alone. The one tone
  * rendering, which StatusBadge and a feature's own presentation map (the import rows, 19-13) both render through.
  */
-export function PresentedStatusBadge({ presentation, className, live = false }: {
+export function PresentedStatusBadge({ presentation, className, live = false, noun }: {
   presentation: StatusPresentation;
   className?: string;
   /** Announce status changes politely, for a badge that updates in place. */
   live?: boolean;
+  /** Read before the label by assistive technology only, where a list mixes families (17.2-UI-SPEC §1). */
+  noun?: string;
 }) {
   const tone: { className?: string; variant: BadgeVariant } = toneBadges[presentation.tone];
   const Icon = presentation.icon;
@@ -402,6 +452,7 @@ export function PresentedStatusBadge({ presentation, className, live = false }: 
       variant={tone.variant}
     >
       <Icon aria-hidden="true" />
+      {noun ? <span className="sr-only">{`${noun}: `}</span> : null}
       {presentation.label}
     </Badge>
   );
@@ -412,7 +463,7 @@ export function PresentedStatusBadge({ presentation, className, live = false }: 
  * other family passes `family` and `value`.
  */
 export function StatusBadge(props: StatusBadgeProps) {
-  const { className, live = false } = props;
+  const { className, live = false, noun } = props;
   const presentation = props.status === undefined
     ? presentationOf(props.family, props.value)
     : presentationOf('request', props.status);
@@ -421,5 +472,5 @@ export function StatusBadge(props: StatusBadgeProps) {
     ? presentation.icon
     : icons !== undefined && Object.hasOwn(icons, presentation.iconName) ? icons[presentation.iconName] : CircleIcon;
 
-  return <PresentedStatusBadge className={className} live={live} presentation={{ icon, label: presentation.label, tone: presentation.tone }} />;
+  return <PresentedStatusBadge className={className} live={live} noun={noun} presentation={{ icon, label: presentation.label, tone: presentation.tone }} />;
 }

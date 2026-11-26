@@ -42,6 +42,9 @@
  * Phase 17.1's statuses (D-03 item 11): 403 `NOT_PEER_APPROVER` and `DECISION_NOT_PERMITTED`; 409 for the other
  * twenty-two, the five assessment-side reasons among them.
  *
+ * Phase 17.2's statuses (D-02 item 10): 403 `CONTEST_POINT_NOT_RAISER` and `SEND_BACK_NOT_PERMITTED`; 409 for the other
+ * six, `CONTEST_POINT_LIMIT` the only one served with its `limit` beside it.
+ *
  * The same list is declared in both conflict response schemas of `docs/references/specification.json`
  * and in the web's `apps/csrm/src/lib/api/conflict-reasons.ts`; `tests/conflict-reasons.unit.test.ts`
  * proves the three are one list. Adding, renaming or removing a code is a contract change in all three.
@@ -268,6 +271,44 @@ export const CONFLICT_REASONS = Object.freeze([
   "AI_PROPOSAL_NOT_APPLICABLE",
   "RISK_LIMIT_REACHED",
   "RELEASE_NOT_CONFIRMED",
+  /*
+   * Phase 17.2 (D-02 item 10; the approved record docs/contract-gaps/phase-17.2-contest-points.md, "Operations,
+   * Functions, Reasons and Bounds"): the contest point, send back and undo refusals, in 17.2-01's recorded order, added in
+   * one contract change ahead of the plans that throw them. All are 409s except the identity-relative 403s
+   * CONTEST_POINT_NOT_RAISER (a participant acting on a point someone else raised) and SEND_BACK_NOT_PERMITTED (a
+   * Requestor who owns and approves no risk). CONTEST_POINT_LIMIT is served with its closed limit
+   * (ContestPointLimitErrorResponse).
+   */
+  "CONTEST_POINT_NOT_RAISER",
+  "CONTEST_POINT_CLOSED",
+  "CONTEST_POINT_NOT_ANSWERED",
+  "CONTEST_POINT_CHANGED",
+  "CONTEST_POINT_LIMIT",
+  "SEND_BACK_NOT_PERMITTED",
+  "SEND_BACK_NEEDS_OPEN_POINT",
+  "UNDO_NOT_AVAILABLE",
+  /*
+   * Phase 18 (D-03 item 8; the approved record docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md, "Functions,
+   * Grants and Reasons", with records 1 and 2): the risk table, rating, import and saved view refusals, in 18-01's recorded
+   * order, added in one contract change ahead of the plans that throw them. 409 RISK_CHANGES_CONFLICT (served with every
+   * stale cell, RiskChangesConflictErrorResponse), 400 RISK_CHANGES_INVALID (served with every invalid cell and its closed
+   * cell reason, RiskChangesInvalidErrorResponse; a duplicate riskId or key in the bulk body is this reason), 400
+   * RISK_CHANGES_TOO_LARGE, 409 ASSESSMENT_RISK_LIMIT, 400 SCALE_VALUE_INVALID, 400 RATING_SCALE_VALUES_REQUIRED, 400
+   * RATING_OVERRIDE_REASON_REQUIRED, 409 RISK_IMPORT_DRIFTED, the identity-relative 403 NOT_VIEW_OWNER, 409
+   * SAVED_VIEW_NAME_TAKEN, 409 SAVED_VIEW_LIMIT and 400 SAVED_VIEW_INVALID.
+   */
+  "RISK_CHANGES_CONFLICT",
+  "RISK_CHANGES_INVALID",
+  "RISK_CHANGES_TOO_LARGE",
+  "ASSESSMENT_RISK_LIMIT",
+  "SCALE_VALUE_INVALID",
+  "RATING_SCALE_VALUES_REQUIRED",
+  "RATING_OVERRIDE_REASON_REQUIRED",
+  "RISK_IMPORT_DRIFTED",
+  "NOT_VIEW_OWNER",
+  "SAVED_VIEW_NAME_TAKEN",
+  "SAVED_VIEW_LIMIT",
+  "SAVED_VIEW_INVALID",
 ] as const);
 
 /** Phase 13 (D-10): nobody holds the request, a record-state refusal (409); request-assignment-policy.ts re-exports it. */

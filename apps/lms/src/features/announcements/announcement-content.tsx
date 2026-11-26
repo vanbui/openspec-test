@@ -1,5 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { PageHeader } from '@/components/page/page-header';
+import { FailureNotice } from '@/features/shell/states';
 const RefusalContext = createContext<() => void>(() => {});
 export const useAnnouncementRefusal = () => useContext(RefusalContext);
 /** A refusal or possible session change discards the entire sensitive subtree. */
@@ -13,6 +15,6 @@ export function AnnouncementContent({ children, title = 'Announcement unavailabl
     window.addEventListener('pagehide', refuse); window.addEventListener('storage', storage);
     return () => { channel?.close(); window.removeEventListener('pagehide', refuse); window.removeEventListener('storage', storage); };
   }, [refuse]);
-  if (blocked) return <section className="space-y-4"><h1 className="lms-page-title">{title}</h1><p role="alert">{message}</p></section>;
+  if (blocked) return <section className="space-y-4"><PageHeader title={title} /><FailureNotice message={message} /></section>;
   return <RefusalContext value={refuse}>{children}</RefusalContext>;
 }

@@ -46,6 +46,17 @@ export type DecisionVoidedNotificationFacts = RoundNotificationFacts & { voidedC
 export type ExecutiveApprovalNotificationFacts = RoundNotificationFacts & { decisionId: string };
 export type DecisionRecordedNotificationFacts = RoundNotificationFacts & { actCount: number; allDecided: boolean };
 
+/*
+ * Phase 17.2 (D-17, D-18; docs/contract-gaps/phase-17.2-contest-points.md "Notifications"): the contest kinds'
+ * envelopes. A point travels as its number on the assessment and an entry as its sequence on the point, each a
+ * positive safe integer; an answer's outcome is the closed pair `changed` or `kept`. The point's target, its reason and
+ * every reply's text stay on the point: the sentence reads the target from the point at read time.
+ */
+export type ContestAnswerOutcome = "changed" | "kept";
+export type ContestPointRaisedNotificationFacts = RoundNotificationFacts & { pointNumber: number };
+export type ContestPointAnsweredNotificationFacts = ActorNotificationFacts & { pointNumber: number; entrySequence: number; answerOutcome: ContestAnswerOutcome };
+export type ContestPointRepliedNotificationFacts = ActorNotificationFacts & { pointNumber: number; entrySequence: number };
+
 type NotificationFactsByKind = {
   "request-assigned": ActorNotificationFacts;
   "questionnaire-released": ActorNotificationFacts;
@@ -61,6 +72,11 @@ type NotificationFactsByKind = {
   "acceptance-round-recalled": RoundNotificationFacts;
   "peer-approval-requested": ActorNotificationFacts;
   "peer-approval-given": ActorNotificationFacts;
+  "contest-point-raised": ContestPointRaisedNotificationFacts;
+  "contest-point-answered": ContestPointAnsweredNotificationFacts;
+  "contest-point-replied": ContestPointRepliedNotificationFacts;
+  /* The send back's round, by number: who sent it back is the envelope's actor. */
+  "assessment-returned": RoundNotificationFacts;
 };
 
 /** The envelope of `K`, or of any kind. */
@@ -68,7 +84,8 @@ export type NotificationFacts<K extends NotificationKind = NotificationKind> = N
 
 /**
  * The values a writer passes; each is checked before it is stored. `note` is given for `note-added` only,
- * `roundNumber` for the round kinds only, and each Phase 17.1 value for the acceptance kind whose envelope holds it.
+ * `roundNumber` for the round kinds only, and each Phase 17.1 and 17.2 value for the kind whose envelope holds it. Any
+ * other key is refused, so a name, a title or a contest text can never be passed into an envelope (T-17.2-29).
  */
 export type NotificationFactsInput = {
   actorDocumentId: unknown;
@@ -80,7 +97,16 @@ export type NotificationFactsInput = {
   decisionId?: unknown;
   actCount?: unknown;
   allDecided?: unknown;
+  pointNumber?: unknown;
+  entrySequence?: unknown;
+  answerOutcome?: unknown;
 };
+
+/* Every key a writer may pass; anything else is refused before any value is read. */
+const INPUT_KEYS: ReadonlySet<string> = new Set<keyof NotificationFactsInput>([
+  "actorDocumentId", "note", "roundNumber", "riskCount", "voidedCount", "newCount", "decisionId", "actCount", "allDecided",
+  "pointNumber", "entrySequence", "answerOutcome",
+]);
 
 export class NotificationFactsError extends Error {
   constructor(message: string) {
@@ -89,7 +115,9 @@ export class NotificationFactsError extends Error {
   }
 }
 
-type FactsShape = "actor" | "actor-note" | "actor-round" | "acceptance-requested" | "decision-voided" | "executive-approval" | "decision-recorded";
+type FactsShape =
+  | "actor" | "actor-note" | "actor-round" | "acceptance-requested" | "decision-voided" | "executive-approval" | "decision-recorded"
+  | "contest-raised" | "contest-answered" | "contest-replied";
 
 /* Each kind's envelope shape; `satisfies` keeps the table total, and a Map keeps a prototype key out (T-19.1-04). */
 const FACTS_SHAPE_BY_KIND = {
@@ -107,6 +135,10 @@ const FACTS_SHAPE_BY_KIND = {
   "acceptance-round-recalled": "actor-round",
   "peer-approval-requested": "actor",
   "peer-approval-given": "actor",
+  "contest-point-raised": "contest-raised",
+  "contest-point-answered": "contest-answered",
+  "contest-point-replied": "contest-replied",
+  "assessment-returned": "actor-round",
 } as const satisfies Record<NotificationKind, FactsShape>;
 
 const FACTS_SHAPES: ReadonlyMap<string, FactsShape> = new Map(Object.entries(FACTS_SHAPE_BY_KIND));
@@ -119,6 +151,9 @@ const SHAPE_KEYS: Readonly<Record<FactsShape, readonly string[]>> = Object.freez
   "decision-voided": Object.freeze(["schemaVersion", "actorDocumentId", "roundNumber", "voidedCount", "newCount"]),
   "executive-approval": Object.freeze(["schemaVersion", "actorDocumentId", "roundNumber", "decisionId"]),
   "decision-recorded": Object.freeze(["schemaVersion", "actorDocumentId", "roundNumber", "actCount", "allDecided"]),
+  "contest-raised": Object.freeze(["schemaVersion", "actorDocumentId", "roundNumber", "pointNumber"]),
+  "contest-answered": Object.freeze(["schemaVersion", "actorDocumentId", "pointNumber", "entrySequence", "answerOutcome"]),
+  "contest-replied": Object.freeze(["schemaVersion", "actorDocumentId", "pointNumber", "entrySequence"]),
 });
 
 /*
@@ -140,11 +175,26 @@ const EXTRA_VALUES: Readonly<Record<FactsShape, readonly ExtraValue[]>> = Object
     { key: "actCount", check: (value: unknown) => isPositiveWholeNumber(value) },
     { key: "allDecided", check: (value: unknown) => typeof value === "boolean" },
   ],
+  /* Phase 17.2: the point's number, the entry's sequence and the answer's closed outcome. */
+  "contest-raised": [{ key: "pointNumber", check: (value: unknown) => isPositiveWholeNumber(value) }],
+  "contest-answered": [
+    { key: "pointNumber", check: (value: unknown) => isPositiveWholeNumber(value) },
+    { key: "entrySequence", check: (value: unknown) => isPositiveWholeNumber(value) },
+    { key: "answerOutcome", check: (value: unknown) => value === "changed" || value === "kept" },
+  ],
+  "contest-replied": [
+    { key: "pointNumber", check: (value: unknown) => isPositiveWholeNumber(value) },
+    { key: "entrySequence", check: (value: unknown) => isPositiveWholeNumber(value) },
+  ],
 });
-const EXTRA_KEYS: readonly ExtraValue["key"][] = ["riskCount", "voidedCount", "newCount", "decisionId", "actCount", "allDecided"];
+const EXTRA_KEYS: readonly ExtraValue["key"][] = [
+  "riskCount", "voidedCount", "newCount", "decisionId", "actCount", "allDecided", "pointNumber", "entrySequence", "answerOutcome",
+];
 
-/** The shapes that carry a round number: the response kinds' and every acceptance kind's. */
-const ROUND_SHAPES: ReadonlySet<FactsShape> = new Set<FactsShape>(["actor-round", "acceptance-requested", "decision-voided", "executive-approval", "decision-recorded"]);
+/** The shapes that carry a round number: the response kinds', every acceptance kind's and a contest point's raise. */
+const ROUND_SHAPES: ReadonlySet<FactsShape> = new Set<FactsShape>([
+  "actor-round", "acceptance-requested", "decision-voided", "executive-approval", "decision-recorded", "contest-raised",
+]);
 
 function isFactsId(value: unknown): value is string {
   return typeof value === "string" && value.length >= 1 && value.length <= NOTIFICATION_FACTS_ID_MAX_LENGTH;
@@ -170,6 +220,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export function buildNotificationFacts<K extends NotificationKind>(kind: K, input: NotificationFactsInput): NotificationFacts<K> {
   const shape = FACTS_SHAPES.get(kind);
   if (shape === undefined) throw new NotificationFactsError("CSRM notification kind is unknown.");
+  if (!isPlainRecord(input) || Object.keys(input).some((key) => !INPUT_KEYS.has(key))) throw new NotificationFactsError("CSRM notification facts carry an unknown value.");
   if (!isFactsId(input.actorDocumentId)) throw new NotificationFactsError("CSRM notification actor is invalid.");
   const actor: ActorNotificationFacts = { schemaVersion: NOTIFICATION_FACTS_SCHEMA_VERSION, actorDocumentId: input.actorDocumentId };
   if (shape !== "actor-note" && input.note !== undefined) throw new NotificationFactsError("CSRM notification kind carries no note.");
@@ -179,27 +230,31 @@ export function buildNotificationFacts<K extends NotificationKind>(kind: K, inpu
     if (input[key] !== undefined && !extras.some((extra) => extra.key === key)) throw new NotificationFactsError("CSRM notification kind carries no such value.");
   }
   if (shape === "actor") return actor as NotificationFacts<K>;
-  if (ROUND_SHAPES.has(shape)) {
-    if (!isPositiveWholeNumber(input.roundNumber)) throw new NotificationFactsError("CSRM notification round is invalid.");
-    const facts: Record<string, unknown> = { ...actor, roundNumber: input.roundNumber };
-    for (const extra of extras) {
-      if (!extra.check(input[extra.key])) throw new NotificationFactsError(`CSRM notification ${extra.key} is invalid.`);
-      facts[extra.key] = input[extra.key];
+  if (shape === "actor-note") {
+    const note = input.note;
+    if (note === undefined || !isFactsId(note.documentId) || !isPositiveWholeNumber(note.sequence)) {
+      throw new NotificationFactsError("CSRM notification note is invalid.");
     }
+    const facts: NoteNotificationFacts = { ...actor, noteDocumentId: note.documentId, noteSequence: note.sequence };
     return facts as NotificationFacts<K>;
   }
-  const note = input.note;
-  if (note === undefined || !isFactsId(note.documentId) || !isPositiveWholeNumber(note.sequence)) {
-    throw new NotificationFactsError("CSRM notification note is invalid.");
+  const facts: Record<string, unknown> = { ...actor };
+  if (ROUND_SHAPES.has(shape)) {
+    if (!isPositiveWholeNumber(input.roundNumber)) throw new NotificationFactsError("CSRM notification round is invalid.");
+    facts.roundNumber = input.roundNumber;
   }
-  const facts: NoteNotificationFacts = { ...actor, noteDocumentId: note.documentId, noteSequence: note.sequence };
+  for (const extra of extras) {
+    if (!extra.check(input[extra.key])) throw new NotificationFactsError(`CSRM notification ${extra.key} is invalid.`);
+    facts[extra.key] = input[extra.key];
+  }
   return facts as NotificationFacts<K>;
 }
 
 /**
  * The envelope a stored `value` holds for `kind`, or null when the kind is unknown, the value is not an object, the
  * version differs, a key is unknown or missing, an id is not a string of 1 to 255 characters, the note sequence or
- * the round number is not a positive safe integer, or an acceptance count or flag is not of its type and bound.
+ * the round number is not a positive safe integer, an acceptance count or flag is not of its type and bound, or a
+ * contest point's number, entry sequence or answer outcome is not (Phase 17.2).
  */
 export function parseNotificationFacts<K extends NotificationKind>(kind: K, value: unknown): NotificationFacts<K> | null {
   const shape = FACTS_SHAPES.get(kind);
@@ -210,16 +265,19 @@ export function parseNotificationFacts<K extends NotificationKind>(kind: K, valu
   if (value.schemaVersion !== NOTIFICATION_FACTS_SCHEMA_VERSION || !isFactsId(value.actorDocumentId)) return null;
   const actor: ActorNotificationFacts = { schemaVersion: NOTIFICATION_FACTS_SCHEMA_VERSION, actorDocumentId: value.actorDocumentId };
   if (shape === "actor") return actor as NotificationFacts<K>;
-  if (ROUND_SHAPES.has(shape)) {
-    if (!isPositiveWholeNumber(value.roundNumber)) return null;
-    const facts: Record<string, unknown> = { ...actor, roundNumber: value.roundNumber };
-    for (const extra of EXTRA_VALUES[shape]) {
-      if (!extra.check(value[extra.key])) return null;
-      facts[extra.key] = value[extra.key];
-    }
+  if (shape === "actor-note") {
+    if (!isFactsId(value.noteDocumentId) || !isPositiveWholeNumber(value.noteSequence)) return null;
+    const facts: NoteNotificationFacts = { ...actor, noteDocumentId: value.noteDocumentId, noteSequence: value.noteSequence };
     return facts as NotificationFacts<K>;
   }
-  if (!isFactsId(value.noteDocumentId) || !isPositiveWholeNumber(value.noteSequence)) return null;
-  const facts: NoteNotificationFacts = { ...actor, noteDocumentId: value.noteDocumentId, noteSequence: value.noteSequence };
+  const facts: Record<string, unknown> = { ...actor };
+  if (ROUND_SHAPES.has(shape)) {
+    if (!isPositiveWholeNumber(value.roundNumber)) return null;
+    facts.roundNumber = value.roundNumber;
+  }
+  for (const extra of EXTRA_VALUES[shape]) {
+    if (!extra.check(value[extra.key])) return null;
+    facts[extra.key] = value[extra.key];
+  }
   return facts as NotificationFacts<K>;
 }

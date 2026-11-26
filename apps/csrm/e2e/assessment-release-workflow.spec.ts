@@ -2,7 +2,29 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { strapiHealthUrl, webOrigin } from './harness-urls';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
-import { completeRiskForRelease, confirmRemainingToastText, expectDecisionRecorded, selectOwner } from './helpers/assessment-release';
+import {
+  ACCEPT_ADVICE,
+  ACCEPT_RATIONALE,
+  acceptanceRecordsOf,
+  assessmentIdOf,
+  completeRiskForRelease,
+  setStageOnMatrix,
+  confirmRemainingToastText,
+  confirmRiskAiValuesInSheets,
+  DECIDED_TREATMENT_PLAN,
+  decideEveryRisk,
+  expectDecisionRecorded,
+  longDate,
+  markReviewedAndSubmit,
+  openRiskSheet,
+  pickUpForSubmission,
+  releaseAndCloseAssessment,
+  riskNumbersOf,
+  selectOwner,
+  sheetRiskForm,
+  SUGGESTED_RESOLVE_DATE,
+  TREAT_ADVICE,
+} from './helpers/assessment-release';
 import { signInAs } from './helpers/navigation';
 
 const submittedRequestTitle = 'Customer portal release 4.2 self-service changes';
@@ -49,7 +71,7 @@ async function expectRelationshipLinkAtBothViewports(
 }
 
 test('Bob reviews, drafts, edits, and releases an assessment that Jane reads without mutation access', async ({ browser, page, request }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
 
   const health = await request.get(strapiHealthUrl);
   if (!health.ok()) {
@@ -138,7 +160,8 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
     'ASSESS-02 authorised assessment relationship',
   );
   await expect(page.getByRole('heading', { name: 'Risk assessment review' })).toBeVisible();
-  await expect(page.getByText(/ASM-\d{4}-/)).toBeVisible();
+  // The record's header names its number; the route announcer's title names it too (18-17), so the page's main is read.
+  await expect(page.getByRole('main').getByText(/ASM-\d{4}-/)).toBeVisible();
   await expect(page.getByText('Draft', { exact: true }).first(), 'ASSESS-02 generated output is not released').toBeVisible();
   // UAT-032 (12-UI-SPEC §1): the analyst editor opens with who asked for the AI generation, and the provider and model
   // it ran on (WR-402): the development Security Analyst is the seeded Bob Doe, and the deterministic draft provider's model is 2.
@@ -172,41 +195,82 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
   expect(unchangedSaveWrites, 'ASSESS06_UNCHANGED_SAVE_WRITES_NOTHING an unchanged save sends no request').toEqual([]);
   await expect(page.getByText('In review', { exact: true }).first(), 'ASSESS06_UNCHANGED_SAVE_WRITES_NOTHING the review stands').toBeVisible();
 
-  const readinessRequirements = page.getByRole('list', { name: 'Release requirements' });
+  /*
+   * Phase 17.1 (17.1-UI-SPEC §2.1, §14; 17.1-14): the Review and submit panel replaced v1's Release readiness card. Its
+   * outstanding requirements are the list its count line names, `{met} of {total} requirements met`.
+   */
+  const reviewAndSubmit = page.getByRole('region', { name: 'Review and submit', exact: true });
+  const readinessRequirements = reviewAndSubmit.getByRole('list', { name: /^\d+ of \d+ requirements met$/ });
   // E10 (D-35, UI-SPEC §14.1): one row per Risk, named `{risk number}: {n} outstanding`, saying what is missing.
   const outstandingRiskLinks = readinessRequirements.getByRole('link', { name: /^RSK-\S+: \d+ outstanding$/ });
   const outstandingRiskHrefs = await outstandingRiskLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
   expect(new Set(outstandingRiskHrefs).size, 'ASSESS-03 named Risk requirements keep distinct record destinations').toBeGreaterThanOrEqual(3);
   expect(outstandingRiskHrefs.length, 'ASSESS06_READINESS_BY_RISK one readiness row per Risk, never one per requirement').toBe(new Set(outstandingRiskHrefs).size);
+  /*
+   * 18-17 (D-06; UI-D16): a Risk row opens the assessment's Risks route with the cell that needs work active
+   * (`?cell={risk number}.{column key}`), or the risk's detail sheet where no column holds it, never an Overview anchor.
+   */
+  const recordPath = new URL(page.url()).pathname;
   for (const href of new Set(outstandingRiskHrefs)) {
-    expect(href, 'ASSESS-03 Risk requirement uses a same-page anchor').toMatch(/^#risk-/);
-    await expect(page.locator(href!), `ASSESS-03 Risk destination ${href} exists`).toBeVisible();
+    expect(href, 'ASSESS-03 Risk requirement opens the Risks route at its cell or sheet').toMatch(/^\/app\/review\/assessments\/[^/?#]+\/risks\?(?:cell=RSK-[^&#.]+\.[A-Za-z]+|risk=RSK-[^&#]+)$/);
+    expect(new URL(href!, page.url()).pathname, `ASSESS-03 Risk destination ${href} is this record's Risks route`).toBe(`${recordPath}/risks`);
   }
-  // WR-406: every Risk row, not only the first, carries its `Missing:` caption as its accessible description.
+  /*
+   * WR-406: every Risk row, not only the first, carries what is missing as its accessible description: the served risk
+   * requirement labels (17.1-UI-SPEC §2.1), as an English list naming exactly as many as the row counts (code review TE-11).
+   */
+  const riskRequirement = '(?:Risk statement|Inherent risk rating|Residual risk rating|Eligible risk owner|Recommended treatment|Executive approver)';
   for (const [index, row] of (await outstandingRiskLinks.all()).entries()) {
-    await expect(row, `ASSESS06_READINESS_BY_RISK Risk row ${index + 1} says what is missing`).toHaveAccessibleDescription(/^Missing: /);
+    const count = Number(/: (\d+) outstanding$/.exec((await row.textContent()) ?? '')?.[1]);
+    expect(count, `ASSESS06_READINESS_BY_RISK Risk row ${index + 1} counts what is missing`).toBeGreaterThan(0);
+    const listed = count === 1 ? riskRequirement : `${riskRequirement}(?:, ${riskRequirement}){${count - 2}} and ${riskRequirement}`;
+    await expect(row, `ASSESS06_READINESS_BY_RISK Risk row ${index + 1} says what is missing`).toHaveAccessibleDescription(new RegExp(`^${listed}$`));
   }
-  await expect(readinessRequirements.getByText(/^Missing: /), 'ASSESS06_READINESS_BY_RISK one caption per Risk row').toHaveCount(outstandingRiskHrefs.length);
   for (const width of [375, 1440] as const) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
     await expect(readinessRequirements, `ASSESS-03 readiness requirements are visible at ${width}px`).toBeVisible();
     await expectNoHorizontalOverflow(page, `ASSESS-03 readiness requirements have no overflow at ${width}px`);
   }
-  // UI-D27: following a readiness link moves focus to its Risk card.
+  /*
+   * UI-D27, 18-17 (UI-D16): following a readiness row opens Risks with its cell active, the cell line naming it, and focus
+   * on the grid's caption until the first key; Back returns to the Overview.
+   */
   const followedRiskHref = outstandingRiskHrefs[0]!;
+  const followedRisk = /(RSK-[^&#.]+)/.exec(followedRiskHref)?.[1] ?? '';
   await outstandingRiskLinks.first().click();
-  await expect(page.locator(followedRiskHref), 'ASSESS06_READINESS_BY_RISK following a Risk row moves focus to its Risk').toBeFocused();
+  await expect(page, 'ASSESS06_READINESS_BY_RISK following a Risk row opens the Risks route at its cell').toHaveURL((url) => `${url.pathname}${url.search}` === followedRiskHref);
+  if (followedRiskHref.includes('?cell=')) {
+    await expect(page.getByRole('main').locator('[data-slot="risk-table-cell-line"]'), 'ASSESS06_READINESS_BY_RISK the cell line names the row’s cell').toContainText(`${followedRisk} · `);
+    await expect(page.getByRole('main').locator('[data-slot="data-grid-caption"]'), 'ASSESS06_READINESS_BY_RISK focus waits on the grid’s caption').toBeFocused();
+  } else {
+    await expect(page.getByRole('dialog', { name: followedRisk, exact: true }), 'ASSESS06_READINESS_BY_RISK the row opens its risk’s sheet').toBeVisible();
+    await expect(page.getByRole('dialog', { name: followedRisk, exact: true }).locator('[data-risk-card]'), 'ASSESS06_READINESS_BY_RISK the sheet holds its card').toBeVisible();
+  }
+  await page.goBack();
+  await expect(page, 'ASSESS06_READINESS_BY_RISK Back returns to the Overview').toHaveURL((url) => url.pathname === recordPath);
+  await expect(reviewAndSubmit, 'ASSESS06_READINESS_BY_RISK the Overview shows its readiness again').toBeVisible();
 
-  const rating = page.getByRole('combobox', { name: 'Residual rating' }).first();
-  await rating.selectOption('Moderate');
+  /*
+   * 18-16 (D-06): each risk is reached through the assessment's Risks route and its detail sheet. 18-15 (§4.1): the
+   * residual stage is set on the first risk's matrix picker in its sheet, whose trigger then reads Moderate.
+   */
+  const overviewPath = new URL(page.url()).pathname;
+  const assessmentDocumentId = assessmentIdOf(page);
+  const firstRisk = (await riskNumbersOf(page, assessmentDocumentId))[0]!;
+  const firstSheet = page.getByRole('dialog', { name: firstRisk, exact: true });
+  const firstForm = sheetRiskForm(firstSheet);
+  const rating = firstForm.getByRole('button', { name: /^Residual rating for / });
+  await openRiskSheet(page, { assessmentDocumentId, riskNumber: firstRisk });
+  await setStageOnMatrix(firstForm, 'Residual', 'Possible', 'Moderate');
   await completeRiskForRelease(page, 0, 'Treat');
   await completeRiskForRelease(page, 1, 'Accept');
   await completeRiskForRelease(page, 2, 'Accept');
   await completeRiskForRelease(page, 3, 'Accept');
-  await expect(rating, 'ASSESS-03 edited rating remains selected').toHaveValue('Moderate');
+  await openRiskSheet(page, { assessmentDocumentId, riskNumber: firstRisk });
+  await expect(rating, 'ASSESS-03 edited rating remains selected').toContainText('Moderate');
 
-  await page.getByRole('button', { name: 'Add mitigation control' }).first().click();
-  const firstControlRegion = page.getByRole('region', { name: /Mitigation controls for/ }).first();
+  await firstSheet.getByRole('button', { name: 'Add mitigation control' }).first().click();
+  const firstControlRegion = firstSheet.getByRole('region', { name: /Mitigation controls for/ }).first();
   const controlForm = firstControlRegion.locator('form');
   // E11 (D-28, D-31): the Control field is a searchable picker. `exact` because Control owner and Control
   // status share its prefix. The Risk Type's applicable controls come first; typing searches the library.
@@ -253,6 +317,8 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
   await expect(persistedControl.getByText(`Selected control: ${controlLabel}`, { exact: true }), 'ASSESS06_CONTROL_PICKED_BY_TYPING the chosen control is saved and read back by its label').toBeVisible();
   await expect(persistedControl.getByText('Selected owner: Jane Doe', { exact: true }), 'E11 the searched control owner is saved and read back by name').toBeVisible();
   await expect(persistedControl.getByRole('textbox', { name: 'Evidence' })).toHaveValue('Control selected from the reusable catalogue and scheduled for verification.');
+  // The AI proposals section and Review and submit are the Overview's (UI-D15).
+  await page.goto(overviewPath);
   await expect(readinessRequirements, 'E1_AI_REVIEW_OUTSTANDING unreviewed proposals block release').toContainText('Review of AI proposals');
   /*
    * A decision re-reads the assessment, which can reorder the Risks, so each pass takes the first remaining Confirm
@@ -271,25 +337,26 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
     const closeToast = confirmed.locator('[data-close-button]');
     if (await closeToast.count()) await closeToast.click();
   }
+  // 18-17 (D-06): each risk's AI proposals are confirmed in its detail sheet on the Risks route, then the Overview is read again.
+  const reviewedOverview = page.url();
+  await confirmRiskAiValuesInSheets(page, assessmentIdOf(page), 'E1_AI_REVIEW_CONFIRMED');
+  await page.goto(reviewedOverview);
   await expect(confirmRemaining, 'E1_AI_REVIEW_CONFIRMED every record’s AI proposals are reviewed').toHaveCount(0);
   await page.reload();
-  await expect(page.getByText('All release requirements are met'), 'ASSESS-03 persisted edits satisfy release readiness').toBeVisible();
-  await expect(readinessRequirements, 'ASSESS06_READINESS_BY_RISK nothing outstanding is listed once all are met').toHaveCount(0);
-  // D-35: met items show only when the analyst asks.
-  const metRequirements = page.getByRole('list', { name: 'Met release requirements' });
-  await expect(metRequirements, 'ASSESS06_READINESS_BY_RISK met items stay hidden until asked for').toBeHidden();
-  await page.getByRole('button', { name: /^Show met requirements \(\d+\)$/ }).click();
-  await expect(metRequirements, 'ASSESS06_READINESS_BY_RISK the met requirements show on demand').toBeVisible();
-  await expect(metRequirements, 'ASSESS-03 readiness state is explicit').toContainText('Met');
-  await expect(page.getByRole('button', { name: 'Hide met requirements' })).toHaveAttribute('aria-expanded', 'true');
-  // 17-UI-SPEC §3.1 and §17 (D-14, D-41): release readiness's two Phase 17 items, met when no round has run, at both widths.
+  /*
+   * 17.1-UI-SPEC §2.1: the persisted edits meet every requirement but the assignment and the review itself, at both
+   * widths. The seeded request is still in the queue; Bob picks it up before he submits.
+   */
   for (const width of [375, 1440] as const) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
-    await expect(metRequirements, `ASSESS-11 No response round open is listed at ${width}px`).toContainText('No response round open');
-    await expect(metRequirements, `ASSESS-11 Responses decided is listed at ${width}px`).toContainText('Responses decided');
+    await expect(readinessRequirements.getByRole('listitem'), `ASSESS-03 persisted edits meet every requirement but the assignment and the review at ${width}px`).toHaveText(['Request assigned to a Security Analyst', 'Marked reviewed']);
+    await expect(reviewAndSubmit.getByText('Pick up this request to review and submit its assessment.', { exact: true }), `ASSESS-03 the panel says who may submit at ${width}px`).toBeVisible();
   }
 
-  await expect(page.getByText(deterministicRiskStatement, { exact: true }), 'ASSESS-02 deterministic semantic risk is present').toBeVisible();
+  // 18-16: the drafted risk is read from the Risks route's rows, then the Overview's address is the one Jane tries.
+  await page.goto(`${overviewPath}/risks`);
+  await expect(page.getByRole('main').getByText(deterministicRiskStatement).filter({ visible: true }).first(), 'ASSESS-02 deterministic semantic risk is present').toBeVisible();
+  await page.goto(overviewPath);
   const prereleaseAssessmentUrl = page.url();
 
   const prereleaseContext = await browser.newContext({
@@ -335,31 +402,47 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
    * would find nothing left to release. Both widths are therefore proved at each stage inside this
    * pass (D-41). Here, the completed editor before release.
    */
-  const identifiedRisks = page.getByRole('region', { name: 'Identified Risks' });
   for (const width of [375, 1440] as const) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+    await page.goto(overviewPath);
     await expect(page.getByRole('button', { name: 'Save assessment' }), `ASSESS-03 the assessment form is shown at ${width}px`).toBeVisible();
-    await expect(identifiedRisks.locator('form').first().getByRole('button', { name: 'Save risk' }), `ASSESS-03 the first Risk form is shown at ${width}px`).toBeVisible();
-    await expect(page.getByText(deterministicRiskStatement, { exact: true }), `ASSESS-03 the drafted Risk is shown at ${width}px`).toBeVisible();
-    await expect(page.getByText('All release requirements are met'), `ASSESS-03 release readiness is shown at ${width}px`).toBeVisible();
+    await expect(readinessRequirements.getByRole('listitem'), `ASSESS-03 the Review and submit checklist is shown at ${width}px`).toHaveText(['Request assigned to a Security Analyst', 'Marked reviewed']);
     await expectNoHorizontalOverflow(page, `ASSESS-03 analyst assessment editor has no overflow at ${width}px`);
+    // 18-16 (D-06): the drafted risk is a row of the Risks route, and its Risk form is in its detail sheet.
+    await page.goto(`${overviewPath}/risks`);
+    await expect(page.getByRole('main').getByText(deterministicRiskStatement).filter({ visible: true }).first(), `ASSESS-03 the drafted Risk is shown at ${width}px`).toBeVisible();
+    const sheet = await openRiskSheet(page, { assessmentDocumentId, riskNumber: firstRisk });
+    await expect(sheetRiskForm(sheet).getByRole('button', { name: 'Save risk' }), `ASSESS-03 the first Risk form is shown at ${width}px`).toBeVisible();
+    await expectNoHorizontalOverflow(page, `ASSESS-03 the risk's detail sheet has no overflow at ${width}px`);
   }
 
+  await page.goto(overviewPath);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expectNoHorizontalOverflow(page, 'ASSESS-03 analyst assessment editor has no desktop overflow');
   await expectNoSeriousAxeViolations(page);
 
-  await page.getByRole('button', { name: 'Release assessment' }).click();
-  const releaseDialog = page.getByRole('alertdialog', { name: 'Release this risk assessment?' });
-  await expect(releaseDialog, 'ASSESS-04 release requires explicit confirmation').toContainText(/read-only|cannot be undone|irreversible/i);
-  await releaseDialog.getByRole('button', { name: 'Confirm release' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByText('Assessment released', { exact: true })).toBeVisible();
+  /*
+   * Phase 17.1 (D-69; 17.1-UI-SPEC §2, §5, §7): Bob marks the assessment reviewed and submits the final assessment; Jane,
+   * the risk owner of every risk, decides each and records them; Bob releases the assessment and closes the request,
+   * each through its governance confirmation, whose release and close says the assessment becomes read-only.
+   */
+  const records = await acceptanceRecordsOf(page);
+  await pickUpForSubmission(page, decodeURIComponent(submittedRequestHref!.split('/').at(-1)!));
+  await markReviewedAndSubmit(page, records);
+  await page.context().clearCookies();
+  await signInAs(page, 'Requestor');
+  await decideEveryRisk(page, records);
+  await page.context().clearCookies();
+  await signInAs(page, 'Security Analyst');
+  await releaseAndCloseAssessment(page, records);
   // The header badge states the assessment status. Its stored value stays approved; it reads Released.
   const releasedStatus = page.locator('.page-header [data-slot="badge"]');
   await expect(releasedStatus, 'ASSESS-04 analyst performs the release').toHaveText('Released');
   await expect(releasedStatus, 'ASSESS-04 the released status is the tinted success badge').toHaveAttribute('data-tone', 'success');
   await expect(page.getByRole('button', { name: /save|add|edit|remove|release/i })).toHaveCount(0);
+  // 18-16: the released risk's card, read in its detail sheet, offers no act either (never an Overview without cards).
+  const releasedSheet = await openRiskSheet(page, { assessmentDocumentId, riskNumber: firstRisk });
+  await expect(releasedSheet.getByRole('button', { name: /save|add|edit|remove|release/i }), 'ASSESS-04 the released risk’s card is read-only').toHaveCount(0);
 
   await page.context().clearCookies();
   await signInAs(page, 'Requestor');
@@ -412,12 +495,33 @@ test('Bob reviews, drafts, edits, and releases an assessment that Jane reads wit
   await expect(releasedMitigation, 'ASSESS07_CONTROL_NAMED_BY_NUMBER_AND_TITLE the control title shows').toContainText(pickedControlTitle!);
   await expect(releasedMitigation.getByText(controlLabel!, { exact: true }), 'ASSESS07_CONTROL_NAMED_BY_NUMBER_AND_TITLE Jane sees the persisted control by its label').toBeVisible();
   expect(await releasedMitigation.innerText(), 'ASSESS07_CONTROL_NAMED_BY_NUMBER_AND_TITLE no document id shows').not.toMatch(/\b[a-z0-9]{24}\b/);
-  // ASSESS-07 (D-34): Jane reads each Risk's treatment, owners and target date as the analyst recorded them.
+  /*
+   * ASSESS-07 (D-34): Jane reads each Risk's treatment, owners and target date. Phase 17.1 (D-51, "The Decision's
+   * Reach"): release and close writes each decision into the risk's own treatment fields, read in its `Ownership and
+   * treatment` group, never in the Decision group beside it (code review TE-03). The decided plan and the Accept
+   * rationale differ from Bob's advice, so the group shows whether release wrote them: the treated risk reads Jane's
+   * plan, each accepted risk her rationale, and no group still holds the advice.
+   */
   const releasedRisks = page.getByRole('region', { name: 'Identified risks' });
-  await expect(releasedRisks.getByText('Implement and verify the selected reusable mitigation control.', { exact: true }), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the treatment plan').toBeVisible();
-  await expect(releasedRisks.locator('dt:text-is("Risk owner") + dd').first(), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the risk owner').toHaveText('Jane Doe');
-  await expect(releasedRisks.locator('dt:text-is("Treatment owner") + dd').first(), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the treatment owner').toHaveText('Jane Doe');
-  await expect(releasedRisks.locator('dt:text-is("Target date") + dd').first(), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the target date').toHaveText('30 August 2027');
+  const treatmentGroups = releasedRisks.getByRole('region', { name: 'Ownership and treatment', exact: true });
+  const treatedGroup = treatmentGroups.filter({ has: page.locator('dt:text-is("Treatment action") + dd', { hasText: /^Treat$/ }) });
+  const acceptedGroups = treatmentGroups.filter({ has: page.locator('dt:text-is("Treatment action") + dd', { hasText: /^Accept$/ }) });
+  await expect(treatedGroup, 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE one risk is treated').toHaveCount(1);
+  await expect(acceptedGroups, 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE three risks are accepted').toHaveCount(3);
+  await expect(treatedGroup.locator('dt:text-is("Treatment plan") + dd'), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the treated risk’s plan is the decided plan').toHaveText(DECIDED_TREATMENT_PLAN);
+  await expect(treatedGroup.locator('dt:text-is("Treatment owner") + dd'), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the treatment owner').toHaveText('Jane Doe');
+  for (const [index, group] of (await acceptedGroups.all()).entries()) {
+    await expect(group.locator('dt:text-is("Treatment plan") + dd'), `ASSESS07_TREATMENT_AND_OWNERS_VISIBLE accepted risk ${index + 1} holds the rationale`).toHaveText(ACCEPT_RATIONALE);
+    await expect(group.locator('dt:text-is("Treatment owner") + dd'), `ASSESS07_TREATMENT_AND_OWNERS_VISIBLE accepted risk ${index + 1} has no treatment owner`).toHaveText('Not recorded');
+  }
+  await expect(treatmentGroups.getByText(TREAT_ADVICE, { exact: true }), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE no treatment still reads the treat advice').toHaveCount(0);
+  await expect(treatmentGroups.getByText(ACCEPT_ADVICE, { exact: true }), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE no treatment still reads the accept advice').toHaveCount(0);
+  await expect(treatmentGroups.locator('dt:text-is("Risk owner") + dd'), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the risk owner').toHaveText(['Jane Doe', 'Jane Doe', 'Jane Doe', 'Jane Doe']);
+  await expect(treatmentGroups.locator('dt:text-is("Target date") + dd').first(), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the target date').toHaveText('30 August 2027');
+  // The treated risk's Decision group, its current decision first: Jane kept the suggested resolve date, computed from the run (code review TE-05).
+  const treatedDecision = releasedRisks.getByRole('region', { name: 'Decision', exact: true }).filter({ has: page.locator('dt:text-is("Decision") + dd', { hasText: /^Treat$/ }) });
+  await expect(treatedDecision, 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the treated risk’s Decision group').toHaveCount(1);
+  await expect(treatedDecision.locator('dt:text-is("Resolve by") + dd').first(), 'ASSESS07_TREATMENT_AND_OWNERS_VISIBLE the decided resolve date is the suggested one').toHaveText(longDate(SUGGESTED_RESOLVE_DATE));
   const releasedMain = page.getByRole('main');
   await expect(releasedMain.getByRole('form')).toHaveCount(0);
   await expect(releasedMain.getByRole('textbox')).toHaveCount(0);

@@ -51,9 +51,9 @@ test('development realm SMTP uses only the existing internal Mailpit service', (
 
 test('all pre-existing realm settings remain structurally identical', () => {
   const { smtpServer, ...preserved } = json(realmPath);
-  // Re-pinned on 2026-11-08 for csrm Phase 17's development persona riley.chen (17-02), the only realm change since
-  // lms re-pinned this digest in cf6af1c5: every other setting and user is identical.
-  assert.equal(digest(preserved), 'ac88e0f086b9942dda835871222a3478238dd14674a629a96959a3f6f21c2b22');
+  // Re-pinned on 2026-11-15 for csrm Phase 17.1's development persona morgan.lee (17.1-17), the only realm change
+  // since the riley.chen re-pin (17-02): every other setting and user is identical.
+  assert.equal(digest(preserved), '37f2b72f5ad3286f74ecace5df40e913d89eace0d2de7f2b0dd4c529b0150ce1');
   const client = preserved.clients.find(({ clientId }) => clientId === 'idambox-csrm');
   assert.deepEqual(client.redirectUris, ['http://localhost:3000/api/auth/callback/keycloak']);
   assert.deepEqual(client.webOrigins, ['http://localhost:3000']);

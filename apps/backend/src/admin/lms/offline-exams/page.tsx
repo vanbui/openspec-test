@@ -7,11 +7,11 @@ import { canOffer } from "../decisions";
 import type { ConfirmResult, RecognitionBatch } from "../../../lms/omr/types";
 import {
   OPTION_LETTERS, acknowledge, confirmBody, duplicateStudents, initialSheets, isAcknowledged, requestFailure, sheetProblems, toggleOption,
-  type AssignmentState, type SheetReview,
+  type AssignmentState, type SheetReview, localCalendarDate,
 } from "./state";
 
 const IMPORT = "admin::lms.offline-exam.import";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localCalendarDate(new Date());
 
 export default function OfflineExamsPage() {
   const features = useLmsFeatures();

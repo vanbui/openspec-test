@@ -62,7 +62,7 @@ describe.each(['edbright', 'bproton'])('Tutor insights in %s', theme => {
     const props = { ...setup(), loadScore: vi.fn<() => Promise<InsightsOutcome<ScoreSummary>>>().mockResolvedValueOnce(available(score)).mockResolvedValueOnce({ status }), loadCohort: vi.fn<() => Promise<InsightsOutcome<CohortRow[]>>>().mockResolvedValueOnce(available(rows)).mockReturnValueOnce(pending.promise) };
     render(<InsightsView {...props} />); await screen.findByText('25%', { selector: 'td' });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh test insights' }));
-    await screen.findByRole('heading', { name: 'Test insights unavailable.' });
+    await screen.findByRole('heading', { name: 'Test insights unavailable' });
     await act(async () => pending.resolve(available(rows)));
     expect(screen.queryByRole('table')).toBeNull(); expect(screen.queryByText('25%')).toBeNull();
     if (status === 'expired') expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', `/sign-in?returnTo=${encodeURIComponent(`/tests/${testId}/insights`)}`);
@@ -84,7 +84,7 @@ describe.each(['edbright', 'bproton'])('Tutor insights in %s', theme => {
     fireEvent(window, new StorageEvent('storage', { key: 'authjs.session' }));
     expect(screen.queryByRole('table')).toBeNull(); view.unmount();
     render(<InsightsView {...setup()} loadScore={async () => ({ status: 'available', data: score, scope: 'other' })} />);
-    await screen.findByRole('heading', { name: 'Test insights unavailable.' }); expect(screen.queryByRole('table')).toBeNull();
+    await screen.findByRole('heading', { name: 'Test insights unavailable' }); expect(screen.queryByRole('table')).toBeNull();
   });
 });
 it('allows only opaque insights safe returns with no query, hash or suffix', () => {

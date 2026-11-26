@@ -135,6 +135,8 @@ const routesWithoutClientValidation = [
   ['/app/assessments/{documentId}', '(app)/app/assessments/[documentId]'],
   // Phase 19 (19-12, D-23): the Requestor's print-ready report; its toolbar is its one new client module.
   ['/app/assessments/{documentId}/report', '(app)/app/assessments/[documentId]/report'],
+  // Phase 17.2 (17.2-14; F-W6): the participant history, server-rendered; its islands are history-controls.tsx.
+  ['/app/assessments/{documentId}/history', '(app)/app/assessments/[documentId]/history'],
   ['/app/review/assigned', '(app)/app/review/assigned'],
   ['/app/review/requests', '(app)/app/review/requests'],
   // The phase 8 code review found it carried zod through one import (WR-07, R-08-32).
@@ -142,9 +144,16 @@ const routesWithoutClientValidation = [
   ['/app/review/questionnaires', '(app)/app/review/questionnaires'],
   ['/app/review/questionnaires/{documentId}', '(app)/app/review/questionnaires/[documentId]'],
   ['/app/review/assessments', '(app)/app/review/assessments'],
-  ['/app/review/assessments/{documentId}', '(app)/app/review/assessments/[documentId]'],
+  // 18-17: the Overview moved into the record's route group, with the record's layout (D-06; X-58).
+  ['/app/review/assessments/{documentId}', '(app)/app/review/assessments/[documentId]/(record)'],
   // Phase 19 (19-12, D-23): the analyst's print-ready report, once released.
   ['/app/review/assessments/{documentId}/report', '(app)/app/review/assessments/[documentId]/report'],
+  // Phase 18 (18-05; D-06, D-27): the analyst's risk table; the grid, its cells and its editors are zod-free client modules.
+  ['/app/review/assessments/{documentId}/risks', '(app)/app/review/assessments/[documentId]/(record)/risks'],
+  // Phase 18 (18-19; D-23; F-B17): the risk import; the browser checks only a file's extension and size, so its flow is zod-free.
+  ['/app/review/assessments/{documentId}/risks/import', '(app)/app/review/assessments/[documentId]/(record)/risks/import'],
+  // Phase 17.2 (17.2-14; F-W6): the analyst's history, server-rendered with the same islands.
+  ['/app/review/assessments/{documentId}/history', '(app)/app/review/assessments/[documentId]/history'],
   ['/app/risks', '(app)/app/risks/(register)'],
   ['/app/risks/{documentId}', '(app)/app/risks/[documentId]'],
   ['/app/alerts', '(app)/app/alerts'],
@@ -477,7 +486,7 @@ describe('the AI proposals and rewrite client modules (Phase 16 plan 16-13; D-48
    */
   it.each([
     ['rewrite-form-body', resolve(curationDirectory, 'rewrite-form.tsx')],
-    ['risk-rewrite', resolve(webRoot, 'src', 'features', 'assessments', 'assessment-editor.tsx')],
+    ['risk-rewrite', resolve(webRoot, 'src', 'features', 'assessments', 'risk-card.tsx')],
   ])('gives %s a Suspense boundary of its own (a loading option)', (body, loader) => {
     const source = readFileSync(loader, 'utf8');
     const start = source.indexOf(`/${body}')`);
@@ -500,6 +509,29 @@ describe('the AI proposals and rewrite client modules (Phase 16 plan 16-13; D-48
  * through import() from the trigger, with a loading option so the body has a Suspense boundary of its own, and the panel
  * module, walked as a client entry here because the route walks stop at import(), reaches no zod either.
  */
+/*
+ * Phase 17.2 (17.2-10; D-24, D-25; F-W6): the contest wording modules. Every contest surface, client components among
+ * them, reads its words from contest-domain.ts, and the editor’s marker from contest-marker-text.ts alone (the editor
+ * budget rule), so each is walked here as a client entry, whichever side renders it, and reaches no zod. The contest
+ * parsers stay in contest-schema.ts, which only the server-only service and the Server Actions load.
+ */
+describe('the contest wording modules (Phase 17.2; D-24, D-25, F-W6)', () => {
+  const wordingModules = ['src/features/contest-points/contest-domain.ts', 'src/features/contest-points/contest-marker-text.ts'];
+
+  it.each(wordingModules)('%s reaches no zod when the browser loads it', (path) => {
+    expect(clientChainsToZodFrom([resolve(webRoot, path)], true)).toEqual([]);
+  });
+
+  /* Phase 17.2 (17.2-14; F-W6): the history's wording module and its client islands, whichever side renders them. */
+  it.each(['src/features/assessment-history/history-domain.ts', 'src/features/assessment-history/history-controls.tsx'])('%s reaches no zod when the browser loads it', (path) => {
+    expect(clientChainsToZodFrom([resolve(webRoot, path)], true)).toEqual([]);
+  });
+
+  it('keeps the marker text to the shared English helpers, so the editor’s marker loads nothing else', () => {
+    expect(valueImports(readFileSync(resolve(webRoot, 'src/features/contest-points/contest-marker-text.ts'), 'utf8'))).toEqual(['@/lib/copy/english']);
+  });
+});
+
 describe('the notification centre’s first load (Phase 19.1; D-32, C-B5)', () => {
   const firstLoad = ['src/components/shell/notification-trigger.tsx', 'src/features/notifications/notification-count.tsx'];
   const onDemandOnly = [
@@ -604,7 +636,7 @@ describe('the response stage’s lazily loaded bodies (Phase 17; D-72)', () => {
     /* 17-16 (§8, §9): a Risk card's `Responses`, and the decision form it loads in turn. */
     {
       body: 'src/features/responses/response-items.tsx',
-      loader: 'src/features/assessments/assessment-editor.tsx',
+      loader: 'src/features/assessments/risk-card.tsx',
       specifier: '@/features/responses/response-items',
     },
     {
@@ -615,7 +647,7 @@ describe('the response stage’s lazily loaded bodies (Phase 17; D-72)', () => {
     /* 17-16 (§10.1): Reassess residual risk, from the editor's Risk card and from the AI proposals section. */
     {
       body: 'src/features/risk-curation/residual-reassessment-form.tsx',
-      loader: 'src/features/assessments/assessment-editor.tsx',
+      loader: 'src/features/assessments/risk-card.tsx',
       specifier: '@/features/risk-curation/residual-reassessment-form',
     },
     {
@@ -637,8 +669,156 @@ describe('the response stage’s lazily loaded bodies (Phase 17; D-72)', () => {
     /* 17-17 (§5.3; D-37): `Your response` for an analyst who takes part, from the editor. */
     {
       body: 'src/features/responses/response-form.tsx',
-      loader: 'src/features/assessments/assessment-editor.tsx',
+      loader: 'src/features/assessments/risk-card.tsx',
       specifier: '@/features/responses/response-form',
+    },
+    /* Phase 17.1 (17.1-13; 17.1-UI-SPEC §2.1; D-65; X6): the Review and submit panel, from the editor. */
+    {
+      body: 'src/features/review/review-panel.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/review/review-panel',
+    },
+    /* 17.1-13 (§2.3, §3): the peer approver's section, from the editor, and the colleague picker, from the panel. */
+    {
+      body: 'src/features/review/peer-approval.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/review/peer-approval',
+    },
+    {
+      body: 'src/features/review/peer-approval.tsx',
+      loader: 'src/features/review/review-panel.tsx',
+      specifier: './peer-approval',
+    },
+    /* Phase 17.1 (17.1-14; 17.1-UI-SPEC §5; D-65; X6): the acceptance round panel, from the editor, while a round is open. */
+    {
+      body: 'src/features/acceptance/acceptance-round-panel.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/acceptance/acceptance-round-panel',
+    },
+    /* 17.1-14 (17.1-UI-SPEC §4; D-65): the executive approver sheet, from the editor, when the analyst opens it. */
+    {
+      body: 'src/features/acceptance/executive-approver-sheet.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/acceptance/executive-approver-sheet',
+    },
+    /*
+     * 17.1-14 (ruling 30; D-65): the editor's code that renders only in some states loads on demand: each risk's in-round
+     * Decision group, between-rounds outlook and released exemption, and the Risk form's Executive approver field, from
+     * the Risk form; the approver coverage and its action, from Participants.
+     */
+    {
+      body: 'src/features/acceptance/risk-acceptance-parts.tsx',
+      loader: 'src/features/assessments/risk-editor.tsx',
+      specifier: '@/features/acceptance/risk-acceptance-parts',
+    },
+    {
+      body: 'src/features/acceptance/executive-approver-field.tsx',
+      loader: 'src/features/assessments/risk-editor.tsx',
+      specifier: '@/features/acceptance/executive-approver-field',
+    },
+    {
+      body: 'src/features/acceptance/approver-coverage.tsx',
+      loader: 'src/features/responses/participants-section.tsx',
+      specifier: '@/features/acceptance/approver-coverage',
+    },
+    /*
+     * Phase 17.1 (17.1-15; 17.1-UI-SPEC §7; D-65; X6): the decider's area and the record bar, from the participant page's
+     * view. This is the second module named decision-form.tsx (I5): it is always named by its full path, and Phase 17's
+     * src/features/responses/decision-form.tsx keeps its own `./decision-form` from response-items.tsx.
+     */
+    {
+      body: 'src/features/acceptance/decision-form.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/acceptance/decision-form',
+    },
+    {
+      body: 'src/features/acceptance/record-bar.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/acceptance/record-bar',
+    },
+    /*
+     * 17.1-15 Task 4 (17.1-UI-SPEC §5.4, §6.3; decision 11; ruling 30): the participant round panel from the participant
+     * page, and, for an analyst named on a risk, the decision area, the record bar and the same panel from the editor.
+     */
+    {
+      body: 'src/features/acceptance/acceptance-round-panel.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/acceptance/acceptance-round-panel',
+    },
+    {
+      body: 'src/features/acceptance/decision-form.tsx',
+      loader: 'src/features/assessments/risk-card.tsx',
+      specifier: '@/features/acceptance/decision-form',
+    },
+    {
+      body: 'src/features/acceptance/record-bar.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/acceptance/record-bar',
+    },
+    /* Phase 17.2 (17.2-11; F-W6): the contest points panel from the participant page, and the point sheet from the panel. */
+    {
+      body: 'src/features/contest-points/contest-points-panel.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/contest-points/contest-points-panel',
+    },
+    {
+      body: 'src/features/contest-points/contest-point-sheet.tsx',
+      loader: 'src/features/contest-points/contest-points-panel.tsx',
+      specifier: './contest-point-sheet',
+    },
+    /* Phase 17.2 (17.2-11; the editor budget rule): the contest points panel from the editor, on demand. */
+    {
+      body: 'src/features/contest-points/contest-points-panel.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/contest-points/contest-points-panel',
+    },
+    /* Phase 17.2 (17.2-12; D-25; F-W6): the raise form, on demand, from each place that opens it. */
+    {
+      body: 'src/features/contest-points/raise-contest-point.tsx',
+      loader: 'src/features/assessments/released-assessment.tsx',
+      specifier: '@/features/contest-points/raise-contest-point',
+    },
+    {
+      body: 'src/features/contest-points/raise-contest-point.tsx',
+      loader: 'src/features/contest-points/contest-points-panel.tsx',
+      specifier: './raise-contest-point',
+    },
+    {
+      body: 'src/features/contest-points/raise-contest-point.tsx',
+      loader: 'src/features/acceptance/decision-form.tsx',
+      specifier: '@/features/contest-points/raise-contest-point',
+    },
+    {
+      body: 'src/features/contest-points/raise-contest-point.tsx',
+      loader: 'src/features/assessments/assessment-editor.tsx',
+      specifier: '@/features/contest-points/raise-contest-point',
+    },
+    /* Phase 17.2 (17.2-13; F-B11; ruling 33): the one decision comparison body, from the trail, the outlook and decide again. */
+    {
+      body: 'src/features/acceptance/decision-comparison.tsx',
+      loader: 'src/features/acceptance/decision-record.tsx',
+      specifier: './decision-comparison',
+    },
+    {
+      body: 'src/features/acceptance/decision-comparison.tsx',
+      loader: 'src/features/acceptance/risk-acceptance-parts.tsx',
+      specifier: './decision-comparison',
+    },
+    {
+      body: 'src/features/acceptance/decision-comparison.tsx',
+      loader: 'src/features/acceptance/decision-form.tsx',
+      specifier: './decision-comparison',
+    },
+    /* 17.2-13 (ruling 33): the send-back confirmation and the returned round's body, from the round panel. */
+    {
+      body: 'src/features/contest-points/send-back-dialog.tsx',
+      loader: 'src/features/acceptance/acceptance-round-panel.tsx',
+      specifier: '@/features/contest-points/send-back-dialog',
+    },
+    {
+      body: 'src/features/acceptance/returned-round.tsx',
+      loader: 'src/features/acceptance/acceptance-round-panel.tsx',
+      specifier: './returned-round',
     },
   ] as const;
 
@@ -655,6 +835,104 @@ describe('the response stage’s lazily loaded bodies (Phase 17; D-72)', () => {
 
   it('reaches no zod from any body, each walked as a client entry', () => {
     expect(clientChainsToZodFrom(responseStageLazyBodies.map(({ body }) => resolve(webRoot, body)), true)).toEqual([]);
+  });
+
+  /*
+   * 17.1-14 (ruling 30): the executive approver naming's work (its Server Action, toasts and Undo) loads with import() on
+   * the first apply, so Participants carries only its state; it reaches no zod, and no module imports it statically.
+   */
+  it('loads the approver naming only through import() from Participants, and reaches no zod from it', () => {
+    const body = 'src/features/acceptance/approver-naming.ts';
+    expect(clientChainsToZodFrom([resolve(webRoot, body)], true)).toEqual([]);
+    expect(readFileSync(resolve(webRoot, 'src/features/responses/participants-section.tsx'), 'utf8')).toContain(`import('@/features/acceptance/approver-naming')`);
+    const staticImporters = [resolve(webRoot, 'app'), resolve(webRoot, 'src')].flatMap(sourceModules)
+      .filter((file) => valueImports(readFileSync(file, 'utf8')).some((imported) => imported.endsWith('/approver-naming') || imported.endsWith('/approver-naming.ts')))
+      .map(display);
+    expect(staticImporters).toEqual([]);
+  });
+
+  /*
+   * 17.1-14 (ruling 30): the editor's first load carries none of the acceptance domain; only its few static lines. Code
+   * review WD-07: the whole static import graph from the editor is walked (import() is not followed), so a value import
+   * of the domain through any statically loaded module fails here, not only through the editor's own three files.
+   */
+  it('keeps the acceptance domain out of the editor’s statically loaded modules', () => {
+    const chains: string[] = [];
+    const visited = new Set<string>();
+    const visit = (file: string, path: readonly string[]): void => {
+      if (visited.has(file)) return;
+      visited.add(file);
+      const here = [...path, display(file)];
+      if (/[/\\]acceptance-domain[.]tsx?$/.test(file)) {
+        chains.push(here.join(' -> '));
+        return;
+      }
+      for (const specifier of valueImports(readFileSync(file, 'utf8'))) {
+        const target = resolveModule(file, specifier);
+        if (target) visit(target, here);
+      }
+    };
+    visit(resolve(webRoot, 'src/features/assessments/assessment-editor.tsx'), []);
+    expect(visited.size).toBeGreaterThan(20);
+    expect(visited.has(resolve(webRoot, 'src/features/responses/participants-section.tsx'))).toBe(true);
+    expect(chains).toEqual([]);
+  });
+
+  /*
+   * 17.2-12 (the editor budget rule; F-B11; F-W6): the editor's first load carries the contest marker leaf and its text
+   * alone: walking its static value imports (import() not followed) reaches contest-marker.tsx and contest-marker-text.ts,
+   * and none of the contest domain, its parser, its service, the comparison or the raise form.
+   */
+  it('keeps the editor’s first load to the contest marker leaf', () => {
+    const visited = new Set<string>();
+    const visit = (file: string): void => {
+      if (visited.has(file)) return;
+      visited.add(file);
+      for (const specifier of valueImports(readFileSync(file, 'utf8'))) {
+        const target = resolveModule(file, specifier);
+        if (target) visit(target);
+      }
+    };
+    visit(resolve(webRoot, 'src/features/assessments/assessment-editor.tsx'));
+    const reached = new Set([...visited].map(display));
+    expect(reached).toContain('src/features/contest-points/contest-marker.tsx');
+    expect(reached).toContain('src/features/contest-points/contest-marker-text.ts');
+    for (const module of [
+      'src/features/contest-points/contest-domain.ts',
+      'src/features/contest-points/contest-schema.ts',
+      'src/features/contest-points/contest-service.ts',
+      'src/features/ai-assistance/field-comparison.tsx',
+      'src/features/ai-assistance/snapshot-comparison-rows.ts',
+      'src/features/contest-points/raise-contest-point.tsx',
+    ]) expect(reached, module).not.toContain(module);
+  });
+
+  /*
+   * 17.2-07 (the editor budget rule; 17.1's ruling 30; 17.2-PLAN-CHECK chunk B): the contest badges' five icons live in
+   * contest-status-badge.tsx, which only lazily loaded bodies and the participant and history pages import, so the
+   * editor's static import graph never reaches it.
+   */
+  it('keeps the contest status badge out of the editor’s statically loaded modules', () => {
+    const chains: string[] = [];
+    const visited = new Set<string>();
+    const visit = (file: string, path: readonly string[]): void => {
+      if (visited.has(file)) return;
+      visited.add(file);
+      const here = [...path, display(file)];
+      if (/[/\\]contest-status-badge[.]tsx?$/.test(file)) {
+        chains.push(here.join(' -> '));
+        return;
+      }
+      for (const specifier of valueImports(readFileSync(file, 'utf8'))) {
+        const target = resolveModule(file, specifier);
+        if (target) visit(target, here);
+      }
+    };
+    visit(resolve(webRoot, 'src/features/assessments/assessment-editor.tsx'), []);
+    expect(visited.size).toBeGreaterThan(20);
+    expect(visited.has(resolve(webRoot, 'src/components/csrm/status-badge.tsx'))).toBe(true);
+    expect(existsSync(resolve(webRoot, 'src/components/csrm/contest-status-badge.tsx'))).toBe(true);
+    expect(chains).toEqual([]);
   });
 
   it.each(responseStageLazyBodies)('loads $body only through import() from its loader', ({ body, loader, specifier }) => {
