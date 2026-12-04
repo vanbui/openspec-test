@@ -30,6 +30,8 @@ git checkout .planning/workstreams/lms
 rm -rf apps/lms
 git checkout apps/lms
 
+pnpm --dir apps/lms api:generate
+
 git checkout overlay-onto-openspec-test.sh
 
 rm -rf overlay-onto-bproton-dev-csrm.sh

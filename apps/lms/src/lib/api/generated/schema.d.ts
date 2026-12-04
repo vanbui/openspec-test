@@ -4,6 +4,143 @@
  */
 
 export interface paths {
+    "/v1/lms/family_enrolments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A family enrols one to six children in one request (lms-phase-20-families-consent item 4): the guardian as the required contact, the campus, the accepted privacy notice version and each child's date of birth, year level, school, subjects and consents. Each child becomes its own PENDING enrolment; an exact repeat of a pending child (name and date of birth per campus) adds nothing. The acknowledgment is the same whatever was stored; shared limiter. */
+        post: operations["lms/create-family-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/me/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's children through ACTIVE guardian links (lms-phase-20-families-consent item 7), by first name then documentId: name, year level and current classes. No email, date of birth, address, school or guardian field of the child. */
+        get: operations["lms/list-children"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/children/{studentId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A linked child's sessions between two centre calendar days, at most 42 days apart (lms-phase-20-families-consent item 8), in the lms/list-sessions row shape; onlineLink is always null for a parent. */
+        get: operations["lms/list-child-sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/children/{studentId}/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A linked child's homework and online tests with the child's own state and due date (lms-phase-20-families-consent item 8). No submission text, answers or attempt detail. */
+        get: operations["lms/get-child-work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/children/{studentId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A linked child's published writing marks with published Tutor feedback, and submitted online test scores, newest first (lms-phase-20-families-consent item 8). Never ai fields, unpublished tutor fields or finalScore, or per-question correctness (D-14). */
+        get: operations["lms/list-child-results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/children/{studentId}/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A linked child's attendance in the lms/list-own-attendance shape (lms-phase-20-families-consent item 8); never the Tutor note or who recorded it. */
+        get: operations["lms/list-child-attendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/children/{studentId}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A linked child's mastery and score trend, as the child sees them (lms-phase-20-families-consent item 8). */
+        get: operations["lms/get-child-progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/children/{studentId}/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A linked child's three guardian consents (lms-phase-20-families-consent item 9): status GIVEN, WITHDRAWN or NOT_RECORDED, with when and how each was recorded and its revision. */
+        get: operations["lms/get-child-consents"];
+        /** @description Record one or more of a linked child's consents (lms-phase-20-families-consent item 9), each with its expected revision; 409 when another guardian or the centre changed it since. Any ACTIVE guardian may change any kind; every change is kept in the learner's history. */
+        put: operations["lms/record-child-consents"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/lms/online_tests/{testId}": {
         parameters: {
             query?: never;
@@ -1929,6 +2066,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk_heat_map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the filtered Risk register by likelihood and consequence (human Security Analyst only)
+         * @description Phase 21 (D-03 item 4, D-15, D-16, D-25, D-26). The register's own query, its filters and sort without page and pageSize, read by the register's closed parser in its own scope over active Risks: the matched total, equal to GET /api/v1/risks's total for the same query, and for each of the inherent and residual positions the 25 cells of the published scale with each cell's band and count and the count of positions not on the scale per axis (a missing value and an off-scale value alike). Each cell's count equals the register's total for the same query with that cell's position filters. Withdrawn Risks never count: state=withdrawn is 400 LIST_FILTER_INVALID, as is any value the register refuses. Over 25,000 matched Risks the map is not available and only the total is served. Only a human Security Analyst holding both this read and GET /api/v1/risks may read it; the service identity is refused whatever it holds.
+         */
+        get: operations["risk-register/get-risk-heat-map"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risks/{riskId}": {
         parameters: {
             query?: never;
@@ -3036,6 +3193,470 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risks/{riskId}/treatment/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a released risk's treatment progress
+         * @description Phase 20 (D-08, D-13, D-19, D-21), for the risk's treatment owner, its risk owner or a human Security Analyst. Sets the progress of a released, open Treat risk's treatment to Not Started or In Progress; an overdue treatment stays Overdue until its date changes. A completed treatment is 409 TREATMENT_COMPLETE. Anyone who cannot read the risk (an unrelated person, a former owner, a missing risk) gets the missing record's 404, with nothing written. A participant who holds no part on the risk is 403 NOT_RISK_PERSON; a control owner or an executive approver 403 TREATMENT_ACT_NOT_PERMITTED; the service identity 403 whatever it holds. Before release it is 409 RISK_NOT_RELEASED, on an accepted or withdrawn risk 409 TREATMENT_NOT_TRACKED, on a closed risk 409 RISK_CLOSED, and a stale base 409 TREATMENT_CHANGED with the current facts (TreatmentConflictResponse). Refusals are decided in the order 404, 403, 400, 409. The write runs under the request, assessment and risk locks, records its history row with the actor, time, part and old and new values, writes the release baseline before a risk's first post-release change, and re-derives the stored status, recording a status-derived row when it changes.
+         */
+        put: operations["risk-tracking/set-treatment-progress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/treatment/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a progress note to a released risk's treatment
+         * @description Phase 20 (D-11, D-13, D-19, D-21), for the risk's treatment owner, its risk owner or a human Security Analyst. Appends a plain-text note, never edited or deleted, as a progress-noted row in the risk's history, attributed with the author's part. Anyone who cannot read the risk (an unrelated person, a former owner, a missing risk) gets the missing record's 404, with nothing written. A participant who holds no part on the risk is 403 NOT_RISK_PERSON; a control owner or an executive approver 403 TREATMENT_ACT_NOT_PERMITTED; the service identity 403 whatever it holds. Before release it is 409 RISK_NOT_RELEASED, on an accepted or withdrawn risk 409 TREATMENT_NOT_TRACKED, on a closed risk 409 RISK_CLOSED, and a stale base 409 TREATMENT_CHANGED with the current facts (TreatmentConflictResponse). Refusals are decided in the order 404, 403, 400, 409. The write runs under the request, assessment and risk locks, records its history row with the actor, time, part and old and new values, writes the release baseline before a risk's first post-release change, and re-derives the stored status, recording a status-derived row when it changes.
+         */
+        post: operations["risk-tracking/add-progress-note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/treatment/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a released risk's treatment on evidence
+         * @description Phase 20 (D-10, D-13, D-19, D-21), for the risk's treatment owner, its risk owner or a human Security Analyst. Records the evidence statement, who completed it and when, and sets the progress and status Complete. A missing, blank or longer statement is 400 TREATMENT_EVIDENCE_REQUIRED; a completed treatment 409 TREATMENT_COMPLETE. Anyone who cannot read the risk (an unrelated person, a former owner, a missing risk) gets the missing record's 404, with nothing written. A participant who holds no part on the risk is 403 NOT_RISK_PERSON; a control owner or an executive approver 403 TREATMENT_ACT_NOT_PERMITTED; the service identity 403 whatever it holds. Before release it is 409 RISK_NOT_RELEASED, on an accepted or withdrawn risk 409 TREATMENT_NOT_TRACKED, on a closed risk 409 RISK_CLOSED, and a stale base 409 TREATMENT_CHANGED with the current facts (TreatmentConflictResponse). Refusals are decided in the order 404, 403, 400, 409. The write runs under the request, assessment and risk locks, records its history row with the actor, time, part and old and new values, writes the release baseline before a risk's first post-release change, and re-derives the stored status, recording a status-derived row when it changes.
+         */
+        post: operations["risk-tracking/complete-treatment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/treatment/reopening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a released risk's completed treatment
+         * @description Phase 20 (D-10, D-13, D-19, D-21), for the risk's treatment owner, its risk owner or a human Security Analyst. Clears the completion facts, which the history keeps: the completer's Undo within 120 seconds restores the progress before the completion with no reason (else 409 COMPLETION_UNDO_UNAVAILABLE), and a reopening with a reason returns it to In Progress. A treatment that is not complete is 409 TREATMENT_NOT_COMPLETE. Anyone who cannot read the risk (an unrelated person, a former owner, a missing risk) gets the missing record's 404, with nothing written. A participant who holds no part on the risk is 403 NOT_RISK_PERSON; a control owner or an executive approver 403 TREATMENT_ACT_NOT_PERMITTED; the service identity 403 whatever it holds. Before release it is 409 RISK_NOT_RELEASED, on an accepted or withdrawn risk 409 TREATMENT_NOT_TRACKED, on a closed risk 409 RISK_CLOSED, and a stale base 409 TREATMENT_CHANGED with the current facts (TreatmentConflictResponse). Refusals are decided in the order 404, 403, 400, 409. The write runs under the request, assessment and risk locks, records its history row with the actor, time, part and old and new values, writes the release baseline before a risk's first post-release change, and re-derives the stored status, recording a status-derived row when it changes.
+         */
+        post: operations["risk-tracking/reopen-treatment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/treatment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a released risk's treatment date, plan or owner
+         * @description Phase 20 (D-12, D-13, D-19, D-21), for the risk's risk owner or a human Security Analyst; its treatment owner is refused with 403 TREATMENT_FIELD_NOT_PERMITTED whatever the body. Changes the resolve date, the plan or the treatment owner with a reason, recorded with the old and new values; a new date re-derives the status, so an overdue treatment returns to its progress. A new owner who is not an eligible person is 409 OWNER_NOT_ELIGIBLE. Anyone who cannot read the risk (an unrelated person, a former owner, a missing risk) gets the missing record's 404, with nothing written. A participant who holds no part on the risk is 403 NOT_RISK_PERSON; a control owner or an executive approver 403 TREATMENT_ACT_NOT_PERMITTED; the service identity 403 whatever it holds. Before release it is 409 RISK_NOT_RELEASED, on an accepted or withdrawn risk 409 TREATMENT_NOT_TRACKED, on a closed risk 409 RISK_CLOSED, and a stale base 409 TREATMENT_CHANGED with the current facts (TreatmentConflictResponse). Refusals are decided in the order 404, 403, 400, 409. The write runs under the request, assessment and risk locks, records its history row with the actor, time, part and old and new values, writes the release baseline before a risk's first post-release change, and re-derives the stored status, recording a status-derived row when it changes.
+         */
+        patch: operations["risk-tracking/change-treatment"];
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a released risk's treatment evidence
+         * @description Phase 20 (D-18, D-21), for anyone holding a part on the risk and for human Security Analysts; a participant who holds no part is 403 NOT_RISK_PERSON, the service identity 403, and anyone else, a missing risk or a file that is not on the risk, the missing record's 404. Every file of the risk, newest first (at most 60), with the limits and whether the reader may remove or restore each one now. It writes nothing.
+         */
+        get: operations["treatment-evidence/list"];
+        put?: never;
+        /**
+         * Add an evidence file to a released risk's treatment
+         * @description Phase 20 (D-18, D-19, D-21), for the risk's treatment owner, its risk owner or a human Security Analyst on a released, open, tracked risk. One file through the request attachment pipeline unchanged: the content checks and allow-list, the limits (25 MB per file, 20 active and 60 stored per risk), the malware scan and quarantine (pending while the scan cannot run), and the security event log, recorded as an evidence-added row. A control owner or executive approver is 403 TREATMENT_ACT_NOT_PERMITTED, a participant without a part 403 NOT_RISK_PERSON; before release 409 RISK_NOT_RELEASED, an accepted risk 409 TREATMENT_NOT_TRACKED, a closed risk 409 ATTACHMENTS_CLOSED; the file refusals are the request attachments' (400 ATTACHMENT_EMPTY, 413 ATTACHMENT_TOO_LARGE, 415 for its name or content, 422 ATTACHMENT_MALWARE_FOUND, 409 ATTACHMENT_LIMIT_REACHED or ATTACHMENT_LIFETIME_LIMIT_REACHED, 503 ATTACHMENT_BUSY).
+         */
+        post: operations["treatment-evidence/upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/evidence/{evidenceId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a released risk's evidence file
+         * @description Phase 20 (D-18, D-21), for anyone holding a part on the risk and for human Security Analysts; a participant who holds no part is 403 NOT_RISK_PERSON, the service identity 403, and anyone else, a missing risk or a file that is not on the risk, the missing record's 404. The file's bytes after the integrity check, with the request attachments' hardening headers; a removed, blocked, pending or unavailable file is 409 with its reason.
+         */
+        get: operations["treatment-evidence/download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/evidence/{evidenceId}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Remove or restore a released risk's evidence file
+         * @description Phase 20 (D-18, D-19, D-21). Removal is soft, by the uploader or a human Security Analyst, recorded as an evidence-removed row; restore is by the person who removed it (else 403 NOT_REMOVER), recorded as an evidence-restored row. Another part is 403 TREATMENT_ACT_NOT_PERMITTED; once the risk is closed it is 409 ATTACHMENTS_CLOSED; restoring past 20 active files 409 ATTACHMENT_LIMIT_REACHED.
+         */
+        put: operations["treatment-evidence/set-removal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a released risk
+         * @description Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, a risk withdrawn before its assessment's release 409 RISK_WITHDRAWN, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Closes the risk with a reason, recording the rule's today, who closed it and the reason as one risk-closed row; closure needs no completed treatment, leaves the treatment's status as it was, and ends tracking, reminders and decision reviews. A closed risk is 409 RISK_CLOSED.
+         */
+        post: operations["risk-tracking/close-risk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a closed released risk
+         * @description Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, a risk withdrawn before its assessment's release 409 RISK_WITHDRAWN, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Clears the closure facts, which the history keeps, as one risk-reopened row, and re-derives the treatment's status. An open risk is 409 RISK_NOT_CLOSED.
+         */
+        post: operations["risk-tracking/reopen-risk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/residual_reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a released risk's residual review
+         * @description Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, a risk withdrawn before its assessment's release 409 RISK_WITHDRAWN, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Writes the residual likelihood, consequence and rating through the one rating rule (400 SCALE_VALUE_INVALID, RATING_SCALE_VALUES_REQUIRED or RATING_OVERRIDE_REASON_REQUIRED), the rationale and the control effectiveness as one residual-reviewed row; a rating below Critical ends an exception. A closed risk is 409 RISK_CLOSED.
+         */
+        post: operations["risk-tracking/record-residual-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record a released risk's control delivery
+         * @description Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, a risk withdrawn before its assessment's release 409 RISK_WITHDRAWN, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Writes a control implementation's delivery facts as one control-implementation-updated row; an implementation not on the risk is 404, a move other than Planned to Implemented or Retired, or Existing to Retired, is 409 CONTROL_DELIVERY_NOT_ALLOWED, and a closed risk 409 RISK_CLOSED.
+         */
+        put: operations["risk-tracking/record-control-delivery"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risks/{riskId}/decision_reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review a released risk's acceptance
+         * @description Phase 20 (D-17, D-19, D-21), for the acceptance's reviewer: the risk owner for an acceptance within their authority, the executive approver otherwise. Another reader is 403 DECISION_NOT_PERMITTED, except the risk owner or approver of a risk whose required reviewer is missing or ineligible, who gets 409 REVIEW_AUTHORITY_MISSING; anyone who cannot read the risk gets the missing record's 404. A risk with no standing Accept or exception is 409 REVIEW_NOT_APPLICABLE, a closed one 409 RISK_CLOSED, a review not yet open 409 REVIEW_NOT_DUE and a stale base 409 TREATMENT_CHANGED. Confirming moves the review date by the appetite's interval for the current rating; not confirming records not-confirmed; each is one decision-reviewed row with the rationale.
+         */
+        post: operations["risk-tracking/review-decision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/my_risks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my risks and treatments
+         * @description Phase 20 (D-19 to D-21), for every person through the Requestor birthright and for human Security Analysts; Strapi scopes every row to the viewer's parts, so nobody reads a risk they hold no part on. The service identity is 403 whatever it holds. One page of the viewer's risks: released ones they hold a part on, and before release the shared ones they own or approve, with the tracking facts and next step. The query is closed; anything else is 400.
+         */
+        get: operations["my-risks/list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/my_risks/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarise what my risks need
+         * @description Phase 20 (D-19 to D-21), for every person through the Requestor birthright and for human Security Analysts; Strapi scopes every row to the viewer's parts, so nobody reads a risk they hold no part on. The service identity is 403 whatever it holds. Counts the viewer's overdue and due-soon treatments and the acceptance reviews due to them; decisions awaiting them stay on My risk assessments.
+         */
+        get: operations["my-risks/summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/my_risks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export my risks and treatments
+         * @description Phase 20 (D-19 to D-21), for every person through the Requestor birthright and for human Security Analysts; Strapi scopes every row to the viewer's parts, so nobody reads a risk they hold no part on. The service identity is 403 whatever it holds. The list as the viewer reads it, every page under the export's row cap, with the list's nine columns and words.
+         */
+        get: operations["my-risks/export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/my_risks/{riskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of my risks
+         * @description Phase 20 (D-19 to D-21), for every person through the Requestor birthright and for human Security Analysts; Strapi scopes every row to the viewer's parts, so nobody reads a risk they hold no part on. The service identity is 403 whatever it holds. A missing risk or one the reader cannot read is the missing record's 404; an unreleased risk 409 RISK_NOT_RELEASED; a reader who holds no part 403 NOT_RISK_PERSON.
+         */
+        get: operations["my-risks/find-one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/my_risks/{riskId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of my risks' history
+         * @description Phase 20 (D-19 to D-21), for every person through the Requestor birthright and for human Security Analysts; Strapi scopes every row to the viewer's parts, so nobody reads a risk they hold no part on. The service identity is 403 whatever it holds. A missing risk or one the reader cannot read is the missing record's 404; an unreleased risk 409 RISK_NOT_RELEASED; a reader who holds no part 403 NOT_RISK_PERSON.
+         */
+        get: operations["my-risks/history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/information_systems/{informationSystemId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where one Information System is used
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Information System's Administration details Function, .api.03); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationSystem), its released open risks by residual rating (the register's stage=released&state=open&system=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
+         */
+        get: operations["administration/get-information-system-usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/information_assets/{informationAssetId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where one Information Asset is used
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Information Asset's Administration details Function, .api.03); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationAsset), its released open risks by residual rating (the register's stage=released&state=open&asset=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
+         */
+        get: operations["administration/get-information-asset-usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/controls/{controlId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where one Control is used
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Control's Administration details Function, .api.03); the service identity is 403. Counts the open risks holding the control by mitigation status (the register's control=&mitigationStatus=&state=open) and in all. Each figure equals the total of the list it opens.
+         */
+        get: operations["administration/get-control-usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_types/{riskTypeId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where one Risk Type is used
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Risk Type's Administration details Function, .api.03); the service identity is 403. Counts the type's released open risks by residual rating (the register's riskType=&stage=released&state=open) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
+         */
+        get: operations["administration/get-risk-type-usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/request_field_suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest divisions and business units in use
+         * @description Phase 20 (D-22), for every person through the Requestor birthright and for human Security Analysts; the service identity is 403. At most eight distinct trimmed values containing q, case-insensitively, alphabetical: a human Security Analyst reads every request but another person's draft, anyone else only the requests they raised.
+         */
+        get: operations["assessment-requests/list-request-field-suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk_assessments/{assessmentId}/risk_owners": {
         parameters: {
             query?: never;
@@ -3339,7 +3960,7 @@ export interface paths {
         put?: never;
         /**
          * Send the open acceptance round back
-         * @description For a current risk owner or executive approver of the risk assessment with an open contest point of their own in the open acceptance round (Phase 17.2 D-11, D-18, D-19). In one transaction under the assessment's serialisation and row lock it closes the open acceptance round as returned with who sent it back, the participant parts they hold, when, and the optional message, on the closing path the recall uses. No decision and no risk's decision state changes: a recorded decision stands at the next submission only while its risk is unchanged. Every participant's unread request to decide in the round is read. Editing reopens for the assigned Security Analyst, and the next submission needs a fresh review. The message is optional plain text of at most 2,000 characters after trimming, which participants and the analyst see; a blank message is none; any other body, or a round number that is not a whole number from 1, is 400. Anyone who may not read the assessment is 404. A Security Analyst who takes no part is 403 NOT_A_PARTICIPANT, and a participant who owns and approves no risk of it 403 SEND_BACK_NOT_PERMITTED. A released assessment is 409 ASSESSMENT_NOT_MUTABLE, no open acceptance round 409 ACCEPTANCE_ROUND_NOT_OPEN, a round number that is not the open round's 409 ACCEPTANCE_ROUND_CHANGED, and a sender with no open contest point of their own in the round 409 SEND_BACK_NEEDS_OPEN_POINT. A refusal writes nothing. The service identity and every caller without the grant are 403.
+         * @description For a current risk owner or executive approver of the risk assessment with an open contest point of their own in the open acceptance round (Phase 17.2 D-11, D-18, D-19). In one transaction under the request's lock then the assessment's serialisation and row lock it closes the open acceptance round as returned with who sent it back, the participant parts they hold, when, and the optional message, on the closing path the recall uses. No decision and no risk's decision state changes: a recorded decision stands at the next submission only while its risk is unchanged. Every participant's unread request to decide in the round is read. Editing reopens for the assigned Security Analyst, and the next submission needs a fresh review. The message is optional plain text of at most 2,000 characters after trimming, which participants and the analyst see; a blank message is none; any other body, or a round number that is not a whole number from 1, is 400. Anyone who may not read the assessment is 404. A Security Analyst who takes no part is 403 NOT_A_PARTICIPANT, and a participant who owns and approves no risk of it 403 SEND_BACK_NOT_PERMITTED. A released assessment is 409 ASSESSMENT_NOT_MUTABLE, no open acceptance round 409 ACCEPTANCE_ROUND_NOT_OPEN, a round number that is not the open round's 409 ACCEPTANCE_ROUND_CHANGED, an assessment whose request changed since it was read 409 ASSESSMENT_CHANGED, and a sender with no open contest point of their own in the round 409 SEND_BACK_NEEDS_OPEN_POINT. A refusal writes nothing. The service identity and every caller without the grant are 403.
          */
         post: operations["assessment-workflow/return-acceptance-round"];
         delete?: never;
@@ -3692,6 +4313,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/{reportKey}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the records behind one report figure (human Security Analyst only)
+         * @description Phase 21 (D-03 items 2 and 7, D-10, D-12, D-25, D-26). The records behind one figure of a report that has a drill-down, a page at a time; one read returns the figure and its records together, so the total equals the figure the report shows. cycle-times takes exactly one of stage (a stage's episodes that ended in the period, slowest first, behind its median and 90th percentile) or measure (the rows behind a round measure, largest first; acceptance-rounds with roundOutcome lists the acceptance rounds opened in the period of that outcome instead), with the period and the report's scope. risk-trend takes point and rating (the Risks counted at that complete month's end at that residual rating, sorted by Risk number), with the period and the report's scope. ai-assistance takes outcome, operation, provider and window (the runs behind a figure, newest first, each with its operation, the record it ran on, who started it, its attempt, its outcome and its failure, never its instruction, context summary, proposal or decisions), with the period and no scope. Every parameter is given at most once, as listed; anything else is refused with 400 REPORT_RECORDS_QUERY_INVALID. A key that names no report, or a report with no drill-down, answers 404. Only a human Security Analyst holding this read, the analyst insight scope and each underlying read the report discloses may list them; every other identity, the service identity included, is refused with 403, before the key or the query is read.
+         */
+        get: operations["analyst-insights/list-report-records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/lms/me/profile": {
         parameters: {
             query?: never;
@@ -3887,7 +4528,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Own or linked-class records; owner-first projection. Without queue, the Student/Tutor union and default list behavior are unchanged. queue=awaiting-marking requires an admitted explicit LMS Tutor grant and fresh tutored-class membership; only SUBMITTED unreleased non-own work is counted and paged. Unreleased means published is false or null, or releasedAt is null. Collections use scoped pagination and documentId ascending ordering; unlinked class filters return an empty page. Responses and the separate counts operation are unchanged. */
+        /** @description Own or linked-class records; owner-first projection. Without queue, the Student/Tutor union and default list behavior are unchanged. queue requires an admitted explicit LMS Tutor grant and fresh tutored-class membership: awaiting-marking is SUBMITTED unreleased non-own work; to-mark and ready-to-publish split it on saved marking; published is SUBMITTED released non-own work. Unreleased means published is false or null, or releasedAt is null. homeworkId, studentId and sort are Tutor-only narrowing and ordering (lms-phase-17-tutor-workspace item 3); a Student caller is refused. Tutor rows carry their class. Collections use scoped pagination; unlinked class filters return an empty page. */
         get: operations["lms/list-writing-submissions"];
         put?: never;
         /** @description Derive Student and admitted homework; draft projection. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-06. */
@@ -4044,6 +4685,143 @@ export interface paths {
         };
         /** @description Own due items, deterministic order. Collections use scoped pagination and documentId ascending tie ordering. Implementation is scheduled in 04-11. */
         get: operations["lms/get-practice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/practice/{subjectId}/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Enrolled subject-level topics with the count of eligible closed MODULE bank questions (lms-phase-16-student-clarity item 2). Ordered by title then documentId before pagination; no question, answer key or history. */
+        get: operations["lms/list-practice-topics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/writing_submissions/{submissionId}/amend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Replace a published writing mark in one Tutor transition (lms-phase-17-amend-published-mark, option (a)): the complete new marking validated as publish validates it, a required note, and the expected revision. The mark stays published, markVersion increases and an AMENDED audit event keeps the previous values. Refused on unpublished work and on identical values. */
+        post: operations["lms/amend-writing-mark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Sessions of the caller's current classes (Student) or tutored classes (Tutor) between two centre calendar days, at most 42 days apart (lms-phase-19-timetable-attendance item 3), ordered by start then documentId. The online link only on SCHEDULED sessions. No attendance, Student list or Tutor note. */
+        get: operations["lms/list-sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/sessions/{sessionId}/roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The roll of one session for a Tutor of its class (lms-phase-19-timetable-attendance item 4): the session, whether the roll is open (SCHEDULED, from 30 minutes before the start to 14 days after the end), the latest recordedAt, and the class's current Students by display name then documentId with any recorded attendance. */
+        get: operations["lms/get-session-roll"];
+        /** @description Save the roll of one session in one transaction (lms-phase-19-timetable-attendance item 5): 1 to 200 entries for current Students of the class, each at most once, with the roll's expected updatedAt. 409 when the roll is closed or changed since; 422 for a Student outside the class. Entries not sent stay as they are. Returns the roll. */
+        put: operations["lms/record-session-roll"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's own attendance, newest session first (lms-phase-19-timetable-attendance item 6): session times, class, status and absence reason; never the Tutor note or who recorded it. Counts per status for the filtered set, and notRecorded for ended SCHEDULED sessions of the caller's classes with no record. */
+        get: operations["lms/list-own-attendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/online_tests/{testId}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Named insights for a MODULE test in one of the calling Tutor's classes (lms-phase-17-tutor-workspace item 4): title and class, submitted and not-submitted counts, mean and median, ten percentage bins, per-Student state and score lowest first, and per-question correct, incorrect and unanswered counts with a 200-character plain-text stem. Counts only; no answers or answer keys. 422 when the test sits in several of the caller's classes and classId is absent. */
+        get: operations["lms/get-test-insights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/tutor/students/{studentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One Student across the classes they share with the calling Tutor (lms-phase-17-tutor-workspace item 2): each shared class with its columns and this Student's cells, and submitted MODULE test results per subject-level in submitted order. No other class, practice, mastery, profile, enrolment or family data. 422 above 500 cells. */
+        get: operations["lms/get-tutored-student"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/classes/{classId}/gradebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Class roster and gradebook for a Tutor of the class (lms-phase-17-tutor-workspace item 1): the class homework and MODULE test columns in module order, and current Students ordered by display name then documentId, one state per cell. Drafts read NOT_SUBMITTED; no submission text, answers or attempt identifiers. */
+        get: operations["lms/get-class-gradebook"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4478,6 +5256,159 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LmsCreateFamilyEnrolmentRequest: {
+            data: {
+                guardian: {
+                    firstName: string;
+                    lastName: string;
+                    /** Format: email */
+                    email: string;
+                    phone?: string;
+                    /** @enum {string} */
+                    relationship: "PARENT" | "GUARDIAN" | "CARER";
+                };
+                campus: string;
+                privacyNoticeVersion: string;
+                children: {
+                    firstName: string;
+                    lastName: string;
+                    /** Format: email */
+                    email?: string;
+                    /** Format: date */
+                    dateOfBirth: string;
+                    /** @enum {string} */
+                    yearLevel: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                    daySchool?: string;
+                    subjects?: string[];
+                    consents: {
+                        AI_MARKING: boolean;
+                        MEDIA: boolean;
+                        COMMUNICATION: boolean;
+                    };
+                }[];
+            };
+        };
+        LmsChildRow: {
+            documentId: string;
+            firstName: string;
+            lastName: string;
+            yearLevel: string | null;
+            classes: {
+                documentId: string;
+                name: string;
+                subjectLevelName: string | null;
+            }[];
+        };
+        LmsListChildrenResponse: {
+            data: components["schemas"]["LmsChildRow"][];
+        };
+        LmsChildWorkResponse: {
+            data: {
+                /** @enum {string} */
+                kind: "HOMEWORK" | "TEST";
+                documentId: string;
+                title: string;
+                class: {
+                    documentId: string;
+                    name: string;
+                };
+                /** Format: date-time */
+                dueAt: string | null;
+                /** @enum {string} */
+                state: "NOT_STARTED" | "IN_PROGRESS" | "SUBMITTED" | "MARKED";
+            }[];
+        };
+        LmsChildResultsResponse: {
+            data: {
+                /** @enum {string} */
+                kind: "WRITING" | "TEST";
+                documentId: string;
+                title: string;
+                class: {
+                    documentId: string;
+                    name: string;
+                };
+                score: number | null;
+                maxScore: number | null;
+                /** @description Published Tutor feedback on writing only; never AI text */
+                feedback: string | null;
+                markVersion: number | null;
+                /** Format: date-time */
+                at: string;
+            }[];
+            meta: {
+                pagination: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsChildProgressResponse: {
+            data: {
+                mastery: {
+                    mastery?: number | null;
+                    knowledgePointId?: string;
+                    correct?: number;
+                    total?: number;
+                    knowledgePoint: {
+                        title: string;
+                        code: string | null;
+                        subject: {
+                            documentId: string;
+                            name: string;
+                        } | null;
+                    };
+                }[];
+                scoreTrend: {
+                    date?: string;
+                    score?: number | null;
+                    totalPoints?: number | null;
+                    test: {
+                        documentId: string;
+                        title: string;
+                    };
+                    subjectLevel: components["schemas"]["LmsSubjectLevelSafe"];
+                }[];
+            };
+        };
+        LmsChildConsentsResponse: {
+            data: {
+                /** @enum {string} */
+                kind: "AI_MARKING" | "MEDIA" | "COMMUNICATION";
+                /** @enum {string} */
+                status: "GIVEN" | "WITHDRAWN" | "NOT_RECORDED";
+                /** Format: date-time */
+                recordedAt: string | null;
+                /** @enum {unknown} */
+                recordedVia: "PARENT" | "ENROLMENT" | "CENTRE" | null;
+                /** Format: date-time */
+                updatedAt: string | null;
+            }[];
+        };
+        LmsRecordChildConsentsRequest: {
+            data: {
+                AI_MARKING?: {
+                    /** @enum {string} */
+                    status: "GIVEN" | "WITHDRAWN";
+                    /** Format: date-time */
+                    expectedUpdatedAt: string | null;
+                };
+                MEDIA?: {
+                    /** @enum {string} */
+                    status: "GIVEN" | "WITHDRAWN";
+                    /** Format: date-time */
+                    expectedUpdatedAt: string | null;
+                };
+                COMMUNICATION?: {
+                    /** @enum {string} */
+                    status: "GIVEN" | "WITHDRAWN";
+                    /** Format: date-time */
+                    expectedUpdatedAt: string | null;
+                };
+            };
+        };
         LmsGetOnlineTestResponse: {
             data: components["schemas"]["LmsOnlineTestSafe"];
         };
@@ -4520,6 +5451,11 @@ export interface components {
             reason: string | null;
             undo: boolean;
             changes: components["schemas"]["RiskHistoryChanges"] | null;
+            /**
+             * @description Phase 20 (D-19): the part the person acted in on a row after release; absent on every other row.
+             * @enum {string}
+             */
+            actorPart?: "treatment-owner" | "risk-owner" | "executive-approver" | "control-owner" | "security-analyst";
         };
         RiskHistoryResponse: {
             data: components["schemas"]["RiskHistoryEvent"][];
@@ -4536,6 +5472,447 @@ export interface components {
                  */
                 recordedFrom: string | null;
             };
+        };
+        /** @description Sets a tracked treatment's progress. base.progress is the progress the caller read; a different current value is 409 TREATMENT_CHANGED. */
+        TreatmentProgressRequest: {
+            /** @enum {string} */
+            progress: "Not Started" | "In Progress";
+            base: {
+                /** @enum {string} */
+                progress: "Not Started" | "In Progress" | "Complete";
+            };
+        };
+        /** @description A plain-text progress note, 1 to 2,000 characters after trimming. */
+        ProgressNoteRequest: {
+            text: string;
+        };
+        /** @description Completes a tracked treatment on an evidence statement of 1 to 2,000 characters after trimming; a missing, blank or longer statement is 400 TREATMENT_EVIDENCE_REQUIRED. */
+        TreatmentCompletionRequest: {
+            evidenceStatement: string;
+            base: {
+                /** @enum {string} */
+                progress: "Not Started" | "In Progress" | "Complete";
+            };
+        };
+        /** @description Reopens a completed treatment. With undo: true and no reason, the completer undoes their own completion within 120 seconds of completedAt, else 409 COMPLETION_UNDO_UNAVAILABLE; otherwise a reason of 1 to 500 characters is required. base.completedAt is the completion time the caller read. */
+        TreatmentReopeningRequest: {
+            reason?: string;
+            /** @enum {boolean} */
+            undo?: true;
+            base: {
+                /** Format: date-time */
+                completedAt: string;
+            };
+        };
+        /** @description Changes one treatment field with a reason of 1 to 500 characters: treatmentResolveDate a YYYY-MM-DD date after the rule's today and within five years; treatmentPlan 1 to 2,000 characters; treatmentOwner the documentId of an eligible person (else 409 OWNER_NOT_ELIGIBLE). A value equal to the current one is 400. base.value is the value the caller read. */
+        TreatmentChangeRequest: {
+            /** @enum {string} */
+            field: "treatmentResolveDate" | "treatmentPlan" | "treatmentOwner";
+            value: string;
+            reason: string;
+            base: {
+                value: string | null;
+            };
+        };
+        /** @description A released risk's treatment tracking facts (Phase 20 D-07 to D-10): whether it is applicable (released, Treat, not withdrawn) and tracked (and open), the effective progress, the derived status and due state from the resolve date, the plan and owner, the completion and the latest progress update. */
+        TreatmentTracking: {
+            riskId: string;
+            applicable: boolean;
+            tracked: boolean;
+            closed: boolean;
+            /** @enum {string} */
+            progress: "Not Started" | "In Progress" | "Complete";
+            progressRecordedInCsrm: boolean;
+            /** @enum {string|null} */
+            status: "Not Started" | "In Progress" | "Overdue" | "Complete" | null;
+            dueState: components["schemas"]["TreatmentDueState"];
+            /** Format: date */
+            resolveDate: string | null;
+            plan: string | null;
+            treatmentOwner: {
+                documentId: string;
+                displayName: string | null;
+            } | null;
+            completion: {
+                /** Format: date-time */
+                at: string;
+                by: {
+                    documentId: string;
+                    displayName: string | null;
+                } | null;
+                /** @enum {string|null} */
+                part: "treatment-owner" | "risk-owner" | "executive-approver" | "control-owner" | "security-analyst" | null;
+                statement: string | null;
+            } | null;
+            lastProgressUpdate: {
+                /** Format: date-time */
+                at: string;
+                by: {
+                    documentId: string;
+                    displayName: string | null;
+                } | null;
+            } | null;
+        };
+        TreatmentTrackingResponse: {
+            data: components["schemas"]["TreatmentTracking"];
+        };
+        /** @description One progress note: its history row's id, its text, its author and the part they wrote it in. */
+        ProgressNote: {
+            id: string;
+            text: string;
+            author: {
+                documentId: string;
+                displayName: string | null;
+            } | null;
+            /** @enum {string} */
+            authorPart: "treatment-owner" | "risk-owner" | "executive-approver" | "control-owner" | "security-analyst";
+            /** Format: date-time */
+            notedAt: string;
+        };
+        ProgressNoteResponse: {
+            data: components["schemas"]["ProgressNote"];
+        };
+        /** @description 409 TREATMENT_CHANGED: the act's base differs from the current tracking facts, which details.current carries. */
+        TreatmentConflictResponse: {
+            error: {
+                status: number;
+                name?: string;
+                message: string;
+                details: {
+                    /** @enum {string} */
+                    reason: "TREATMENT_CHANGED";
+                    current: components["schemas"]["TreatmentTracking"];
+                };
+            };
+        };
+        /** @description One evidence file on a released risk's treatment (Phase 20 D-18): its name, type, size, who uploaded it in which part and when, its scan status, its removal, the progress note it was added with, and whether the reader may remove or restore it now. It holds no AI fact. */
+        TreatmentEvidence: {
+            id: string;
+            fileName: string;
+            /** @enum {string} */
+            fileType: "pdf" | "docx" | "xlsx" | "pptx" | "csv" | "txt" | "png" | "jpeg";
+            byteSize: number;
+            uploadedBy: {
+                documentId: string;
+                displayName: string | null;
+            } | null;
+            /** @enum {string} */
+            uploaderPart: "treatment-owner" | "risk-owner" | "security-analyst";
+            /** Format: date-time */
+            uploadedAt: string;
+            /** @enum {string} */
+            scanStatus: "pending" | "clean" | "blocked";
+            /** Format: date-time */
+            removedAt: string | null;
+            removedBy: {
+                documentId: string;
+                displayName: string | null;
+            } | null;
+            progressNoteId: string | null;
+            canRemove: boolean;
+            canRestore: boolean;
+        };
+        TreatmentEvidenceListResponse: {
+            data: components["schemas"]["TreatmentEvidence"][];
+            meta: {
+                limits: {
+                    maxBytes: number;
+                    maxActive: number;
+                    active: number;
+                };
+            };
+        };
+        TreatmentEvidenceUploadResponse: {
+            data: components["schemas"]["TreatmentEvidence"];
+        };
+        /** @description Removes the file softly (removed: true), by its uploader or a human Security Analyst, or restores it (removed: false), by the person who removed it. */
+        TreatmentEvidenceRemovalRequest: {
+            data: {
+                removed: boolean;
+            };
+        };
+        /** @description One file part, with an optional progress note it is added with (a progress-noted history row on this risk, else 400). */
+        TreatmentEvidenceUploadRequest: {
+            file: string;
+            noteId?: string;
+        };
+        /** @description Closes an open released risk with a reason of 1 to 500 characters; base.closureDate is null, the closure the caller read. */
+        RiskClosureRequest: {
+            reason: string;
+            base: {
+                closureDate: null;
+            };
+        };
+        /** @description Reopens a closed released risk with a reason of 1 to 500 characters; base.closureDate is the closure the caller read. */
+        RiskReopeningRequest: {
+            reason: string;
+            base: {
+                /** Format: date */
+                closureDate: string;
+            };
+        };
+        /** @description A residual review: the residual scale values, the rating through the one rating rule (a rating that departs from the matrix needs its override reason), the rationale of 1 to 2,000 characters and the control effectiveness. A rating below Critical ends an exception. */
+        ResidualReviewRequest: {
+            residualLikelihood: string;
+            highestResidualConsequence: string;
+            residualRating?: string;
+            residualRatingOverrideReason?: string | null;
+            residualRatingRationale: string;
+            /** @enum {string} */
+            controlEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed";
+            base: {
+                residualLikelihood: string | null;
+                highestResidualConsequence: string | null;
+                residualRating: string | null;
+            };
+        };
+        /** @description A control implementation's delivery facts. Planned moves to Implemented or Retired and Existing to Retired; any other move is 409 CONTROL_DELIVERY_NOT_ALLOWED. */
+        ControlDeliveryRequest: {
+            /** @enum {string} */
+            controlStatus?: "Existing" | "Planned" | "Implemented" | "Retired";
+            /** Format: date */
+            implementedDate?: string | null;
+            /** @enum {string|null} */
+            effectivenessRating?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | null;
+            evidence?: string | null;
+            /** Format: date */
+            reviewDate?: string | null;
+            base: {
+                controlStatus: string | null;
+                /** Format: date */
+                implementedDate: string | null;
+                effectivenessRating: string | null;
+                evidence: string | null;
+                /** Format: date */
+                reviewDate: string | null;
+            };
+        };
+        /** @description Confirms or does not confirm a standing acceptance with a rationale of 1 to 2,000 characters; base.reviewDate is the review date the caller read. */
+        DecisionReviewRequest: {
+            /** @enum {string} */
+            outcome: "confirmed" | "not-confirmed";
+            rationale: string;
+            base: {
+                /** Format: date */
+                reviewDate: string | null;
+            };
+        };
+        RiskReviewStateResponse: {
+            data: {
+                riskId: string;
+                closure: {
+                    /** Format: date */
+                    closedOn: string;
+                    closedBy: {
+                        documentId: string;
+                        displayName: string | null;
+                    } | null;
+                    reason: string | null;
+                } | null;
+                residual: {
+                    likelihood: string | null;
+                    consequence: string | null;
+                    rating: string | null;
+                    overrideReason: string | null;
+                    rationale: string | null;
+                    controlEffectiveness: string | null;
+                };
+                exception: {
+                    isExempted: boolean;
+                    /** Format: date-time */
+                    exemptionReviewDate: string | null;
+                };
+                decisionReview: {
+                    /** Format: date */
+                    date: string | null;
+                    /** @enum {string} */
+                    state: "not-confirmed" | "reviewer-missing" | "overdue" | "due" | "due-soon" | "later";
+                    /** @enum {string|null} */
+                    outcome: "confirmed" | "not-confirmed" | null;
+                } | null;
+                tracking: components["schemas"]["TreatmentTracking"];
+            };
+        };
+        /** @description One risk on My risks and treatments (Phase 20 D-20): the viewer's parts, the treatment's tracking facts from the resolve date, the decision review, and the next step it needs from the viewer; the web words them. */
+        MyRiskItem: {
+            id: string;
+            riskNumber: string | null;
+            riskStatement: string | null;
+            parts: ("risk-owner" | "executive-approver" | "treatment-owner" | "control-owner")[];
+            residualRating: string | null;
+            /** @enum {string} */
+            stage: "under-assessment" | "released";
+            closed: boolean;
+            tracking: {
+                applicable: boolean;
+                status: string | null;
+                /** @enum {string} */
+                progress: "Not Started" | "In Progress" | "Complete";
+                dueState: components["schemas"]["TreatmentDueState"];
+                /** Format: date */
+                resolveDate: string | null;
+            } | null;
+            treatmentOwner: {
+                documentId: string;
+                displayName: string | null;
+                isViewer: boolean;
+            } | null;
+            decisionReview: {
+                /** Format: date */
+                date: string | null;
+                /** @enum {string} */
+                state: "not-confirmed" | "reviewer-missing" | "overdue" | "due" | "due-soon" | "later";
+            } | null;
+            /** @enum {string|null} */
+            nextStep: "decide" | "approve" | "decide-again" | "update-treatment" | "review-acceptance" | "renew-exception" | null;
+            assessment: {
+                id: string;
+                assessmentNumber: string | null;
+            };
+            /** @enum {string} */
+            destination: "owner-page" | "decision-view";
+        };
+        MyRisksListResponse: {
+            data: components["schemas"]["MyRiskItem"][];
+            meta: {
+                pagination: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        MyRisksSummaryResponse: {
+            data: {
+                needsYou: number;
+                overdueTreatments: number;
+                dueSoonTreatments: number;
+                reviewsDue: number;
+            };
+        };
+        /** @description One released risk as a person holding a part on it reads it (Phase 20 D-19 to D-21): the participant risk projection with its decision block, the tracking facts, notes, the decision review, the latest residual review, the closure and the acts the server allows the viewer. */
+        OwnerRiskDetail: {
+            id: string;
+            riskNumber: string | null;
+            assessment: {
+                id: string;
+                assessmentNumber: string | null;
+            };
+            request: {
+                title: string | null;
+            };
+            parts: ("risk-owner" | "executive-approver" | "treatment-owner" | "control-owner")[];
+            risk: components["schemas"]["ParticipantRiskListItem"];
+            tracking: components["schemas"]["TreatmentTracking"];
+            notes: components["schemas"]["ProgressNote"][];
+            decisionReview: {
+                /** Format: date */
+                date: string | null;
+                /** @enum {string} */
+                state: "not-confirmed" | "reviewer-missing" | "overdue" | "due" | "due-soon" | "later";
+                outcome: string | null;
+                /** Format: date */
+                opensOn: string | null;
+                intervalMonths: number | null;
+                lastConfirmation: Record<string, never> | null;
+            } | null;
+            residualReview: {
+                reviewedBy: {
+                    documentId: string;
+                    displayName: string | null;
+                } | null;
+                /** Format: date-time */
+                reviewedAt: string | null;
+                rationale: string | null;
+            } | null;
+            closure: {
+                /** Format: date */
+                closedOn: string;
+                closedBy: {
+                    documentId: string;
+                    displayName: string | null;
+                } | null;
+                reason: string | null;
+            } | null;
+            allowedActs: string[];
+        };
+        OwnerRiskDetailResponse: {
+            data: components["schemas"]["OwnerRiskDetail"];
+        };
+        /** @description One page of a released risk's history after release: the release baseline and the rows after it, newest first; an actor the reader may not see is null, with the part they acted in. */
+        OwnerRiskHistoryResponse: {
+            data: components["schemas"]["RiskHistoryEvent"][];
+            meta: {
+                pagination: Record<string, never>;
+                /** Format: date-time */
+                recordedFrom: string | null;
+            };
+        };
+        /** @description Phase 20 (D-24): where an Information System is used; each figure equals the list it opens. */
+        InformationSystemUsage: {
+            requests: number;
+            openRisksByResidualRating: {
+                critical: number;
+                high: number;
+                moderate: number;
+                low: number;
+                notRated: number;
+            };
+            underAssessment: number;
+        };
+        InformationSystemUsageResponse: {
+            data: components["schemas"]["InformationSystemUsage"];
+        };
+        /** @description Phase 20 (D-24): where an Information Asset is used; each figure equals the list it opens. */
+        InformationAssetUsage: {
+            requests: number;
+            openRisksByResidualRating: {
+                critical: number;
+                high: number;
+                moderate: number;
+                low: number;
+                notRated: number;
+            };
+            underAssessment: number;
+        };
+        InformationAssetUsageResponse: {
+            data: components["schemas"]["InformationAssetUsage"];
+        };
+        /** @description Phase 20 (D-24): the open risks holding a Control, by mitigation status (the register's control=&mitigationStatus=&state=open) and in all. */
+        ControlUsage: {
+            controlImplementationsByStatus: {
+                existing: number;
+                planned: number;
+                implemented: number;
+                retired: number;
+            };
+            openRisksHoldingControl: number;
+        };
+        ControlUsageResponse: {
+            data: components["schemas"]["ControlUsage"];
+        };
+        /** @description Phase 20 (D-24): a Risk Type's released open risks by residual rating and, apart, its open risks under assessment. */
+        RiskTypeUsage: {
+            openRisksByResidualRating: {
+                critical: number;
+                high: number;
+                moderate: number;
+                low: number;
+                notRated: number;
+            };
+            underAssessment: number;
+        };
+        RiskTypeUsageResponse: {
+            data: components["schemas"]["RiskTypeUsage"];
+        };
+        /** @description Phase 20 (D-24; F-W8): an administration list row's usage, on the administration list only: the open risks naming the record and, for systems and assets, the requests naming it. */
+        ReferenceUsageCounts: {
+            requests?: number;
+            openRisks: number;
+        };
+        RequestFieldSuggestionsResponse: {
+            data: string[];
         };
         /** @description An optional instruction to the AI for Suggest more risks (Phase 16 D-27, Phase 15's bounds): at most 500 characters, no control or bidirectional characters, and not a repeat of the Requestor's text. */
         RiskSuggestionsRequest: {
@@ -5829,10 +7206,10 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Phase 20 adds 400 TREATMENT_EVIDENCE_REQUIRED (a completion needs the statement of what shows the treatment is done), 403 NOT_RISK_PERSON (a participant who reads the released record holds no part on this risk), 403 TREATMENT_FIELD_NOT_PERMITTED (only the risk owner or a Security Analyst changes a treatment's resolve date, plan or owner), 403 TREATMENT_ACT_NOT_PERMITTED (a control owner or an executive approver takes no treatment act), 409 RISK_NOT_RELEASED (the risk's assessment is not released, so its treatment is still a recommendation), 409 TREATMENT_NOT_TRACKED (the risk was accepted or withdrawn, so it has no treatment to track), 409 RISK_CLOSED (the risk is closed), 409 RISK_NOT_CLOSED (the risk is not closed, so it cannot be reopened), 409 TREATMENT_CHANGED (the treatment changed since the act's base was read, served in TreatmentConflictResponse with the current tracking facts), 409 TREATMENT_COMPLETE (the treatment is already complete), 409 TREATMENT_NOT_COMPLETE (the treatment is not complete, so it cannot be reopened), 409 COMPLETION_UNDO_UNAVAILABLE (only the completer may undo a completion, within 120 seconds), 409 ACTOR_IS_TREATMENT_OWNER (the Security Analyst is this risk's treatment owner), 409 REVIEW_NOT_APPLICABLE (the risk has no decision review), 409 REVIEW_NOT_DUE (the decision review is not open yet), 409 REVIEW_AUTHORITY_MISSING (nobody eligible holds the authority to review the decision) and 409 CONTROL_DELIVERY_NOT_ALLOWED (the control implementation's delivery cannot be recorded in its current state). Phase 21 adds 409 REQUEST_HAS_STAGE_HISTORY (the request has recorded stage history, so it is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query names a parameter, value or combination its report key does not take) and 400 LIST_FILTER_INVALID (a Risk Register or review queue query names a filter, value, sort or page the list does not take). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID" | "TREATMENT_EVIDENCE_REQUIRED" | "NOT_RISK_PERSON" | "TREATMENT_FIELD_NOT_PERMITTED" | "TREATMENT_ACT_NOT_PERMITTED" | "RISK_NOT_RELEASED" | "TREATMENT_NOT_TRACKED" | "RISK_CLOSED" | "RISK_NOT_CLOSED" | "TREATMENT_CHANGED" | "TREATMENT_COMPLETE" | "TREATMENT_NOT_COMPLETE" | "COMPLETION_UNDO_UNAVAILABLE" | "ACTOR_IS_TREATMENT_OWNER" | "REVIEW_NOT_APPLICABLE" | "REVIEW_NOT_DUE" | "REVIEW_AUTHORITY_MISSING" | "CONTROL_DELIVERY_NOT_ALLOWED" | "REQUEST_HAS_STAGE_HISTORY" | "REPORT_RECORDS_QUERY_INVALID" | "LIST_FILTER_INVALID";
                     /** @description The scanner's name for the malware it found. Served only beside ATTACHMENT_MALWARE_FOUND (422), and shown to the person as data. */
                     detection?: string;
                     /** @description The number of rows the refused export would hold. Served only beside EXPORT_ROW_LIMIT (422). */
@@ -6559,7 +7936,7 @@ export interface components {
              * @description The table the view applies to.
              * @enum {string}
              */
-            viewKey: "assessment-risks";
+            viewKey: "assessment-risks" | "risk-register";
             /** @description The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case. */
             name: string;
             /**
@@ -6592,7 +7969,7 @@ export interface components {
              * @description The table the view applies to (a closed vocabulary).
              * @enum {string}
              */
-            viewKey: "assessment-risks";
+            viewKey: "assessment-risks" | "risk-register";
             /** @description The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case. */
             name: string;
             /**
@@ -7419,6 +8796,19 @@ export interface components {
         };
         /** @enum {string} */
         AssessmentRating: "Low" | "Moderate" | "High" | "Critical";
+        /**
+         * @description Phase 21 (D-06, D-08): a request's process stage, as its stage history records it: intake, questionnaire, drafting, response (a response round), rework, acceptance (an acceptance round), returned-to-draft or released.
+         * @enum {string}
+         */
+        RequestStage: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance" | "returned-to-draft" | "released";
+        /** @description Phase 21 (D-12, D-17): the request's current recorded stage, the instant it entered it, and the whole working days (Monday to Friday) and calendar days from that instant's UTC date to the server's UTC today. */
+        RequestInStage: {
+            stage: components["schemas"]["RequestStage"];
+            /** Format: date-time */
+            enteredAt: string;
+            workingDays: number;
+            calendarDays: number;
+        };
         AssessmentRequestQueueItem: {
             documentId: string;
             requestNumber: string;
@@ -7452,6 +8842,8 @@ export interface components {
             pickUp: "allowed" | "own-request" | "not-offered";
             /** @description How many of the request's notes are new to the viewer (D-24): written in the other part, not by the viewer, and after the viewer's read state. 0 for a viewer who may not use the request's notes. */
             unreadNotes: number;
+            /** @description Phase 21 (D-12): how long the request has been in its current recorded stage, in working days, or null (Not recorded) when its stage began before the stage history. */
+            inStage: components["schemas"]["RequestInStage"] | null;
         };
         /** @description The queue read's pagination, and its viewer: the analyst reading it, as a documentId and a display name, whom the queue's Pick up sends as the analyst (13-12). */
         AssessmentRequestQueueMeta: {
@@ -8028,6 +9420,15 @@ export interface components {
             readyToReleaseAndClose: boolean;
             /** @description Phase 17.2 (D-16): how many of the assessment's contest points are open. */
             openContestPointCount: number;
+            /**
+             * @description Phase 20 (D-22): the request's type, on the analyst list.
+             * @enum {string|null}
+             */
+            assessmentType?: "Project" | "BAU" | "Other" | null;
+            /** @description Phase 20 (D-22): the request's division, on the analyst list. */
+            division?: string | null;
+            /** @description Phase 20 (D-22): the request's business unit, on the analyst list. */
+            businessUnit?: string | null;
         };
         AssessmentListResponse: {
             data: components["schemas"]["AssessmentSummary"][];
@@ -8171,6 +9572,8 @@ export interface components {
             assignee: components["schemas"]["MyRequestAssignee"] | null;
             /** @description How many of the request's notes are new to the caller as its Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state. */
             unreadNotes: number;
+            /** @description Phase 21 (D-17): how long the request has been in its current recorded stage, with the calendar days the Requestor reads (With the Security Analyst for {n} days), from the request's own stage history; null before the stage history. */
+            inStage: components["schemas"]["RequestInStage"] | null;
         };
         /** @description The Security Analyst who holds one of the caller's requests, as the Requestor sees them: the display name and nothing more (D-17). */
         MyRequestAssignee: {
@@ -8190,10 +9593,10 @@ export interface components {
             menuPath: string;
         };
         /**
-         * @description What happened (Phase 19.1 D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17), a closed vocabulary.
+         * @description What happened (Phase 19.1 D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17; Phase 20 D-25), a closed vocabulary.
          * @enum {string}
          */
-        NotificationKind: "request-assigned" | "questionnaire-released" | "questionnaire-submitted" | "assessment-released" | "note-added" | "response-requested" | "response-submitted" | "acceptance-requested" | "decision-voided" | "executive-approval-requested" | "decision-recorded" | "acceptance-round-recalled" | "peer-approval-requested" | "peer-approval-given" | "contest-point-raised" | "contest-point-answered" | "contest-point-replied" | "assessment-returned";
+        NotificationKind: "request-assigned" | "questionnaire-released" | "questionnaire-submitted" | "assessment-released" | "note-added" | "response-requested" | "response-submitted" | "acceptance-requested" | "decision-voided" | "executive-approval-requested" | "decision-recorded" | "acceptance-round-recalled" | "peer-approval-requested" | "peer-approval-given" | "contest-point-raised" | "contest-point-answered" | "contest-point-replied" | "assessment-returned" | "treatment-due-soon" | "treatment-overdue" | "treatment-overdue-escalated" | "decision-waiting" | "decision-review-due" | "assessment-review-due" | "treatment-assigned" | "decision-review-not-confirmed";
         /** @description One of the caller's own notifications, worded for them by the server when it is read. sentence names the record by its number and title; recordNumber and recordTitle repeat them for layout. destination is the in-app page the caller's part opens: a request, questionnaire or assessment page, optionally at a note on a request page, or at the caller's response (#your-response), the participants (#participants), the caller's decisions (#your-decisions), the acceptance round (#acceptance-round), the peer approval (#peer-approval), review and submit (#review-and-submit) or a contest point by its number (#point-{k}) on an assessment page; never an outside link. readAt is null while the notification is unread. */
         Notification: {
             documentId: string;
@@ -8276,6 +9679,14 @@ export interface components {
             highCriticalRisks: components["schemas"]["DashboardHighCriticalRisks"];
             treatmentsDue: components["schemas"]["DashboardTreatmentsDue"];
             recentActivity: components["schemas"]["DashboardRecentActivity"];
+            /** @description Phase 20 (D-22): released open Risks per request type, Project, BAU, Other and Not set (null): Critical, High and all, each equal to the Risk Register's filtered total. */
+            exposureByAssessmentType: {
+                /** @enum {string|null} */
+                assessmentType: "Project" | "BAU" | "Other" | null;
+                critical: number;
+                high: number;
+                all: number;
+            }[];
         };
         /** @description Work waiting in each analyst review list, each count equal to that list's total. requiresAttention, awaitingRequestor and generationInProgress are the team's Assessment Request queues. questionnairesReadyForReview counts the questionnaires whose answers are submitted. assessmentsDraft and assessmentsInReview count Risk Assessments by status. mine counts the requests the viewer holds (Phase 13 D-15). unassigned counts the requests that require attention and that nobody holds, equal to the requires-attention queue filtered by assignee=unassigned. */
         DashboardReviewQueue: {
@@ -8436,7 +9847,7 @@ export interface components {
          * @description The closed set of analyst reports.
          * @enum {string}
          */
-        ReportKey: "risk-exposure" | "treatment-performance" | "assessment-throughput" | "control-effectiveness";
+        ReportKey: "risk-exposure" | "treatment-performance" | "assessment-throughput" | "control-effectiveness" | "cycle-times" | "risk-trend" | "ai-assistance";
         /** @description One analyst report as the Reports index lists it. */
         ReportDefinition: {
             key: components["schemas"]["ReportKey"];
@@ -8541,7 +9952,7 @@ export interface components {
             months: components["schemas"]["ThroughputMonth"][];
             total: number;
         };
-        /** @description The median days from request submission to release, rounded to one decimal, over the releases in the period whose request records a submission. value is null when there is none. The sample is capped, newest first, and truncated says so. */
+        /** @description The median days from the first intake row, or the submission date where the stage history starts later, to release (Phase 21 D-04, D-11), rounded to one decimal, over the releases in the period with either. value is null when there is none. The sample is capped, newest first, and truncated says so. */
         MedianDaysToRelease: {
             value: number | null;
             sampleSize: number;
@@ -8566,6 +9977,20 @@ export interface components {
             residualByTreatmentStatus: components["schemas"]["ResidualByTreatmentStatus"];
             exposedSystems: components["schemas"]["ExposedSystems"];
             underAssessment: components["schemas"]["RiskExposureUnderAssessment"];
+            /** @description Phase 20 (D-22): released open Risks by the request's assessment type, in the rows Project, BAU, Other and Not set (null), and residual rating. Each cell equals the Risk Register's total for that type, rating, stage=released and state=open. */
+            residualRatingByAssessmentType: {
+                rows: {
+                    /** @enum {string|null} */
+                    assessmentType: "Project" | "BAU" | "Other" | null;
+                    critical: number;
+                    high: number;
+                    moderate: number;
+                    low: number;
+                    notRated: number;
+                    total: number;
+                }[];
+                total: number;
+            };
         };
         /** @description Tracked open treatments by due state, read with the one shared due-state rule over a window of dueWindowDays (the product's due-soon window, the alerts' window), open Risks by treatment status (derived for a tracked treatment), and the most overdue treatments. The due-state figures and the most overdue hold released tracked treatments only (Phase 20 D-04); the status figure includes Risks under assessment as well as released ones. today is the UTC calendar date the report was computed on. */
         TreatmentPerformanceReport: {
@@ -8581,7 +10006,7 @@ export interface components {
             treatmentStatus: components["schemas"]["TreatmentStatusCounts"];
             mostOverdue: components["schemas"]["MostOverdueTreatments"];
         };
-        /** @description Risk Assessments released per UTC calendar month over the period months ending with the current month, which begins on periodStart, the median days from submission to release over the same period, and Assessment Requests by status as a current snapshot. today is the UTC calendar date the report was computed on. */
+        /** @description Risk Assessments released per UTC calendar month over the period months ending with the current month, which begins on periodStart, the median days from the first intake row, or the submission date where the stage history starts later, to release over the same period, and Assessment Requests by status as a current snapshot. today is the UTC calendar date the report was computed on. */
         AssessmentThroughputReport: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -8597,6 +10022,15 @@ export interface components {
             released: components["schemas"]["ThroughputReleased"];
             medianDaysToRelease: components["schemas"]["MedianDaysToRelease"];
             requestsByStatus: components["schemas"]["RequestStatusCounts"];
+            /** @description Phase 20 (D-22): per request type (Project, BAU, Other, Not set as null), the Risk Assessments released in the period and the median days from the first intake row, or the submission date where the stage history starts later, to release over the same capped sample rule (Phase 21 D-04, D-11), null when none. */
+            releasedByAssessmentType: {
+                rows: {
+                    /** @enum {string|null} */
+                    assessmentType: "Project" | "BAU" | "Other" | null;
+                    releasedInPeriod: number;
+                    medianDaysToRelease: number | null;
+                }[];
+            };
         };
         /** @description Control Implementations on open Risks, released or under assessment, by implementation status and by effectiveness rating. today is the UTC calendar date the report was computed on. */
         ControlEffectivenessReport: {
@@ -8610,8 +10044,362 @@ export interface components {
             implementationStatus: components["schemas"]["ControlStatusCounts"];
             effectivenessRating: components["schemas"]["EffectivenessCounts"];
         };
+        /** @description Phase 21 (D-04, D-11): days from a request's first intake stage row, or its submission date where its stage history starts later, to release, over the releases in the period, newest first under the sample cap (truncated says so). medianDays and the nearest-rank p90Days are to one decimal; p90Days is null under ten releases and medianDays with none. submissionFallbackCount counts the sampled releases timed from the submission date. A release with neither is not sampled. */
+        TimeToRelease: {
+            medianDays: number | null;
+            p90Days: number | null;
+            sampleSize: number;
+            truncated: boolean;
+            submissionFallbackCount: number;
+        };
+        /** @description Phase 21 (D-09): one of a stage's slowest episodes in the period: the request, its assessment when it has one, the round the episode belongs to, the calendar days in the stage to one decimal and the instant it ended. */
+        SlowestItem: {
+            requestDocumentId: string;
+            requestNumber: string;
+            title: string;
+            assessmentDocumentId: string | null;
+            assessmentNumber: string | null;
+            round: {
+                /** @enum {string} */
+                kind: "response" | "acceptance";
+                number: number;
+            } | null;
+            durationDays: number;
+            /** Format: date-time */
+            leftAt: string;
+        };
+        /** @description Phase 21 (D-09, D-10): the calendar days requests spent in one stage, over the episodes that ended in the period, newest first under the sample cap (truncated says so): the median and the nearest-rank 90th percentile to one decimal (p90Days null under ten episodes, medianDays with none), the sample size and up to five slowest episodes, slowest first. */
+        StageTimes: {
+            /** @enum {string} */
+            stage: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance" | "returned-to-draft";
+            medianDays: number | null;
+            p90Days: number | null;
+            sampleSize: number;
+            truncated: boolean;
+            slowest: components["schemas"]["SlowestItem"][];
+        };
+        /** @description Phase 21 (D-10): one round measure over the period: response rounds per assessment, days to each response, acceptance rounds per release, contest points per acceptance round, days to a contest point's first answer and days from a round opening to each decision. unit says whether median and the nearest-rank p90 are days (one decimal) or counts; p90 is null under ten values, median with none; truncated says the sample is capped. */
+        RoundMeasure: {
+            /** @enum {string} */
+            measure: "response-rounds" | "days-to-response" | "acceptance-rounds" | "contest-points" | "days-to-first-answer" | "days-to-decision";
+            /** @enum {string} */
+            unit: "days" | "count";
+            median: number | null;
+            p90: number | null;
+            sampleSize: number;
+            truncated: boolean;
+        };
+        /** @description Phase 21 (D-10): the acceptance rounds opened in the period, and those of them recalled or returned. */
+        AcceptanceRoundOutcomes: {
+            any: number;
+            recalled: number;
+            returned: number;
+        };
+        /** @description Phase 21 (D-12): the open requests in one recorded stage, by whole working days (Monday to Friday, UTC dates) in it: 0-2, 3-5, 6-10 and over-10; not-recorded is 0 on a stage row, because a request whose stage began before the stage history has no recorded stage. Each count equals the review queue filtered by the stage and band. */
+        AgeingRow: {
+            /** @enum {string} */
+            stage: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance";
+            bands: {
+                "0-2": number;
+                "3-5": number;
+                "6-10": number;
+                "over-10": number;
+                "not-recorded": number;
+            };
+            total: number;
+        };
+        /** @description Phase 21 (D-12): the open requests by stage, one row per open stage holding any, in process order. total counts every open request, those whose stage began before the stage history included, so total less the rows' totals is the Not recorded count. */
+        AgeingTable: {
+            rows: components["schemas"]["AgeingRow"][];
+            total: number;
+        };
+        /** @description Phase 21 (D-12, D-18): the review queue's open requests now, by stage and working days in it: team for every open request in scope, yours for those assigned to the reading Security Analyst. */
+        QueueAgeing: {
+            team: components["schemas"]["AgeingTable"];
+            yours: components["schemas"]["AgeingTable"];
+        };
+        /** @description Phase 21 (D-03, D-08 to D-12, D-18): how long requests spend in each stage, from the recorded stage history, over the period months ending with the current UTC month: time to release, each stage's statistics and slowest episodes, the round measures, the acceptance-round outcomes, and queue ageing now. scope echoes the request scope the figures are narrowed by (null where not given). history states the date the stage history starts (null before any row) and how many open requests in scope began their stage before it. today is the UTC calendar date the report was computed on. */
+        CycleTimesReport: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            key: "cycle-times";
+            /** Format: date */
+            today: string;
+            /** @enum {integer} */
+            period: 6 | 12;
+            scope: {
+                /** @enum {string|null} */
+                assessmentType: "Project" | "BAU" | "Other" | "none" | null;
+                division: string | null;
+                businessUnit: string | null;
+            };
+            history: {
+                /** Format: date */
+                recordedFrom: string | null;
+                predatingOpen: number;
+            };
+            timeToRelease: components["schemas"]["TimeToRelease"];
+            stages: components["schemas"]["StageTimes"][];
+            rounds: components["schemas"]["RoundMeasure"][];
+            acceptanceRoundOutcomes: components["schemas"]["AcceptanceRoundOutcomes"];
+            queueAgeing: components["schemas"]["QueueAgeing"];
+        };
+        /** @description Phase 21 (D-03, D-13, D-14, D-25): open released Risks by residual rating at the end of each complete UTC month of the period months ending with the current month, oldest first, then the current month to date (partial), whose counts are the Risk Register's live totals for state=open&stage=released&residualRating={rating} (none for notRated) under the same scope. A Risk counts at a month end when its risk assessment was released before it and it was neither withdrawn nor closed then, at its residual rating then. available is false, with no month, when the trend exceeds its caps or its history cannot be read: never a partial total. today is the UTC calendar date the report was computed on. */
+        RiskTrendReport: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            key: "risk-trend";
+            /** Format: date */
+            today: string;
+            /** @enum {integer} */
+            period: 6 | 12;
+            available: boolean;
+            months: {
+                /** Format: date */
+                monthStart: string;
+                partial: boolean;
+                counts: components["schemas"]["RatingCounts"];
+            }[];
+        };
+        /** @description Phase 21 (D-03, D-21 to D-23, D-25): AI assistance in the Security Analyst's review scope (a run on a request returned to draft is in no figure). failedLastSevenDays counts the failed and interrupted runs started in today and the six days before (windowStart is the window's first instant, UTC) and lists the newest five. runsInPeriod, failedOrInterruptedInPeriod and failureRate (a percentage to one decimal, null with no run) cover every run started in the period months ending with the current UTC month; months, byOperationAndProvider and outcomes fold the same runs, outcomes counting completed runs by their proposal outcome. truncated is true when the period held more runs than the health read takes, so those figures read the newest only. editShare is the share of the newest AI-written fields an analyst edited before confirming them, to one decimal, over its sample. No run's instruction, context summary, proposal or decisions is served. today is the UTC calendar date the report was computed on. */
+        AiAssistanceReport: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            key: "ai-assistance";
+            /** Format: date */
+            today: string;
+            /** @enum {integer} */
+            period: 6 | 12;
+            failedLastSevenDays: {
+                count: number;
+                /** Format: date-time */
+                windowStart: string;
+                newest: components["schemas"]["AiRunRow"][];
+            };
+            runsInPeriod: number;
+            failedOrInterruptedInPeriod: number;
+            failureRate: number | null;
+            truncated: boolean;
+            months: {
+                /** Format: date */
+                monthStart: string;
+                partial: boolean;
+                runs: number;
+                failedOrInterrupted: number;
+                failureRate: number | null;
+            }[];
+            byOperationAndProvider: {
+                /** @enum {string} */
+                operation: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
+                providerName: string;
+                runs: number;
+                completed: number;
+                failed: number;
+                interrupted: number;
+                failureRate: number | null;
+            }[];
+            outcomes: {
+                confirmed: number;
+                edited: number;
+                dismissedOrRejected: number;
+                lapsed: number;
+                stillProposed: number;
+            };
+            editShare: {
+                share: number | null;
+                sampleSize: number;
+                truncated: boolean;
+            };
+        };
+        /** @description Phase 21 (D-09, D-26): one episode behind a stage's figures: the request, its assessment when it has one, the round the episode belongs to, the instants it entered and left the stage and the calendar days between, to one decimal. */
+        StageEpisodeRecord: {
+            requestDocumentId: string;
+            requestNumber: string;
+            title: string;
+            assessmentDocumentId: string | null;
+            assessmentNumber: string | null;
+            round: {
+                /** @enum {string} */
+                kind: "response" | "acceptance";
+                number: number;
+            } | null;
+            /** Format: date-time */
+            enteredAt: string;
+            /** Format: date-time */
+            leftAt: string;
+            durationDays: number;
+        };
+        /** @description Phase 21 (D-10, D-26): one row behind a round measure: the assessment and its request, the round when the value is one round's, the value in the measure's unit (days to one decimal, or a count; null for an acceptance round listed by its outcome) and the instant it was counted at. */
+        RoundMeasureRecord: {
+            assessmentDocumentId: string;
+            assessmentNumber: string;
+            requestDocumentId: string;
+            requestNumber: string;
+            title: string;
+            round: {
+                /** @enum {string} */
+                kind: "response" | "acceptance";
+                number: number;
+            } | null;
+            value: number | null;
+            /** @enum {string} */
+            unit: "days" | "count";
+            /** Format: date-time */
+            at: string | null;
+        };
+        /** @description Phase 21 (D-09, D-12, D-26): a stage's figures as the cycle-times report shows them, and one page of the episodes behind them, slowest first; their total is the sample size. */
+        StageEpisodeRecords: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "stage-episodes";
+            figure: {
+                /** @enum {string} */
+                stage: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance" | "returned-to-draft";
+                medianDays: number | null;
+                p90Days: number | null;
+                sampleSize: number;
+                truncated: boolean;
+            };
+            rows: components["schemas"]["StageEpisodeRecord"][];
+        };
+        /** @description Phase 21 (D-10, D-26): a round measure's figure as the cycle-times report shows it, and one page of the rows behind it, largest first; their total is the sample size. With roundOutcome (any, recalled or returned) the rows are the acceptance rounds opened in the period of that outcome, newest first, the sample size is their count and there is no median or 90th percentile. */
+        RoundMeasureRecords: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round-measure";
+            figure: {
+                /** @enum {string} */
+                measure: "response-rounds" | "days-to-response" | "acceptance-rounds" | "contest-points" | "days-to-first-answer" | "days-to-decision";
+                /** @enum {string|null} */
+                roundOutcome: "any" | "recalled" | "returned" | null;
+                /** @enum {string} */
+                unit: "days" | "count";
+                median: number | null;
+                p90: number | null;
+                sampleSize: number;
+                truncated: boolean;
+            };
+            rows: components["schemas"]["RoundMeasureRecord"][];
+        };
+        /** @description Phase 21 (D-14, D-26): one Risk counted at a past point of the risk trend: the Risk and its risk assessment, its residual rating at that month's end (ratingThen) and now (ratingNow; not-rated for a Risk with no rating), whether it is open, closed or withdrawn now (ratingNowState), and the instant its risk assessment was released. */
+        TrendPointRecord: {
+            riskDocumentId: string;
+            riskNumber: string;
+            riskStatement: string;
+            assessmentDocumentId: string;
+            assessmentNumber: string;
+            /** @enum {string} */
+            ratingThen: "Critical" | "High" | "Moderate" | "Low" | "not-rated";
+            /** @enum {string} */
+            ratingNow: "Critical" | "High" | "Moderate" | "Low" | "not-rated";
+            /** @enum {string} */
+            ratingNowState: "open" | "closed" | "withdrawn";
+            /** Format: date-time */
+            released: string;
+        };
+        /** @description Phase 21 (D-14, D-26): a past point of the risk trend, the open released Risks at one complete month's end at one residual rating, and one page of those Risks sorted by Risk number; their total is the point's count. available is false, with count null and no row, when the trend is not available. */
+        TrendPointRecords: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "trend-point";
+            figure: {
+                /** Format: date */
+                monthStart: string;
+                /** @enum {string} */
+                rating: "Critical" | "High" | "Moderate" | "Low" | "not-rated";
+                available: boolean;
+                count: number | null;
+            };
+            rows: components["schemas"]["TrendPointRecord"][];
+        };
+        /** @description Phase 21 (D-21, D-22; G-3): one AI run, from an allow-list of the run's typed columns: its operation and provider, when it started and completed, its attempt and status, recovery (completed-on-retry when a completed run of the same operation and job has a higher attempt; a run with no job is never recovered), its failure code with the safe message, the record it ran on (its active Risk, else its risk assessment, questionnaire or request) and the Security Analyst who started it (null when none is recorded). Never the run's instruction, context summary, proposal or decisions, nor any Requestor text. */
+        AiRunRow: {
+            runDocumentId: string;
+            /** @enum {string} */
+            operation: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
+            providerName: string;
+            /** Format: date-time */
+            startedAt: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
+            attempt: number | null;
+            /** @enum {string} */
+            status: "running" | "completed" | "failed" | "interrupted";
+            /** @enum {string|null} */
+            recovery: "completed-on-retry" | null;
+            failureCode: string | null;
+            failureMessage: string | null;
+            target: {
+                /** @enum {string} */
+                kind: "request" | "questionnaire" | "assessment" | "risk";
+                documentId: string;
+                number: string;
+                title: string;
+            };
+            startedBy: {
+                documentId: string;
+                displayName: string;
+            } | null;
+        };
+        /** @description Phase 21 (D-21, D-22, D-26): the runs behind one AI assistance figure, newest first, and one page of them; their total is the figure's count. figure names the outcome and window listed, the count and whether a proposal outcome's runs were read from the newest only (truncated). */
+        AiRunRecords: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ai-runs";
+            figure: {
+                /** @enum {string} */
+                outcome: "failed-or-interrupted" | "failed" | "interrupted" | "completed" | "any" | "confirmed" | "edited" | "dismissed-or-rejected" | "lapsed" | "still-proposed";
+                window: string;
+                count: number;
+                truncated: boolean;
+            };
+            rows: components["schemas"]["AiRunRow"][];
+        };
+        /** @description Phase 21 (D-26): the page served and the whole list's total, which equals the figure. */
+        ReportRecordsPagination: {
+            page: number;
+            /** @enum {integer} */
+            pageSize: 5 | 10 | 25 | 50;
+            pageCount: number;
+            total: number;
+        };
+        /** @description Phase 21 (D-03 item 2): what the records were read for: the UTC date they were computed at, the period and the report's scope, every key present and null where not given. */
+        ReportRecordsScope: {
+            /** Format: date */
+            asAt: string;
+            /** @enum {integer} */
+            period: 6 | 12;
+            scope: {
+                /** @enum {string|null} */
+                assessmentType: "Project" | "BAU" | "Other" | "none" | null;
+                division: string | null;
+                businessUnit: string | null;
+            };
+        };
+        /** @description Phase 21 (D-03 item 2, D-26): the records behind one report figure: the figure and one page of its records, discriminated by kind, with the page and what they were read for. */
+        ReportRecordsResponse: {
+            data: components["schemas"]["StageEpisodeRecords"] | components["schemas"]["RoundMeasureRecords"] | components["schemas"]["TrendPointRecords"] | components["schemas"]["AiRunRecords"];
+            meta: {
+                pagination: components["schemas"]["ReportRecordsPagination"];
+                scope: components["schemas"]["ReportRecordsScope"];
+            };
+        };
         ReportResponse: {
-            data: components["schemas"]["RiskExposureReport"] | components["schemas"]["TreatmentPerformanceReport"] | components["schemas"]["AssessmentThroughputReport"] | components["schemas"]["ControlEffectivenessReport"];
+            data: components["schemas"]["RiskExposureReport"] | components["schemas"]["TreatmentPerformanceReport"] | components["schemas"]["AssessmentThroughputReport"] | components["schemas"]["ControlEffectivenessReport"] | components["schemas"]["CycleTimesReport"] | components["schemas"]["RiskTrendReport"] | components["schemas"]["AiAssistanceReport"];
         };
         AssessmentRequestSummary: {
             documentId: string;
@@ -9032,8 +10820,48 @@ export interface components {
              * @enum {string|null}
              */
             treatmentAction: "Accept" | "Treat" | null;
-            /** @description Server-derived D-41 marker: true only for a released, open Risk whose treatment action is Accept. A Complete treatment without a closure date is still open. */
+            /** @description Server-derived D-41 marker: true only for a released, open Risk whose treatment action is Accept. A Complete treatment without a closure date is still open. Phase 20 (D-17): a decision not confirmed at its review is not accepted. */
             accepted: boolean;
+            /**
+             * @description Phase 20 (D-22): the type of the Risk's Assessment Request, or null when it names none.
+             * @enum {string|null}
+             */
+            assessmentType: "Project" | "BAU" | "Other" | null;
+            /** @description Phase 20 (D-22): the request's division. */
+            division: string | null;
+            /** @description Phase 20 (D-22): the request's business unit. */
+            businessUnit: string | null;
+            /**
+             * @description Phase 20 (D-07, D-23): the effective progress of an applicable treatment, else null.
+             * @enum {string|null}
+             */
+            treatmentProgress: "Not Started" | "In Progress" | "Complete" | null;
+            /**
+             * Format: date
+             * @description Phase 20 (G-16, D-23): the governing resolve date of an applicable treatment, else null.
+             */
+            resolveDate: string | null;
+            /** @description Phase 20 (D-17): the decision review's date and state on today, or null when none applies. */
+            decisionReview: {
+                /** Format: date */
+                date: string | null;
+                /** @enum {string} */
+                state: "not-confirmed" | "reviewer-missing" | "overdue" | "due" | "due-soon" | "later";
+            } | null;
+            /**
+             * Format: date
+             * @description Phase 20 (D-14): the closure date, or null for an open Risk.
+             */
+            closedOn: string | null;
+            /** @description Phase 20 (D-23): the standing completing act of a released Risk, who decided and in which part (17.1 D-36), or null. */
+            decision: {
+                decidedBy: {
+                    documentId: string;
+                    displayName: string;
+                };
+                /** @enum {string} */
+                authority: "risk-owner" | "executive-approver";
+            } | null;
         };
         /**
          * @description The server-derived treatment due state on the server's UTC calendar date, by the one rule (Phase 20 D-09). Only a tracked treatment has a due state: a released Risk whose treatment action is Treat and that is not withdrawn; every other Risk is not-tracked. complete-or-closed: the Risk has a closure date or its progress is Complete. no-target-date: an open treatment with no resolve date and no target date. overdue: the resolve date (the target date when none is recorded) is before today. due-soon: it is today or within the next 14 days. later: it is further out. The stored Overdue treatment status is never read.
@@ -9061,10 +10889,41 @@ export interface components {
         RiskRegisterMeta: {
             pagination: components["schemas"]["RiskRegisterPagination"];
             selectedLabels: components["schemas"]["RiskRegisterSelectedLabels"];
+            /** @description Phase 21 (21-12; F-W17; 17.1 D-58): the served scale, whose labels the position filters take. */
+            scale: components["schemas"]["RiskScale"];
         };
         RiskRegisterResponse: {
             data: components["schemas"]["RiskRegisterItem"][];
             meta: components["schemas"]["RiskRegisterMeta"];
+        };
+        /** @description Phase 21 (D-03 item 4, D-15): the Risk register's heat map for one query. */
+        RiskHeatMapResponse: {
+            data: components["schemas"]["RiskHeatMap"];
+        };
+        /** @description Phase 21 (D-15, D-16): the matched total, the served scale, and the inherent and residual counts, present exactly when available is true. available is false when more Risks match than the heat map counts (25,000); the total is served either way. */
+        RiskHeatMap: {
+            available: boolean;
+            /** @description The Risks the register lists for the same query (its pagination.total). */
+            total: number;
+            scale: components["schemas"]["RiskScale"];
+            inherent?: components["schemas"]["RiskMatrixCounts"];
+            residual?: components["schemas"]["RiskMatrixCounts"];
+        };
+        /** @description Phase 21 (D-15, D-16): one side of the heat map. cells: the 25 cells of the published scale, likelihood then consequence in score order, each with its band and the Risks whose two positions read on the scale there. offScale: the Risks whose likelihood, whose consequence, and whose likelihood or consequence (counted once) is missing or off the scale. */
+        RiskMatrixCounts: {
+            cells: components["schemas"]["RiskMatrixCell"][];
+            offScale: {
+                likelihood: number;
+                consequence: number;
+                total: number;
+            };
+        };
+        /** @description Phase 21 (D-15): one cell of the heat map: a likelihood and a consequence label of the served scale, the band the matrix derives for them, and the count. */
+        RiskMatrixCell: {
+            likelihood: string;
+            consequence: string;
+            band: components["schemas"]["AssessmentRating"];
+            count: number;
         };
         RiskDetailUser: {
             documentId: string;
@@ -9161,6 +11020,55 @@ export interface components {
             withdrawal: components["schemas"]["RiskWithdrawal"] | null;
             /** @description Phase 17.1 (D-52; docs/contract-gaps/phase-17.1-release-and-close.md, "The Decision's Reach"): the decision a released Risk was released with, as the released record shows it. Null for a Risk under assessment and for a Risk released before risk owners recorded decisions in CSRM. */
             decision: components["schemas"]["RegisterRiskDecision"] | null;
+            /** @description Phase 20 (D-07 to D-10): a released Risk's tracking facts, or null before release. */
+            tracking: components["schemas"]["TreatmentTracking"] | null;
+            /** @description Phase 20 (D-17): the decision review, or null when none applies or before release. */
+            decisionReview: {
+                /** Format: date */
+                date: string | null;
+                /** @enum {string} */
+                state: "not-confirmed" | "reviewer-missing" | "overdue" | "due" | "due-soon" | "later";
+                outcome: string | null;
+                /** Format: date */
+                opensOn: string | null;
+                intervalMonths: number | null;
+                lastConfirmation: {
+                    by: {
+                        documentId: string;
+                        displayName: string | null;
+                    } | null;
+                    /** Format: date-time */
+                    at: string;
+                    outcome: string | null;
+                } | null;
+            } | null;
+            /** @description Phase 20 (D-16): the latest residual review, or null. */
+            residualReview: {
+                reviewedBy: {
+                    documentId: string;
+                    displayName: string | null;
+                } | null;
+                /** Format: date-time */
+                reviewedAt: string | null;
+                rationale: string | null;
+            } | null;
+            /** @description Phase 20 (D-14): the closure, or null for an open Risk. */
+            closure: {
+                /** Format: date */
+                closedOn: string;
+                closedBy: {
+                    documentId: string;
+                    displayName: string | null;
+                } | null;
+                reason: string | null;
+            } | null;
+            /** @description Phase 20 (D-13 to D-16): the acts the server allows the viewer now; empty before release. */
+            allowedActs: string[];
+            /**
+             * @description Phase 20 (D-13): why the analyst acts are withheld from this analyst, or null.
+             * @enum {string|null}
+             */
+            withheldReason: "own-request" | "holds-part" | null;
         };
         RiskDetailResponse: {
             data: components["schemas"]["RiskDetail"];
@@ -9436,10 +11344,10 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Phase 20 adds 400 TREATMENT_EVIDENCE_REQUIRED (a completion needs the statement of what shows the treatment is done), 403 NOT_RISK_PERSON (a participant who reads the released record holds no part on this risk), 403 TREATMENT_FIELD_NOT_PERMITTED (only the risk owner or a Security Analyst changes a treatment's resolve date, plan or owner), 403 TREATMENT_ACT_NOT_PERMITTED (a control owner or an executive approver takes no treatment act), 409 RISK_NOT_RELEASED (the risk's assessment is not released, so its treatment is still a recommendation), 409 TREATMENT_NOT_TRACKED (the risk was accepted or withdrawn, so it has no treatment to track), 409 RISK_CLOSED (the risk is closed), 409 RISK_NOT_CLOSED (the risk is not closed, so it cannot be reopened), 409 TREATMENT_CHANGED (the treatment changed since the act's base was read, served in TreatmentConflictResponse with the current tracking facts), 409 TREATMENT_COMPLETE (the treatment is already complete), 409 TREATMENT_NOT_COMPLETE (the treatment is not complete, so it cannot be reopened), 409 COMPLETION_UNDO_UNAVAILABLE (only the completer may undo a completion, within 120 seconds), 409 ACTOR_IS_TREATMENT_OWNER (the Security Analyst is this risk's treatment owner), 409 REVIEW_NOT_APPLICABLE (the risk has no decision review), 409 REVIEW_NOT_DUE (the decision review is not open yet), 409 REVIEW_AUTHORITY_MISSING (nobody eligible holds the authority to review the decision) and 409 CONTROL_DELIVERY_NOT_ALLOWED (the control implementation's delivery cannot be recorded in its current state). Phase 21 adds 409 REQUEST_HAS_STAGE_HISTORY (the request has recorded stage history, so it is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query names a parameter, value or combination its report key does not take) and 400 LIST_FILTER_INVALID (a Risk Register or review queue query names a filter, value, sort or page the list does not take). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID" | "TREATMENT_EVIDENCE_REQUIRED" | "NOT_RISK_PERSON" | "TREATMENT_FIELD_NOT_PERMITTED" | "TREATMENT_ACT_NOT_PERMITTED" | "RISK_NOT_RELEASED" | "TREATMENT_NOT_TRACKED" | "RISK_CLOSED" | "RISK_NOT_CLOSED" | "TREATMENT_CHANGED" | "TREATMENT_COMPLETE" | "TREATMENT_NOT_COMPLETE" | "COMPLETION_UNDO_UNAVAILABLE" | "ACTOR_IS_TREATMENT_OWNER" | "REVIEW_NOT_APPLICABLE" | "REVIEW_NOT_DUE" | "REVIEW_AUTHORITY_MISSING" | "CONTROL_DELIVERY_NOT_ALLOWED" | "REQUEST_HAS_STAGE_HISTORY" | "REPORT_RECORDS_QUERY_INVALID" | "LIST_FILTER_INVALID";
                 } & {
                     [key: string]: unknown;
                 };
@@ -10564,6 +12472,8 @@ export interface components {
             applicableControls?: string[];
             /** Format: date-time */
             updatedAt: string;
+            /** @description Phase 20 (D-24; F-W8): on the administration list only; a record read, a selector or a picker never carries it. */
+            usage?: components["schemas"]["ReferenceUsageCounts"] | null;
         };
         RiskTypesAdministrationCreateInput: {
             name: string;
@@ -10595,6 +12505,8 @@ export interface components {
             frameworkSource?: string | null;
             /** Format: date-time */
             updatedAt: string;
+            /** @description Phase 20 (D-24; F-W8): on the administration list only; a record read, a selector or a picker never carries it. */
+            usage?: components["schemas"]["ReferenceUsageCounts"] | null;
         };
         ControlsAdministrationCreateInput: {
             controlNumber: string;
@@ -10645,6 +12557,8 @@ export interface components {
             lifecycleState?: "New" | "Changed" | "Existing" | "Decommissioning" | null;
             /** Format: date-time */
             updatedAt: string;
+            /** @description Phase 20 (D-24; F-W8): on the administration list only; a record read, a selector or a picker never carries it. */
+            usage?: components["schemas"]["ReferenceUsageCounts"] | null;
         };
         InformationSystemsAdministrationCreateInput: {
             name: string;
@@ -10702,6 +12616,8 @@ export interface components {
             comments?: string | null;
             /** Format: date-time */
             updatedAt: string;
+            /** @description Phase 20 (D-24; F-W8): on the administration list only; a record read, a selector or a picker never carries it. */
+            usage?: components["schemas"]["ReferenceUsageCounts"] | null;
         };
         InformationAssetsAdministrationCreateInput: {
             name: string;
@@ -11072,7 +12988,7 @@ export interface components {
             data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"];
         };
         LmsListWritingSubmissionsResponse: {
-            data: (components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"])[];
+            data: (components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorListRow"])[];
             meta?: {
                 pagination?: {
                     page: number;
@@ -11119,6 +13035,7 @@ export interface components {
                 dueDate?: string;
                 passages?: components["schemas"]["LmsOnlineTestPassageSafe"][];
                 questions?: components["schemas"]["LmsOnlineTestQuestionSafe"][];
+                ownAttempt: components["schemas"]["LmsOwnTestState"];
             }[];
             meta?: {
                 pagination?: {
@@ -11128,6 +13045,21 @@ export interface components {
                     total: number;
                 };
             };
+        };
+        LmsOwnTestState: {
+            /** @enum {unknown} */
+            state: "NOT_STARTED" | "MISSED";
+        } | {
+            /** @constant */
+            state: "IN_PROGRESS";
+            attemptId: string;
+        } | {
+            /** @constant */
+            state: "SUBMITTED";
+            attemptId: string;
+            score: number | null;
+            /** Format: date-time */
+            submittedAt: string | null;
         };
         LmsStartOnlineTestAttemptRequest: {
             data: Record<string, never>;
@@ -11177,13 +13109,63 @@ export interface components {
                     questionId: string;
                     selectedOptionIndices: number[];
                 }[];
+                /**
+                 * @default EXPLICIT
+                 * @enum {string}
+                 */
+                submissionOrigin: "EXPLICIT" | "TIMER_EXPIRED";
             };
         };
         LmsSubmitOnlineTestAttemptResponse: {
             data: components["schemas"]["LmsOnlineTestAttemptSubmittedSafe"];
         };
         LmsGetOnlineTestResultResponse: {
-            data: components["schemas"]["LmsOnlineTestAttemptSubmittedSafe"];
+            data: {
+                documentId?: string;
+                /** @enum {string} */
+                attemptStatus?: "IN_PROGRESS" | "SUBMITTED";
+                /** Format: date-time */
+                startedAt?: string;
+                elapsedSeconds?: number;
+                answers?: components["schemas"]["LmsOnlineTestAnswerSubmittedSafe"][];
+                score?: number;
+                /** Format: date-time */
+                submittedAt?: string;
+                analysis?: {
+                    questionId?: string;
+                    selectedOptionIndices?: number[];
+                    correctOptionIndices?: number[];
+                    pointsAwarded?: number;
+                    isCorrect?: boolean;
+                    explanation?: string | null;
+                    knowledgePoints?: {
+                        documentId?: string;
+                        code?: string;
+                        title?: string;
+                    }[];
+                }[];
+                definition: components["schemas"]["LmsOnlineTestResultDefinition"];
+                subjectLevel: components["schemas"]["LmsSubjectLevelSafe"];
+                /** @enum {string} */
+                submissionOrigin: "EXPLICIT" | "TIMER_EXPIRED" | "UNKNOWN";
+            };
+        };
+        LmsOnlineTestResultDefinition: {
+            documentId: string;
+            title: string;
+            /** @enum {string} */
+            testType?: "MODULE" | "ENTRANCE";
+            /** @enum {string} */
+            deliveryMode?: "ONLINE" | "OFFLINE";
+            durationSeconds?: number;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            /** Format: date-time */
+            dueDate?: string;
+            passages?: components["schemas"]["LmsOnlineTestPassageSafe"][];
+            questions: components["schemas"]["LmsOnlineTestQuestionSafe"][];
         };
         LmsQuestionSetSafe: {
             documentId?: string;
@@ -11223,6 +13205,23 @@ export interface components {
                 };
             };
         };
+        LmsListPracticeTopicsResponse: {
+            data: {
+                knowledgePointId: string;
+                title: string;
+                code: string | null;
+                subjectLevel: components["schemas"]["LmsSubjectLevelSafe"];
+                questionCount: number;
+            }[];
+            meta: {
+                pagination: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
         LmsCreatePracticeAttemptRequest: {
             data: {
                 requestId: string;
@@ -11248,6 +13247,7 @@ export interface components {
                 attemptedAt?: string;
                 selectedOptionIndices?: number[];
                 selectedOptionTexts?: string[];
+                explanation?: string | null;
             };
         };
         LmsGetMasteryResponse: {
@@ -11256,6 +13256,14 @@ export interface components {
                 knowledgePointId?: string;
                 correct?: number;
                 total?: number;
+                knowledgePoint: {
+                    title: string;
+                    code: string | null;
+                    subject: {
+                        documentId: string;
+                        name: string;
+                    } | null;
+                };
             }[];
         };
         LmsGetScoreTrendResponse: {
@@ -11263,6 +13271,11 @@ export interface components {
                 date?: string;
                 score?: number | null;
                 totalPoints?: number | null;
+                test: {
+                    documentId: string;
+                    title: string;
+                };
+                subjectLevel: components["schemas"]["LmsSubjectLevelSafe"];
             }[];
         };
         LmsGetSubjectLevelStatsResponse: {
@@ -11278,6 +13291,8 @@ export interface components {
                 submitted?: number;
                 unreleased?: number;
                 released?: number;
+                toMark: number;
+                readyToPublish: number;
             };
         };
         LmsUpdateWritingMarkingRequest: {
@@ -11355,6 +13370,14 @@ export interface components {
                 correct?: number;
                 total?: number;
                 mastery?: number | null;
+                knowledgePoint: {
+                    title: string;
+                    code: string | null;
+                    subject: {
+                        documentId: string;
+                        name: string;
+                    } | null;
+                };
             }[];
         };
         LmsModuleSafe: {
@@ -11489,6 +13512,9 @@ export interface components {
         LmsMaterializeQuestionSetRequest: {
             data: {
                 attemptId: string;
+            } | {
+                subjectLevelId: string;
+                knowledgePointId?: string;
             };
         };
         LmsMaterializeQuestionSetResponse: {
@@ -11674,6 +13700,10 @@ export interface components {
             finalScore?: number | null;
             /** Format: date-time */
             releasedAt?: string;
+            markVersion?: number | null;
+            /** Format: date-time */
+            amendedAt?: string | null;
+            amendmentNote?: string | null;
         };
         LmsWritingSubmissionTutorSafe: {
             student?: components["schemas"]["LmsPersonSafe"];
@@ -11701,6 +13731,12 @@ export interface components {
             aiRequestedAt?: string | null;
             aiDraftRubric?: Record<string, never>[] | null;
             published?: boolean;
+            markVersion?: number | null;
+            /** Format: date-time */
+            amendedAt?: string | null;
+            amendmentNote?: string | null;
+            /** @enum {string} */
+            aiConsent?: "GIVEN" | "NOT_GIVEN";
         };
         LmsOnlineTestQuestionSubmittedSafe: {
             documentId?: string;
@@ -11763,6 +13799,283 @@ export interface components {
                 message: string;
                 details?: Record<string, never>;
             };
+        };
+        LmsAmendWritingMarkResponse: {
+            data: components["schemas"]["LmsWritingSubmissionSafe"] | components["schemas"]["LmsWritingSubmissionReleasedSafe"] | components["schemas"]["LmsWritingSubmissionTutorSafe"];
+        };
+        LmsAmendWritingMarkRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                tutorFeedback: string;
+                tutorCorrection: string;
+                tutorRubric: {
+                    criterionId: string;
+                    points: number;
+                }[];
+                finalScore: number;
+                amendmentNote: string;
+            };
+        };
+        LmsSessionRow: {
+            documentId: string;
+            class: {
+                documentId: string;
+                name: string;
+                subjectLevelName: string | null;
+            };
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /** @enum {string} */
+            status: "SCHEDULED" | "CANCELLED";
+            /** @enum {string} */
+            kind: "REGULAR" | "MAKE_UP";
+            campus: null | {
+                documentId: string;
+                name: string;
+            };
+            room: string | null;
+            /** @description Only on SCHEDULED sessions; null on CANCELLED */
+            onlineLink: string | null;
+            /** Format: date-time */
+            makeUpForStartsAt: string | null;
+            /** Format: date-time */
+            originalStartsAt: string | null;
+            changeNote: string | null;
+        };
+        LmsListSessionsResponse: {
+            data: components["schemas"]["LmsSessionRow"][];
+        };
+        LmsSessionRollEntry: {
+            student: components["schemas"]["LmsPersonSafe"];
+            attendance: null | {
+                /** @enum {string} */
+                status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED";
+                /** @enum {unknown} */
+                absenceReason: "SICK" | "FAMILY" | "APPOINTMENT" | "TRAVEL" | "OTHER" | null;
+                note: string | null;
+                /** Format: date-time */
+                recordedAt: string;
+            };
+        };
+        LmsSessionRollResponse: {
+            data: {
+                session: components["schemas"]["LmsSessionRow"];
+                rollOpen: boolean;
+                /** Format: date-time */
+                updatedAt: string | null;
+                entries: components["schemas"]["LmsSessionRollEntry"][];
+            };
+        };
+        LmsRecordSessionRollRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string | null;
+                entries: {
+                    studentId: string;
+                    /** @enum {string} */
+                    status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED";
+                    /** @enum {unknown} */
+                    absenceReason?: "SICK" | "FAMILY" | "APPOINTMENT" | "TRAVEL" | "OTHER" | null;
+                    note?: string | null;
+                }[];
+            };
+        };
+        LmsListOwnAttendanceResponse: {
+            data: {
+                sessionId: string;
+                /** Format: date-time */
+                startsAt: string;
+                /** Format: date-time */
+                endsAt: string;
+                class: {
+                    documentId: string;
+                    name: string;
+                };
+                /** @enum {string} */
+                status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED";
+                /** @enum {unknown} */
+                absenceReason: "SICK" | "FAMILY" | "APPOINTMENT" | "TRAVEL" | "OTHER" | null;
+            }[];
+            meta: {
+                pagination: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+                counts: {
+                    present: number;
+                    late: number;
+                    absent: number;
+                    excused: number;
+                    notRecorded: number;
+                };
+            };
+        };
+        LmsGetTestInsightsResponse: {
+            data: {
+                test: {
+                    documentId: string;
+                    title: string;
+                    class: {
+                        documentId: string;
+                        name: string;
+                    };
+                    questionCount: number;
+                    maxPoints: number | null;
+                };
+                summary: {
+                    submitted: number;
+                    notSubmitted: number;
+                    meanScore: number | null;
+                    medianScore: number | null;
+                };
+                distribution: {
+                    from: number;
+                    to: number;
+                    count: number;
+                }[];
+                students: {
+                    student: components["schemas"]["LmsPersonSafe"];
+                    /** @enum {string} */
+                    state: "NOT_STARTED" | "IN_PROGRESS" | "MISSED" | "SUBMITTED";
+                    score: number | null;
+                    /** Format: date-time */
+                    submittedAt: string | null;
+                }[];
+                questions: {
+                    questionId: string;
+                    order: number;
+                    stem: string;
+                    knowledgePoints: {
+                        title: string;
+                        code: string | null;
+                    }[];
+                    correct: number;
+                    incorrect: number;
+                    unanswered: number;
+                }[];
+            };
+        };
+        LmsGetTutoredStudentResponse: {
+            data: {
+                student: components["schemas"]["LmsPersonSafe"];
+                classes: {
+                    class: {
+                        documentId: string;
+                        name: string;
+                        subjectLevel: components["schemas"]["LmsSubjectLevelSafe"] | null;
+                    };
+                    columns: components["schemas"]["LmsGradebookColumn"][];
+                    cells: components["schemas"]["LmsGradebookCell"][];
+                }[];
+                testResults: {
+                    subjectLevel: components["schemas"]["LmsSubjectLevelSafe"] | null;
+                    results: {
+                        testId: string;
+                        title: string;
+                        score: number | null;
+                        /** Format: date-time */
+                        submittedAt: string | null;
+                    }[];
+                }[];
+            };
+        };
+        LmsGetClassGradebookResponse: {
+            data: {
+                class: {
+                    documentId: string;
+                    name: string;
+                };
+                columns: components["schemas"]["LmsGradebookColumn"][];
+                rows: {
+                    student: components["schemas"]["LmsPersonSafe"];
+                    cells: components["schemas"]["LmsGradebookCell"][];
+                }[];
+            };
+            meta: {
+                pagination: {
+                    page: number;
+                    pageSize: number;
+                    pageCount: number;
+                    total: number;
+                };
+            };
+        };
+        LmsGradebookCell: {
+            columnId: string;
+            /** @enum {string} */
+            state: "NOT_SUBMITTED" | "NOT_STARTED" | "IN_PROGRESS" | "MISSED" | "OFFLINE";
+        } | {
+            columnId: string;
+            /** @enum {string} */
+            state: "TO_MARK" | "READY_TO_PUBLISH";
+            submissionId: string;
+            /** Format: date-time */
+            submittedAt: string | null;
+        } | {
+            columnId: string;
+            /** @constant */
+            state: "PUBLISHED";
+            submissionId: string;
+            finalScore: number | null;
+            /** Format: date-time */
+            releasedAt: string | null;
+        } | {
+            columnId: string;
+            /** @constant */
+            state: "SUBMITTED";
+            score: number | null;
+            /** Format: date-time */
+            submittedAt: string | null;
+        };
+        LmsGradebookColumn: {
+            columnId: string;
+            /** @enum {string} */
+            kind: "WRITING_HOMEWORK" | "ONLINE_TEST" | "OFFLINE_TEST";
+            title: string;
+            moduleId: string;
+            /** Format: date-time */
+            dueAt: string | null;
+            maxPoints: number | null;
+        };
+        LmsWritingSubmissionTutorListRow: {
+            student?: components["schemas"]["LmsPersonSafe"];
+            documentId?: string;
+            submissionText?: string;
+            /** @enum {string} */
+            submissionStatus?: "DRAFT" | "SUBMITTED";
+            /** Format: date-time */
+            submittedAt?: string;
+            createdAt?: string;
+            updatedAt?: string;
+            writingHomework?: components["schemas"]["LmsWritingHomeworkSafe"];
+            tutorFeedback?: string | null;
+            tutorCorrection?: string | null;
+            markedAt?: string | null;
+            tutorRubric?: {
+                criterionId: string;
+                points: number;
+            }[];
+            finalScore?: number | null;
+            /** Format: date-time */
+            releasedAt?: string;
+            aiDraftFeedback?: string | null;
+            aiDraftCorrection?: string | null;
+            aiRequestedAt?: string | null;
+            aiDraftRubric?: Record<string, never>[] | null;
+            published?: boolean;
+            lmsClass: {
+                documentId: string;
+                name: string;
+            };
+            markVersion?: number | null;
+            /** Format: date-time */
+            amendedAt?: string | null;
+            amendmentNote?: string | null;
         };
         LmsOnlineTestTutorPreviewSafe: {
             documentId?: string;
@@ -12015,6 +14328,731 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "lms/create-family-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsCreateFamilyEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsCreateEnrolmentResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListChildrenResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-child-sessions": {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListSessionsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-child-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsChildWorkResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-child-results": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsChildResultsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-child-attendance": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListOwnAttendanceResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-child-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsChildProgressResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-child-consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsChildConsentsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/record-child-consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsRecordChildConsentsRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsChildConsentsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
     "lms/get-online-test": {
         parameters: {
             query?: never;
@@ -25183,6 +28221,21 @@ export interface operations {
                 "filters[assignee]"?: "me" | "unassigned";
                 /** @description unread reads only the requests with notes new to the caller (D-24): written in the other part, not by the caller, and after the caller's read state. Any other value is rejected with 400. */
                 "filters[notes]"?: "unread";
+                /** @description Phase 20 (D-22): the request's type; none reads a request with no type. Only narrows the queue. */
+                "filters[assessmentType]"?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, exact after trim and case-fold. */
+                "filters[division]"?: string;
+                /** @description Phase 20 (D-22): the request's business unit, exact after trim and case-fold. */
+                "filters[businessUnit]"?: string;
+                /** @description Phase 20 (D-24): the documentId of an Information System the request names. */
+                "filters[informationSystem]"?: string;
+                /** @description Phase 20 (D-24): the documentId of an Information Asset the request names. */
+                "filters[informationAsset]"?: string;
+                /** @description Phase 21 (D-12): the request's current recorded stage, one of the six open stages; a request whose stage began before the stage history matches none. Only narrows the queue. Any other value, a repeated parameter or an operator object is rejected with 400 LIST_FILTER_INVALID. */
+                "filters[stage]"?: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance";
+                /** @description Phase 21 (D-12): whole working days (Monday to Friday, UTC dates) in the current recorded stage: 0-2, 3-5, 6-10 or over-10; not-recorded reads the requests whose stage began before the stage history. Only narrows the queue. Any other value, a repeated parameter or an operator object is rejected with 400 LIST_FILTER_INVALID. */
+                "filters[ageBand]"?: "0-2" | "3-5" | "6-10" | "over-10" | "not-recorded";
+                /** @description One or two field:direction keys (the parameter repeated for the second) over dueDate, submittedDate, requestNumber, title, requestStatus, updatedAt and, Phase 21 (D-12), inStage: inStage:desc lists the request longest in its current recorded stage first, inStage:asc the shortest first, and a request whose stage began before the stage history comes last either way. Any other key or direction is rejected with 400 LIST_FILTER_INVALID. */
                 sort?: string;
                 "pagination[page]"?: number;
                 "pagination[pageSize]"?: number;
@@ -25222,6 +28275,21 @@ export interface operations {
                 "filters[assignee]"?: "me" | "unassigned";
                 /** @description unread reads only the requests with notes new to the caller (D-24): written in the other part, not by the caller, and after the caller's read state. Any other value is rejected with 400. */
                 "filters[notes]"?: "unread";
+                /** @description Phase 20 (D-22): the request's type; none reads a request with no type. Only narrows the queue. */
+                "filters[assessmentType]"?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, exact after trim and case-fold. */
+                "filters[division]"?: string;
+                /** @description Phase 20 (D-22): the request's business unit, exact after trim and case-fold. */
+                "filters[businessUnit]"?: string;
+                /** @description Phase 20 (D-24): the documentId of an Information System the request names. */
+                "filters[informationSystem]"?: string;
+                /** @description Phase 20 (D-24): the documentId of an Information Asset the request names. */
+                "filters[informationAsset]"?: string;
+                /** @description Phase 21 (D-12): the request's current recorded stage, one of the six open stages; a request whose stage began before the stage history matches none. Only narrows the queue. Any other value, a repeated parameter or an operator object is rejected with 400. */
+                "filters[stage]"?: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance";
+                /** @description Phase 21 (D-12): whole working days (Monday to Friday, UTC dates) in the current recorded stage: 0-2, 3-5, 6-10 or over-10; not-recorded reads the requests whose stage began before the stage history. Only narrows the queue. Any other value, a repeated parameter or an operator object is rejected with 400. */
+                "filters[ageBand]"?: "0-2" | "3-5" | "6-10" | "over-10" | "not-recorded";
+                /** @description The queue's own order: one or two field:direction keys (the parameter repeated for the second) over dueDate, submittedDate, requestNumber, title, requestStatus, updatedAt and, Phase 21 (D-12), inStage (inStage:desc longest in the current recorded stage first, a request whose stage began before the stage history last either way). Any other key or direction is rejected with 400. */
                 sort?: string;
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Requests sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
@@ -25624,6 +28692,12 @@ export interface operations {
                 "filters[assigned]"?: "me";
                 /** @description Phase 17.2 (D-16; X-10): open reads only the assessments with at least one open contest point. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. */
                 "filters[contestPoints]"?: "open";
+                /** @description Phase 20 (D-22): the type of the assessment's request; none reads a request with no type. Only narrows the list. */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, matched case-insensitively after trim. */
+                division?: string;
+                /** @description Phase 20 (D-22): the request's business unit, matched case-insensitively after trim. */
+                businessUnit?: string;
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 page?: number;
                 pageSize?: number;
@@ -25688,6 +28762,12 @@ export interface operations {
                 "filters[assigned]"?: "me";
                 /** @description Phase 17.2 (D-16; X-10): open reads only the assessments with at least one open contest point. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. The export applies it exactly as the list does (ruling 21), so an export started from a filtered list holds exactly its rows. */
                 "filters[contestPoints]"?: "open";
+                /** @description Phase 20 (D-22): the type of the assessment's request; none reads a request with no type. Only narrows the list. */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, matched case-insensitively after trim. */
+                division?: string;
+                /** @description Phase 20 (D-22): the request's business unit, matched case-insensitively after trim. */
+                businessUnit?: string;
                 sort?: "generatedDate:asc" | "generatedDate:desc" | "approvalDate:asc" | "approvalDate:desc" | "assessmentNumber:asc" | "assessmentNumber:desc" | "assessmentStatus:asc" | "assessmentStatus:desc";
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk assessments sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
@@ -26023,23 +29103,47 @@ export interface operations {
                 asset?: string;
                 /** @description released: the Risk's assessment carries the complete release facts. under-assessment: its assessment is a draft or in review with no release facts. Absent returns both, which is every Risk the register lists. */
                 stage?: "released" | "under-assessment";
-                /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. */
-                treatmentAction?: "Accept" | "Treat";
+                /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. Phase 20 (D-23): none reads a Risk with no recorded action. */
+                treatmentAction?: "Accept" | "Treat" | "none";
                 /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
                 dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed" | "not-tracked";
                 /** @description Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk. */
                 mitigationEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | "none";
                 /** @description none: Risks with no impacted Information System. A request that also names system is refused. */
                 impactedSystem?: "none";
-                /** @description Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. */
-                mitigationStatus?: "Existing" | "Planned" | "Implemented" | "Retired" | "none" | "any";
+                /** @description Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. Phase 20 (ruling 14): not-provided reads a Risk holding a mitigation control with no recorded implementation status. */
+                mitigationStatus?: "Existing" | "Planned" | "Implemented" | "Retired" | "none" | "any" | "not-provided";
                 /** @description open: an active Risk with no closure date recorded. closed: an active Risk with a closure date recorded. Absent returns both, active Risks only. withdrawn: the Risks withdrawn from their assessment, and only those (Phase 16 D-08); no figure links to it and no default view includes them. */
                 state?: "open" | "closed" | "withdrawn";
                 targetDateFrom?: string;
                 targetDateTo?: string;
-                sort?: "riskNumber:asc" | "riskNumber:desc" | "riskStatement:asc" | "riskStatement:desc" | "inherentRating:asc" | "inherentRating:desc" | "residualRating:asc" | "residualRating:desc" | "treatmentStatus:asc" | "treatmentStatus:desc" | "treatmentOwner:asc" | "treatmentOwner:desc" | "targetDate:asc" | "targetDate:desc" | "assessment:asc" | "assessment:desc";
+                sort?: "riskNumber:asc" | "riskNumber:desc" | "riskStatement:asc" | "riskStatement:desc" | "inherentRating:asc" | "inherentRating:desc" | "residualRating:asc" | "residualRating:desc" | "treatmentStatus:asc" | "treatmentStatus:desc" | "treatmentOwner:asc" | "treatmentOwner:desc" | "targetDate:asc" | "targetDate:desc" | "assessment:asc" | "assessment:desc" | "assessmentType:asc" | "assessmentType:desc" | "resolveDate:asc" | "resolveDate:desc" | "reviewBy:asc" | "reviewBy:desc";
                 page?: number;
                 pageSize?: 10 | 25 | 50;
+                /** @description Phase 20 (D-22): the type of the Risk's Assessment Request; none reads a request with no type (or one outside the vocabulary). Only narrows the list. */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, matched exactly after trim and case-fold. */
+                division?: string;
+                /** @description Phase 20 (D-22): the request's business unit, matched exactly after trim and case-fold. */
+                businessUnit?: string;
+                /** @description Phase 20 (D-24): the documentId of a CSRM Control one of the Risk's mitigation controls implements. */
+                control?: string;
+                /** @description Phase 20 (D-24): the documentId of the Risk's Risk Type. */
+                riskType?: string;
+                /** @description Phase 20 (D-23): the effective treatment progress of a Risk whose treatment applies (released, Treat, not withdrawn). */
+                progress?: "Not Started" | "In Progress" | "Complete";
+                /** @description Phase 20 (D-17, D-23): the decision review state on today; due-soon reads the states due-soon and due. Phase 21 (21-12; ruling 17): confirmed lists the acceptances that stand: released, active, open Risks with treatmentAction Accept whose decision review outcome is not not-confirmed, never-reviewed ones included; exactly the rows whose accepted is true. */
+                decisionReview?: "due-soon" | "overdue" | "not-confirmed" | "reviewer-missing" | "confirmed";
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's inherent likelihood, read on the served scale (RiskScale) after trim and case-fold: a likelihood label of the served scale, exactly as served, lists the Risks whose stored likelihood reads it; not-on-scale lists those whose likelihood is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                inherentLikelihood?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's inherent consequence, read on the served scale (RiskScale) after trim and case-fold: a consequence label of the served scale, exactly as served, lists the Risks whose stored consequence reads it; not-on-scale lists those whose consequence is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                inherentConsequence?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's residual likelihood, read on the served scale (RiskScale) after trim and case-fold: a likelihood label of the served scale, exactly as served, lists the Risks whose stored likelihood reads it; not-on-scale lists those whose likelihood is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                residualLikelihood?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's residual consequence, read on the served scale (RiskScale) after trim and case-fold: a consequence label of the served scale, exactly as served, lists the Risks whose stored consequence reads it; not-on-scale lists those whose consequence is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                residualConsequence?: string;
+                /** @description Phase 21 (21-12; D-03 item 5; ruling 14): yes lists the Risks whose acceptance recorded an exemption (the JDL isExempted), never a rating read against appetite. Any other value is 400 LIST_FILTER_INVALID. */
+                exception?: "yes";
             };
             header?: never;
             path?: never;
@@ -26077,21 +29181,45 @@ export interface operations {
                 asset?: string;
                 /** @description released: the Risk's assessment carries the complete release facts. under-assessment: its assessment is a draft or in review with no release facts. Absent returns both, which is every Risk the register lists. */
                 stage?: "released" | "under-assessment";
-                /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. */
-                treatmentAction?: "Accept" | "Treat";
+                /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. Phase 20 (D-23): none reads a Risk with no recorded action. */
+                treatmentAction?: "Accept" | "Treat" | "none";
                 /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
                 dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed" | "not-tracked";
                 /** @description Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk. */
                 mitigationEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | "none";
                 /** @description none: Risks with no impacted Information System. A request that also names system is refused. */
                 impactedSystem?: "none";
-                /** @description Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. */
-                mitigationStatus?: "Existing" | "Planned" | "Implemented" | "Retired" | "none" | "any";
+                /** @description Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. Phase 20 (ruling 14): not-provided reads a Risk holding a mitigation control with no recorded implementation status. */
+                mitigationStatus?: "Existing" | "Planned" | "Implemented" | "Retired" | "none" | "any" | "not-provided";
                 /** @description open: an active Risk with no closure date recorded. closed: an active Risk with a closure date recorded. Absent returns both, active Risks only. withdrawn: the Risks withdrawn from their assessment, and only those (Phase 16 D-08); no figure links to it and no default view includes them. */
                 state?: "open" | "closed" | "withdrawn";
                 targetDateFrom?: string;
                 targetDateTo?: string;
-                sort?: "riskNumber:asc" | "riskNumber:desc" | "riskStatement:asc" | "riskStatement:desc" | "inherentRating:asc" | "inherentRating:desc" | "residualRating:asc" | "residualRating:desc" | "treatmentStatus:asc" | "treatmentStatus:desc" | "treatmentOwner:asc" | "treatmentOwner:desc" | "targetDate:asc" | "targetDate:desc" | "assessment:asc" | "assessment:desc";
+                sort?: "riskNumber:asc" | "riskNumber:desc" | "riskStatement:asc" | "riskStatement:desc" | "inherentRating:asc" | "inherentRating:desc" | "residualRating:asc" | "residualRating:desc" | "treatmentStatus:asc" | "treatmentStatus:desc" | "treatmentOwner:asc" | "treatmentOwner:desc" | "targetDate:asc" | "targetDate:desc" | "assessment:asc" | "assessment:desc" | "assessmentType:asc" | "assessmentType:desc" | "resolveDate:asc" | "resolveDate:desc" | "reviewBy:asc" | "reviewBy:desc";
+                /** @description Phase 20 (D-22): the type of the Risk's Assessment Request; none reads a request with no type (or one outside the vocabulary). Only narrows the list. */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, matched exactly after trim and case-fold. */
+                division?: string;
+                /** @description Phase 20 (D-22): the request's business unit, matched exactly after trim and case-fold. */
+                businessUnit?: string;
+                /** @description Phase 20 (D-24): the documentId of a CSRM Control one of the Risk's mitigation controls implements. */
+                control?: string;
+                /** @description Phase 20 (D-24): the documentId of the Risk's Risk Type. */
+                riskType?: string;
+                /** @description Phase 20 (D-23): the effective treatment progress of a Risk whose treatment applies (released, Treat, not withdrawn). */
+                progress?: "Not Started" | "In Progress" | "Complete";
+                /** @description Phase 20 (D-17, D-23): the decision review state on today; due-soon reads the states due-soon and due. Phase 21 (21-12; ruling 17): confirmed lists the acceptances that stand: released, active, open Risks with treatmentAction Accept whose decision review outcome is not not-confirmed, never-reviewed ones included; exactly the rows whose accepted is true. */
+                decisionReview?: "due-soon" | "overdue" | "not-confirmed" | "reviewer-missing" | "confirmed";
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's inherent likelihood, read on the served scale (RiskScale) after trim and case-fold: a likelihood label of the served scale, exactly as served, lists the Risks whose stored likelihood reads it; not-on-scale lists those whose likelihood is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                inherentLikelihood?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's inherent consequence, read on the served scale (RiskScale) after trim and case-fold: a consequence label of the served scale, exactly as served, lists the Risks whose stored consequence reads it; not-on-scale lists those whose consequence is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                inherentConsequence?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's residual likelihood, read on the served scale (RiskScale) after trim and case-fold: a likelihood label of the served scale, exactly as served, lists the Risks whose stored likelihood reads it; not-on-scale lists those whose likelihood is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                residualLikelihood?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's residual consequence, read on the served scale (RiskScale) after trim and case-fold: a consequence label of the served scale, exactly as served, lists the Risks whose stored consequence reads it; not-on-scale lists those whose consequence is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                residualConsequence?: string;
+                /** @description Phase 21 (21-12; D-03 item 5; ruling 14): yes lists the Risks whose acceptance recorded an exemption (the JDL isExempted), never a rating read against appetite. Any other value is 400 LIST_FILTER_INVALID. */
+                exception?: "yes";
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk register sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
                 /** @description Comma-separated column keys of the Risk register's closed export vocabulary, 1 to 40 unique keys, written in the register's canonical order whatever order is named. Absent: the register's visible columns. An unknown or repeated key is a 400. */
@@ -26152,6 +29280,82 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
+        };
+    };
+    "risk-register/get-risk-heat-map": {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description The treatment status the row shows (Phase 20 D-08): for a tracked treatment (released, Treat, not withdrawn) the status derived on the server's UTC today, Complete on Complete progress, Overdue once the resolve date (the target date when none is recorded) has passed, else its progress; for any other Risk the recorded status. none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete. */
+                treatmentStatus?: "Not Started" | "In Progress" | "Overdue" | "Complete" | "none";
+                /** @description none: no inherent rating is recorded, or one outside Low, Moderate, High and Critical. */
+                inherentRating?: "Low" | "Moderate" | "High" | "Critical" | "none";
+                /** @description none: no residual rating is recorded, or one outside Low, Moderate, High and Critical. */
+                residualRating?: "Low" | "Moderate" | "High" | "Critical" | "none";
+                riskOwner?: string;
+                treatmentOwner?: string;
+                assessment?: string;
+                system?: string;
+                asset?: string;
+                /** @description released: the Risk's assessment carries the complete release facts. under-assessment: its assessment is a draft or in review with no release facts. Absent returns both, which is every Risk the register lists. */
+                stage?: "released" | "under-assessment";
+                /** @description The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. Phase 20 (D-23): none reads a Risk with no recorded action. */
+                treatmentAction?: "Accept" | "Treat" | "none";
+                /** @description The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk. */
+                dueState?: "overdue" | "due-soon" | "later" | "no-target-date" | "complete-or-closed" | "not-tracked";
+                /** @description Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk. */
+                mitigationEffectiveness?: "Effective" | "Partially Effective" | "Ineffective" | "Not Assessed" | "none";
+                /** @description none: Risks with no impacted Information System. A request that also names system is refused. */
+                impactedSystem?: "none";
+                /** @description Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. Phase 20 (ruling 14): not-provided reads a Risk holding a mitigation control with no recorded implementation status. */
+                mitigationStatus?: "Existing" | "Planned" | "Implemented" | "Retired" | "none" | "any" | "not-provided";
+                /** @description open: an active Risk with no closure date recorded. closed: an active Risk with a closure date recorded. Absent returns both, active Risks only. withdrawn: the Risks withdrawn from their assessment, and only those (Phase 16 D-08); no figure links to it and no default view includes them. */
+                state?: "open" | "closed" | "withdrawn";
+                targetDateFrom?: string;
+                targetDateTo?: string;
+                sort?: "riskNumber:asc" | "riskNumber:desc" | "riskStatement:asc" | "riskStatement:desc" | "inherentRating:asc" | "inherentRating:desc" | "residualRating:asc" | "residualRating:desc" | "treatmentStatus:asc" | "treatmentStatus:desc" | "treatmentOwner:asc" | "treatmentOwner:desc" | "targetDate:asc" | "targetDate:desc" | "assessment:asc" | "assessment:desc" | "assessmentType:asc" | "assessmentType:desc" | "resolveDate:asc" | "resolveDate:desc" | "reviewBy:asc" | "reviewBy:desc";
+                /** @description Phase 20 (D-22): the type of the Risk's Assessment Request; none reads a request with no type (or one outside the vocabulary). Only narrows the list. */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description Phase 20 (D-22): the request's division, matched exactly after trim and case-fold. */
+                division?: string;
+                /** @description Phase 20 (D-22): the request's business unit, matched exactly after trim and case-fold. */
+                businessUnit?: string;
+                /** @description Phase 20 (D-24): the documentId of a CSRM Control one of the Risk's mitigation controls implements. */
+                control?: string;
+                /** @description Phase 20 (D-24): the documentId of the Risk's Risk Type. */
+                riskType?: string;
+                /** @description Phase 20 (D-23): the effective treatment progress of a Risk whose treatment applies (released, Treat, not withdrawn). */
+                progress?: "Not Started" | "In Progress" | "Complete";
+                /** @description Phase 20 (D-17, D-23): the decision review state on today; due-soon reads the states due-soon and due. Phase 21 (21-12; ruling 17): confirmed lists the acceptances that stand: released, active, open Risks with treatmentAction Accept whose decision review outcome is not not-confirmed, never-reviewed ones included; exactly the rows whose accepted is true. */
+                decisionReview?: "due-soon" | "overdue" | "not-confirmed" | "reviewer-missing" | "confirmed";
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's inherent likelihood, read on the served scale (RiskScale) after trim and case-fold: a likelihood label of the served scale, exactly as served, lists the Risks whose stored likelihood reads it; not-on-scale lists those whose likelihood is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                inherentLikelihood?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's inherent consequence, read on the served scale (RiskScale) after trim and case-fold: a consequence label of the served scale, exactly as served, lists the Risks whose stored consequence reads it; not-on-scale lists those whose consequence is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                inherentConsequence?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's residual likelihood, read on the served scale (RiskScale) after trim and case-fold: a likelihood label of the served scale, exactly as served, lists the Risks whose stored likelihood reads it; not-on-scale lists those whose likelihood is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                residualLikelihood?: string;
+                /** @description Phase 21 (21-12; D-03 item 5, D-26): the Risk's residual consequence, read on the served scale (RiskScale) after trim and case-fold: a consequence label of the served scale, exactly as served, lists the Risks whose stored consequence reads it; not-on-scale lists those whose consequence is missing (empty or blank) or off the scale. Each heat-map cell and off-scale figure opens this list with the same total. Any other value is 400 LIST_FILTER_INVALID. */
+                residualConsequence?: string;
+                /** @description Phase 21 (21-12; D-03 item 5; ruling 14): yes lists the Risks whose acceptance recorded an exemption (the JDL isExempted), never a rating read against appetite. Any other value is 400 LIST_FILTER_INVALID. */
+                exception?: "yes";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The heat map of the Risks the register lists for this query */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskHeatMapResponse"];
+                };
+            };
+            400: components["responses"]["RiskRegisterBadRequest"];
+            403: components["responses"]["RiskRegisterForbidden"];
         };
     };
     "risk-register/get-risk": {
@@ -29737,7 +32941,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description The table whose views are listed */
-                viewKey: "assessment-risks";
+                viewKey: "assessment-risks" | "risk-register";
             };
             header?: never;
             path?: never;
@@ -29993,6 +33197,931 @@ export interface operations {
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
             409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-tracking/set-treatment-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TreatmentProgressRequest"];
+            };
+        };
+        responses: {
+            /** @description The treatment's tracking facts after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentTrackingResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The act cannot be taken now: a workflow conflict, or TREATMENT_CHANGED with the current tracking facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["TreatmentConflictResponse"];
+                };
+            };
+        };
+    };
+    "risk-tracking/add-progress-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgressNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The note as recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressNoteResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The act cannot be taken now: a workflow conflict, or TREATMENT_CHANGED with the current tracking facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["TreatmentConflictResponse"];
+                };
+            };
+        };
+    };
+    "risk-tracking/complete-treatment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TreatmentCompletionRequest"];
+            };
+        };
+        responses: {
+            /** @description The treatment's tracking facts after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentTrackingResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The act cannot be taken now: a workflow conflict, or TREATMENT_CHANGED with the current tracking facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["TreatmentConflictResponse"];
+                };
+            };
+        };
+    };
+    "risk-tracking/reopen-treatment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TreatmentReopeningRequest"];
+            };
+        };
+        responses: {
+            /** @description The treatment's tracking facts after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentTrackingResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The act cannot be taken now: a workflow conflict, or TREATMENT_CHANGED with the current tracking facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["TreatmentConflictResponse"];
+                };
+            };
+        };
+    };
+    "risk-tracking/change-treatment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TreatmentChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The treatment's tracking facts after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentTrackingResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            /** @description The act cannot be taken now: a workflow conflict, or TREATMENT_CHANGED with the current tracking facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"] | components["schemas"]["TreatmentConflictResponse"];
+                };
+            };
+        };
+    };
+    "treatment-evidence/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The risk's evidence files and the limits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentEvidenceListResponse"];
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "treatment-evidence/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["TreatmentEvidenceUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description The file as stored, clean or pending its scan */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentEvidenceUploadResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+            /** @description The file is larger than 25 MB (ATTACHMENT_TOO_LARGE) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The file's type is not allowed, or its content does not match its extension, is macro-enabled, encrypted or an old Office format (ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE), is packaged in a way CSRM will not read (ATTACHMENT_UNSUPPORTED_STRUCTURE) or carries active content beyond macros (ATTACHMENT_ACTIVE_CONTENT) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The malware check found malware in the file (ATTACHMENT_MALWARE_FOUND, with details.detection) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The file checks are busy, so the file was refused at once and nothing was kept; try again (ATTACHMENT_BUSY) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "treatment-evidence/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+                /** @description The opaque treatment evidence documentId */
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's bytes, verified against its recorded digest, under its recorded type's media type */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of the file's name */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+                    "text/csv": string;
+                    "text/plain": string;
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "treatment-evidence/set-removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+                /** @description The opaque treatment evidence documentId */
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TreatmentEvidenceRemovalRequest"];
+            };
+        };
+        responses: {
+            /** @description The file as the reader now sees it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreatmentEvidenceUploadResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-tracking/close-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskClosureRequest"];
+            };
+        };
+        responses: {
+            /** @description The risk's review state after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskReviewStateResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-tracking/reopen-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskReopeningRequest"];
+            };
+        };
+        responses: {
+            /** @description The risk's review state after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskReviewStateResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-tracking/record-residual-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResidualReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The risk's review state after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskReviewStateResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-tracking/record-control-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+                /** @description The opaque control implementation documentId, on this risk */
+                controlImplementationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlDeliveryRequest"];
+            };
+        };
+        responses: {
+            /** @description The risk's review state after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskReviewStateResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "risk-tracking/review-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The risk's review state after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskReviewStateResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "my-risks/list": {
+        parameters: {
+            query?: {
+                show?: "needs-you" | "open" | "closed";
+                part?: "risk-owner" | "executive-approver" | "treatment-owner" | "control-owner";
+                status?: "Not Started" | "In Progress" | "Overdue" | "Complete" | "not-tracked";
+                dueState?: "overdue" | "due-soon" | "later" | "no-target-date";
+                stage?: "under-assessment" | "released";
+                assessment?: string;
+                q?: string;
+                sort?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the viewer's risks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyRisksListResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+        };
+    };
+    "my-risks/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What needs the viewer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyRisksSummaryResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+        };
+    };
+    "my-risks/export": {
+        parameters: {
+            query: {
+                show?: "needs-you" | "open" | "closed";
+                part?: "risk-owner" | "executive-approver" | "treatment-owner" | "control-owner";
+                status?: "Not Started" | "In Progress" | "Overdue" | "Complete" | "not-tracked";
+                dueState?: "overdue" | "due-soon" | "later" | "no-target-date";
+                stage?: "under-assessment" | "released";
+                assessment?: string;
+                q?: string;
+                sort?: string;
+                /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the My risk assessments sheet and an About this export sheet). */
+                format: "csv" | "xlsx";
+                /** @description The viewer's IANA time zone, used for the file name's local date, the Released dates and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400. */
+                timeZone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assessments the caller takes part in as a file download: every assessment the list would show across all its pages, in its order, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula. */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of my-risk-assessments-{local date YYYY-MM-DD}.csv or .xlsx */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @description The data rows the file holds */
+                    "X-CSRM-Row-Count": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description The export query is invalid: a filter, search or sort the list refuses, a page or pageSize, a missing or unknown format, an unknown or repeated column, or an unknown time zone. No reason is named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity may not export its risk assessments: it lacks the export or the list read, or it is an automation identity, which every export refuses */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "my-risks/find-one": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The risk as the viewer reads it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRiskDetailResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "my-risks/history": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the contextual risk */
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the risk's history after release */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRiskHistoryResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
+            404: components["responses"]["AssessmentNotFound"];
+            409: components["responses"]["AssessmentConflict"];
+        };
+    };
+    "administration/get-information-system-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                informationSystemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Information System usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InformationSystemUsageResponse"];
+                };
+            };
+            /** @description invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+        };
+    };
+    "administration/get-information-asset-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                informationAssetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Information Asset usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InformationAssetUsageResponse"];
+                };
+            };
+            /** @description invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+        };
+    };
+    "administration/get-control-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                controlId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Control usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlUsageResponse"];
+                };
+            };
+            /** @description invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+        };
+    };
+    "administration/get-risk-type-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riskTypeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Risk Type usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskTypeUsageResponse"];
+                };
+            };
+            /** @description invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-requests/list-request-field-suggestions": {
+        parameters: {
+            query: {
+                field: "division" | "businessUnit";
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestFieldSuggestionsResponse"];
+                };
+            };
+            400: components["responses"]["AssessmentBadRequest"];
+            403: components["responses"]["AssessmentForbidden"];
         };
     };
     "risk-owners/nominate-risk-owners": {
@@ -31178,8 +35307,14 @@ export interface operations {
     "analyst-insights/get-report": {
         parameters: {
             query?: {
-                /** @description assessment-throughput only: the calendar months, ending with the current UTC month, that the release figures cover. Absent means 6. */
+                /** @description assessment-throughput, cycle-times, risk-trend and ai-assistance only (Phase 21 D-03): the calendar months, ending with the current UTC month, that the release, stage, trend and AI run figures cover. Absent means 12 for risk-trend and 6 for assessment-throughput, cycle-times and ai-assistance. */
                 period?: 6 | 12;
+                /** @description risk-exposure, assessment-throughput, cycle-times and risk-trend only (Phase 20 D-22; Phase 21 D-03): narrows every figure to the requests of this type; none is a request with no type. Any other report refuses it; ai-assistance refuses it, because an AI run counts in the analyst's review scope whatever its request (Phase 21 D-25). */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description risk-exposure, assessment-throughput, cycle-times and risk-trend only (Phase 20 D-22; Phase 21 D-03): the request's division, exact after trim and case-fold; a filter, never a breakdown. ai-assistance refuses it (Phase 21 D-25). */
+                division?: string;
+                /** @description risk-exposure, assessment-throughput, cycle-times and risk-trend only (Phase 20 D-22; Phase 21 D-03): the request's business unit, exact after trim and case-fold; a filter, never a breakdown. ai-assistance refuses it (Phase 21 D-25). */
+                businessUnit?: string;
             };
             header?: never;
             path: {
@@ -31220,11 +35355,11 @@ export interface operations {
                      * @enum {string}
                      */
                     format: "csv" | "xlsx";
-                    /** @description One of the report's table keys (risk-exposure: ratings, residual-by-treatment-status, exposed-systems, under-assessment; treatment-performance: due-state, treatment-status; assessment-throughput: released-per-month, request-lifecycle; control-effectiveness: implementation-status, effectiveness-rating). Required when format is csv; refused (400) when format is xlsx. */
+                    /** @description One of the report's table keys (risk-exposure: ratings, residual-by-treatment-status, exposed-systems, under-assessment; treatment-performance: due-state, treatment-status; assessment-throughput: released-per-month, request-lifecycle; control-effectiveness: implementation-status, effectiveness-rating; cycle-times: time-in-each-stage, slowest-items, rounds, queue-ageing; risk-trend: residual-trend; ai-assistance: failed-runs, runs-per-month, runs-by-operation-and-provider, proposal-outcomes). Required when format is csv; refused (400) when format is xlsx. */
                     table?: string;
                     /** @description The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400. */
                     timeZone?: string;
-                    /** @description The report's own query parameters as strings, parsed by the report's own parser: only assessment-throughput takes one, period ("6" or "12"; absent means 6). Any other key, or a value the report refuses, is a 400. */
+                    /** @description The report's own query parameters as strings, parsed by the report's own parser from one parameter table: assessment-throughput, cycle-times and risk-trend take period ("6" or "12"; absent means 12 for risk-trend and 6 for the others), ai-assistance takes period alone (absent means 6), and risk-exposure, assessment-throughput, cycle-times and risk-trend take assessmentType, division and businessUnit. Any other key, or a value the report refuses, is a 400. */
                     query?: {
                         [key: string]: string;
                     };
@@ -31280,6 +35415,71 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
+        };
+    };
+    "analyst-insights/list-report-records": {
+        parameters: {
+            query?: {
+                /** @description cycle-times: the stage whose episodes are listed, every stage but released. Exactly one of stage or measure is given. */
+                stage?: "intake" | "questionnaire" | "drafting" | "response" | "rework" | "acceptance" | "returned-to-draft";
+                /** @description cycle-times: the round measure whose rows are listed. Exactly one of stage or measure is given. */
+                measure?: "response-rounds" | "days-to-response" | "acceptance-rounds" | "contest-points" | "days-to-first-answer" | "days-to-decision";
+                /** @description cycle-times with measure=acceptance-rounds only: lists the acceptance rounds opened in the period of this outcome (any for every one) instead of the releases' round counts. */
+                roundOutcome?: "any" | "recalled" | "returned";
+                /** @description risk-trend: a complete UTC month (YYYY-MM) inside the period whose month-end Risks are listed; the current month is refused, because its point opens the Risk Register. Given with rating, and only with it. */
+                point?: string;
+                /** @description risk-trend: the residual rating the Risks had at the month end, not-rated for none. Given with point, and only with it. */
+                rating?: "Critical" | "High" | "Moderate" | "Low" | "not-rated";
+                /** @description ai-assistance: the runs listed, by status (failed-or-interrupted, the default; failed; interrupted; completed; any, every run whatever its status) or by the proposal outcome of a completed run (confirmed, edited, dismissed-or-rejected, lapsed, still-proposed). */
+                outcome?: "failed-or-interrupted" | "failed" | "interrupted" | "completed" | "any" | "confirmed" | "edited" | "dismissed-or-rejected" | "lapsed" | "still-proposed";
+                /** @description ai-assistance: only the runs of this operation. */
+                operation?: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
+                /** @description ai-assistance: only the runs of this provider, its stored name exactly. */
+                provider?: string;
+                /** @description ai-assistance: when the runs started: 7d (the default), today and the six days before; period, the period's months; or one month of the period (YYYY-MM), the current month to date included. Any other month is refused. */
+                window?: string;
+                /** @description The calendar months, ending with the current UTC month, that the figure covers, as the report reads it. Absent means 12 for risk-trend and 6 for cycle-times and ai-assistance. */
+                period?: 6 | 12;
+                /** @description cycle-times and risk-trend only (Phase 20 D-22; Phase 21 D-03): narrows the records to the requests of this type, as the report does; none is a request with no type. */
+                assessmentType?: "Project" | "BAU" | "Other" | "none";
+                /** @description cycle-times and risk-trend only (Phase 20 D-22; Phase 21 D-03): the request's division, exact after trim and case-fold, as the report reads it. */
+                division?: string;
+                /** @description cycle-times and risk-trend only (Phase 20 D-22; Phase 21 D-03): the request's business unit, exact after trim and case-fold, as the report reads it. */
+                businessUnit?: string;
+                /** @description The page, from 1. A page past the last lists no record and keeps the total. */
+                page?: number;
+                /** @description Records per page. Absent means 25. */
+                pageSize?: 5 | 10 | 25 | 50;
+            };
+            header?: never;
+            path: {
+                /** @description A report with a drill-down: cycle-times, risk-trend or ai-assistance. Any other report key answers 404. */
+                reportKey: components["schemas"]["ReportKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The figure and one page of the records behind it, discriminated by the kind of records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRecordsResponse"];
+                };
+            };
+            /** @description The drill-down query is not one the report key takes: 400 REPORT_RECORDS_QUERY_INVALID (details.reason), for an unknown or repeated parameter, a value outside its list, both or neither of stage and measure, roundOutcome without measure=acceptance-rounds, point without rating or rating without point, a point that is the current month or outside the period, or a window month outside the period. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            403: components["responses"]["AnalystInsightForbidden"];
+            404: components["responses"]["ReportNotFound"];
         };
     };
     "lms/get-profile": {
@@ -32333,7 +36533,10 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 classId?: string;
-                queue?: "awaiting-marking";
+                queue?: "awaiting-marking" | "to-mark" | "ready-to-publish" | "published";
+                homeworkId?: string;
+                studentId?: string;
+                sort?: "submitted-asc" | "submitted-desc" | "due-asc" | "due-desc";
             };
             header?: never;
             path?: never;
@@ -33307,6 +37510,9 @@ export interface operations {
             query?: {
                 page?: number;
                 pageSize?: number;
+                knowledgePointId?: string;
+                levelId?: string;
+                review?: "due" | "all";
             };
             header?: never;
             path: {
@@ -33323,6 +37529,786 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LmsGetPracticeResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-practice-topics": {
+        parameters: {
+            query?: {
+                levelId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                subjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListPracticeTopicsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/amend-writing-mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submissionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAmendWritingMarkRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAmendWritingMarkResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-sessions": {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListSessionsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-session-roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsSessionRollResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/record-session-roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsRecordSessionRollRequest"];
+            };
+        };
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsSessionRollResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/list-own-attendance": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                classId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsListOwnAttendanceResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-test-insights": {
+        parameters: {
+            query?: {
+                classId?: string;
+            };
+            header?: never;
+            path: {
+                testId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetTestInsightsResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-tutored-student": {
+        parameters: {
+            query?: {
+                classId?: string;
+            };
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetTutoredStudentResponse"];
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/get-class-gradebook": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                columnId?: string;
+            };
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsGetClassGradebookResponse"];
                 };
             };
             /** @description Request refused */
