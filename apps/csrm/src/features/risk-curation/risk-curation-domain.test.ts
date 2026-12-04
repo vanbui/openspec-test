@@ -586,13 +586,39 @@ describe('the post-release history kinds and sources (Phase 20, 20-UI-SPEC §12)
 
   it('reads no Phase 20 kind as Change recorded', () => {
     for (const kind of PHASE20_KINDS) {
-      const entry = historyEntryPresentation(postRelease({ kind, changes: changes([]) }), { statusLabelOf });
+      // A treatment change is always written with the field it changed (treatment-acts.ts); one naming none reads generically (WR-06).
+      const fields = kind === 'treatment-changed' ? [{ field: 'treatmentPlan', from: 'Patch', to: 'Replace' }] : [];
+      const entry = historyEntryPresentation(postRelease({ kind, changes: changes(fields) }), { statusLabelOf });
       expect(entry.label, kind).not.toBe('Change recorded');
       expect(entry.icon, kind).not.toBe('History');
     }
   });
 
+  it('names the governing date a status-derived row is served with in Became overdue, as every writer stores it (WR-01, P20-E1 F3)', () => {
+    /*
+     * The rows as Strapi stores and serves them: the daily run (reminder-run.ts, `writeDerivedStatus`) with no actor and
+     * no part, and the treatment owner's and the analyst's acts (treatment-acts.ts and analyst-acts.ts, `rederive`), which
+     * record `governingDate` beside the status, with the part served beside the envelope. Each parses as served.
+     */
+    const scheduled = riskHistoryEventSchema.parse(event({
+      kind: 'status-derived', sourceKind: 'scheduled-run', actor: null,
+      changes: { schemaVersion: 1, fields: [{ field: 'treatmentStatus', from: 'In Progress', to: 'Overdue' }, { field: 'governingDate', from: '2026-11-20', to: '2026-11-20' }] },
+    }));
+    const byOwner = riskHistoryEventSchema.parse(postRelease({
+      kind: 'status-derived', actorPart: 'treatment-owner',
+      changes: { schemaVersion: 1, fields: [{ field: 'treatmentStatus', from: 'Not Started', to: 'Overdue' }, { field: 'governingDate', from: '2026-11-13', to: '2026-11-13' }] },
+    }));
+    expect(historyEntryPresentation(scheduled, { statusLabelOf })).toMatchObject({ label: 'Became overdue', icon: 'ClockAlert', lines: ['The resolve date, 20 November 2026, passed.'], comparison: null, malformed: false });
+    expect(historyEntryPresentation(byOwner, { statusLabelOf })).toMatchObject({ label: 'Became overdue', lines: ['The resolve date, 13 November 2026, passed.'] });
+    // A row served with no governing date (no resolve or target date) leaves the line out, never guessed.
+    expect(historyEntryPresentation(event({
+      kind: 'status-derived', sourceKind: 'scheduled-run', actor: null,
+      changes: { schemaVersion: 1, fields: [{ field: 'treatmentStatus', from: 'In Progress', to: 'Overdue' }, { field: 'governingDate', from: null, to: null }] },
+    }), { statusLabelOf })).toMatchObject({ label: 'Became overdue', lines: [] });
+  });
+
   it('names a status change into and out of Overdue, and any other one by the status mapping\u2019s label (amendment 4)', () => {
+    // An older row that named the resolve date itself still reads it.
     const overdue = historyEntryPresentation(event({
       kind: 'status-derived', sourceKind: 'scheduled-run', actor: null,
       changes: changes([{ field: 'treatmentStatus', from: 'In Progress', to: 'Overdue' }, { field: 'treatmentResolveDate', from: '2026-11-20', to: '2026-11-20' }]),
@@ -640,7 +666,9 @@ describe('the post-release history kinds and sources (Phase 20, 20-UI-SPEC §12)
       [{ kind: 'risk-reopened', reason: 'Closed in error', changes: changes([]) }, { label: 'Risk reopened', icon: 'LockKeyholeOpen', lines: ['Reason: “Closed in error”'] }],
       [{ kind: 'decision-reviewed', reason: 'Still within appetite', changes: changes([{ field: 'decisionReviewOutcome', from: null, to: 'confirmed' }, { field: 'decisionReviewDate', from: '2026-11-25', to: '2027-11-25' }]) },
         { label: 'Acceptance confirmed', icon: 'BadgeCheck', lines: ['Rationale: “Still within appetite”', 'Next review by 25 November 2027'] }],
-      [{ kind: 'decision-reviewed', reason: 'Exception still needed', changes: changes([{ field: 'decisionReviewDate', from: '2026-11-25', to: '2027-02-25' }, { field: 'exemptionReviewDate', from: '2026-11-25', to: '2027-02-25' }]) },
+      // WR-02 / WR-05: the row as Strapi's decision review writes an exception's renewal (decision-review-act.ts): the
+      // outcome, the review date, and the exemption review date as the instants it stores.
+      [{ kind: 'decision-reviewed', reason: 'Exception still needed', changes: changes([{ field: 'decisionReviewOutcome', from: null, to: 'confirmed' }, { field: 'decisionReviewDate', from: '2026-11-25', to: '2027-02-25' }, { field: 'exemptionReviewDate', from: '2026-11-25T00:00:00.000Z', to: '2027-02-25T00:00:00.000Z' }]) },
         { label: 'Exception renewed', icon: 'BadgeCheck', lines: ['Rationale: “Exception still needed”', 'Next review by 25 February 2027'] }],
       [{ kind: 'decision-reviewed', reason: 'Exposure grew', changes: changes([{ field: 'decisionReviewOutcome', from: 'confirmed', to: 'not-confirmed' }]) },
         { label: 'Acceptance not confirmed', icon: 'BadgeX', lines: ['Reason: “Exposure grew”'] }],
@@ -654,11 +682,46 @@ describe('the post-release history kinds and sources (Phase 20, 20-UI-SPEC §12)
     expect(historyEntryPresentation(event({ kind: 'control-implementation-updated', changes: cases[7][0].changes ?? null })).label).toBe('Mitigation control changed');
   });
 
+  it('reads a treatment change with no field it names generically, never as a plan change (WR-06)', () => {
+    expect(historyEntryPresentation(postRelease({ kind: 'treatment-changed', reason: 'Handover', changes: changes([{ field: 'somethingElse', from: 'a', to: 'b' }]) }), { statusLabelOf }))
+      .toMatchObject({ label: 'Change recorded', icon: 'History', lines: ['Reason: “Handover”'] });
+    expect(historyEntryPresentation(postRelease({ kind: 'treatment-changed', reason: 'Handover', changes: null }), { statusLabelOf }))
+      .toMatchObject({ label: 'Change recorded', icon: 'History', malformed: true });
+  });
+
+  it('falls back to the progress icon for a stored value that is an inherited object key (WR-07)', () => {
+    for (const to of ['constructor', 'toString', '__proto__']) {
+      expect(historyEntryPresentation(postRelease({ kind: 'progress-set', changes: changes([{ field: 'treatmentProgress', from: 'Not Started', to }]) })).icon, to).toBe('Clock3');
+    }
+  });
+
   it('reads a release baseline served without a field list as recorded, never as unreadable', () => {
     expect(historyEntryPresentation(event({ kind: 'release-baseline', sourceKind: 'scheduled-run', actor: null, changes: null })))
       .toMatchObject({ label: 'Values at release recorded', icon: 'ShieldCheck', lines: [], comparison: null, malformed: false });
     // Every other kind with an unreadable envelope still says so.
     expect(historyEntryPresentation(postRelease({ kind: 'progress-set', changes: null }))).toMatchObject({ malformed: true });
+  });
+
+  /*
+   * 20-review item 13 (the pilot's ruling, 2026-12-02; 20-UI-SPEC worker amendment): a release baseline is recorded by
+   * whichever act came first after release, so its row names no one, on the risk's people's history or the analyst's. It
+   * reads `Values at release recorded · {instant}`. The stored row keeps its actor; only the display drops it.
+   */
+  it('names no one on a release baseline, on the owner\u2019s history or the analyst\u2019s, whoever the stored row holds (item 13)', () => {
+    const partLabelOf = (part: string) => (part === 'risk-owner' ? 'Risk owner' : part);
+    const baselines = [
+      postRelease({ kind: 'release-baseline', changes: null }),
+      postRelease({ kind: 'release-baseline', actorPart: 'risk-owner', changes: null }),
+      postRelease({ kind: 'release-baseline', actor: null, actorPart: 'risk-owner', changes: null }),
+      postRelease({ kind: 'release-baseline', actor: null, changes: null }),
+      event({ kind: 'release-baseline', sourceKind: 'scheduled-run', actor: null, changes: null }),
+    ];
+    for (const baseline of baselines) {
+      expect(historyEntryPresentation(baseline)).toMatchObject({ label: 'Values at release recorded', actorName: null, actorPart: null });
+      expect(historyEntryPresentation(baseline, { partLabelOf })).toMatchObject({ label: 'Values at release recorded', actorName: null, actorPart: null });
+    }
+    // Every other kind still names its actor.
+    expect(historyEntryPresentation(postRelease({ kind: 'progress-noted', actorPart: 'risk-owner' }), { partLabelOf })).toMatchObject({ actorName: 'Morgan Analyst', actorPart: 'Risk owner' });
   });
 
   it('names no source line for the two new sources (the attribution names them, 20-17)', () => {

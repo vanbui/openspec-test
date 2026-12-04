@@ -7,14 +7,13 @@ import { bootLmsEndpointRuntime } from "./helpers/lms-endpoint-runtime";
 import { assertReviewedLmsRoute, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
 import router from "../src/api/lms-enrolment/routes/public-enrolment";
 
-test("public enrolment mounts exactly the reviewed anonymous app-gated route", () => {
+test("public enrolment mounts exactly the reviewed anonymous app-gated routes", () => {
   assert.ok(typeof router !== "function");
   assert.equal(router.type, "content-api");
   const routes = router.routes as ReviewedRoute[];
-  assert.equal(routes.length, 1);
-  assert.equal(routes[0].method, "POST");
-  assert.equal(routes[0].path, "/v1/lms/enrolments");
-  assertReviewedLmsRoute("lms-enrolment", "public-enrolment", routes[0]);
+  // The single-learner form and the lms-phase-20-families-consent item 4 family form.
+  assert.deepEqual(routes.map(route => `${route.method} ${route.path}`), ["POST /v1/lms/enrolments", "POST /v1/lms/family_enrolments"]);
+  for (const route of routes) assertReviewedLmsRoute("lms-enrolment", "public-enrolment", route);
 });
 
 test("anonymous enrolment creates only one pending lead and acknowledges normalized duplicates privately", { timeout: 600_000 }, async t => {
@@ -198,6 +197,28 @@ test("anonymous enrolment creates only one pending lead and acknowledges normali
         data: { ...refusedData, enrolmentStatus: "APPROVED" },
       }), /LMS_ENROLMENT_TRANSITION_FORBIDDEN/);
       await unchanged(8);
+    });
+    // lms-phase-15-enrolment-duplicate-rule (option A): the key is learner name + contact email per campus (LUAT-003).
+    const leadsFor = (contactEmail: string) => strapi.db.query("api::lms-enrolment.lms-enrolment").findMany({
+      where: { contactEmail, campus: { documentId: campus.documentId } }, orderBy: { firstName: "asc" },
+    }) as Promise<{ firstName: string; lastName: string }[]>;
+    await t.test("two siblings sharing one family email each keep their own pending lead", async subtest => {
+      subtest.mock.method(Date, "now", () => Date.parse("2026-01-04T00:00:00Z"));
+      const family = { ...data, lastName: "Lindqvistfamily", contactEmail: "Lindqvistfamily@Example.TEST" };
+      assert.equal(await submit({ ...family, firstName: "Oscarsibling" }, 200, 9, "192.0.2.60"), accepted);
+      assert.equal(await submit({ ...family, firstName: "Freyasibling" }, 200, 10, "192.0.2.61"), accepted);
+      // A repeat of the same child, in another case and spacing, stays one lead.
+      assert.equal(await submit({ ...family, firstName: "  FREYASIBLING ", lastName: " lindqvistfamily  " }, 200, 10, "192.0.2.62"), accepted);
+      assert.deepEqual((await leadsFor("lindqvistfamily@example.test")).map(lead => [lead.firstName, lead.lastName]),
+        [["Freyasibling", "Lindqvistfamily"], ["Oscarsibling", "Lindqvistfamily"]]);
+    });
+    await t.test("concurrent siblings and a concurrent repeat create exactly one lead per learner", async subtest => {
+      subtest.mock.method(Date, "now", () => Date.parse("2026-01-05T00:00:00Z"));
+      const family = { ...data, lastName: "Racefamily", contactEmail: "racefamily@example.test" };
+      const responses = await Promise.all([["Adasibling", 70], ["Adasibling", 71], ["Bensibling", 72]].map(([firstName, ip]) =>
+        request({ ...family, firstName }, `192.0.2.${ip}`)));
+      for (const response of responses) assert.equal(await checkResponse(response, 200, 12), accepted);
+      assert.deepEqual((await leadsFor("racefamily@example.test")).map(lead => lead.firstName), ["Adasibling", "Bensibling"]);
     });
   } finally { await runtime.close(); }
 });

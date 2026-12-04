@@ -778,11 +778,22 @@ test("no code path updates or deletes a decision row: apps/backend/src writes cs
   // The scan is not vacuous: submission's voids, the decision operation and the withdrawal void are found writing rows,
   // and the acceptance read, the notification sentence and the Register's risk detail reading them.
   assert.deepEqual(scanned.operations, {
+    // 21-06 (d3e4bdf17): the round measures read decision rows through knex joins, with no Document Service operation and no write.
+    [path.join("api", "csrm-analyst-insight", "services", "cycle-times-repository.ts")]: [],
     [path.join("api", "csrm-assessment", "services", "acceptance-rounds.ts")]: ["create", "findMany"],
     // 17.2-08: the history reads decision rows through its knex joins, with no Document Service operation and no write.
     [path.join("api", "csrm-assessment", "services", "assessment-history.ts")]: [],
     [path.join("api", "csrm-assessment", "services", "risk-decisions.ts")]: ["create"],
     [path.join("api", "csrm-notification", "services", "notification-decision-context.ts")]: ["findMany"],
     [path.join("api", "csrm-risk", "services", "risk-register.ts")]: ["findMany"],
+    // Phase 20 (20-14; ruling 10): the history fixture writes its one completing decision once, by create, and never updates it.
+    [path.join("bootstrap", "seed-treatment-reminders.ts")]: ["create", "findMany"],
+    // Phase 20 (20-08; D-17): the analyst acts read the completing act's review date and whether any decision row exists.
+    // 20-review BT-06 (b95811ee): the run reads when a decision became pending, the latest decision row in its round, by findMany.
+    [path.join("csrm", "reminders", "reminder-run.ts")]: ["findMany"],
+    // dd34b66b (My risks in bounded queries): completingActFactsByRisk reads the same rows for a batch of risks, by findMany.
+    [path.join("csrm", "treatment", "analyst-acts.ts")]: ["count", "findFirst", "findMany"],
+    // Phase 20 (20-08): the decision review's SQL reads decision rows through raw SQL, with no Document Service operation.
+    [path.join("csrm", "treatment", "decision-review.ts")]: [],
   }, "THE_FILES_NAMING_THE_DECISION_CONTENT_TYPE_AND_THEIR_OPERATIONS");
 });

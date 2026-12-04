@@ -60,8 +60,8 @@ export const EXEMPT_READERS: Readonly<Record<string, ExemptReader>> = {
     sites: ["loadAnalystAssessmentRiskDetails: limit: MAX_ASSESSMENT_RISKS + 1", "assertAssessmentRiskRoom: limit: MAX_ASSESSMENT_RISKS,"],
   },
   "api/csrm-risk/services/risk-register.ts": {
-    reason: "hydrate reads exactly the documentIds the ruled register query already chose, in either branch; filtering it again would drop the rows of the explicit Withdrawn list (D-08).",
-    sites: ["createStrapiRiskRegisterRepository: filters: { documentId: { $in: [...documentIds] } }"],
+    reason: "hydrate, and Phase 20's rowFacts (20-10), read exactly the documentIds the ruled register query already chose, in either branch; filtering them again would drop the rows of the explicit Withdrawn list (D-08).",
+    sites: ["createStrapiRiskRegisterRepository: filters: { documentId: { $in: [...documentIds] } }", "createStrapiRiskRegisterRepository: const rows = await connection(\"csrm_risks as r\")"],
   },
   "bootstrap/seed-risk-register-workflow.ts": {
     reason: "The development seed reconciles its fixture Risk by its stable Risk number, withdrawn or not, so a rerun never creates a second Risk under the same number.",

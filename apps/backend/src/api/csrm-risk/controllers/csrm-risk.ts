@@ -33,6 +33,7 @@ import {
   getRiskRegisterDetail,
   listRiskRegister,
   RiskRegisterError,
+  riskHeatMap,
 } from "../services/risk-register";
 import { utcToday } from "../../../csrm/insights/utc-date";
 import { riskRegisterExportView } from "../../../csrm/exports/export-views";
@@ -49,11 +50,14 @@ function isRecord(value: unknown): value is RecordValue {
 
 /** Phase 18 (D-20, D-22): the rating rule's 400s name their closed reason, so the editor shows the cell's message. */
 const RATING_BAD_REQUEST_REASONS: ReadonlySet<ConflictReason> = new Set<ConflictReason>(["SCALE_VALUE_INVALID", "RATING_SCALE_VALUES_REQUIRED", "RATING_OVERRIDE_REASON_REQUIRED"]);
+/** Phase 21 (D-03 item 7; ruling 13; F-B13): the one reason every list query refusal names. */
+const LIST_BAD_REQUEST_REASONS: ReadonlySet<ConflictReason> = new Set<ConflictReason>(["LIST_FILTER_INVALID"]);
 
 function safeError(ctx: RecordValue, status: 400 | 403 | 404 | 409, message: string, reason?: ConflictReason): unknown {
   const responder = status === 400 ? ctx.badRequest : status === 403 ? ctx.forbidden : status === 404 ? ctx.notFound : ctx.conflict;
   // D-22: a workflow conflict names its closed reason, as the assessment controller's do (WR-103).
-  const details = conflictDetails(status === 409 || (status === 400 && reason !== undefined && RATING_BAD_REQUEST_REASONS.has(reason)) ? reason : undefined);
+  const details = conflictDetails(status === 409
+    || (status === 400 && reason !== undefined && (RATING_BAD_REQUEST_REASONS.has(reason) || LIST_BAD_REQUEST_REASONS.has(reason))) ? reason : undefined);
   if (typeof responder === "function") return details ? responder.call(ctx, message, details) : responder.call(ctx, message);
   ctx.status = status;
   return { data: null, error: { status, message, ...(details ? { details } : {}) } };
@@ -139,7 +143,7 @@ function handleError(ctx: RecordValue, error: unknown): unknown {
   if (error instanceof AdministrationValidationError || error instanceof AdministrationWorkflowError) {
     return safeError(ctx, 400, "CSRM Administration query is invalid.");
   }
-  if (error instanceof RiskRegisterQueryError) return safeError(ctx, 400, error.message);
+  if (error instanceof RiskRegisterQueryError) return safeError(ctx, 400, error.message, error.reason);
   if (error instanceof RiskRegisterError) return safeError(ctx, error.status, error.message);
   if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError || error instanceof RiskWorkflowError) {
     return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
@@ -159,6 +163,22 @@ export function riskControllerExtension({ strapi }: { strapi: unknown }) {
           // The one clock read: every row's treatment due state is evaluated on this UTC day.
           today: utcToday(new Date()),
         });
+      } catch (error) {
+        return handleError(ctx, error);
+      }
+    },
+    /*
+     * Phase 21 (21-12; D-03 item 4, D-15; ruling 5): the register's heat map. The policy admitted a human Security Analyst
+     * holding the read and the register list; every query refusal is the register's reasoned 400.
+     */
+    async heatMap(ctx: RecordValue) {
+      try {
+        return { data: await riskHeatMap({
+          repository: createStrapiRiskRegisterRepository(strapi),
+          state: ctx.state,
+          query: ctx.query,
+          today: utcToday(new Date()),
+        }) };
       } catch (error) {
         return handleError(ctx, error);
       }

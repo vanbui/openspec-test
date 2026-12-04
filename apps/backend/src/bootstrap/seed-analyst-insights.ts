@@ -56,6 +56,13 @@ export const ANALYST_INSIGHTS_FIXTURE = {
     released: "RSK-E2E-P7-RELEASED-001",
     /** D-45: the one released, open, accepted Risk. */
     accepted: "RSK-E2E-P7-ACCEPTED-001",
+    /*
+     * Phase 20 (P20-E2; D-04, D-07): under D-04 only a tracked treatment (released, Treat) is due, so the overdue and
+     * due-soon pair above, under an unreleased assessment, reads not-tracked. This released, tracked pair raises the two
+     * treatment alerts; the pair above stays for the stage checks (DASH03).
+     */
+    trackedOverdue: "RSK-E2E-P7-TRACKED-OVERDUE-001",
+    trackedDueSoon: "RSK-E2E-P7-TRACKED-DUESOON-001",
   },
 } as const;
 
@@ -85,6 +92,8 @@ export const ANALYST_INSIGHTS_DAY_OFFSETS = Object.freeze({
   "RSK-E2E-P7-CLOSED-001.targetDate": -40,
   "RSK-E2E-P7-CLOSED-001.closureDate": -5,
   "RSK-E2E-P7-RELEASED-001.targetDate": -12,
+  "RSK-E2E-P7-TRACKED-OVERDUE-001.targetDate": -30,
+  "RSK-E2E-P7-TRACKED-DUESOON-001.targetDate": 7,
   "RSK-E2E-P7-OVERDUE-001.implementation.implementationDueDate": -10,
   "RSK-E2E-P7-CRITICAL-001.implementation.reviewDate": -15,
 } as const);
@@ -238,6 +247,26 @@ async function reconcileAnalystInsights(strapi: Core.Strapi, options: SeedAnalys
     targetDate: facts.targetDate,
     identifiedDate: facts.identifiedDate,
     closureDate: facts.closureDate,
+    // 20-review BA-09 (P20-E2; seed-plan): every other field Phase 20 lets change after release (RELEASE_TRACKED_RISK_FIELDS)
+    // back to the fixture's state, so a progress, resolve date, completion, closure, evidence, residual review, exception
+    // or decision review a development session wrote never moves the tracked pair out of the alerts it exists for.
+    treatmentProgress: null,
+    treatmentResolveDate: null,
+    treatmentPlan: null,
+    treatmentCompletedAt: null,
+    treatmentCompletedBy: null,
+    treatmentEvidence: null,
+    residualLikelihood: null,
+    highestResidualConsequence: null,
+    residualRatingOverrideReason: null,
+    residualRatingRationale: null,
+    controlEffectiveness: null,
+    closedBy: null,
+    closureReason: null,
+    isExempted: false,
+    exemptionReviewDate: null,
+    decisionReviewDate: null,
+    decisionReviewOutcome: null,
     // Phase 17 G-11 (research Pitfall 1): Jane, the first line, owns and treats every seeded risk, never the analyst who
     // assesses it; reconcile rewrites the row, so an existing development risk is repaired to her too.
     riskOwner: owner.documentId,
@@ -291,6 +320,27 @@ async function reconcileAnalystInsights(strapi: Core.Strapi, options: SeedAnalys
     rating: "Critical",
     treatmentStatus: "In Progress",
     targetDate: day("RSK-E2E-P7-RELEASED-001.targetDate"),
+    identifiedDate: null,
+    closureDate: null,
+    exposed: false,
+  });
+  // Phase 20 (P20-E2): the released, tracked pair that raises the treatment alerts under D-04.
+  await risk(risks.trackedOverdue, {
+    assessment: releasedAssessment,
+    statement: "Phase 7 released platform privileged accounts remain unvaulted past their resolve date.",
+    rating: "High",
+    treatmentStatus: "In Progress",
+    targetDate: day("RSK-E2E-P7-TRACKED-OVERDUE-001.targetDate"),
+    identifiedDate: null,
+    closureDate: null,
+    exposed: false,
+  });
+  await risk(risks.trackedDueSoon, {
+    assessment: releasedAssessment,
+    statement: "Phase 7 released platform log retention must be extended before its resolve date.",
+    rating: "Moderate",
+    treatmentStatus: "Not Started",
+    targetDate: day("RSK-E2E-P7-TRACKED-DUESOON-001.targetDate"),
     identifiedDate: null,
     closureDate: null,
     exposed: false,

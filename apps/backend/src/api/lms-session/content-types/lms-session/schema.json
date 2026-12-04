@@ -1,0 +1,21 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_sessions",
+  "info": { "singularName": "lms-session", "pluralName": "lms-sessions", "displayName": "LMS Session", "description": "One dated meeting of a class" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "lmsClass": { "type": "relation", "relation": "manyToOne", "target": "api::lms-class.lms-class", "inversedBy": "sessions", "required": true },
+    "startsAt": { "type": "datetime", "required": true },
+    "endsAt": { "type": "datetime", "required": true },
+    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus" },
+    "room": { "type": "string", "maxLength": 100 },
+    "onlineLink": { "type": "string", "maxLength": 500, "private": true },
+    "status": { "type": "enumeration", "enum": ["SCHEDULED", "CANCELLED"], "default": "SCHEDULED", "required": true },
+    "kind": { "type": "enumeration", "enum": ["REGULAR", "MAKE_UP"], "default": "REGULAR", "required": true },
+    "makeUpFor": { "type": "relation", "relation": "manyToOne", "target": "api::lms-session.lms-session" },
+    "originalStartsAt": { "type": "datetime" },
+    "changeNote": { "type": "string", "maxLength": 200 },
+    "attendances": { "type": "relation", "relation": "oneToMany", "target": "api::lms-attendance.lms-attendance", "mappedBy": "session" }
+  }
+}

@@ -11,9 +11,8 @@
  * PostgreSQL returns COUNT and SUM as strings, so each total is read through
  * Number() and must be a whole count.
  */
+import { elapsedDaysSample, sampleMedian } from "./stage-statistics";
 import { addUtcMonths, startOfUtcMonth, utcDateToInstant } from "./utc-date";
-
-const DAY_MS = 86_400_000;
 
 const RISK_RATINGS = ["Low", "Moderate", "High", "Critical"] as const;
 export type RiskRating = typeof RISK_RATINGS[number];
@@ -234,28 +233,15 @@ export function throughputMonths(today: string, period: number): ThroughputMonth
   });
 }
 
-function isValidDate(value: Date | null): value is Date {
-  return value instanceof Date && !Number.isNaN(value.getTime());
-}
-
 /**
  * The median elapsed days over at most `cap` pairs, rounded to one decimal.
  * Pairs arrive newest first; when there are more than `cap`, only the first
  * `cap` are used and the result says it is truncated. A pair with a missing
- * date or a negative gap is dropped from the sample.
+ * date or a negative gap is dropped from the sample. Phase 21 (D-09, D-11):
+ * the sample is `elapsedDaysSample`'s, the one the stage statistics' 90th
+ * percentile reads too, so the two can never use different samples.
  */
 export function medianDays(pairs: readonly ElapsedPair[], cap: number): MedianDays {
-  if (!Number.isSafeInteger(cap) || cap < 1) throw new RangeError("cap must be a whole number, one or more.");
-  const truncated = pairs.length > cap;
-  const days = pairs.slice(0, cap)
-    .flatMap(({ from, to }) => {
-      if (!isValidDate(from) || !isValidDate(to)) return [];
-      const elapsed = (to.getTime() - from.getTime()) / DAY_MS;
-      return elapsed >= 0 ? [elapsed] : [];
-    })
-    .sort((left, right) => left - right);
-  if (days.length === 0) return { value: null, sampleSize: 0, truncated };
-  const middle = Math.floor(days.length / 2);
-  const median = days.length % 2 === 1 ? days[middle] : (days[middle - 1] + days[middle]) / 2;
-  return { value: Math.round(median * 10) / 10, sampleSize: days.length, truncated };
+  const { days, sampleSize, truncated } = elapsedDaysSample(pairs, cap);
+  return { value: sampleMedian(days), sampleSize, truncated };
 }

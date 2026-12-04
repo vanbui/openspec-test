@@ -63,7 +63,7 @@ export type BarChartProps = LabelledValuesBarChartProps | FigureWithTableBarChar
 const valueFormat = new Intl.NumberFormat('en-AU');
 
 /* Severity marks fill with the rating's fg token: the subtle tints fail WCAG 1.4.11 on white (§3.14). */
-const toneFillClassNames = {
+export const barChartToneFillClassNames = {
   ink: 'bg-chart-1',
   'risk-low': 'bg-risk-low',
   'risk-moderate': 'bg-risk-medium',
@@ -72,7 +72,7 @@ const toneFillClassNames = {
 } satisfies Record<BarChartTone, string>;
 
 /* A partial period is unfilled, outlined by a dashed ink hairline, never a new hue. */
-const partialMarkClassName = 'border border-dashed border-chart-1';
+export const barChartPartialMarkClassName = 'border border-dashed border-chart-1';
 
 function largestValue(data: readonly BarChartDatumBase[]) {
   return data.reduce((largest, datum) => Math.max(largest, datum.value), 0);
@@ -86,7 +86,7 @@ function markShare(value: number, scaleMax: number) {
 }
 
 function markClassName(datum: BarChartDatumBase) {
-  return datum.partial ? partialMarkClassName : toneFillClassNames[datum.tone ?? 'ink'];
+  return datum.partial ? barChartPartialMarkClassName : barChartToneFillClassNames[datum.tone ?? 'ink'];
 }
 
 function unitFor(value: number, unit: BarChartUnit) {
@@ -205,10 +205,12 @@ function BarRows({
 /*
  * Columns for a time series: the value above each column, the category below in a micro-label, and
  * a grid hairline for the baseline. The top padding holds the value label of the tallest column.
+ * Phase 21 (21-UI-SPEC orchestrator amendment 2): columns show from 768px, and only where the chart's
+ * container has room for them; below either, the chart is its labelled rows.
  */
 function Columns({ data, scaleMax }: { data: readonly BarChartFigureDatum[]; scaleMax: number }) {
   return (
-    <ul className="hidden pt-5 @md:flex" data-slot="bar-chart-columns">
+    <ul className="hidden pt-5 md:@md:flex" data-slot="bar-chart-columns">
       {data.map((datum) => {
         const share = markShare(datum.value, scaleMax);
 
@@ -246,7 +248,9 @@ function Columns({ data, scaleMax }: { data: readonly BarChartFigureDatum[]; sca
  *   (a rating badge) is rendered unlabelled inside the link. A linked row may add a `secondary` text link
  *   after its own, in the same item; a list without one renders as a single flex column.
  * - `figure-with-table` hides the graphic from assistive technology; the section's visible table is
- *   its text alternative, so it can hold no link. Columns become bars below the `@md` container.
+ *   its text alternative, so it can hold no link. Columns become bars below 768px or the `@md` container
+ *   (21-UI-SPEC orchestrator amendment 2): on a phone every chart is labelled rows, each with its value
+ *   and a bar whose length is its share of the scale, and the section's table stays.
  */
 export function BarChart(props: BarChartProps) {
   const scaleMax = props.scaleMax ?? largestValue(props.data);
@@ -270,7 +274,7 @@ export function BarChart(props: BarChartProps) {
 
   return (
     <div aria-hidden="true" className={cn('min-w-0', columns && '@container')} data-slot="bar-chart">
-      <BarRows className={columns ? '@md:hidden' : undefined} data={figureData} scaleMax={scaleMax} />
+      <BarRows className={columns ? 'md:@md:hidden' : undefined} data={figureData} scaleMax={scaleMax} />
       {columns ? <Columns data={figureData} scaleMax={scaleMax} /> : null}
       {showLegend ? (
         <p className="mt-3 flex items-center gap-2 text-xs text-foreground-secondary" data-slot="bar-chart-legend">

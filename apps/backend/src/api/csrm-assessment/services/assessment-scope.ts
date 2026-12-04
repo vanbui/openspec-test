@@ -1,3 +1,5 @@
+import type { Knex } from "knex";
+
 import { isReleasedAssessment, type ReadableAssessment } from "./released-assessment-read";
 import { deriveAssessmentStage, participantsOf, participationOf, type AssessmentStage, type ParticipantPart, type ParticipationFacts } from "./assessment-participation";
 import { ASSESSMENT_AI_FIELDS, parseAssessmentAiProvenance, parseRiskAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, proposedFieldsOf, type AiProvenanceLookups } from "./ai-provenance";
@@ -93,6 +95,190 @@ const ASSESSMENT_STATUSES = ["draft", "in-review", "approved", "closed"] as cons
 const COLLECTION_KEYS = ["q", "status", "overallRating", "approvedFrom", "approvedTo", "filters", "sort", "page", "pageSize"];
 /* D-02 item 2: the overall rating filter's closed vocabulary, the AssessmentRating ladder. */
 const OVERALL_RATINGS = ["Low", "Moderate", "High", "Critical"] as const;
+
+/** Phase 20 (D-22): the analyst list's request scope keys, through the assessment's request. */
+const ANALYST_SCOPE_KEYS = ["assessmentType", "division", "businessUnit"] as const;
+const ANALYST_ASSESSMENT_TYPES = ["Project", "BAU", "Other"] as const;
+
+function scopeText(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.trim().length < 1 || value.trim().length > 200) {
+    throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
+  }
+  return value.trim();
+}
+
+/**
+ * Phase 20 (D-22; 20-review BA-04; security audit S2-U-2): the stored spellings of the list's division and business
+ * unit, each the distinct values whose trim and case-fold equal the asked value, as the queue, the register and the
+ * reports match them (`LOWER(TRIM(col)) = ?`); read before the list or its export as peerAskedIds is. Undefined when
+ * the query asks for neither or asks for an invalid one (its parser refuses it). Stored values are not trimmed on every
+ * write path, so a Document Service `$eqi` would miss " Finance". The list then matches the request's column against
+ * these spellings, so its bound parameters number the distinct spellings, never the matching requests, and never more
+ * than SCOPE_SPELLING_BATCH (the pilot's ruling D-2: beyond it, `requestIds`).
+ */
+export type ScopeSpellings = Readonly<{
+  division?: readonly string[];
+  businessUnit?: readonly string[];
+  /**
+   * The pilot's ruling D-2 on S2-U-2 (2026-12-03): division and business unit are free text, so their spellings are an
+   * open set. Where the asked spellings together number more than SCOPE_SPELLING_BATCH, these are the documentIds of the
+   * requests they match, read SCOPE_SPELLING_BATCH spellings a statement, and the list matches them in memory while it
+   * walks its own order (walkScopedAssessmentIds); no statement then binds more than SCOPE_SPELLING_BATCH spellings.
+   */
+  requestIds?: ReadonlySet<string>;
+}>;
+
+/** The most stored spellings one statement binds (the pilot's ruling D-2 on S2-U-2): my risks' READ_BATCH. */
+export const SCOPE_SPELLING_BATCH = 200;
+
+/** The requests whose `column` is one of `values`, read SCOPE_SPELLING_BATCH values a statement. */
+async function requestIdsSpelled(connection: Knex, column: "division" | "business_unit", values: readonly string[]): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (let start = 0; start < values.length; start += SCOPE_SPELLING_BATCH) {
+    const rows = await connection("csrm_assessment_requests").distinct("document_id as id")
+      .whereIn(column, values.slice(start, start + SCOPE_SPELLING_BATCH)) as Array<{ id: unknown }>;
+    for (const row of rows) if (typeof row.id === "string") ids.add(row.id);
+  }
+  return ids;
+}
+
+export async function loadScopeSpellings(connection: Knex, query: unknown): Promise<ScopeSpellings | undefined> {
+  if (!isRecord(query)) return undefined;
+  let division: string | undefined;
+  let businessUnit: string | undefined;
+  try {
+    division = scopeText(query.division);
+    businessUnit = scopeText(query.businessUnit);
+  } catch (error) {
+    if (error instanceof AssessmentScopeError) return undefined;
+    throw error;
+  }
+  if (division === undefined && businessUnit === undefined) return undefined;
+  const spellings = async (column: "division" | "business_unit", value: string): Promise<string[]> => {
+    const rows = await connection("csrm_assessment_requests as rq").distinct(`rq.${column} as value`)
+      .whereRaw(`LOWER(TRIM(rq.${column})) = ?`, [value.toLowerCase()]) as Array<{ value: unknown }>;
+    return rows.map((row) => String(row.value));
+  };
+  const resolved = {
+    ...(division === undefined ? {} : { division: await spellings("division", division) }),
+    ...(businessUnit === undefined ? {} : { businessUnit: await spellings("business_unit", businessUnit) }),
+  };
+  // Ruling D-2: within the bound, the list filters on the spellings themselves, in one statement as before.
+  if ((resolved.division?.length ?? 0) + (resolved.businessUnit?.length ?? 0) <= SCOPE_SPELLING_BATCH) return resolved;
+  let requestIds: Set<string> | undefined;
+  for (const [column, values] of [["division", resolved.division], ["business_unit", resolved.businessUnit]] as const) {
+    if (values === undefined) continue;
+    const spelled = await requestIdsSpelled(connection, column, values);
+    requestIds = requestIds === undefined ? spelled : new Set([...requestIds].filter((id) => spelled.has(id)));
+  }
+  return { ...resolved, requestIds: requestIds ?? new Set() };
+}
+
+/** Whether a read assessment's request is one of the scope's requests (ruling D-2). */
+export function requestInScope(document: unknown, requestIds: ReadonlySet<string>): boolean {
+  if (!isRecord(document) || !isRecord(document.assessmentRequest)) return false;
+  const id = document.assessmentRequest.documentId;
+  return typeof id === "string" && requestIds.has(id);
+}
+
+/** The most assessments one step of walkScopedAssessmentIds reads, as my risks' READ_BATCH. */
+const SCOPE_WALK_BATCH = 200;
+/** The list's sortable fields with the id: read with the id, so every database orders by selected columns. */
+const LIST_ORDER_FIELDS = ["documentId", "generatedDate", "approvalDate", "assessmentNumber", "assessmentStatus"] as const;
+
+type AssessmentReader = { findMany: (query: RecordValue) => Promise<RecordValue[]> };
+
+/**
+ * Ruling D-2 on S2-U-2: the list beyond SCOPE_SPELLING_BATCH spellings. It walks the list's own filters (every one but
+ * the division and business unit) in the list's own order, SCOPE_WALK_BATCH assessments a step, and keeps those whose
+ * request is one of `requestIds`: their total, and the documentIds at [start, start + limit) in that order. The order
+ * ends with the unique assessment number, so the steps neither skip nor repeat a row. The database orders every row, so
+ * the page and the export read exactly as the one-statement filter reads them; no statement binds a spelling or a
+ * request id.
+ */
+export async function walkScopedAssessmentIds(documents: AssessmentReader, input: {
+  filters: RecordValue; sort: readonly string[]; requestIds: ReadonlySet<string>; start: number; limit: number;
+}): Promise<{ ids: string[]; total: number }> {
+  const ids: string[] = [];
+  let total = 0;
+  for (let offset = 0; ; offset += SCOPE_WALK_BATCH) {
+    const rows = await documents.findMany({
+      filters: structuredClone(input.filters),
+      fields: [...LIST_ORDER_FIELDS],
+      populate: { assessmentRequest: { fields: ["documentId"] } },
+      sort: [...input.sort],
+      start: offset,
+      limit: SCOPE_WALK_BATCH,
+    });
+    for (const row of rows) {
+      if (!requestInScope(row, input.requestIds)) continue;
+      if (total >= input.start && ids.length < input.limit && typeof row.documentId === "string") ids.push(row.documentId);
+      total += 1;
+    }
+    if (rows.length < SCOPE_WALK_BATCH) return { ids, total };
+  }
+}
+
+/**
+ * The analyst list's page and total (D-02 item 2): one filtered read and one count, or, beyond SCOPE_SPELLING_BATCH
+ * spellings (ruling D-2), the walk's page hydrated within the same filters and kept in the walk's order.
+ */
+export async function readAssessmentCollectionPage(
+  documents: AssessmentReader & { count: (query: RecordValue) => Promise<number> },
+  built: ReturnType<typeof buildAssessmentCollectionQuery>,
+): Promise<{ found: RecordValue[]; total: number }> {
+  const { dataQuery, countQuery, scopeRequestIds } = built;
+  if (scopeRequestIds === undefined) {
+    const [found, total] = await Promise.all([documents.findMany(dataQuery), documents.count(countQuery)]);
+    return { found, total };
+  }
+  const { ids, total } = await walkScopedAssessmentIds(documents, {
+    filters: countQuery.filters, sort: dataQuery.sort, requestIds: scopeRequestIds, start: dataQuery.start, limit: dataQuery.limit,
+  });
+  if (ids.length === 0) return { found: [], total };
+  const hydrated = await documents.findMany({
+    filters: { $and: [structuredClone(countQuery.filters), { documentId: { $in: ids } }] },
+    populate: structuredClone(dataQuery.populate),
+    limit: ids.length,
+  });
+  const byId = new Map<unknown, RecordValue>(hydrated.filter((document) => requestInScope(document, scopeRequestIds)).map((document) => [document.documentId, document]));
+  // A row that left the filters between the walk and this read is not shown, as the export's hydrate drops it (BE1-10).
+  return { found: ids.flatMap((id) => { const document = byId.get(id); return document ? [document] : []; }), total };
+}
+
+/**
+ * Phase 20 (D-22): the analyst list's type (`none`: unset or off the vocabulary), division and business unit, each a
+ * predicate on the assessment's request that only narrows. Division and business unit match exactly after trim and
+ * case-fold, through the stored spellings loadScopeSpellings resolved (20-review BA-04; security audit S2-U-2).
+ */
+function requestScopePredicates(query: RecordValue, scopeSpellings?: ScopeSpellings): RecordValue[] {
+  const type = query.assessmentType;
+  if (type !== undefined && (typeof type !== "string" || ![...ANALYST_ASSESSMENT_TYPES, "none"].includes(type))) {
+    throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
+  }
+  const division = scopeText(query.division);
+  const businessUnit = scopeText(query.businessUnit);
+  const predicates: RecordValue[] = [];
+  if (type === "none") {
+    predicates.push({ $or: [
+      { assessmentRequest: { assessmentType: { $null: true } } },
+      { assessmentRequest: { assessmentType: { $notIn: [...ANALYST_ASSESSMENT_TYPES] } } },
+    ] });
+  } else if (type !== undefined) {
+    predicates.push({ assessmentRequest: { assessmentType: { $eq: type } } });
+  }
+  for (const [field, asked] of [["division", division], ["businessUnit", businessUnit]] as const) {
+    if (asked === undefined) continue;
+    const spellings = scopeSpellings?.[field];
+    if (spellings === undefined) throw new TypeError("CSRM assessment scope filter was not resolved.");
+    // No stored spelling matches: a documentId is never null, so the list is empty.
+    if (spellings.length === 0) predicates.push({ documentId: { $null: true } });
+    // Ruling D-2: beyond SCOPE_SPELLING_BATCH spellings the read matches the resolved requests (walkScopedAssessmentIds).
+    else if (scopeSpellings?.requestIds === undefined) predicates.push({ assessmentRequest: { [field]: { $in: [...spellings] } } });
+  }
+  return predicates;
+}
 
 function assertCollectionKeys(query: RecordValue, extraKeys: readonly string[] = []): void {
   if (Object.keys(query).some((key) => !COLLECTION_KEYS.includes(key) && !extraKeys.includes(key))) {
@@ -261,6 +447,12 @@ export function analystViewerDocumentId(state: unknown): string {
 /** The parsed filters both assessment lists and their exports share, with the scope's own predicate composed in. */
 type AssessmentCollectionFilters = {
   readonly filters: RecordValue;
+  /**
+   * Ruling D-2 on S2-U-2: the requests the division and business unit match, where their spellings exceed
+   * SCOPE_SPELLING_BATCH. `filters` then holds every other filter, and a read must keep only these requests'
+   * assessments (readAssessmentCollectionPage, walkScopedAssessmentIds, requestInScope).
+   */
+  readonly scopeRequestIds: ReadonlySet<string> | undefined;
   /** Phase 17.1 (UI-D14): `filters[peer]=me`, whose assessments the caller resolved (peerApprovalsAskedOf). */
   readonly peer: "me" | undefined;
   /** Phase 17.2 (D-16): `filters[contestPoints]=open`, whose assessments the caller resolved (loadOpenContestPointAssessmentIds). */
@@ -272,6 +464,10 @@ type AssessmentCollectionFilters = {
   readonly overallRating: string | undefined;
   readonly approvedFrom: string | undefined;
   readonly approvedTo: string | undefined;
+  /** Phase 20 (D-22): the request scope values, trimmed. */
+  readonly assessmentType: string | undefined;
+  readonly division: string | undefined;
+  readonly businessUnit: string | undefined;
 };
 
 /**
@@ -279,7 +475,7 @@ type AssessmentCollectionFilters = {
  * peerApprovalsAskedOf), which the caller reads before the list when `filters[peer]=me`; the filter then matches exactly
  * those, so the list, its count and its export agree.
  */
-function assessmentCollectionFilters(query: RecordValue, state: unknown, peerAskedIds?: readonly string[], openPointAssessmentIds?: readonly string[]): AssessmentCollectionFilters {
+function assessmentCollectionFilters(query: RecordValue, state: unknown, peerAskedIds?: readonly string[], openPointAssessmentIds?: readonly string[], scopeSpellings?: ScopeSpellings): AssessmentCollectionFilters {
   const { q, overallRating } = parseAssessmentCollectionValues(query);
   const { peer, contestPoints, assigned } = parseAnalystListFilters(query);
   // D-02 item 2: q matches the number, the summary or the request's title.
@@ -292,6 +488,7 @@ function assessmentCollectionFilters(query: RecordValue, state: unknown, peerAsk
     ...(query.status ? [{ assessmentStatus: { $eq: query.status } }] : []),
     ...(overallRating ? [{ overallRating: { $eq: overallRating } }] : []),
     ...approvalDatePredicates(query.approvedFrom, query.approvedTo),
+    ...requestScopePredicates(query, scopeSpellings),
   ];
   assertAnalystAssessmentScope(state);
   // The UI calls approved "Released". Match the report's complete release
@@ -314,6 +511,7 @@ function assessmentCollectionFilters(query: RecordValue, state: unknown, peerAsk
   if (assigned === "me") predicates.push({ assessmentRequest: { assignedAnalyst: { documentId: { $eq: analystViewerDocumentId(state) } } } });
   return {
     filters: predicates.length === 1 ? predicates[0] : { $and: predicates },
+    scopeRequestIds: scopeSpellings?.requestIds,
     peer,
     contestPoints,
     assigned,
@@ -323,6 +521,9 @@ function assessmentCollectionFilters(query: RecordValue, state: unknown, peerAsk
     // approvalDatePredicates has proven each an existing YYYY-MM-DD date.
     approvedFrom: query.approvedFrom as string | undefined,
     approvedTo: query.approvedTo as string | undefined,
+    assessmentType: query.assessmentType as string | undefined,
+    division: scopeText(query.division),
+    businessUnit: scopeText(query.businessUnit),
   };
 }
 
@@ -335,18 +536,21 @@ function collectionPopulate(): RecordValue {
  * The analyst Risk assessments list's query (D-02 item 2). Phase 17 (D-28): My risk assessments reads its own repository.
  * Phase 17.1 (UI-D14): `peerAskedIds` resolves `filters[peer]=me` (assessmentCollectionFilters).
  */
-export function buildAssessmentCollectionQuery(query: unknown, state: unknown, peerAskedIds?: readonly string[], openPointAssessmentIds?: readonly string[]): {
-  dataQuery: RecordValue;
-  countQuery: RecordValue;
+export function buildAssessmentCollectionQuery(query: unknown, state: unknown, peerAskedIds?: readonly string[], openPointAssessmentIds?: readonly string[], scopeSpellings?: ScopeSpellings): {
+  dataQuery: { filters: RecordValue; populate: RecordValue; sort: string[]; start: number; limit: number };
+  countQuery: { filters: RecordValue };
   pagination: AssessmentPagination;
+  /** Ruling D-2: set beyond SCOPE_SPELLING_BATCH spellings; read the list through readAssessmentCollectionPage. */
+  scopeRequestIds: ReadonlySet<string> | undefined;
 } {
   if (!isRecord(query)) throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
-  assertCollectionKeys(query);
+  assertCollectionKeys(query, ANALYST_SCOPE_KEYS);
   const page = collectionInteger(query.page, 1, 1_000_000);
   const pageSize = collectionInteger(query.pageSize, 25, 100);
-  const { filters } = assessmentCollectionFilters(query, state, peerAskedIds, openPointAssessmentIds);
+  const { filters, scopeRequestIds } = assessmentCollectionFilters(query, state, peerAskedIds, openPointAssessmentIds, scopeSpellings);
   const countQuery = { filters };
   return {
+    scopeRequestIds,
     countQuery,
     dataQuery: {
       ...countQuery,
@@ -374,11 +578,11 @@ export type AssessmentExportQuery = AssessmentCollectionFilters & {
  * values, scope and order) except that a page or pageSize is refused, because an export holds the list whole. A
  * refusal is the list's AssessmentScopeError: 400 for the query, 403 for the scope.
  */
-export function buildAssessmentExportQuery(query: unknown, state: unknown, peerAskedIds?: readonly string[], openPointAssessmentIds?: readonly string[]): AssessmentExportQuery {
+export function buildAssessmentExportQuery(query: unknown, state: unknown, peerAskedIds?: readonly string[], openPointAssessmentIds?: readonly string[], scopeSpellings?: ScopeSpellings): AssessmentExportQuery {
   if (!isRecord(query)) throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
-  assertCollectionKeys(query);
+  assertCollectionKeys(query, ANALYST_SCOPE_KEYS);
   if (query.page !== undefined || query.pageSize !== undefined) throw new AssessmentScopeError(400, "CSRM assessment collection query is invalid.");
-  const parsed = assessmentCollectionFilters(query, state, peerAskedIds, openPointAssessmentIds);
+  const parsed = assessmentCollectionFilters(query, state, peerAskedIds, openPointAssessmentIds, scopeSpellings);
   return { ...parsed, countQuery: { filters: parsed.filters }, sort: collectionSort(query.sort), populate: collectionPopulate() };
 }
 
@@ -440,7 +644,16 @@ function assessmentSummaryFields(document: RecordValue, riskSummary: AssessmentR
  */
 export function projectAssessmentSummary(document: RecordValue, riskSummary: AssessmentRiskSummary | undefined, stage: AssessmentStage, readyToReleaseAndClose: boolean, openContestPointCount = 0): RecordValue {
   // Phase 17.2 (17.2-07; D-16): with the assessment's open contest points (loadContestPointListCounts).
-  return { ...assessmentSummaryFields(document, riskSummary, stage), readyToReleaseAndClose, openContestPointCount };
+  const request = isRecord(document.assessmentRequest) ? document.assessmentRequest : null;
+  const type = request && typeof request.assessmentType === "string" && (ANALYST_ASSESSMENT_TYPES as readonly string[]).includes(request.assessmentType)
+    ? request.assessmentType : null;
+  return {
+    ...assessmentSummaryFields(document, riskSummary, stage), readyToReleaseAndClose, openContestPointCount,
+    // Phase 20 (D-22): through the request.
+    assessmentType: type,
+    division: request && typeof request.division === "string" ? request.division : null,
+    businessUnit: request && typeof request.businessUnit === "string" ? request.businessUnit : null,
+  };
 }
 
 /** Phase 17 (D-28; RD-B1): the viewer's own facts on one My risk assessments item. */

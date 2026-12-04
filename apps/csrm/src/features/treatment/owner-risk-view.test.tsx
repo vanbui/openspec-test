@@ -1,0 +1,173 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }), usePathname: () => '/app/my-risks/risk-1' }));
+vi.mock('./treatment-actions', () => ({ addProgressNoteAction: vi.fn(), reviewDecisionAction: vi.fn(), setTreatmentProgressAction: vi.fn(), completeTreatmentAction: vi.fn(), reopenTreatmentAction: vi.fn(), changeTreatmentAction: vi.fn() }));
+vi.mock('./evidence-actions', () => ({ uploadEvidenceAction: vi.fn(), setEvidenceRemovalAction: vi.fn(), downloadEvidenceAction: vi.fn() }));
+vi.mock('@/features/attachments/attachments-actions', () => ({ downloadAttachmentAction: vi.fn(), uploadAttachmentAction: vi.fn() }));
+vi.mock('@/features/assessments/assessment-actions', () => ({ searchActiveUsersAction: vi.fn() }));
+vi.mock('@/features/risk-curation/risk-history-trigger', () => ({ RiskHistoryTrigger: () => <button type="button">History</button> }));
+
+class TestResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', TestResizeObserver);
+
+import { TimeZoneProvider } from '@/components/csrm/local-time';
+import { decisionRow, moderateAuthority, participantRisk, riley } from '@/test/participant-decision-fixtures';
+
+import type { TreatmentEvidenceList } from './evidence-service';
+import { OwnerRiskSkeleton } from './owner-risk-skeleton';
+import { OwnerRiskView } from './owner-risk-view';
+import type { OwnerRiskDetail } from './treatment-schema';
+
+/*
+ * Phase 20 (20-16, 20-17; D-13, D-20; 20-UI-SPEC §3.1 to §3.5): the owner risk page as each of the risk's people reads
+ * it, from the owner projection the server sends.
+ */
+const TODAY = '2026-11-30';
+const tracking = {
+  riskId: 'risk-1', applicable: true, tracked: true, closed: false, progress: 'In Progress' as const, progressRecordedInCsrm: true,
+  status: 'In Progress' as const, dueState: 'later' as const, resolveDate: '2027-02-01', plan: 'Patch the hosts.',
+  treatmentOwner: { documentId: 'jane', displayName: 'Jane Doe' }, completion: null, lastProgressUpdate: null,
+};
+const { decision: _decision, ...listRisk } = participantRisk({ treatmentAction: 'Treat', viewerActs: [] });
+const risk = {
+  ...listRisk, issueStatement: null, riskCause: 'Unpatched hosts.', potentialImpact: 'Service outage.', inherentRatingRationale: null,
+  residualRatingRationale: 'Patching under way.', beingPrepared: false, inherentRatingOverrideReason: null, residualRatingOverrideReason: null,
+} as unknown as OwnerRiskDetail['risk'];
+
+function detail(overrides: Partial<OwnerRiskDetail> = {}, riskOverrides: Record<string, unknown> = {}): OwnerRiskDetail {
+  return {
+    id: 'risk-1', riskNumber: 'RSK-0042', assessment: { id: 'assessment-1', assessmentNumber: 'RA-2026-001' }, request: { title: 'Customer portal' },
+    parts: ['treatment-owner'], risk: { ...risk, ...riskOverrides } as OwnerRiskDetail['risk'], tracking, notes: [], decisionReview: null, residualReview: null,
+    closure: null, allowedActs: ['set-progress', 'complete', 'add-note', 'add-evidence'],
+    ...overrides,
+  };
+}
+const evidence = { data: [], meta: { limits: { maxActive: 20, active: 0 } } } as unknown as TreatmentEvidenceList;
+
+const view = (value: OwnerRiskDetail) => render(<TimeZoneProvider zone="UTC"><OwnerRiskView detail={value} evidence={evidence} today={TODAY} /></TimeZoneProvider>);
+
+afterEach(cleanup);
+
+describe('the owner risk page', () => {
+  it('gives an executive approver or control owner on an open risk a read-only page with no closure lines (WT-03; §3.3)', () => {
+    view(detail({ parts: ['control-owner'], allowedActs: [] }));
+    expect(screen.queryByText('Notes closed when this risk was closed.')).toBeNull();
+    expect(screen.queryByText('Evidence closed when this risk was closed. It stays here as part of the record.')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Add a progress note' })).toBeNull();
+    cleanup();
+    // Once closed, the lock lines read for everyone.
+    view(detail({ parts: ['control-owner'], allowedActs: [], closure: { closedOn: '2026-11-20', closedBy: riley, reason: 'Delivered' } }));
+    expect(screen.getByText('Notes closed when this risk was closed.')).toBeTruthy();
+    expect(screen.getByText('Evidence closed when this risk was closed. It stays here as part of the record.')).toBeTruthy();
+  });
+
+  it('says a risk was accepted only when it was, never for a released risk with no treatment action (WT-16)', () => {
+    view(detail({ tracking: { ...tracking, applicable: false, tracked: false, dueState: 'not-tracked' } }, { treatmentAction: null }));
+    expect(screen.queryByText('This risk was accepted, so it has no treatment to track. Its acceptance is reviewed below.')).toBeNull();
+    cleanup();
+    view(detail({ tracking: { ...tracking, applicable: false, tracked: false, dueState: 'not-tracked' } }, { treatmentAction: 'Accept' }));
+    expect(screen.getByText('This risk was accepted, so it has no treatment to track. Its acceptance is reviewed below.')).toBeTruthy();
+  });
+
+  it('marks an overridden rating with X-57’s note and its reason, and shows 17.1 §9’s Decision block in Risk details (WT-12)', () => {
+    view(detail({}, {
+      inherentRatingOverrideReason: 'The scale understates the exposure.',
+      authority: moderateAuthority,
+      decisions: [decisionRow({ choice: 'Treat', treatmentPlan: 'Patch the hosts.', treatmentOwner: { documentId: 'jane', displayName: 'Jane Doe' } })],
+    }));
+    const details = screen.getByRole('region', { name: 'Risk details' });
+    expect(within(details).getAllByRole('img', { name: 'Overridden' })).toHaveLength(1);
+    expect(within(details).getByText('Reason for overriding the inherent rating')).toBeTruthy();
+    expect(within(details).getByText('The scale understates the exposure.')).toBeTruthy();
+    expect(within(details).queryByText('Reason for overriding the residual rating')).toBeNull();
+    expect(within(details).getByRole('region', { name: 'Decision' })).toBeTruthy();
+  });
+
+  const accepted = { tracking: { ...tracking, applicable: false, tracked: false, dueState: 'not-tracked' as const }, decisionReview: { date: '2026-12-03', state: 'due-soon' as const, outcome: null, opensOn: '2026-11-26', intervalMonths: 12, lastConfirmation: null } };
+  const morgan = { documentId: 'morgan', displayName: 'Morgan Lee' };
+
+  it('shows the acceptance’s reviewer the Review acceptance form when the server serves review-decision (WT-01; §5)', () => {
+    view(detail({ ...accepted, parts: ['risk-owner'], allowedActs: ['review-decision'] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority }));
+    expect(screen.getByRole('form', { name: 'Review acceptance' })).toBeTruthy();
+    cleanup();
+    view(detail({ ...accepted, parts: ['risk-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority }));
+    expect(screen.queryByRole('form')).toBeNull();
+  });
+
+  it('offers the risk owner and executive approver on this request first in the owner change, never the current owner (WT-11; §4.4)', async () => {
+    view(detail({ parts: ['risk-owner'], allowedActs: ['change-treatment-owner'] }, { executiveApprover: morgan }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change treatment owner' }));
+    const input = await screen.findByRole('combobox', { name: 'New treatment owner' }, { timeout: 5_000 });
+    fireEvent.click(input);
+    const group = await screen.findByRole('group', { name: 'On this request' });
+    expect([...group.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(['Riley Chen · Risk owner', 'Morgan Lee · Executive approver']);
+  });
+
+  it('attaches files to a progress note only for a viewer the server lets add evidence (WT-11; §3.4)', async () => {
+    view(detail());
+    expect(await screen.findByRole('button', { name: 'Attach files' }, { timeout: 5_000 })).toBeTruthy();
+    cleanup();
+    view(detail({ allowedActs: ['set-progress', 'complete', 'add-note'] }));
+    expect(screen.getByRole('textbox', { name: 'Add a progress note' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull();
+  });
+
+  it('offers the completion’s evidence files only for a viewer the server lets add evidence (WT-11; §4.2)', async () => {
+    view(detail());
+    fireEvent.click(screen.getByRole('button', { name: 'Mark complete' }));
+    expect(await screen.findByText('Evidence files (optional)', {}, { timeout: 5_000 })).toBeTruthy();
+    cleanup();
+    view(detail({ allowedActs: ['set-progress', 'complete', 'add-note'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark complete' }));
+    expect(await screen.findByRole('form', { name: 'Mark RSK-0042 complete' }, { timeout: 5_000 })).toBeTruthy();
+    expect(screen.queryByText('Evidence files (optional)')).toBeNull();
+  });
+
+  it('names the reviewer the current rating needs and draws the form from the server’s act alone (WT-02; D-13, D-17)', () => {
+    // The executive approver named on a Moderate acceptance confirms for the delegation when Strapi allows it.
+    view(detail({ ...accepted, parts: ['executive-approver'], allowedActs: ['review-decision'] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority, executiveApprover: morgan }));
+    expect(screen.getByRole('form', { name: 'Review acceptance' })).toBeTruthy();
+    cleanup();
+    // A residual review raised the acceptance released at Moderate to High: its executive approver reviews it now.
+    view(detail({ ...accepted, parts: ['risk-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'High', authority: moderateAuthority, executiveApprover: morgan }));
+    expect(screen.getByText('Morgan Lee, the executive approver, reviews this High risk.')).toBeTruthy();
+  });
+
+  it('sets the page title’s risk number in tabular figures (U20-02; §Typography)', () => {
+    view(detail());
+    expect(screen.getByRole('heading', { level: 1, name: 'RSK-0042' })).toHaveClass('tabular-nums');
+  });
+
+  it('sets each section heading on the contract’s heading role (U20-03; §Typography)', () => {
+    view(detail({ decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null } }));
+    const sections = screen.getAllByRole('heading', { level: 2 });
+    expect(sections.map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['Treatment', 'Progress notes', 'Evidence', 'Risk details']));
+    for (const heading of sections) {
+      expect(heading).toHaveClass('text-heading-sm');
+      expect(heading).not.toHaveClass('text-heading-md');
+    }
+  });
+
+  it('spaces the page header as its loading skeleton does, so the header holds still when the page arrives (U20-05; §Spacing sm)', () => {
+    const gaps = (element: Element | null) => [...(element?.classList ?? [])].filter((name) => /^gap-/.test(name));
+    const { container } = view(detail());
+    const header = gaps(container.querySelector('article > header'));
+    cleanup();
+    const skeleton = render(<OwnerRiskSkeleton />);
+    expect(header).toEqual(['gap-2']);
+    expect(gaps(skeleton.container.querySelector('[data-skeleton-part="header"]'))).toEqual(header);
+  });
+
+  it('draws the closed notice as an info alert (U20-06; §Color status: info, closed notice; §3.2)', () => {
+    view(detail({ parts: ['control-owner'], allowedActs: [], closure: { closedOn: '2026-11-20', closedBy: riley, reason: 'Delivered' } }));
+    const notice = screen.getByText('Risk closed').closest('[data-slot="alert"]');
+    expect(notice).toHaveClass('border-info-border', 'bg-info-subtle');
+    expect(notice).not.toHaveClass('bg-card');
+  });
+});

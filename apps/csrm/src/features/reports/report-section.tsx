@@ -30,7 +30,7 @@ export type ReportSectionProps = {
 function ReportSectionEmpty({ copy }: { copy: ReportEmptyCopy }) {
   return copy.kind === 'cleared'
     ? <EmptyState density="compact" description={copy.description} headingLevel="h3" kind="cleared" noun={copy.noun} />
-    : <EmptyState density="compact" description={copy.description} headingLevel="h3" noun={copy.noun} />;
+    : <EmptyState density="compact" description={copy.description} headingLevel="h3" noun={copy.noun} title={copy.title} />;
 }
 
 /**

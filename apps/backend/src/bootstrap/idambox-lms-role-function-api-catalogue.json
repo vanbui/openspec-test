@@ -44,7 +44,9 @@
         "function.submissions.read",
         "function.tests.tests",
         "function.practice.practice",
-        "function.progress.progress"
+        "function.progress.progress",
+        "function.timetable.sessions",
+        "function.attendance.own"
       ]
     },
     {
@@ -63,7 +65,22 @@
         "function.marking.queue",
         "function.marking.workspace",
         "function.marking.publish_api",
-        "function.tests.tutor_insights"
+        "function.tests.tutor_insights",
+        "function.homework.tutor_read",
+        "function.classes.gradebook",
+        "function.timetable.sessions",
+        "function.attendance.roll"
+      ]
+    },
+    {
+      "id": "role.parent",
+      "name": "Parent",
+      "birthright": false,
+      "application": "lms",
+      "description": "Explicit LMS role: reads linked children's released records and records their guardian consents.",
+      "functionIds": [
+        "function.family.children",
+        "function.family.consents"
       ]
     }
   ],
@@ -248,7 +265,8 @@
         "function.practice.practice.api.01",
         "function.practice.practice.api.02",
         "function.practice.practice.api.03",
-        "function.practice.practice.api.04"
+        "function.practice.practice.api.04",
+        "functionApi.practice.listPracticeTopics"
       ],
       "sourceEntities": [
         "LmsQuestionSet",
@@ -317,7 +335,8 @@
         "role.tutor"
       ],
       "functionApiIds": [
-        "function.marking.publish_api.api.01"
+        "function.marking.publish_api.api.01",
+        "functionApi.marking.amendWritingMark"
       ],
       "sourceEntities": [
         "LmsWritingSubmission"
@@ -333,13 +352,140 @@
       "functionApiIds": [
         "function.tests.tutor_insights.api.01",
         "function.tests.tutor_insights.api.02",
-        "function.tests.tutor_insights.api.03"
+        "function.tests.tutor_insights.api.03",
+        "functionApi.tests.getTestInsights"
       ],
       "sourceEntities": [
         "LmsOnlineTest",
         "LmsOnlineTestAnswer"
       ],
       "menuPath": "Tests:Test Insights"
+    },
+    {
+      "id": "function.homework.tutor_read",
+      "name": "Tutor homework",
+      "description": "Read the writing homework of tutored classes (LMS Tutor).",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "functionApi.homework.tutorListWritingHomeworks",
+        "functionApi.homework.tutorGetWritingHomework"
+      ],
+      "sourceEntities": [
+        "LmsWritingHomework",
+        "LmsCriterion"
+      ]
+    },
+    {
+      "id": "function.classes.gradebook",
+      "name": "Class gradebook",
+      "description": "Class gradebook and Student page (LMS Tutor).",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "functionApi.classes.getClassGradebook",
+        "functionApi.classes.getTutoredStudent"
+      ],
+      "sourceEntities": [
+        "LmsClass",
+        "LmsWritingSubmission",
+        "LmsOnlineTestAttempt"
+      ],
+      "menuPath": "Classes:Gradebook"
+    },
+    {
+      "id": "function.timetable.sessions",
+      "name": "My Week",
+      "description": "Week view of sessions (LMS Student and Tutor).",
+      "roleIds": [
+        "role.student",
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "functionApi.timetable.listSessions"
+      ],
+      "sourceEntities": [
+        "LmsSession",
+        "LmsClass"
+      ],
+      "menuPath": "Timetable:My Week"
+    },
+    {
+      "id": "function.attendance.roll",
+      "name": "Roll",
+      "description": "Session roll (LMS Tutor).",
+      "roleIds": [
+        "role.tutor"
+      ],
+      "functionApiIds": [
+        "functionApi.attendance.getSessionRoll",
+        "functionApi.attendance.recordSessionRoll"
+      ],
+      "sourceEntities": [
+        "LmsSession",
+        "LmsAttendance"
+      ],
+      "menuPath": "Timetable:Roll"
+    },
+    {
+      "id": "function.attendance.own",
+      "name": "My Attendance",
+      "description": "Own attendance history (LMS Student).",
+      "roleIds": [
+        "role.student"
+      ],
+      "functionApiIds": [
+        "functionApi.attendance.listOwnAttendance"
+      ],
+      "sourceEntities": [
+        "LmsAttendance",
+        "LmsSession"
+      ],
+      "menuPath": "Timetable:My Attendance"
+    },
+    {
+      "id": "function.family.children",
+      "name": "My Children",
+      "description": "Linked children's classes, sessions, due work, published results, attendance and progress (LMS Parent).",
+      "roleIds": [
+        "role.parent"
+      ],
+      "functionApiIds": [
+        "functionApi.family.listChildren",
+        "functionApi.family.listChildSessions",
+        "functionApi.family.getChildWork",
+        "functionApi.family.listChildResults",
+        "functionApi.family.listChildAttendance",
+        "functionApi.family.getChildProgress"
+      ],
+      "sourceEntities": [
+        "LmsGuardianLink",
+        "LmsClass",
+        "LmsSession",
+        "LmsWritingSubmission",
+        "LmsOnlineTestAttempt",
+        "LmsAttendance"
+      ],
+      "menuPath": "Family:My Children"
+    },
+    {
+      "id": "function.family.consents",
+      "name": "Consents",
+      "description": "Linked children's guardian consents (LMS Parent).",
+      "roleIds": [
+        "role.parent"
+      ],
+      "functionApiIds": [
+        "functionApi.family.getChildConsents",
+        "functionApi.family.recordChildConsents"
+      ],
+      "sourceEntities": [
+        "LmsGuardianLink",
+        "LmsLearnerConsent"
+      ],
+      "menuPath": "Family:Consents"
     }
   ],
   "functionApis": [
@@ -826,6 +972,120 @@
       "name": "Get Online Test",
       "url": "GET:/api/v1/lms/online_tests/{testId}",
       "functionId": "function.tests.tests"
+    },
+    {
+      "id": "functionApi.practice.listPracticeTopics",
+      "name": "List Practice Topics",
+      "url": "GET:/api/v1/lms/practice/{subjectId}/topics",
+      "functionId": "function.practice.practice"
+    },
+    {
+      "id": "functionApi.homework.tutorListWritingHomeworks",
+      "name": "List Writing Homeworks (Tutor)",
+      "url": "GET:/api/v1/lms/writing_homeworks",
+      "functionId": "function.homework.tutor_read"
+    },
+    {
+      "id": "functionApi.homework.tutorGetWritingHomework",
+      "name": "Get Writing Homework (Tutor)",
+      "url": "GET:/api/v1/lms/writing_homeworks/{homeworkId}",
+      "functionId": "function.homework.tutor_read"
+    },
+    {
+      "id": "functionApi.classes.getClassGradebook",
+      "name": "Get Class Gradebook",
+      "url": "GET:/api/v1/lms/classes/{classId}/gradebook",
+      "functionId": "function.classes.gradebook"
+    },
+    {
+      "id": "functionApi.classes.getTutoredStudent",
+      "name": "Get Tutored Student",
+      "url": "GET:/api/v1/lms/tutor/students/{studentId}",
+      "functionId": "function.classes.gradebook"
+    },
+    {
+      "id": "functionApi.tests.getTestInsights",
+      "name": "Get Test Insights",
+      "url": "GET:/api/v1/lms/online_tests/{testId}/insights",
+      "functionId": "function.tests.tutor_insights"
+    },
+    {
+      "id": "functionApi.marking.amendWritingMark",
+      "name": "Amend Writing Mark",
+      "url": "POST:/api/v1/lms/writing_submissions/{submissionId}/amend",
+      "functionId": "function.marking.publish_api"
+    },
+    {
+      "id": "functionApi.timetable.listSessions",
+      "name": "List Sessions",
+      "url": "GET:/api/v1/lms/sessions",
+      "functionId": "function.timetable.sessions"
+    },
+    {
+      "id": "functionApi.attendance.getSessionRoll",
+      "name": "Get Session Roll",
+      "url": "GET:/api/v1/lms/sessions/{sessionId}/roll",
+      "functionId": "function.attendance.roll"
+    },
+    {
+      "id": "functionApi.attendance.recordSessionRoll",
+      "name": "Record Session Roll",
+      "url": "PUT:/api/v1/lms/sessions/{sessionId}/roll",
+      "functionId": "function.attendance.roll"
+    },
+    {
+      "id": "functionApi.attendance.listOwnAttendance",
+      "name": "List Own Attendance",
+      "url": "GET:/api/v1/lms/attendance",
+      "functionId": "function.attendance.own"
+    },
+    {
+      "id": "functionApi.family.listChildren",
+      "name": "List Children",
+      "url": "GET:/api/v1/lms/me/children",
+      "functionId": "function.family.children"
+    },
+    {
+      "id": "functionApi.family.listChildSessions",
+      "name": "List Child Sessions",
+      "url": "GET:/api/v1/lms/children/{studentId}/sessions",
+      "functionId": "function.family.children"
+    },
+    {
+      "id": "functionApi.family.getChildWork",
+      "name": "Get Child Work",
+      "url": "GET:/api/v1/lms/children/{studentId}/work",
+      "functionId": "function.family.children"
+    },
+    {
+      "id": "functionApi.family.listChildResults",
+      "name": "List Child Results",
+      "url": "GET:/api/v1/lms/children/{studentId}/results",
+      "functionId": "function.family.children"
+    },
+    {
+      "id": "functionApi.family.listChildAttendance",
+      "name": "List Child Attendance",
+      "url": "GET:/api/v1/lms/children/{studentId}/attendance",
+      "functionId": "function.family.children"
+    },
+    {
+      "id": "functionApi.family.getChildProgress",
+      "name": "Get Child Progress",
+      "url": "GET:/api/v1/lms/children/{studentId}/progress",
+      "functionId": "function.family.children"
+    },
+    {
+      "id": "functionApi.family.getChildConsents",
+      "name": "Get Child Consents",
+      "url": "GET:/api/v1/lms/children/{studentId}/consents",
+      "functionId": "function.family.consents"
+    },
+    {
+      "id": "functionApi.family.recordChildConsents",
+      "name": "Record Child Consents",
+      "url": "PUT:/api/v1/lms/children/{studentId}/consents",
+      "functionId": "function.family.consents"
     }
   ]
 }

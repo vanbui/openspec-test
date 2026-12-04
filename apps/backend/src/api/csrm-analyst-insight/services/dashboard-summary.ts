@@ -10,6 +10,7 @@ import {
   applyActiveRisk,
   applyDisclosableParent,
   applyReleasedParent,
+  applyRiskRequestScope,
   applyUnderAssessmentParent,
 } from "../../csrm-risk/services/risk-register";
 import { ALERT_DUE_SOON_WINDOW_DAYS, DASHBOARD_WIDGET_ROW_LIMIT, RECENT_ACTIVITY_LIMIT } from "../../../csrm/insights/insight-constants";
@@ -127,7 +128,11 @@ export type DashboardSummaryFigures = {
   highCriticalRisks: DashboardHighCriticalRisks;
   treatmentsDue: DashboardTreatmentsDue;
   recentActivity: RecentActivity;
+  /** Phase 20 (D-22): released open Risks per request type, Project, BAU, Other, Not set (null), each the register's total. */
+  exposureByAssessmentType: Array<{ assessmentType: "Project" | "BAU" | "Other" | null; critical: number; high: number; all: number }>;
 };
+
+const DASHBOARD_ASSESSMENT_TYPES = Object.freeze(["Project", "BAU", "Other", null] as const);
 
 export class DashboardSummaryError extends Error {
   constructor(message: string) {
@@ -340,6 +345,7 @@ export async function computeDashboardSummary(
     overdueRow,
     dueSoonRow,
     activityCandidates,
+    typeRows,
   ] = await Promise.all([
     countReviewQueueBucket(strapi, "requires-attention", activeIds),
     countReviewQueueBucket(strapi, "awaiting-requestor", activeIds),
@@ -358,7 +364,8 @@ export async function computeDashboardSummary(
       .countDistinct({ total: "a.id" })
       .groupBy("a.assessment_status")),
     readRows(residualRatingRows(openReleasedRisks(connection))),
-    // D-41: the register's treatmentAction=Accept on the released branch; the value is a bound constant.
+    // D-41: the register's treatmentAction=Accept on the released branch; the value is a bound constant. 20-review WA-05
+    // (pilot ruling 1): the figure counts what that list opens, an acceptance not confirmed at its review included.
     readRows(residualRatingRows(openReleasedRisks(connection).where("r.treatment_action", "Accept"))),
     readRows(residualRatingRows(openUnderAssessmentRisks(connection))),
     // One more than the cap, so truncation is known without a second list read.
@@ -367,6 +374,8 @@ export async function computeDashboardSummary(
     treatmentsDueCount(connection, "overdue", today),
     treatmentsDueCount(connection, "due-soon", today),
     readRecentActivityCandidates(strapi),
+    // Phase 20 (D-22): each type through the register's own type filter.
+    Promise.all(DASHBOARD_ASSESSMENT_TYPES.map((type) => readRows(residualRatingRows(applyRiskRequestScope(openReleasedRisks(connection), { assessmentType: type ?? "none" }))))),
   ]);
 
   const rows = riskRows.map((row) => projectRiskRow(row, today));
@@ -401,5 +410,9 @@ export async function computeDashboardSummary(
     },
     treatmentsDue: { overdue, dueSoon, total: overdue + dueSoon },
     recentActivity: mergeRecentActivity(activityCandidates, RECENT_ACTIVITY_LIMIT),
+    exposureByAssessmentType: DASHBOARD_ASSESSMENT_TYPES.map((assessmentType, index) => {
+      const counts = exposureCounts(typeRows[index]);
+      return { assessmentType, critical: counts.Critical, high: counts.High, all: counts.total };
+    }),
   };
 }

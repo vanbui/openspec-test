@@ -39,6 +39,9 @@ vi.mock('@/components/csrm/export/export-button', () => ({
     return <button type="button">Export <span className="sr-only">{props.heading}</span></button>;
   },
 }));
+/* 20-REVIEW WT-09 / WC-02: a set Control or Risk Type is named by reading that record. */
+const recordMocks = vi.hoisted(() => ({ getAdministrationControl: vi.fn(), getRiskType: vi.fn() }));
+vi.mock('@/features/administration/administration-service', () => recordMocks);
 vi.mock('@/features/risks/risk-service', () => ({
   listRiskRegister: mocks.listRiskRegister,
   listRiskRegisterAssessments: mocks.listRiskRegisterAssessments,
@@ -193,5 +196,26 @@ describe('the register header’s Export (19-06)', () => {
     expect(fallback).toContain('<PageHeader');
     expect(fallback).not.toContain('action=');
     expect(source).toContain("can('risk-register:export'");
+  });
+});
+
+describe('a set Control or Risk Type filter (20-REVIEW WT-09, WC-02)', () => {
+  it('names the chips by reading the record, never by the raw id, whatever its place in the library', async () => {
+    recordMocks.getAdministrationControl.mockResolvedValue({ data: { documentId: 'control-77', controlNumber: 'CTL-077', name: 'Disk encryption' }, error: null });
+    recordMocks.getRiskType.mockResolvedValue({ data: { documentId: 'type-9', name: 'Supplier access' }, error: null });
+    render(await RiskRegisterContent({ searchParams: Promise.resolve({ control: 'control-77', riskType: 'type-9' }) }));
+    expect(recordMocks.getAdministrationControl).toHaveBeenCalledWith('control-77');
+    expect(recordMocks.getRiskType).toHaveBeenCalledWith('type-9');
+    expect(screen.getAllByText(/CTL-077/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Supplier access/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/control-77/)).toBeNull();
+    expect(screen.queryByText(/type-9/)).toBeNull();
+  });
+
+  it('keeps the page when a record can’t be read, naming the chip by its id', async () => {
+    recordMocks.getAdministrationControl.mockRejectedValue(new Error('invalid id'));
+    recordMocks.getRiskType.mockResolvedValue({ data: null, error: { message: 'Not found', status: 404 } });
+    render(await RiskRegisterContent({ searchParams: Promise.resolve({ control: 'control-77', riskType: 'type-9' }) }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Risk register' })).toBeInTheDocument();
   });
 });

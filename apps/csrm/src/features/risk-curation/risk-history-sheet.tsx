@@ -18,7 +18,8 @@ import { cn } from '@/lib/utils';
 
 import { changedFieldsToggleLabel, compareFields, type ComparedRow } from '../ai-assistance/field-comparison-domain';
 import { FieldComparison } from '../ai-assistance/field-comparison';
-import { readRiskHistoryAction } from './risk-curation-actions';
+import { partLabel } from '../treatment/treatment-status-presentation';
+import { readMyRiskHistoryAction, readRiskHistoryAction } from './risk-curation-actions';
 import {
   fieldLabel,
   historyCountLine,
@@ -35,7 +36,7 @@ import {
   type RiskRating,
 } from './risk-curation-domain';
 import { riskCurationRefusal } from './risk-curation-refusal-copy';
-import { HISTORY_LOAD_FAILED, RiskHistoryMessage, RiskHistorySkeleton, useSkeletonDelay, type RiskHistorySheetProps } from './risk-history-frame';
+import { HISTORY_LOAD_FAILED, RiskHistoryMessage, RiskHistorySkeleton, useSkeletonDelay, type RiskHistorySheetProps, type RiskHistorySource } from './risk-history-frame';
 
 /*
  * A Risk's history (16-UI-SPEC §8; X-29; D-18 to D-21, UI-D21, UI-D23), the body of `RiskHistoryFrame`, loaded on demand
@@ -48,6 +49,9 @@ import { HISTORY_LOAD_FAILED, RiskHistoryMessage, RiskHistorySkeleton, useSkelet
  */
 
 const PAGE_SIZE = 25;
+
+/* Phase 20 (20-UI-SPEC §12; D-19): the risk's people's history starts at release, and its last page says so. */
+const OWNER_HISTORY_END = 'Changes before release aren’t shown here.';
 
 const ICONS: Readonly<Record<HistoryEntryIcon, LucideIcon>> = {
   Plus, Sparkles, FilePenLine, Undo2, Archive, ArchiveRestore, CircleMinus, History,
@@ -139,8 +143,9 @@ function EntryComparison({ changes, density, label }: { changes: readonly RiskHi
   );
 }
 
-function HistoryEntry({ density, event, proposalHref }: { density: Density; event: RiskHistoryEvent; proposalHref?: RiskHistorySheetProps['proposalHref'] }) {
-  const entry = historyEntryPresentation(event, { statusLabelOf: treatmentLabel });
+function HistoryEntry({ density, event, proposalHref, source }: { density: Density; event: RiskHistoryEvent; proposalHref?: RiskHistorySheetProps['proposalHref']; source: RiskHistorySource }) {
+  /* §12: the risk's people read each row's part (`by {name} · {part}`), and the daily run's rows `by CSRM`. */
+  const entry = historyEntryPresentation(event, source === 'owner' ? { statusLabelOf: treatmentLabel, partLabelOf: partLabel } : { statusLabelOf: treatmentLabel });
   const Icon = ICONS[entry.icon];
   const href = entry.showInProposals ? proposalHref?.(event) ?? null : null;
   const text = 'text-sm text-foreground [overflow-wrap:anywhere]';
@@ -156,7 +161,8 @@ function HistoryEntry({ density, event, proposalHref }: { density: Density; even
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground" data-history-label="">{entry.label}</p>
           <p className="text-xs text-foreground-secondary">
-            {event.occurredAt ? <><LocalInstant style="date-time" value={event.occurredAt} /> by </> : null}{entry.actorName}
+            {event.occurredAt ? <LocalInstant style="date-time" value={event.occurredAt} /> : null}
+            {entry.actorName === null ? null : <>{event.occurredAt ? ' by ' : null}{entry.actorName}{entry.actorPart ? ` · ${entry.actorPart}` : null}</>}
           </p>
         </div>
       </div>
@@ -191,9 +197,10 @@ const thrownFailure = (): RiskCurationFailure => {
   return { kind: copy.kind, message: copy.message, ...(copy.detail === undefined ? {} : { detail: copy.detail }) };
 };
 
-async function readPage(riskId: string, page: number): Promise<{ ok: true; data: { events: readonly RiskHistoryEvent[]; pagination: RiskHistoryPagination; recordedFrom: string | null } } | { ok: false; failure: RiskCurationFailure }> {
+async function readPage(source: RiskHistorySource, riskId: string, page: number): Promise<{ ok: true; data: { events: readonly RiskHistoryEvent[]; pagination: RiskHistoryPagination; recordedFrom: string | null } } | { ok: false; failure: RiskCurationFailure }> {
   try {
-    const result = await readRiskHistoryAction({ riskId, page, pageSize: PAGE_SIZE });
+    const input = { riskId, page, pageSize: PAGE_SIZE };
+    const result = source === 'owner' ? await readMyRiskHistoryAction(input) : await readRiskHistoryAction(input);
     if (result.ok) return { ok: true, data: result.data };
     const { ok: _ok, ...failure } = result;
     return { ok: false, failure };
@@ -202,7 +209,7 @@ async function readPage(riskId: string, page: number): Promise<{ ok: true; data:
   }
 }
 
-export function RiskHistorySheet({ open, openedAt, ownerKey, proposalHref, riskId, riskNumber, titleRef }: RiskHistorySheetProps) {
+export function RiskHistorySheet({ open, openedAt, ownerKey, proposalHref, riskId, riskNumber, source = 'analyst', titleRef }: RiskHistorySheetProps) {
   const [state, setState] = useState<SheetState>({ kind: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
@@ -220,10 +227,10 @@ export function RiskHistorySheet({ open, openedAt, ownerKey, proposalHref, riskI
     const attempt = ++request.current;
     setState({ kind: 'loading' });
     setMoreError(null);
-    const result = await readPage(riskId, 1);
+    const result = await readPage(source, riskId, 1);
     if (request.current !== attempt) return;
     setState(result.ok ? { kind: 'ready', ...result.data } : { kind: 'failed', failure: result.failure });
-  }, [riskId]);
+  }, [riskId, source]);
 
   useEffect(() => {
     if (open) void load();
@@ -250,7 +257,7 @@ export function RiskHistorySheet({ open, openedAt, ownerKey, proposalHref, riskI
     const attempt = request.current;
     setLoadingMore(true);
     setMoreError(null);
-    const result = await readPage(riskId, state.pagination.page + 1);
+    const result = await readPage(source, riskId, state.pagination.page + 1);
     setLoadingMore(false);
     if (request.current !== attempt) return;
     if (!result.ok) {
@@ -280,11 +287,20 @@ export function RiskHistorySheet({ open, openedAt, ownerKey, proposalHref, riskI
   }
 
   const { events, pagination, recordedFrom } = state;
-  if (events.length === 0) return <RiskHistoryMessage description="Changes to this risk are listed here from now on." title="No changes recorded yet" />;
+  if (events.length === 0) {
+    /* WR-09 (§12): the risk's people are told that changes before release exist but aren't shown, even before the first. */
+    return (
+      <div className="grid gap-2">
+        <RiskHistoryMessage description="Changes to this risk are listed here from now on." title="No changes recorded yet" />
+        {source === 'owner' ? <p className="text-xs text-foreground-secondary">{OWNER_HISTORY_END}</p> : null}
+      </div>
+    );
+  }
 
   const lastPage = pagination.page >= pagination.pageCount;
   const startDate = formatInstant(recordedFrom, { zone, style: 'date' });
-  const honestStart = startDate !== null && showsHonestStart({ events, lastPage, recordedFrom });
+  const owner = source === 'owner';
+  const honestStart = !owner && startDate !== null && showsHonestStart({ events, lastPage, recordedFrom });
 
   return (
     <div className="grid gap-4">
@@ -293,9 +309,10 @@ export function RiskHistorySheet({ open, openedAt, ownerKey, proposalHref, riskI
         <div className="hidden md:block" data-density-control=""><SegmentedControl label="Density" onValueChange={setDensity} options={DENSITY_OPTIONS} value={chosenDensity} /></div>
       </div>
       <ol aria-label={`Changes to ${riskNumber}`} className="grid min-w-0 gap-3" ref={list}>
-        {events.map((event) => <HistoryEntry density={density} event={event} key={event.id} proposalHref={proposalHref} />)}
+        {events.map((event) => <HistoryEntry density={density} event={event} key={event.id} proposalHref={proposalHref} source={source} />)}
       </ol>
       {honestStart ? <p className="text-xs text-foreground-secondary">{honestStartLine(startDate)}</p> : null}
+      {owner && lastPage ? <p className="text-xs text-foreground-secondary">{OWNER_HISTORY_END}</p> : null}
       {moreError ? <p className="text-sm text-destructive" role="alert">{moreError}</p> : null}
       {lastPage ? null : (
         <Button aria-disabled={loadingMore ? true : undefined} className="w-fit max-md:min-h-11" onClick={() => void showOlder()} size="sm" type="button" variant="outline">Show older changes</Button>

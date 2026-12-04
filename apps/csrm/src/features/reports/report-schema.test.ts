@@ -1,3 +1,5 @@
+import { zeroResidualRatingByAssessmentType, zeroReleasedByAssessmentType } from '@/features/reports/report-presentation';
+import { aiAssistanceReportFixture, aiRunRowsFixture as aiRunRows, cycleTimesReportFixture, riskTrendReportFixture } from '@/features/reports/test-fixtures';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -48,6 +50,7 @@ const riskExposure = {
     risksWithoutSystem: 1,
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 0, Moderate: 0, Low: 0, notRated: 1, total: 2 } },
+  residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
 };
 const overdueRow = {
   id: 'risk-treatment-overdue:risk-1',
@@ -85,6 +88,7 @@ const assessmentThroughput = {
   },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
+  releasedByAssessmentType: zeroReleasedByAssessmentType(),
 };
 const controlEffectiveness = {
   key: 'control-effectiveness',
@@ -97,13 +101,22 @@ const reports = {
   'treatment-performance': treatmentPerformance,
   'assessment-throughput': assessmentThroughput,
   'control-effectiveness': controlEffectiveness,
+  // Phase 21 (21-08; D-03): the fifth report.
+  'cycle-times': cycleTimesReportFixture(6),
+  // Phase 21 (21-11; D-13): the sixth.
+  'risk-trend': riskTrendReportFixture(12),
+  // Phase 21 (21-14; D-21 to D-23): the seventh.
+  'ai-assistance': aiAssistanceReportFixture(6),
 } as const;
 const definitions = reportCopyEntries.map(({ key, title, description }) => ({ key, title, description }));
 
 describe('report copy map', () => {
-  it('names exactly the published report keys, in display order', () => {
-    expect(reportCopyJson.map(({ key }) => key)).toEqual([...reportKeys]);
-    expect(reportCopyEntries.map(({ key }) => key)).toEqual([...reportKeys]);
+  // Ruling 15: reportKeys follow the contract's ReportKey (risk-trend appended after cycle-times); the copy map is the
+  // display order, 21-UI-SPEC's Copywriting Contract's (Risk trend before Cycle times).
+  it('names exactly the published report keys, the copy map in display order', () => {
+    expect(reportCopyJson.map(({ key }) => key)).toEqual(['risk-exposure', 'treatment-performance', 'assessment-throughput', 'control-effectiveness', 'risk-trend', 'cycle-times', 'ai-assistance']);
+    expect(reportCopyEntries.map(({ key }) => key)).toEqual(reportCopyJson.map(({ key }) => key));
+    expect([...reportCopyEntries.map(({ key }) => key)].sort()).toEqual([...reportKeys].sort());
     expect([...reportKeys]).toEqual(schemas.ReportKey?.enum);
   });
 
@@ -119,6 +132,9 @@ describe('report copy map', () => {
       'Treatment Performance Report | IdamBox CSRM',
       'Assessment Throughput Report | IdamBox CSRM',
       'Control Effectiveness Report | IdamBox CSRM',
+      'Cycle Times Report | IdamBox CSRM',
+      'Risk Trend Report | IdamBox CSRM',
+      'AI Assistance Report | IdamBox CSRM',
     ]);
   });
 
@@ -128,6 +144,9 @@ describe('report copy map', () => {
       ['treatment-performance', 'Risk treatments by due state and treatment status, and the most overdue treatments. Includes Risks under assessment.'],
       ['assessment-throughput', 'Assessment Requests by lifecycle state, Risk Assessments released each month, and time from submission to release.'],
       ['control-effectiveness', 'Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.'],
+      ['risk-trend', 'Released open Risks by residual rating at the end of each month, with the Risks behind each point.'],
+      ['cycle-times', 'How long requests spend in each stage, the slowest items, rounds and queue ageing.'],
+      ['ai-assistance', 'AI runs by outcome, failed runs, and how analysts used what the AI proposed.'],
     ]);
   });
 
@@ -196,6 +215,22 @@ describe('report response parsers', () => {
       ['control-effectiveness', { ...controlEffectiveness, extra: 1 }],
       ['control-effectiveness', { ...controlEffectiveness, implementationStatus: { ...controlEffectiveness.implementationStatus, removed: 1 } }],
       ['control-effectiveness', { ...controlEffectiveness, effectivenessRating: { ...controlEffectiveness.effectivenessRating, veryEffective: 1 } }],
+      // Phase 21 (21-08): the cycle-times report is closed at every level.
+      ['cycle-times', { ...cycleTimesReportFixture(6), extra: 1 }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), history: { ...cycleTimesReportFixture(6).history, since: '2026-01-01' } }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), stages: [{ ...cycleTimesReportFixture(6).stages[0], mean: 1 }] }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), queueAgeing: { ...cycleTimesReportFixture(6).queueAgeing, mine: cycleTimesReportFixture(6).queueAgeing.yours } }],
+      // Phase 21 (21-11): the risk-trend report is closed at every level, and echoes no scope.
+      ['risk-trend', { ...riskTrendReportFixture(12), extra: 1 }],
+      ['risk-trend', { ...riskTrendReportFixture(12), scope: { assessmentType: null, division: null, businessUnit: null } }],
+      ['risk-trend', { ...riskTrendReportFixture(12), months: [{ ...riskTrendReportFixture(12).months[0], label: 'Jan' }] }],
+      ['risk-trend', { ...riskTrendReportFixture(12), months: [{ ...riskTrendReportFixture(12).months[0], counts: { ...riskTrendReportFixture(12).months[0]?.counts, none: 0 } }] }],
+      // Phase 21 (21-14; G-3): the AI assistance report is closed at every level, so no run content can reach the page.
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), extra: 1 }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), scope: { assessmentType: null, division: null, businessUnit: null } }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), failedLastSevenDays: { ...aiAssistanceReportFixture(6).failedLastSevenDays, newest: [{ ...aiAssistanceReportFixture(6).failedLastSevenDays.newest[0], instruction: 'Rewrite it.' }] } }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), failedLastSevenDays: { ...aiAssistanceReportFixture(6).failedLastSevenDays, newest: [{ ...aiAssistanceReportFixture(6).failedLastSevenDays.newest[0], proposal: {} }] } }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), outcomes: { ...aiAssistanceReportFixture(6).outcomes, proposals: 1 } }],
     ];
     for (const [key, data] of hostile) {
       expect(reportResponseSchemas[key].safeParse({ data }).success, JSON.stringify(data).slice(0, 160)).toBe(false);
@@ -230,6 +265,18 @@ describe('report response parsers', () => {
       ['assessment-throughput', { ...assessmentThroughput, released: { months: Array.from({ length: 13 }, () => assessmentThroughput.released.months[0]), total: 0 } }],
       ['assessment-throughput', { ...assessmentThroughput, medianDaysToRelease: { value: -1, sampleSize: 1, truncated: false } }],
       ['control-effectiveness', { ...controlEffectiveness, effectivenessRating: { ...controlEffectiveness.effectivenessRating, total: '5' } }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), stages: [{ ...cycleTimesReportFixture(6).stages[0], stage: 'released' }] }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), queueAgeing: { ...cycleTimesReportFixture(6).queueAgeing, team: { rows: [{ stage: 'returned-to-draft', bands: cycleTimesReportFixture(6).queueAgeing.team.rows[0].bands, total: 1 }], total: 1 } } }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), timeToRelease: { ...cycleTimesReportFixture(6).timeToRelease, medianDays: -1 } }],
+      ['risk-trend', { ...riskTrendReportFixture(12), period: 9 }],
+      ['risk-trend', { ...riskTrendReportFixture(12), available: 'yes' }],
+      ['risk-trend', { ...riskTrendReportFixture(12), months: [...riskTrendReportFixture(12).months, riskTrendReportFixture(12).months[0]] }],
+      ['risk-trend', { ...riskTrendReportFixture(12), months: [{ ...riskTrendReportFixture(12).months[0], counts: { ...riskTrendReportFixture(12).months[0]?.counts, High: -1 } }] }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), period: 9 }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), failedLastSevenDays: { ...aiAssistanceReportFixture(6).failedLastSevenDays, newest: [...aiRunRows(), ...aiRunRows()] } }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), failedLastSevenDays: { ...aiAssistanceReportFixture(6).failedLastSevenDays, newest: [{ ...aiRunRows()[0], status: 'cancelled' }] } }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), failedLastSevenDays: { ...aiAssistanceReportFixture(6).failedLastSevenDays, newest: [{ ...aiRunRows()[0], recovery: 'retried' }] } }],
+      ['ai-assistance', { ...aiAssistanceReportFixture(6), runsInPeriod: -1 }],
     ];
     for (const [key, data] of hostile) {
       expect(reportResponseSchemas[key].safeParse({ data }).success, JSON.stringify(data).slice(0, 160)).toBe(false);

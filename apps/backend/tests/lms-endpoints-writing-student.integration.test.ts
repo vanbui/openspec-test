@@ -329,9 +329,13 @@ test("Writing reads filter before pagination and preserve release and nested pri
       await refused(() => get(`/writing_submissions/${own.documentId}`, wrongTutor));
       const filtered = await list(`/writing_submissions?classId=${classB.documentId}`, tutorToken);
       assert.equal(filtered.meta.pagination.total, 0);
-      // Tutoring alone grants no global Student homework view.
-      assert.equal((await list("/writing_homeworks", tutorToken)).meta.pagination.total, 0);
-      await refused(() => get(`/writing_homeworks/${homework.documentId}`, tutorToken));
+      // lms-phase-17-tutor-workspace item 5: a Tutor reads their own classes' homework, never with a nested submission.
+      const tutorHomework = await list("/writing_homeworks", tutorToken);
+      assert.ok(tutorHomework.data.some(row => row.documentId === homework.documentId));
+      assert.ok(tutorHomework.data.every(row => !("submissions" in row)));
+      const tutorDetail = await read(`/writing_homeworks/${homework.documentId}`, tutorToken);
+      assert.equal("submissions" in tutorDetail.data, false);
+      assert.equal((await list(`/writing_homeworks?classId=${classB.documentId}`, tutorToken)).meta.pagination.total, 0);
       await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
       await refused(() => get(`/writing_submissions/${own.documentId}`, tutorToken));
       assert.deepEqual((await list("/writing_submissions", tutorToken)).data.map(row => row.documentId), [tutorOwn.documentId]);
@@ -378,9 +382,10 @@ test("Student release proof uses admitted Tutor publish/reset and recursively ch
       assertStudentRelease(await response.json(), false);
     }
     response = await journey.read(journey.credentials.tutor); assert.equal(response.status, 200);
-    // Tutoring permits class-scoped marking reads, but grants no Student homework membership.
+    // Tutoring permits the class's homework (lms-phase-17-tutor-workspace item 5), never with a Student's submission.
     response = await journey.read(journey.credentials.tutor, `/api/v1/lms/writing_homeworks/${journey.homeworkId}`);
-    assert.ok([403, 404].includes(response.status));
+    assert.equal(response.status, 200);
+    assert.equal("submissions" in ((await response.json()) as { data: Row }).data, false);
     await journey.enrolTutor();
     const ownTutorResponse = await journey.read(journey.credentials.tutor, `/api/v1/lms/writing_submissions/${journey.tutorSubmissionId}`);
     assert.equal(ownTutorResponse.status, 200); assertStudentRelease(await ownTutorResponse.json(), false);

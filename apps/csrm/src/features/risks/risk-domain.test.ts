@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { calendarDate, formatRiskTargetDate, isAcceptedRiskRow, readRiskRegisterQuery, riskRegisterCardMarker } from './risk-domain';
+import { calendarDate, formatRiskTargetDate, isAcceptedRiskRow, readRiskRegisterQuery, riskRegisterCardMarker, riskRegisterClosedCaption, riskRegisterScopeLabel } from './risk-domain';
 import { parseRiskRegisterQuery } from './risk-schema';
 
 /*
@@ -32,6 +32,13 @@ const readable: [string, Record<string, unknown>][] = [
   ['parameters the register does not know', { foo: 'bar', riskStatement: 'x' }],
   ['the none and any figure filters', { inherentRating: 'none', residualRating: 'none', treatmentStatus: 'none', mitigationStatus: 'any', mitigationEffectiveness: 'none' }],
   ['no impacted system beside a chosen system, which wins', { system: 'sys-1', impactedSystem: 'none' }],
+  // Phase 21 (21-12; D-03 item 5): the position and exception filters.
+  ['the position and exception filters', { inherentLikelihood: ' Almost certain ', inherentConsequence: 'not-on-scale', residualLikelihood: 'Likely', residualConsequence: 'Major', exception: 'yes' }],
+  ['position and exception values the register does not take', { inherentLikelihood: 'Likely!', inherentConsequence: 'x'.repeat(65), residualLikelihood: '   ', residualConsequence: 'Not-on-scale', exception: 'no' }],
+  ['repeated position parameters, of which the first counts', { residualLikelihood: ['Rare', 'Likely'], exception: ['yes', 'no'] }],
+  // Phase 21 (21-12; ruling 17): the confirmed acceptances, and a case the vocabulary does not hold.
+  ['the confirmed acceptances', { decisionReview: 'confirmed', stage: 'released', state: 'open', treatmentAction: 'Accept' }],
+  ['a decision review value outside the vocabulary', { decisionReview: 'Confirmed' }],
 ];
 
 const refused: [string, Record<string, unknown>][] = [
@@ -76,6 +83,10 @@ describe('readRiskRegisterQuery', () => {
     expect(() => readRiskRegisterQuery(input)).toThrow('RISK_REGISTER_QUERY_INVALID');
   });
 
+  it('reads decisionReview=confirmed as the Accepted risks view writes it (21-12; ruling 17)', () => {
+    expect(readRiskRegisterQuery({ decisionReview: 'confirmed' }).decisionReview).toBe('confirmed');
+  });
+
   it('applies the register’s defaults when the URL has none', () => {
     expect(readRiskRegisterQuery({})).toEqual({ q: '', sort: 'targetDate:asc', page: 1, pageSize: 25 });
   });
@@ -92,5 +103,14 @@ describe('the register’s pure helpers', () => {
   it('formats a target date in UTC and names a missing one', () => {
     expect(formatRiskTargetDate('2026-12-01')).toBe('1 Dec 2026');
     expect(formatRiskTargetDate(null)).toBe('No target date');
+  });
+
+  it('reads an empty type, division or business unit as Not set and a closed risk as Closed {date} (20-21; 20-UI-SPEC §6.1)', () => {
+    expect(riskRegisterScopeLabel('Project')).toBe('Project');
+    expect(riskRegisterScopeLabel('Finance')).toBe('Finance');
+    expect(riskRegisterScopeLabel(null)).toBe('Not set');
+    expect(riskRegisterScopeLabel('  ')).toBe('Not set');
+    expect(riskRegisterClosedCaption('2026-01-05')).toBe('Closed 5 Jan 2026');
+    expect(riskRegisterClosedCaption(null)).toBeNull();
   });
 });

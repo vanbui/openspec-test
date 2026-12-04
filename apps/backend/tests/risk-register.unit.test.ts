@@ -151,6 +151,8 @@ test("the Risk Register parser accepts exactly the Accept and Treat treatment ac
   const actionOf = (value: unknown) => (parseRiskRegisterQuery({ treatmentAction: value }).filters as Record<string, unknown>).treatmentAction;
   assert.equal(actionOf("Accept"), "Accept");
   assert.equal(actionOf("Treat"), "Treat");
+  // Phase 20 (20-10; ruling 14): none narrows to risks with no treatment action.
+  assert.equal(actionOf("none"), "none");
   assert.equal("treatmentAction" in parseRiskRegisterQuery({}).filters, false);
   assert.deepEqual(
     parseRiskRegisterQuery({ stage: "released", treatmentAction: "Accept", state: "open" }).filters,
@@ -158,7 +160,7 @@ test("the Risk Register parser accepts exactly the Accept and Treat treatment ac
   );
 
   for (const invalid of [
-    "accept", "ACCEPT", "treat", "Transfer", "Avoid", "", " Accept", "Accept ", "none",
+    "accept", "ACCEPT", "treat", "Transfer", "Avoid", "", " Accept", "Accept ", "None", "NONE",
     ["Accept"], ["Accept", "Treat"], { $eq: "Accept" }, null, true, 1,
   ]) {
     assert.throws(() => parseRiskRegisterQuery({ treatmentAction: invalid }), RiskRegisterQueryError, JSON.stringify(invalid));
@@ -499,7 +501,7 @@ test("register projection is a closed positive allowlist", () => {
   }, today);
 
   // The nine Phase 5 keys, the server-derived treatment due state (D-26), the parent's stage and the
-  // recorded treatment action (D-44); closureDate is read to derive the due state but never disclosed.
+  // recorded treatment action (D-44); closureDate itself is never disclosed (Phase 20 serves it as closedOn).
   assert.deepEqual(Object.keys(projected).sort(), [
     "accepted",
     "assessment",
@@ -514,7 +516,10 @@ test("register projection is a closed positive allowlist", () => {
     "treatmentDueState",
     "treatmentOwner",
     "treatmentStatus",
-  ]);
+    // Phase 20 (20-10; D-22): the request's type, division and business unit, the effective progress, the resolve
+    // date, the closure date, the decision review and the standing decision.
+    "assessmentType", "businessUnit", "closedOn", "decision", "decisionReview", "division", "resolveDate", "treatmentProgress",
+  ].sort());
   // Phase 20 D-04: the parent is under assessment, so the treatment is not tracked.
   assert.equal(projected.treatmentDueState, "not-tracked");
   assert.deepEqual(projected.treatmentOwner, { documentId: "treatment-owner", displayName: "Treatment Owner" });
@@ -603,6 +608,8 @@ test("detail projects every Risk group and bounded relation summary as one close
     "residualRating", "residualRatingRationale", "riskCategory", "riskCause", "riskCommunicationDate", "riskNumber",
     "riskOwner", "riskStatement", "riskSubCategory", "riskType", "riskVelocity", "targetDate", "treatmentAction",
     "treatmentOwner", "treatmentPlan", "treatmentResolveDate", "treatmentStatus", "withdrawal",
+    // Phase 20 (20-10): the post-release groups and the allowed acts, and why they are withheld.
+    "allowedActs", "closure", "decisionReview", "residualReview", "tracking", "withheldReason",
   ].sort());
   assert.equal(detail.parentLock, "mutable");
   // Phase 16 D-45: an active Risk carries no withdrawal block.

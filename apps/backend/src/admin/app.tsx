@@ -1,8 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useFetchClient, useRBAC, type StrapiApp } from "@strapi/strapi/admin";
-import { Book, File, PaperPlane } from "@strapi/icons";
+import { Book, Calendar, File, PaperPlane } from "@strapi/icons";
 
 const ApprovalPanel = lazy(() => import("./lms/approval-panel"));
+const TimetableSessionPanel = lazy(() => import("./lms/timetable/session-panel"));
+/** lms-phase-19 item 8: session changes on the LMS Session edit view, for holders of the change action only. */
+function SessionPanel(props: import("./lms/timetable/session-panel").SessionPanelProps) {
+  const { allowedActions, isLoading } = useRBAC([{ action: "admin::lms.sessions.change", subject: null }]);
+  if (props.model !== "api::lms-session.lms-session" || !props.documentId || isLoading || allowedActions.canChange !== true) return null;
+  return { title: "Session changes", content: <Suspense fallback={null}><TimetableSessionPanel {...props} /></Suspense> };
+}
 function EnrolmentPanel(props: import("./lms/approval-panel").ApprovalPanelProps) {
   const { get } = useFetchClient();
   const { allowedActions, isLoading } = useRBAC([{ action: "admin::lms.enrolment.approve", subject: null }]);
@@ -35,6 +42,8 @@ export default {
       { to: "/plugins/lms/online-tests", action: "admin::lms.online-test.author", label: "LMS online tests", component: "OnlineTests", icon: Book },
       { to: "/plugins/lms/offline-exams", action: "admin::lms.offline-exam.import", label: "LMS offline exams", component: "OfflineExams", icon: File },
       { to: "/plugins/lms/test-assignments", action: "admin::lms.test-assignment.manage", label: "LMS test assignments", component: "Assignments", icon: PaperPlane },
+      // lms-phase-19 item 8 (decision 2 option A).
+      { to: "/plugins/lms/timetable", action: "admin::lms.sessions.generate", label: "LMS timetable", component: "Timetable", icon: Calendar },
     ] as const;
     for (const link of links) app.addMenuLink({
       to: link.to, icon: link.icon, intlLabel: { id: `lms.menu.${link.component}`, defaultMessage: link.label },
@@ -44,6 +53,6 @@ export default {
   },
   bootstrap(app: StrapiApp) {
     const manager = app.getPlugin("content-manager").apis as { addEditViewSidePanel: (panels: ((props: import("./lms/approval-panel").ApprovalPanelProps) => { title: string; content: React.ReactNode } | null)[]) => void };
-    manager.addEditViewSidePanel([EnrolmentPanel]);
+    manager.addEditViewSidePanel([EnrolmentPanel, SessionPanel as never]);
   },
 };

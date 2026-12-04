@@ -139,3 +139,21 @@ Decided in Phase 20 (20-CONTEXT D-23) and written on 2026-11-23 by plan 20-01, b
 - **This amendment's reach:** one enum value at the specification's three `SavedView.viewKey` sites, inside `PHASE20_CONTRACT_DELTA`, which its strip reverses (record 1, position (4)); `USER_BEARER_OPERATION_COUNT` stays 129 and both digests byte-identical. No route is added, so lms's counts do not move for it.
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 21 amendment (2026-12-03): the register's position and exception filters
+
+Decided in Phase 21 (21-CONTEXT D-03 item 5 and D-15; 21-PLAN-CHECK iteration 2, F-B8, F-B12 and ruling 12) and written on 2026-12-03 by plan 21-01, before any code widens the register's filters. The filters are in `docs/contract-gaps/phase-21-stage-history.md` (record 1), "Report Keys, Drill-downs, Filters and Reasons".
+
+- **The `risk-register` view's filter set widens** with the four position filters (`inherentLikelihood`, `inherentConsequence`, `residualLikelihood`, `residualConsequence`, each a served scale label or `not-on-scale`) and `exception` (`yes`, the JDL exemption `isExempted`). They are parsed by the register's own closed query parser, as every register view filter is, in `saved-views.ts` and the web's `register-views.ts`, so a view still never grants data.
+- **`display=heat-map` is never saved.** The register's heat-map display is a web URL value, never sent to Strapi and never part of a view's definition (D-08's deferred list).
+- **Phase 20's follow-up item 1** adds the `decisionReview` value for confirmed acceptances, which the `Accepted risks` built-in view carries (21-12; record 1, "The Phase 20 Follow-up Amendment").
+- **Who may share** a view stays in this record's one place, `savedViewSharePolicy(actor)` (ruling 12).
+- **What does not change:** the four operations, their Function and grant, the bounds, ownership, retention, the view keys and `csrm_saved_views`'s schema.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the saved-view operations.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** no schema or operation changes; the filter values a stored view may hold widen with the register's. lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

@@ -7,6 +7,10 @@ import { isApplicationEnabled } from "../../platform/application-config";
 export const LMS_ADMIN_ACTIONS = Object.freeze([
   "admin::lms.online-test.author", "admin::lms.online-test.import", "admin::lms.offline-exam.import",
   "admin::lms.test-assignment.manage", "admin::lms.exam-link.send", "admin::lms.enrolment.approve",
+  // lms-phase-19 item 8 (decision 2 option A).
+  "admin::lms.sessions.generate", "admin::lms.sessions.change",
+  // lms-phase-20-families-consent item 12.
+  "admin::lms.families.manage", "admin::lms.learner-history.read",
 ]);
 const actions = [
   { uid: "lms.online-test.author", displayName: "Author LMS online tests" },

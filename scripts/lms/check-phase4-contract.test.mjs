@@ -4,11 +4,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
-import { checkContract, repositorySnapshot, routeMetadata, servesOperation, TEST_DETAIL, TEST_DETAIL_RESPONSE } from './check-phase4-contract.mjs';
+import { checkContract, repositorySnapshot, routeMetadata, servesOperation, TEST_DETAIL, TEST_DETAIL_RESPONSE, QUEUE_ADDITION } from './check-phase4-contract.mjs';
 import { EXAM_ROWS, EXAM_SCHEMAS } from './exam-contract.mjs';
+import { PRACTICE_TOPICS, withoutPhase16 } from './phase16-contract.mjs';
+import { withoutPhase17, PHASE17_ITEMS } from './phase17-contract.mjs';
+import { withoutPhase19, PHASE19_ITEMS } from './phase19-contract.mjs';
 
 function inactiveSnapshot() {
-  const s = repositorySnapshot();
+  const s = withoutPhase16(withoutPhase17(withoutPhase19(repositorySnapshot()), QUEUE_ADDITION));
   for (const row of EXAM_ROWS) {
     delete s.spec.paths[row.specPath]; delete s.inputs[row.operationId];
     for (const file of row.routeFiles) delete s.routes[file];
@@ -433,7 +436,96 @@ test('installed test-detail activation verifies all contract and matrix surfaces
   const result = checkContract(repositorySnapshot(), { complete: true });
   assert.equal(result.status, 'contract verified');
   assert.deepEqual(result.testDetail, TEST_DETAIL);
-  assert.equal(result.operations, 49 + EXAM_ROWS.length); assert.equal(result.schemas, 95 + Object.keys(EXAM_SCHEMAS).length);
+  // Phase 16 adds one operation and three schemas (LmsOwnTestState, LmsOnlineTestResultDefinition, the topic response).
+  // Phase 17 adds each active item's new operation and schemas.
+  const p17 = result.phase17.map(item => PHASE17_ITEMS[item]);
+  // Phase 19 adds four operations and six schemas.
+  const p19 = result.phase19.map(item => PHASE19_ITEMS[item]);
+  assert.equal(result.operations, 49 + EXAM_ROWS.length + 1 + p17.filter(item => item.operation).length + p19.length);
+  assert.equal(result.schemas, 95 + Object.keys(EXAM_SCHEMAS).length + 3 + p17.reduce((n, item) => n + Object.keys(item.added ?? {}).length, 0)
+    + p19.reduce((n, item) => n + Object.keys(item.added).length, 0));
+});
+
+test('Phase 17: installed items compose only with their record approval lines, and the inverse restores the inactive state', () => {
+  const live = () => repositorySnapshot();
+  const result = checkContract(live(), { complete: true });
+  assert.ok(result.phase17.length > 0, 'at least one Phase 17 item is installed');
+  const inactive = withoutPhase17(live(), QUEUE_ADDITION);
+  inactive.phase17Approval = null; inactive.phase17AmendApproval = null;
+  assert.deepEqual(checkContract(inactive, { complete: true }).phase17, [], 'nothing installed needs no approval');
+  const workspace = result.phase17.some(item => PHASE17_ITEMS[item].record === 'workspace');
+  const key = workspace ? 'phase17Approval' : 'phase17AmendApproval';
+  const message = workspace ? /Phase 17 workspace approval missing or malformed/ : /Phase 17 amend approval missing or malformed/;
+  for (const approval of [null, 'Operator approval: pending',
+    text => text.replace(/^Operator approval: .*$/m, 'Operator approval: rejected — vanbui — 2026-11-27 — as written'),
+    text => text.replace(/^Operator approval: .*$/m, 'Operator approval: approved — vanbui — 27/11/2026 — as written'),
+    text => `${text}\nOperator approval: approved — vanbui — 2026-11-27 — as written\n`]) {
+    const copy = live();
+    copy[key] = typeof approval === 'function' ? approval(copy[key]) : approval;
+    assert.throws(() => checkContract(copy), message);
+  }
+  if (result.phase17.includes('3')) {
+    const partial = live();
+    delete partial.inputs['lms/list-writing-submissions'].query.properties.sort;
+    assert.throws(() => checkContract(partial), /Partial Phase 17 item 3 activation|Input validator drift/);
+    const widened = live();
+    widened.spec.components.schemas.LmsWritingSubmissionTutorListRow.properties.extra = { type: 'string' };
+    widened.schemas.LmsWritingSubmissionTutorListRow.properties.extra = { type: 'string' };
+    assert.throws(() => checkContract(widened), /drift/);
+  }
+});
+
+test('Phase 16: the six approved items compose only with the single approval line of the record', () => {
+  const live = () => repositorySnapshot();
+  const result = checkContract(live(), { complete: true });
+  assert.deepEqual(result.phase16, [1, 2, 4, 5]);
+  assert.deepEqual(result.phase16Operations.map(row => row.operationId), [PRACTICE_TOPICS.operationId]);
+  const inactive = withoutPhase16(live());
+  inactive.phase16Approval = null;
+  assert.deepEqual(checkContract(inactive).phase16, [], 'nothing installed needs no approval');
+  for (const approval of [null, 'Operator approval: pending',
+    s => s.replace(/^Operator approval: .*$/m, 'Operator approval: rejected — vanbui — 2026-11-27 — as written'),
+    s => s.replace(/^Operator approval: .*$/m, 'Operator approval: approved — vanbui — 2026-11-27 — with amendments'),
+    s => s.replace(/^Operator approval: .*$/m, 'Operator approval: approved — vanbui — 27/11/2026 — as written'),
+    s => `${s}
+Operator approval: approved — vanbui — 2026-11-27 — as written
+`]) {
+    const copy = live();
+    copy.phase16Approval = typeof approval === 'function' ? approval(copy.phase16Approval) : approval;
+    assert.throws(() => checkContract(copy), /Phase 16 approval missing or malformed/);
+  }
+  const heading = live(); heading.phase16Approval = heading.phase16Approval.replace(/^Operator approval: .*$/m, '');
+  assert.throws(() => checkContract(heading), /Phase 16 approval missing or malformed/, 'an Approved heading alone is not approval');
+  const drift = live(); drift.phase16Approval = drift.phase16Approval.replaceAll('`lms/list-practice-topics`', '`lms/other`');
+  assert.throws(() => checkContract(drift), /Phase 16 record drift/);
+});
+
+for (const [name, mutate] of Object.entries({
+  'item 1 runtime only': s => { delete s.schemas.LmsOwnTestState; },
+  'item 1 response only': s => { delete s.spec.components.schemas.LmsListOnlineTestsResponse.properties.data.items.properties.ownAttempt; },
+  'item 2 route only': s => { for (const file of PRACTICE_TOPICS.routeFiles) s.routes[file] = s.routes[file].filter(r => r.handler !== PRACTICE_TOPICS.handler); },
+  'item 2 grant only': s => { s.catalogue.functionApis = s.catalogue.functionApis.filter(api => api.id !== PRACTICE_TOPICS.functionAPI); },
+  'item 2 practice filter only': s => { delete s.inputs['lms/get-practice'].query.properties.review; },
+  'item 4 runtime only': s => { delete s.schemas.LmsGetScoreTrendResponse.properties.data.items.properties.test; },
+  'item 5 submit input only': s => { delete s.inputs['lms/submit-online-test-attempt'].request.schema.properties.data.properties.submissionOrigin; },
+})) test(`Phase 16 refuses partial activation: ${name}`, () => {
+  const copy = repositorySnapshot(); mutate(copy);
+  assert.throws(() => checkContract(copy), /Partial Phase 16 item \d activation/);
+});
+
+for (const [name, mutate] of Object.entries({
+  'a widened own state': s => { for (const schemas of [s.spec.components.schemas, s.schemas]) schemas.LmsOwnTestState.oneOf[0].properties.state.enum.push('EXPIRED'); },
+  'an extra own-state field': s => { for (const schemas of [s.spec.components.schemas, s.schemas]) schemas.LmsOwnTestState.oneOf[2].properties.answers = { type: 'array' }; },
+  'a widened submission origin': s => { s.inputs['lms/submit-online-test-attempt'].request.schema.properties.data.properties.submissionOrigin.enum.push('FORCED'); },
+  'a seventh practice filter': s => { s.inputs['lms/get-practice'].query.properties.studentId = { type: 'string' }; },
+  'a seventh schema': s => { s.spec.components.schemas.LmsPhase16Extra = { type: 'object' }; s.schemas.LmsPhase16Extra = { type: 'object' }; },
+  'an unbounded topic page': s => { for (const schemas of [s.spec.components.schemas, s.schemas]) delete schemas.LmsListPracticeTopicsResponse.properties.meta.properties.pagination.properties.pageSize.maximum; },
+  'a Tutor topic grant': s => { s.catalogue.functions.find(fn => fn.id === 'function.practice.practice').roleIds.push('role.tutor'); },
+  'a topic inventory handler': s => { s.inventory.lms.served.find(row => row.specOperationId === PRACTICE_TOPICS.operationId).handler = 'api::lms-question-set.practice.getPractice'; },
+  'a topic scope descriptor': s => { s.registry = s.registry.replace('student: "enrolled-practice-topics"', 'student: "own-practice-sets"'); },
+})) test(`Phase 16 refuses ${name}`, () => {
+  const copy = repositorySnapshot(); mutate(copy);
+  assert.throws(() => checkContract(copy, { complete: true }));
 });
 
 test('exam activation requires approval and exactly four header-only operations and two response schemas', () => {
@@ -504,4 +596,27 @@ test('the approve response passwordSetup field is accepted only with amendment 2
   const without = structuredClone(snapshot);
   delete without.spec.components.schemas.LmsAdminApproveEnrolmentResponse.properties.data.properties.passwordSetup;
   assert.throws(() => checkContract(without), /drift|changed/);
+});
+
+test('Phase 19: the four items compose only with both approval lines, refuse partial activation, and the inverse restores the inactive state', () => {
+  const live = () => repositorySnapshot();
+  const result = checkContract(live(), { complete: true });
+  assert.deepEqual(result.phase19, ['3', '4', '5', '6']);
+  assert.deepEqual(result.phase19Operations.map(row => row.operationId), Object.values(PHASE19_ITEMS).map(item => item.operation.operationId));
+  const inactive = withoutPhase19(live());
+  inactive.phase19Approval = null; inactive.phase19MaintenanceApproval = null;
+  assert.deepEqual(checkContract(inactive, { complete: true }).phase19, [], 'nothing installed needs no approval');
+  for (const [key, line] of [['phase19Approval', /Phase 19 timetable approval missing or malformed/], ['phase19MaintenanceApproval', /Phase 19 maintenance approval missing or malformed/]]) {
+    const unapproved = live();
+    unapproved[key] = unapproved[key].replace(/^Operator approval: .*$/m, 'Operator approval: pending');
+    assert.throws(() => checkContract(unapproved), line);
+  }
+  const partial = live();
+  delete partial.inputs['lms/list-own-attendance'];
+  assert.throws(() => checkContract(partial), /Partial Phase 19 item 6 activation/);
+  const widened = live();
+  const tutor = widened.catalogue.roles.find(role => role.id === 'role.tutor');
+  tutor.functionIds.push('function.attendance.own');
+  widened.catalogue.functions.find(fn => fn.id === 'function.attendance.own').roleIds.push('role.tutor');
+  assert.throws(() => checkContract(widened), /Phase 19 (?:Function|function)/);
 });

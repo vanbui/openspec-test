@@ -8,6 +8,8 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { searchAfterPause } from '@/test/debounced-search';
 
+import { TimeZoneProvider } from '@/components/csrm/local-time';
+
 import type { RiskDetail } from './risk-schema';
 import { RiskDetails, ShowHistoryPending, type RiskDetailsOptions } from './risk-details';
 
@@ -16,6 +18,18 @@ const actionMocks = vi.hoisted(() => ({
   deleteMitigationControlAction: vi.fn(),
   updateMitigationControlAction: vi.fn(),
   updateRiskDetailAction: vi.fn(),
+  closeRiskAction: vi.fn(),
+  reopenRiskAction: vi.fn(),
+  recordControlDeliveryAction: vi.fn(),
+}));
+
+/* 20-22: the post-release panel's own modules, its toasts and the router it refreshes after a governance act. */
+const postReleaseMocks = vi.hoisted(() => ({
+  successToast: vi.fn(),
+  refresh: vi.fn(),
+  listRiskProgressNotes: vi.fn(),
+  listEvidence: vi.fn(),
+  getMyRisk: vi.fn(),
 }));
 
 /* The Risk detail route's reads, so its request-first suggestions can be proved without Strapi. */
@@ -37,7 +51,13 @@ vi.mock('./risk-actions', () => actionMocks);
 vi.mock('@/lib/auth/development-session-adapter', () => ({
   getSessionAdapter: () => ({ current: pageMocks.current, capabilitiesFor: () => ({ granted: pageMocks.granted }) }),
 }));
-vi.mock('@/features/risks/risk-service', () => ({ getRiskDetail: pageMocks.getRiskDetail }));
+vi.mock('@/features/risks/risk-service', () => ({ getRiskDetail: pageMocks.getRiskDetail, listRiskProgressNotes: postReleaseMocks.listRiskProgressNotes }));
+vi.mock('@/features/treatment/evidence-service', () => ({ listEvidence: postReleaseMocks.listEvidence }));
+vi.mock('@/features/treatment/treatment-service', () => ({ getMyRisk: postReleaseMocks.getMyRisk }));
+vi.mock('@/features/treatment/treatment-actions', () => ({}));
+vi.mock('@/features/treatment/evidence-actions', () => ({}));
+vi.mock('@/components/ui/success-toast', () => ({ successToast: postReleaseMocks.successToast }));
+vi.mock('next/navigation', async (importOriginal) => ({ ...(await importOriginal<typeof import('next/navigation')>()), useRouter: () => ({ refresh: postReleaseMocks.refresh, push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), back: vi.fn(), forward: vi.fn() }) }));
 vi.mock('@/features/assessments/assessment-service', () => ({
   getAnalystAssessment: pageMocks.getAnalystAssessment,
   listRiskTypes: pageMocks.listRiskTypes,
@@ -115,6 +135,12 @@ const detail: RiskDetail = {
   withdrawal: null,
   // Phase 17.1 (D-52): no decision group under assessment.
   decision: null,
+  tracking: null,
+  decisionReview: null,
+  residualReview: null,
+  closure: null,
+  allowedActs: [],
+  withheldReason: null,
 };
 
 type PickerRecord = { documentId: string; name: string; detail?: string };
@@ -903,5 +929,341 @@ describe('RiskDetails: the released decision group (17.1-12)', () => {
     unmount();
     renderDetails();
     expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
+  });
+});
+
+/*
+ * Phase 20 (20-22; D-13, D-15; G-1, G-11; 20-UI-SPEC §7, §7.2, §7.5): a released risk's register detail mounts the
+ * analyst's post-release panel after its header, and the header adds `Close risk` or `Reopen risk` before
+ * `Show history`, each drawn from the server's allowed acts and behind a governance confirmation with a reason.
+ */
+describe('RiskDetails: closing and reopening a released risk (20-22)', () => {
+  const releasedOpen: RiskDetail = {
+    ...detail,
+    parentLock: 'released',
+    tracking: {
+      riskId: 'risk-alpha', applicable: true, tracked: true, closed: false, progress: 'In Progress', progressRecordedInCsrm: true,
+      status: 'In Progress', dueState: 'later', resolveDate: '2026-12-20', plan: 'Rotate service credentials.',
+      treatmentOwner: { documentId: 'user-bob', displayName: 'Bob Doe' }, completion: null, lastProgressUpdate: null,
+    },
+    allowedActs: ['set-progress', 'add-note', 'complete', 'add-evidence', 'record-residual-review', 'close-risk', 'record-control-delivery'],
+  };
+  const closed: RiskDetail = {
+    ...releasedOpen,
+    closureDate: '2026-12-01',
+    closure: { closedOn: '2026-12-01', closedBy: { documentId: 'user-sam', displayName: 'Sam Analyst' }, reason: 'Credentials rotated and verified.' },
+    tracking: { ...releasedOpen.tracking!, tracked: false, closed: true, dueState: 'complete-or-closed' },
+    allowedActs: ['reopen-risk'],
+  };
+  const postRelease = { notes: [], evidence: null, withheldPart: null, today: '2026-12-02' };
+  const show = (value: RiskDetail) => <TimeZoneProvider zone="UTC"><RiskDetails detail={value} postRelease={postRelease} /></TimeZoneProvider>;
+
+  beforeEach(() => {
+    actionMocks.closeRiskAction.mockResolvedValue({ ok: true });
+    actionMocks.reopenRiskAction.mockResolvedValue({ ok: true });
+  });
+
+  it('mounts the post-release panel after the released notice, and puts Close risk before Show history', async () => {
+    render(show(releasedOpen));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Treatment' })).toBeInTheDocument();
+    const close = screen.getByRole('button', { name: 'Close risk' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show history' })).toBeEnabled());
+    expect(close.compareDocumentPosition(screen.getByRole('button', { name: 'Show history' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(close).toHaveAttribute('data-variant', 'outline');
+    expect(screen.queryByRole('button', { name: 'Reopen risk' })).toBeNull();
+  });
+
+  it('closes the risk behind a 640px confirmation with a required reason, and then offers Reopen risk (D-15; §7.2)', async () => {
+    const user = userEvent.setup();
+    const view = render(show(releasedOpen));
+    await user.click(await screen.findByRole('button', { name: 'Close risk' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close RSK-2026-001?' });
+    expect(dialog).toHaveClass('w-[min(640px,calc(100vw-32px))]');
+    expect(dialog).toHaveTextContent('It leaves the open register and the exposure figures. Tracking, reminders and any decision review stop. You can reopen it with a reason.');
+    expect(dialog).toHaveTextContent('Its treatment isn’t complete. Closing doesn’t complete it.');
+    expect(within(dialog).getByRole('button', { name: 'Keep open' })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close risk' }));
+    expect(within(dialog).getByText('Write why you’re closing this risk.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Reason for closing')).toHaveAttribute('aria-invalid', 'true');
+    expect(actionMocks.closeRiskAction).not.toHaveBeenCalled();
+
+    await user.type(within(dialog).getByLabelText('Reason for closing'), 'Credentials rotated and verified.');
+    await user.click(within(dialog).getByRole('button', { name: 'Close risk' }));
+    await waitFor(() => expect(actionMocks.closeRiskAction).toHaveBeenCalledWith({ riskId: 'risk-alpha', reason: 'Credentials rotated and verified.', base: { closureDate: null } }));
+    await waitFor(() => expect(postReleaseMocks.successToast).toHaveBeenCalledWith('RSK-2026-001 closed.'));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    // The action revalidates the route, so the server sends the closed risk with its new acts.
+    view.rerender(show(closed));
+    expect(await screen.findByRole('button', { name: 'Reopen risk' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close risk' })).toBeNull();
+  });
+
+  it('returns focus to Close risk when its confirmation closes without closing (WT-08)', async () => {
+    const user = userEvent.setup();
+    render(show(releasedOpen));
+    await user.click(await screen.findByRole('button', { name: 'Close risk' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close RSK-2026-001?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep open' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close risk' })).toHaveFocus());
+  });
+
+  it('sets the risk number in tabular figures in the close and reopen confirmations’ titles (U20-02; §Typography)', async () => {
+    const user = userEvent.setup();
+    const view = render(show(releasedOpen));
+    await user.click(await screen.findByRole('button', { name: 'Close risk' }));
+    const closing = await screen.findByRole('alertdialog', { name: 'Close RSK-2026-001?' });
+    expect(within(closing).getByRole('heading', { name: 'Close RSK-2026-001?' })).toHaveClass('tabular-nums');
+    await user.click(within(closing).getByRole('button', { name: 'Keep open' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    view.rerender(show(closed));
+    await user.click(await screen.findByRole('button', { name: 'Reopen risk' }));
+    const reopening = await screen.findByRole('alertdialog', { name: 'Reopen RSK-2026-001' });
+    expect(within(reopening).getByRole('heading', { name: 'Reopen RSK-2026-001' })).toHaveClass('tabular-nums');
+  });
+
+  it('leaves out the incomplete-treatment line when the treatment is complete', async () => {
+    const user = userEvent.setup();
+    render(show({ ...releasedOpen, tracking: { ...releasedOpen.tracking!, progress: 'Complete', status: 'Complete' } }));
+    await user.click(await screen.findByRole('button', { name: 'Close risk' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close RSK-2026-001?' });
+    expect(dialog).not.toHaveTextContent('Its treatment isn’t complete.');
+  });
+
+  it('keeps the reason and shows family Y2’s sentence when Strapi refuses the close', async () => {
+    const user = userEvent.setup();
+    actionMocks.closeRiskAction.mockResolvedValue({ ok: false, status: 403, reason: 'OWN_REQUEST' });
+    render(show(releasedOpen));
+    await user.click(await screen.findByRole('button', { name: 'Close risk' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close RSK-2026-001?' });
+    await user.type(within(dialog).getByLabelText('Reason for closing'), 'Done.');
+    await user.click(within(dialog).getByRole('button', { name: 'Close risk' }));
+    expect(await within(dialog).findByText('You raised this request, so another Security Analyst reviews and closes its risks.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Reason for closing')).toHaveValue('Done.');
+    expect(postReleaseMocks.successToast).not.toHaveBeenCalled();
+  });
+
+  it('reopens a closed risk with a reason, and says tracking resumes (D-15; §7.2)', async () => {
+    const user = userEvent.setup();
+    render(show(closed));
+    await user.click(await screen.findByRole('button', { name: 'Reopen risk' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Reopen RSK-2026-001' });
+    expect(within(dialog).getByRole('button', { name: 'Keep closed' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen risk' }));
+    expect(within(dialog).getByText('Write why you’re reopening this risk.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Reason for reopening'), 'The rotation job failed again.');
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen risk' }));
+    await waitFor(() => expect(actionMocks.reopenRiskAction).toHaveBeenCalledWith({ riskId: 'risk-alpha', reason: 'The rotation job failed again.', base: { closureDate: '2026-12-01' } }));
+    await waitFor(() => expect(postReleaseMocks.successToast).toHaveBeenCalledWith('RSK-2026-001 reopened. Tracking resumes.'));
+  });
+
+  it('draws neither act for a withheld analyst, a risk under assessment or a risk whose acts the server withholds (G-1, G-11)', async () => {
+    const { unmount } = render(show({ ...releasedOpen, withheldReason: 'own-request', allowedActs: ['set-progress'] }));
+    expect(await screen.findByText('You raised this request, so another Security Analyst reviews and closes its risks.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Close|Reopen) risk$/ })).toBeNull();
+    unmount();
+    renderDetails();
+    expect(screen.queryByRole('button', { name: /^(Close|Reopen) risk$/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Treatment' })).toBeNull();
+  });
+
+  it('loads the close and reopen confirmations and the panel on demand, never in the first load', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/risks/risk-details.tsx'), 'utf8');
+    expect(source).not.toMatch(/^import[^;]*post-release\/(close-risk-dialog|post-release-panel)';/m);
+    expect(source).toContain("import('./post-release/close-risk-dialog')");
+    expect(source).toContain("import('./post-release/post-release-panel')");
+  });
+});
+
+describe('the Risk detail route’s post-release reads (20-22)', () => {
+  const routeProps = () => ({ params: Promise.resolve({ documentId: 'risk-alpha' }) });
+  const releasedOpen: RiskDetail = {
+    ...detail,
+    parentLock: 'released',
+    tracking: {
+      riskId: 'risk-alpha', applicable: true, tracked: true, closed: false, progress: 'In Progress', progressRecordedInCsrm: true,
+      status: 'In Progress', dueState: 'later', resolveDate: '2026-12-20', plan: 'Rotate service credentials.',
+      treatmentOwner: { documentId: 'user-bob', displayName: 'Bob Doe' }, completion: null, lastProgressUpdate: null,
+    },
+    allowedActs: ['close-risk'],
+  };
+  const notes = [{ id: 'note-1', text: 'Two hosts left.', author: { documentId: 'user-bob', displayName: 'Bob Doe' }, authorPart: 'treatment-owner' as const, notedAt: '2026-11-30T01:00:00.000Z' }];
+  const evidence = { data: [], meta: { limits: { maxBytes: 26_214_400, maxActive: 20, active: 0 } } };
+
+  beforeEach(() => {
+    pageMocks.current.mockResolvedValue({ displayName: 'Sam Analyst' });
+    pageMocks.granted.mockResolvedValue(new Set(['risk:manage', 'assessment:review']));
+    postReleaseMocks.listRiskProgressNotes.mockResolvedValue({ data: notes, error: null });
+    postReleaseMocks.listEvidence.mockResolvedValue({ data: evidence, error: null });
+    postReleaseMocks.getMyRisk.mockResolvedValue({ data: { parts: ['control-owner', 'risk-owner'] }, error: null });
+  });
+
+  async function element() {
+    return await RiskDetailsContent(routeProps()) as ReactElement<React.ComponentProps<typeof RiskDetails>>;
+  }
+
+  it('reads the notes and the evidence of a released, tracked treatment, with the server’s date', async () => {
+    pageMocks.getRiskDetail.mockResolvedValue({ data: releasedOpen, error: null });
+    const { postRelease } = (await element()).props;
+    expect(postReleaseMocks.listRiskProgressNotes).toHaveBeenCalledWith('risk-alpha');
+    expect(postReleaseMocks.listEvidence).toHaveBeenCalledWith('risk-alpha');
+    expect(postReleaseMocks.getMyRisk).not.toHaveBeenCalled();
+    expect(postRelease?.notes).toEqual(notes);
+    expect(postRelease?.evidence).toEqual(evidence);
+    expect(postRelease?.withheldPart).toBeNull();
+    expect(postRelease?.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('names the withholding part an analyst holds, from their own risk read (G-11; §7.5)', async () => {
+    pageMocks.getRiskDetail.mockResolvedValue({ data: { ...releasedOpen, withheldReason: 'holds-part', allowedActs: [] }, error: null });
+    const { postRelease } = (await element()).props;
+    expect(postReleaseMocks.getMyRisk).toHaveBeenCalledWith('risk-alpha');
+    expect(postRelease?.withheldPart).toBe('risk-owner');
+  });
+
+  it('leaves a section out, never the page, when its read fails', async () => {
+    pageMocks.getRiskDetail.mockResolvedValue({ data: releasedOpen, error: null });
+    postReleaseMocks.listRiskProgressNotes.mockResolvedValue({ data: null, error: { status: 500 } });
+    postReleaseMocks.listEvidence.mockResolvedValue({ data: null, error: { status: 403 } });
+    const { postRelease, state } = (await element()).props;
+    expect(state ?? 'ready').toBe('ready');
+    expect(postRelease?.notes).toBeNull();
+    expect(postRelease?.evidence).toBeNull();
+  });
+
+  it('reads nothing more for a risk under assessment or an accepted one', async () => {
+    pageMocks.getRiskDetail.mockResolvedValue({ data: { ...releasedOpen, tracking: { ...releasedOpen.tracking!, applicable: false, tracked: false } }, error: null });
+    await element();
+    expect(postReleaseMocks.listRiskProgressNotes).not.toHaveBeenCalled();
+    expect(postReleaseMocks.listEvidence).not.toHaveBeenCalled();
+  });
+});
+
+/* Phase 20 (20-22 Task 2; D-14, D-16; 20-UI-SPEC §7 item 4, §7.3): delivery from the mitigation controls, and the scale. */
+describe('RiskDetails: recording control delivery after release (20-22)', () => {
+  const releasedOpen: RiskDetail = {
+    ...detail,
+    parentLock: 'released',
+    tracking: {
+      riskId: 'risk-alpha', applicable: true, tracked: true, closed: false, progress: 'In Progress', progressRecordedInCsrm: true,
+      status: 'In Progress', dueState: 'later', resolveDate: '2026-12-20', plan: 'Rotate service credentials.',
+      treatmentOwner: { documentId: 'user-bob', displayName: 'Bob Doe' }, completion: null, lastProgressUpdate: null,
+    },
+    controlImplementations: [{ ...detail.controlImplementations[0]!, controlStatus: 'Planned' }],
+    allowedActs: ['record-residual-review', 'close-risk', 'record-control-delivery'],
+  };
+  const postRelease = { notes: [], evidence: null, withheldPart: null, today: '2026-12-02', riskScale: null };
+  const show = (value: RiskDetail) => render(<TimeZoneProvider zone="UTC"><RiskDetails detail={value} postRelease={postRelease} /></TimeZoneProvider>);
+
+  it('gives each mitigation control a small ghost Record delivery, named for the control, that opens its sheet', async () => {
+    const user = userEvent.setup();
+    show(releasedOpen);
+    const controls = screen.getByRole('region', { name: 'Mitigation controls' });
+    const record = within(controls).getByRole('button', { name: 'Record delivery of AC-02 · Account management' });
+    expect(record).toHaveTextContent(/^Record delivery$/);
+    expect(record).toHaveAttribute('data-variant', 'ghost');
+    await user.click(record);
+    expect(await screen.findByRole('dialog', { name: 'Record delivery of AC-02 · Account management' })).toBeInTheDocument();
+  });
+
+  it('draws no Record delivery when the server withholds it, for a withheld analyst, a closed risk or a risk under assessment', () => {
+    const cases: RiskDetail[] = [
+      { ...releasedOpen, allowedActs: ['close-risk'] },
+      { ...releasedOpen, withheldReason: 'holds-part' },
+      { ...releasedOpen, closure: { closedOn: '2026-12-01', closedBy: null, reason: 'Done.' }, allowedActs: ['reopen-risk'] },
+    ];
+    for (const value of cases) {
+      const { unmount } = show(value);
+      expect(screen.queryByRole('button', { name: /^Record delivery/ })).toBeNull();
+      unmount();
+    }
+    renderDetails();
+    expect(screen.queryByRole('button', { name: /^Record delivery/ })).toBeNull();
+  });
+
+  it('keeps the delivery sheet, its alert and what was typed when the stale base refreshes the detail (WT-04; §4.5)', async () => {
+    const user = userEvent.setup();
+    actionMocks.recordControlDeliveryAction.mockResolvedValue({ ok: false, status: 409, reason: 'TREATMENT_CHANGED' });
+    const view = show(releasedOpen);
+    await user.click(screen.getByRole('button', { name: 'Record delivery of AC-02 · Account management' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record delivery of AC-02 · Account management' });
+    await user.clear(within(dialog).getByLabelText('Evidence'));
+    await user.type(within(dialog).getByLabelText('Evidence'), 'Change record CHG-12.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save delivery' }));
+    expect(await within(dialog).findByText('RSK-2026-001 changed since you opened this')).toBeInTheDocument();
+    // router.refresh() delivers the risk read again: a new detail object for the same risk.
+    view.rerender(<TimeZoneProvider zone="UTC"><RiskDetails detail={{ ...releasedOpen, controlImplementations: [{ ...releasedOpen.controlImplementations[0]!, reviewDate: '2027-01-31' }] }} postRelease={postRelease} /></TimeZoneProvider>);
+    const kept = screen.getByRole('dialog', { name: 'Record delivery of AC-02 · Account management' });
+    expect(within(kept).getByText('RSK-2026-001 changed since you opened this')).toBeInTheDocument();
+    expect(within(kept).getByLabelText('Evidence')).toHaveValue('Change record CHG-12.');
+  });
+
+  it('says Y1’s retryable sentence and keeps the input when a delivery fails on the way (WT-07)', async () => {
+    const user = userEvent.setup();
+    actionMocks.recordControlDeliveryAction.mockRejectedValue(new Error('network'));
+    show(releasedOpen);
+    await user.click(screen.getByRole('button', { name: 'Record delivery of AC-02 · Account management' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record delivery of AC-02 · Account management' });
+    await user.clear(within(dialog).getByLabelText('Evidence'));
+    await user.type(within(dialog).getByLabelText('Evidence'), 'Change record CHG-12.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save delivery' }));
+    expect(await within(dialog).findByText('We couldn’t save that. Your input is kept. Try again.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Evidence')).toHaveValue('Change record CHG-12.');
+  });
+
+  it('returns focus to the control’s Record delivery when its sheet closes (WT-08)', async () => {
+    const user = userEvent.setup();
+    show(releasedOpen);
+    const record = screen.getByRole('button', { name: 'Record delivery of AC-02 · Account management' });
+    await user.click(record);
+    const dialog = await screen.findByRole('dialog', { name: 'Record delivery of AC-02 · Account management' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep as it is' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Record delivery of AC-02 · Account management' })).toHaveFocus());
+  });
+
+  it('loads the delivery sheet on demand, never in the first load', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/risks/risk-details.tsx'), 'utf8');
+    expect(source).not.toMatch(/^import[^;]*control-delivery-sheet';/m);
+    expect(source).toContain("import('./post-release/control-delivery-sheet')");
+  });
+});
+
+describe('the Risk detail route’s risk scale for a residual review (20-22)', () => {
+  const routeProps = () => ({ params: Promise.resolve({ documentId: 'risk-alpha' }) });
+  const releasedOpen: RiskDetail = {
+    ...detail,
+    parentLock: 'released',
+    tracking: {
+      riskId: 'risk-alpha', applicable: true, tracked: true, closed: false, progress: 'In Progress', progressRecordedInCsrm: true,
+      status: 'In Progress', dueState: 'later', resolveDate: '2026-12-20', plan: 'Rotate service credentials.',
+      treatmentOwner: { documentId: 'user-bob', displayName: 'Bob Doe' }, completion: null, lastProgressUpdate: null,
+    },
+    allowedActs: ['record-residual-review'],
+  };
+  const riskScale = { likelihoods: [{ label: 'Rare', score: 1 }], consequences: [{ label: 'Minor', score: 1 }], bands: [{ rating: 'Low', minScore: 1, maxScore: 1 }] };
+
+  beforeEach(() => {
+    pageMocks.current.mockResolvedValue({ displayName: 'Sam Analyst' });
+    pageMocks.granted.mockResolvedValue(new Set(['risk:manage', 'assessment:review']));
+    postReleaseMocks.listRiskProgressNotes.mockResolvedValue({ data: [], error: null });
+    postReleaseMocks.listEvidence.mockResolvedValue({ data: null, error: { status: 500 } });
+    pageMocks.getAnalystAssessment.mockResolvedValue({ data: { riskScale }, error: null });
+  });
+
+  it('reads the assessment’s scale when the server allows a residual review', async () => {
+    pageMocks.getRiskDetail.mockResolvedValue({ data: releasedOpen, error: null });
+    const element = await RiskDetailsContent(routeProps()) as ReactElement<React.ComponentProps<typeof RiskDetails>>;
+    expect(pageMocks.getAnalystAssessment).toHaveBeenCalledWith('assessment-alpha');
+    expect(element.props.postRelease?.riskScale).toEqual(riskScale);
+  });
+
+  it('reads no scale when it does not', async () => {
+    pageMocks.getRiskDetail.mockResolvedValue({ data: { ...releasedOpen, allowedActs: ['close-risk'] }, error: null });
+    const element = await RiskDetailsContent(routeProps()) as ReactElement<React.ComponentProps<typeof RiskDetails>>;
+    expect(pageMocks.getAnalystAssessment).not.toHaveBeenCalled();
+    expect(element.props.postRelease?.riskScale).toBeNull();
   });
 });

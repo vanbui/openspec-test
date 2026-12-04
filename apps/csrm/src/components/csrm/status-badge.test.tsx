@@ -101,8 +101,8 @@ const families = {
     ['submitted', 'Submitted', 'success', CircleCheckIcon],
   ],
   treatment: [
-    ['Not Started', 'Not Started', 'neutral', CircleDashedIcon],
-    ['In Progress', 'In Progress', 'info', Clock3Icon],
+    ['Not Started', 'Not started', 'neutral', CircleDashedIcon],
+    ['In Progress', 'In progress', 'info', Clock3Icon],
     ['Overdue', 'Overdue', 'danger', ClockAlertIcon],
     ['Complete', 'Complete', 'success', CircleCheckIcon],
   ],

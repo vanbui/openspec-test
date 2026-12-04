@@ -391,6 +391,19 @@ const NOT_LOCKED_ROUTES: Readonly<Record<string, string>> = {
   // 18-09 (D-23, D-24): an import's error report and the view's export, neither of which writes analyst content.
   "csrm-assessment.risk-table.downloadRiskImportErrorReport": "an import's error report, rebuilt from the upload and Strapi's own record of its preview or result (18-09), which writes nothing",
   "csrm-assessment.risk-table.exportRiskTable": "the risk table's export of the current view (18-09; D-24), which an analyst may take at any stage, an open round included (risk-table-export.integration.test.ts), and which writes no analyst content",
+  // 20-06 (D-05, D-07): the treatment acts write only a released risk, refused before release with RISK_NOT_RELEASED, so
+  // an open acceptance round, which only an unreleased assessment has, never meets them.
+  "csrm-risk.risk-tracking.setProgress": "a released risk's treatment progress (20-06), refused before release with RISK_NOT_RELEASED, never analyst content of an assessment under acceptance",
+  "csrm-risk.risk-tracking.addNote": "a released risk's progress note (20-06), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.complete": "a released risk's treatment completion (20-06), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.reopen": "a released risk's treatment reopening (20-06), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.change": "a released risk's treatment date, plan or owner (20-06), refused before release with RISK_NOT_RELEASED",
+  // 20-08 (D-14 to D-17): the analyst acts and the decision review, also released risks only.
+  "csrm-risk.risk-tracking.close": "a released risk's closure (20-08), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.reopenRisk": "a released risk's reopening (20-08), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.recordResidualReview": "a released risk's residual review (20-08), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.recordControlDelivery": "a released risk's control delivery (20-08), refused before release with RISK_NOT_RELEASED",
+  "csrm-risk.risk-tracking.reviewDecision": "a released risk's decision review (20-08), refused before release with RISK_NOT_RELEASED",
 };
 
 /*

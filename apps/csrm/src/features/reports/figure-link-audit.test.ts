@@ -28,6 +28,8 @@ import {
   underAssessmentRows,
   zeroedReport,
   type ReportTableRow,
+  zeroResidualRatingByAssessmentType,
+  zeroReleasedByAssessmentType,
 } from './report-presentation';
 import type {
   AssessmentThroughputReport,
@@ -70,8 +72,6 @@ const exceptions: Record<string, string> = {
     'D-36: a count of mitigation controls never poses as an equal list; its row header opens the Risks that hold them.',
   'control-effectiveness | Effectiveness rating | * | Mitigation controls':
     'D-36: a count of mitigation controls never poses as an equal list; its row header opens the Risks that hold them.',
-  'control-effectiveness | Implementation status | notProvided | row header':
-    'Not provided: no list holds the Risks whose mitigation controls have no recorded implementation status (the register’s none lists Risks with no mitigation control); Phase 18’s mitigation-control table owns that list.',
   'Navigation | My risk assessments | awaited responses | count':
     'Navigation count (Phase 11 D-10; 17-UI-SPEC §14.2): the badge of the My risk assessments item, which opens its page; the count is in the item’s accessible name, never a link of its own, as every navigation count.',
 };
@@ -108,6 +108,7 @@ const riskExposure: RiskExposureReport = {
     risksWithoutSystem: 4,
   },
   underAssessment: { byResidualRating: ratings(1) },
+  residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
 };
 
 const treatmentPerformance: TreatmentPerformanceReport = {
@@ -134,6 +135,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
   },
   medianDaysToRelease: { value: 20, sampleSize: 21, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 3, underReview: 4, approved: 5, closed: 6, total: 21 },
+  releasedByAssessmentType: zeroReleasedByAssessmentType(),
 };
 
 const controlEffectiveness: ControlEffectivenessReport = {
@@ -421,9 +423,10 @@ describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
     expect(excepted.filter((figure) => figure.link?.href).map((figure) => figure.key)).toEqual([]);
   });
 
-  it('cites D-36 or D-37 in each exception, or documents the plain Not provided implementation status, and matches each to a figure', () => {
+  /* Phase 20 (20-19; ruling 14; F-B25): the Not provided implementation status opens its list, so its exception is gone. */
+  it('cites D-36 or D-37 in each exception, or documents a navigation count, and matches each to a figure', () => {
     for (const [pattern, reason] of Object.entries(exceptions)) {
-      const documented = /\bD-3[67]\b/.test(reason) || (pattern.endsWith('| notProvided | row header') && reason.startsWith('Not provided:'))
+      const documented = /\bD-3[67]\b/.test(reason)
         || (pattern.startsWith('Navigation |') && reason.startsWith('Navigation count (Phase 11 D-10'));
       expect(documented, `${pattern} cites its decision`).toBe(true);
       expect(populated.some((figure) => matchesException(figure.key, pattern)), `${pattern} still matches a figure`).toBe(true);

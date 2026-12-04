@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { CSRM_ASSESSMENT_REQUEST_OPERATIONS } from "../../src/api/csrm-assessment-request/operations";
 import { seedCsrmData } from "../../src/bootstrap/seed-csrm-data";
+import { readCsrmEmailConfig } from "../../src/csrm/email/email-config";
+import { createEmailSender, emailSender } from "../../src/csrm/email/email-sender";
 import { buildAssessmentContextFor, type AssessmentContextStrapi } from "../../src/csrm/ai/assessment-context-loader";
 import { createRunningAiRun, completeAiRun, failAiRun, appendAiRunDecisions, reconcileInterruptedAiRuns, type CreateRunningAiRunInput, type AiRunDecisionEvent, type AiRunProposal } from "../../src/api/csrm-ai-run/services/ai-run-record";
 import type { AttachmentStorage } from "../../src/csrm/files/storage-port";
@@ -98,7 +100,10 @@ export type CsrmFixtureUid =
   /* Phase 20 (D-01, docs/contract-gaps/phase-20-treatment-tracking.md and phase-20-reminders-and-email.md): an evidence
    * file and a reminder delivery, set directly to prove the storage and the claim before their writers exist. */
   | "api::csrm-treatment-evidence.csrm-treatment-evidence"
-  | "api::csrm-reminder-delivery.csrm-reminder-delivery";
+  | "api::csrm-reminder-delivery.csrm-reminder-delivery"
+  /* Phase 21 (D-01, docs/contract-gaps/phase-21-stage-history.md): a stage row, set directly to prove a request with
+   * history refuses deletion and that the recorder appends only on change. */
+  | "api::csrm-stage-transition.csrm-stage-transition";
 export type QuestionnaireLifecycleAnswerState = "none" | "draft" | "submitted";
 /** The analyst questionnaire mutations a test can run inside another mutation's transaction window, as the analyst. */
 export type InterleavedQuestionnaireWorkflows = {
@@ -349,6 +354,10 @@ function releaseFacts(analystDocumentId: string, at = "2026-08-15T00:00:00.000Z"
 export type AuthorizationHttpHarness = {
   /** Trusted fixture setup against the same persisted backend serving the mounted routes. */
   withBackendFixture: <T>(action: (backend: Core.Strapi) => Promise<T>) => Promise<T>;
+  /** Phase 20 (20-15; D-28; Pitfall 8): resolves when no reminder email send is in flight. */
+  emailSenderDrain: () => Promise<void>;
+  /** Phase 20 (20-15): the capture mailbox the sender writes to, read from its configuration. */
+  captureDirectory: () => string | null;
   baseUrl: string;
   identities: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; analystAgent: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string };
   developmentEmails: { jane: string; bob: string; inactive: string; unknown: string };
@@ -693,6 +702,11 @@ export type AuthorizationHttpHarness = {
     submittedDate?: string | null;
     assessmentType?: "BAU" | "Project" | "Other";
     businessCriticality?: "Low" | "Moderate" | "High" | "Critical";
+    /* Phase 20 (20-10; D-22): the register's, queue's and list's division and business unit filters. */
+    division?: string;
+    businessUnit?: string;
+    informationSystems?: string[];
+    informationAssets?: string[];
   }) => Promise<string>;
   /**
    * Links a questionnaire to the request, released by the analyst when asked,
@@ -777,7 +791,7 @@ export type AuthorizationHttpHarness = {
   writeStoredValueFixture: (
     table: "csrm_risks" | "csrm_control_implementations",
     documentId: string,
-    column: "treatment_status" | "treatment_action" | "effectiveness_rating",
+    column: "treatment_status" | "treatment_action" | "effectiveness_rating" | "control_status",
     value: string | null,
   ) => Promise<void>;
   getAdministrationRecord: (kind: AdministrationFixtureKind, documentId: string) => Promise<Record<string, unknown> | null>;
@@ -897,7 +911,7 @@ const ATTACHMENT_ENVIRONMENT = [
 
 export async function startAuthorizationHttpHarness(options: AuthorizationHttpHarnessOptions = {}): Promise<AuthorizationHttpHarness> {
   const originalEnvironment = new Map(
-    ["NODE_ENV", "CSRM_ENVIRONMENT", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN", "IDAMBOX_SEED_CORE", "CSRM_AI_PROVIDER", "CSRM_AI_DATA_CLASSIFICATION_CEILING", "CSRM_AI_COMPLETION_TRANSCRIPT_DIAGNOSTICS", "CSRM_AI_REQUEST_TIMEOUT_MS", "CSRM_CORS_ALLOWED_ORIGINS", "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "KEYCLOAK_ISSUER", "KEYCLOAK_TOKEN_CLIENT_ID", ...ATTACHMENT_ENVIRONMENT]
+    ["NODE_ENV", "CSRM_ENVIRONMENT", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN", "IDAMBOX_SEED_CORE", "CSRM_AI_PROVIDER", "CSRM_AI_DATA_CLASSIFICATION_CEILING", "CSRM_AI_COMPLETION_TRANSCRIPT_DIAGNOSTICS", "CSRM_AI_REQUEST_TIMEOUT_MS", "CSRM_CORS_ALLOWED_ORIGINS", "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "KEYCLOAK_ISSUER", "KEYCLOAK_TOKEN_CLIENT_ID", "CSRM_REMINDER_SCHEDULE", "IDAMBOX_MAIL_PROVIDER", "CSRM_WEB_PUBLIC_ORIGIN", ...ATTACHMENT_ENVIRONMENT]
       .map((name) => [name, process.env[name]] as const),
   );
   await mkdir(databaseDir, { recursive: true });
@@ -915,6 +929,13 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   // relative filename on Windows rather than passing an already-absolute path.
   process.env.DATABASE_FILENAME = path.relative(appDir, databaseFilename);
   process.env.IDAMBOX_SEED_CSRM = "false";
+  // Phase 20 (20-14; ruling 7; F-B14): no daily job in a test boot; tests call the run with an injected clock.
+  process.env.CSRM_REMINDER_SCHEDULE = "off";
+  // Phase 20 (20-15; D-28): the mailer's stub, so an operator's shell can never turn the harness into a sender. The web
+  // origin is cleared for the boot, which reads it before the development identity is on (an http origin is valid only
+  // under it), and set below, before the capture sender is created.
+  process.env.IDAMBOX_MAIL_PROVIDER = "stub";
+  process.env.CSRM_WEB_PUBLIC_ORIGIN = "";
   process.env.IDAMBOX_SEED_CORE = "false";
   // WR-306: cleared to "", never deleted. Strapi's configuration module runs dotenv when the harness first requires
   // it, and dotenv fills every unset key from the developer's file but never overrides one that exists, even empty.
@@ -940,6 +961,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   // setting() and the AWS SDK both read as unset, because dotenv would refill a deleted one (see CSRM_DEV_API_TOKEN).
   const attachmentStorageDirectory = path.join(databaseDir, `attachments-${process.pid}`);
   await rm(attachmentStorageDirectory, { recursive: true, force: true });
+  const mailRootDirectory = path.join(databaseDir, `mail-${process.pid}`);
   for (const name of ATTACHMENT_ENVIRONMENT) process.env[name] = "";
   process.env.NODE_ENV = "development";
   process.env.CSRM_ENVIRONMENT = "development";
@@ -1038,9 +1060,18 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   process.env.IDAMBOX_SEED_CSRM = "true";
   await seedCsrmData(strapi as never);
   process.env.IDAMBOX_SEED_CSRM = "false";
+  // Phase 20 (20-14; ruling 7; F-B14): no daily job in a test boot; tests call the run with an injected clock.
+  process.env.CSRM_REMINDER_SCHEDULE = "off";
   process.env.NODE_ENV = "development";
   process.env.CSRM_ENVIRONMENT = "development";
   process.env.CSRM_DEV_IDENTITY = "true";
+  // Phase 20 (20-15; D-28; Pitfall 5): the boot read the email mode before the harness turned the development identity
+  // on, so the sender is created again now, through the same path, in capture mode. BX-14 (D-28, "each harness pinning
+  // its own"): its root is this process's own directory beside its database, emptied at start and removed on close, so
+  // the mailbox is never the backend's shared .tmp/mail a developer's running Strapi writes to.
+  process.env.CSRM_WEB_PUBLIC_ORIGIN = "http://127.0.0.1:3000";
+  await rm(mailRootDirectory, { recursive: true, force: true });
+  createEmailSender(strapi, { config: readCsrmEmailConfig(process.env, { developmentIdentity: true, appRoot: mailRootDirectory }) });
 
   // Insert only in the harness' Koa pipeline before the mounted router. This
   // never changes application source or runtime configuration.
@@ -2807,6 +2838,12 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     async withBackendFixture(action) {
       return action(strapi as unknown as Core.Strapi);
     },
+    async emailSenderDrain() {
+      await emailSender(strapi)?.drain();
+    },
+    captureDirectory() {
+      return emailSender(strapi)?.config.captureDir ?? null;
+    },
     async createUserFixture({ roles: roleNames, ...data }) {
       const roleIds = (roleNames ?? []).map((name) => {
         const role = roleByName.get(name);
@@ -3135,6 +3172,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       await strapi.destroy();
       await rm(databaseFilename, { force: true });
       await rm(attachmentStorageDirectory, { recursive: true, force: true });
+      await rm(mailRootDirectory, { recursive: true, force: true });
       for (const [name, value] of originalEnvironment) {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
@@ -3176,6 +3214,11 @@ export type ReleaseThroughAcceptanceInput = {
   deciders: readonly AcceptanceDecider[];
   peer?: AcceptanceDecider;
   rationale?: string;
+  /**
+   * 20-review BX-09: a Treat decision's treatment owner and resolve date, by risk documentId, so a release names a
+   * treatment owner other than the decider through the decision itself (default: the decider, six months out).
+   */
+  treatments?: Readonly<Record<string, Readonly<{ treatmentOwnerId?: string; treatmentResolveDate?: string }>>>;
 };
 
 /**
@@ -3224,7 +3267,13 @@ export async function decideForReleaseAndClose(harness: AuthorizationHttpHarness
         const item: AcceptanceJson = { riskId: risk.documentId, roundNumber, act: act.act };
         if (act.act === "approve") item.approvesDecisionId = act.approvesDecisionId;
         else if (act.acceptAvailable === true) Object.assign(item, { choice: "Accept", rationale: input.rationale ?? "Within appetite: retained at release and close." });
-        else Object.assign(item, { choice: "Treat", treatmentPlan: "Apply the recommended treatment.", treatmentOwnerId: decider.documentId, treatmentResolveDate: utcDatePlusMonths(6) });
+        else {
+          const wanted = input.treatments?.[String(risk.documentId)];
+          Object.assign(item, {
+            choice: "Treat", treatmentPlan: "Apply the recommended treatment.",
+            treatmentOwnerId: wanted?.treatmentOwnerId ?? decider.documentId, treatmentResolveDate: wanted?.treatmentResolveDate ?? utcDatePlusMonths(6),
+          });
+        }
         if (typeof act.revisesDecisionId === "string") item.revisesDecisionId = act.revisesDecisionId;
         items.push(item);
       }
@@ -3295,4 +3344,203 @@ export async function servedSubmissionReadiness(harness: AuthorizationHttpHarnes
       ? row.scope === "assessment" && row.key === key
       : row.scope === "risk" && row.key === key && row.destination === `risk-${encodeURIComponent(riskDocumentId)}`)),
   };
+}
+
+/** What seedReleasedTrackedAssessment builds; every name and number carries `label`, so each call is its own record. */
+export type ReleasedTrackedAssessmentOptions = {
+  label: string;
+  /** The Treat risk's treatment owner, named by the risk owner's Treat decision (default Jane, the requestor). */
+  treatmentOwner?: string;
+  /**
+   * The Treat risk's resolve date (default six months out): a later date is the decision's own; a date on or before
+   * today, which no decision or act accepts, is written after release (see seedReleasedTrackedAssessment).
+   */
+  treatmentResolveDate?: string;
+  /** The Treat risk's control implementation's control owner (default none). */
+  controlOwner?: string;
+  /** When true, both of the Treat risk's ratings are overridden at release, each with its reason (18 D-22). */
+  overrides?: boolean;
+  /** Runs once the risks exist, before the acceptance flow releases them (a preview the test takes while editable). */
+  beforeRelease?: (ids: { assessmentId: string; treatRiskId: string; treatRiskNumber: string; acceptRiskId: string }) => Promise<void>;
+};
+
+export type ReleasedTrackedAssessment = {
+  requestId: string;
+  assessmentId: string;
+  /** The High risk the risk owner treats with the executive approver's approval. */
+  treatRiskId: string;
+  /** The Moderate risk the risk owner accepts, with its review date. */
+  acceptRiskId: string;
+  /** Each risk's number, which a file names where it never names a documentId (Phase 20 security audit, T-20-23). */
+  treatRiskNumber: string;
+  acceptRiskNumber: string;
+  /** The Treat risk's planned control implementation. */
+  controlImplementationId: string;
+  controlId: string;
+  riskOwner: string;
+  executiveApprover: string;
+  treatmentOwner: string;
+};
+
+/**
+ * Phase 20 (20-05): a request raised by Jane, released and closed by Bob through 17.1's acceptance flow
+ * (releaseThroughAcceptance), holding one Treat risk (High, the risk owner's Treat approved by the executive
+ * approver, a planned control implementation) and one Accept risk (Moderate, the risk owner's Accept with its review
+ * date). 20-review BX-09: the risk owner's Treat decision names the treatment owner and the resolve date asked for, so
+ * the release writes them, its baseline and its treatment-assigned notification, through withReleasedRiskMutation.
+ * Returns every documentId.
+ */
+export async function seedReleasedTrackedAssessment(harness: AuthorizationHttpHarness, options: ReleasedTrackedAssessmentOptions): Promise<ReleasedTrackedAssessment> {
+  const tag = options.label.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 12);
+  if (tag.length === 0) throw new Error("RELEASED_TRACKED_LABEL_EMPTY");
+  const library = await harness.seedUatALikeFixture();
+  const requestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+    requestNumber: `REQ-RT-${tag}`, title: `Released tracked ${options.label}`, requestStatus: "under-review",
+    requestor: harness.users.owner, assignedAnalyst: harness.users.analyst,
+  });
+  const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+    assessmentNumber: `ASM-2026-RT${tag}`, assessmentStatus: "in-review", assessmentRequest: requestId,
+    summary: `Released tracked ${options.label} summary`, overallRating: "High", overallRiskRationale: "Payroll data at rest",
+  });
+  const overridden = options.overrides === true
+    ? {
+      inherentRating: "Critical", inherentRatingOverrideReason: `Inherent override ${options.label}: regulator scrutiny`,
+      residualRating: "Moderate", residualRatingOverrideReason: `Residual override ${options.label}: tested restore`,
+    }
+    : { inherentRating: "High", residualRating: "High" };
+  const treatRiskId = await harness.createRiskRegisterFixture(assessmentId, {
+    riskNumber: `RSK-RT-${tag}-1`, riskStatement: `Released tracked treat risk ${options.label}`, issueStatement: "Backups are untested",
+    inherentLikelihood: "Likely", highestInherentConsequence: "Major", residualLikelihood: "Likely", highestResidualConsequence: "Major",
+    inherentRatingRationale: "No tested restore", residualRatingRationale: "Planned control not yet delivered", ...overridden,
+    riskOwner: harness.users.riskOwner, executiveApprover: harness.users.executiveApprover,
+    treatmentAction: "Treat", treatmentPlan: "Deliver a tested restore.",
+  });
+  const acceptRiskId = await harness.createRiskRegisterFixture(assessmentId, {
+    riskNumber: `RSK-RT-${tag}-2`, riskStatement: `Released tracked accept risk ${options.label}`, issueStatement: "Shared admin account",
+    inherentLikelihood: "Possible", highestInherentConsequence: "Moderate", inherentRating: "Moderate",
+    residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate",
+    inherentRatingRationale: "Limited exposure", residualRatingRationale: "Within appetite",
+    riskOwner: harness.users.riskOwner, treatmentAction: "Treat", treatmentPlan: "Review the account.",
+  });
+  const controlId = library.controlIds[0];
+  const controlImplementationId = await harness.createRiskRegisterMitigationFixture(treatRiskId, controlId, "Planned", options.controlOwner ? { controlOwner: options.controlOwner } : {});
+  await options.beforeRelease?.({ assessmentId, treatRiskId, treatRiskNumber: `RSK-RT-${tag}-1`, acceptRiskId });
+  const treatmentOwner = options.treatmentOwner ?? harness.users.owner;
+  const today = new Date().toISOString().slice(0, 10);
+  const pastResolveDate = options.treatmentResolveDate !== undefined && options.treatmentResolveDate <= today ? options.treatmentResolveDate : null;
+  await releaseThroughAcceptance(harness, {
+    assessmentDocumentId: assessmentId,
+    analyst: harness.identities.analyst,
+    deciders: [
+      { identity: harness.identities.riskOwner, documentId: harness.users.riskOwner },
+      { identity: harness.identities.executiveApprover, documentId: harness.users.executiveApprover },
+    ],
+    treatments: { [treatRiskId]: { treatmentOwnerId: treatmentOwner, ...(options.treatmentResolveDate && pastResolveDate === null ? { treatmentResolveDate: options.treatmentResolveDate } : {}) } },
+  });
+  if (pastResolveDate !== null) {
+    // BX-09's one documented bypass: a treatment already overdue at release. The decision refuses a resolve date on or
+    // before today (risk-decisions.ts) and so does the post-release change act (treatment-acts.ts), so no API path builds
+    // it; the date alone is written, as the facts of a release that has since fallen due.
+    await harness.withBackendFixture(async (backend) => {
+      const risks = backend.documents("api::csrm-risk.csrm-risk") as unknown as { update: (input: Record<string, unknown>) => Promise<unknown> };
+      await risks.update({ documentId: treatRiskId, data: { treatmentResolveDate: pastResolveDate } });
+    });
+  }
+  return {
+    requestId, assessmentId, treatRiskId, acceptRiskId, treatRiskNumber: `RSK-RT-${tag}-1`, acceptRiskNumber: `RSK-RT-${tag}-2`, controlImplementationId, controlId,
+    riskOwner: harness.users.riskOwner, executiveApprover: harness.users.executiveApprover, treatmentOwner,
+  };
+}
+
+/** What seedAwaitingExecutiveAssessment builds. */
+export type AwaitingExecutiveAssessment = { requestId: string; assessmentId: string; riskId: string; roundId: string };
+
+/**
+ * 20-review (BT-06, BT-09): a request raised by Jane whose acceptance round is open, holding one High Treat risk the
+ * risk owner has decided, so its act now waits on the executive approver (17.1 D-33's awaiting-executive). Built as
+ * seedReleasedTrackedAssessment builds its records, through decideForReleaseAndClose with the risk owner as the only
+ * decider, so nothing is released. Returns every documentId and the open round's.
+ */
+export async function seedAwaitingExecutiveAssessment(harness: AuthorizationHttpHarness, options: { label: string }): Promise<AwaitingExecutiveAssessment> {
+  const tag = options.label.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 12);
+  if (tag.length === 0) throw new Error("AWAITING_EXECUTIVE_LABEL_EMPTY");
+  const library = await harness.seedUatALikeFixture();
+  const requestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+    requestNumber: `REQ-AE-${tag}`, title: `Awaiting executive ${options.label}`, requestStatus: "under-review",
+    requestor: harness.users.owner, assignedAnalyst: harness.users.analyst,
+  });
+  const assessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+    assessmentNumber: `ASM-2026-AE${tag}`, assessmentStatus: "in-review", assessmentRequest: requestId,
+    summary: `Awaiting executive ${options.label} summary`, overallRating: "High", overallRiskRationale: "Payroll data at rest",
+  });
+  const riskId = await harness.createRiskRegisterFixture(assessmentId, {
+    riskNumber: `RSK-AE-${tag}-1`, riskStatement: `Awaiting executive risk ${options.label}`, issueStatement: "Backups are untested",
+    inherentLikelihood: "Likely", highestInherentConsequence: "Major", residualLikelihood: "Likely", highestResidualConsequence: "Major",
+    inherentRatingRationale: "No tested restore", residualRatingRationale: "Planned control not yet delivered", inherentRating: "High", residualRating: "High",
+    riskOwner: harness.users.riskOwner, executiveApprover: harness.users.executiveApprover,
+    treatmentAction: "Treat", treatmentPlan: "Deliver a tested restore.",
+  });
+  await harness.createRiskRegisterMitigationFixture(riskId, library.controlIds[0], "Planned");
+  await decideForReleaseAndClose(harness, {
+    assessmentDocumentId: assessmentId,
+    analyst: harness.identities.analyst,
+    deciders: [{ identity: harness.identities.riskOwner, documentId: harness.users.riskOwner }],
+  });
+  const roundId = await harness.withBackendFixture(async (backend) => {
+    const rounds = backend.documents("api::csrm-assessment-round.csrm-assessment-round" as never) as unknown as { findMany: (input: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> };
+    const [open] = await rounds.findMany({ filters: { assessment: { documentId: { $eq: assessmentId } }, kind: { $eq: "acceptance" }, closedAt: { $null: true } }, fields: ["documentId"], limit: 1 });
+    return typeof open?.documentId === "string" ? open.documentId : null;
+  });
+  assert.ok(roundId, "AWAITING_EXECUTIVE_NO_OPEN_ROUND");
+  const risk = await harness.getRisk(riskId);
+  assert.equal(risk?.acceptanceState, "awaiting-executive", "AWAITING_EXECUTIVE_NOT_AWAITING_THE_APPROVER");
+  return { requestId, assessmentId, riskId, roundId };
+}
+
+/** Phase 21 (D-01, D-07): one stage row as the Query Engine stores it, each relation as its documentId. */
+export type StageRow = {
+  stage: string;
+  cause: string;
+  enteredAt: string;
+  sequence: number;
+  enteredBy: string | null;
+  round: string | null;
+};
+
+const STAGE_TRANSITION_UID = "api::csrm-stage-transition.csrm-stage-transition";
+
+function stageRowInstant(value: unknown): string {
+  const at = value instanceof Date ? value : typeof value === "string" || typeof value === "number" ? new Date(value) : null;
+  if (at === null || !Number.isFinite(at.getTime())) throw new Error("STAGE_ROW_INSTANT_UNREADABLE");
+  return at.toISOString();
+}
+
+function stageRowRelation(value: unknown): string | null {
+  return typeof value === "object" && value !== null && typeof (value as { documentId?: unknown }).documentId === "string"
+    ? (value as { documentId: string }).documentId
+    : null;
+}
+
+/**
+ * Phase 21 (D-01, D-07): the request's stage rows ordered by `sequence`, read through the Query Engine (no route serves
+ * them), with the actor and the round as documentIds.
+ */
+export async function stageRows(harness: AuthorizationHttpHarness, requestDocumentId: string): Promise<StageRow[]> {
+  return harness.withBackendFixture(async (backend) => {
+    const rows = await (backend.db.query(STAGE_TRANSITION_UID as never) as unknown as {
+      findMany: (input: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+    }).findMany({
+      where: { request: { documentId: requestDocumentId } },
+      orderBy: { sequence: "asc" },
+      populate: { enteredBy: true, round: true },
+    });
+    return rows.map((row) => ({
+      stage: String(row.stage),
+      cause: String(row.cause),
+      enteredAt: stageRowInstant(row.enteredAt),
+      sequence: Number(row.sequence),
+      enteredBy: stageRowRelation(row.enteredBy),
+      round: stageRowRelation(row.round),
+    }));
+  });
 }

@@ -515,3 +515,21 @@ Decided in Phase 17.2 (17.2-CONTEXT D-01 item 3, D-11 and D-13; G-15; 17.2-PLAN-
 - **Backward compatibility:** csrm only. One optional attribute, one value of an existing string and one widened bound; every response round and every recalled or completed acceptance round reads as today. `outcomeReason` and `outcome` are served through the acceptance read only, whose `AcceptanceRound` schema is a `PHASE17_1_CONTRACT_DELTA` key stripped whole, so the iam- and lms-owned digests and `USER_BEARER_OPERATION_COUNT` 129 are unchanged. `apps/backend/types/generated/contentTypes.d.ts` shows the attribute and the one changed `maxLength` line in 17.2-03's commit (form 10).
 
 Phase 17.2 amendment status: **approved by the pilot on 2026-11-16** (G-6). What the pilot checked: the returned outcome on the existing string `outcome`, `closedByParts`, and `outcomeReason` widened from 500 to 2,000 characters for the send-back message, with recall's 500-character API bound kept (ruling 13). Every stored round stays valid. `contentTypes.d.ts` shows only the one changed `maxLength` line, in 17.2-03 (form 10).
+
+## Phase 21 amendment (2026-12-03): round acts write stage transitions
+
+Decided in Phase 21 (21-CONTEXT D-05, D-07 and D-10; the pilot's seam: stage times include the response, acceptance and rework rounds) and written on 2026-12-03 by plan 21-01, before any code calls the recorder. The stage history is in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **Opening a response round** (`openResponseRound`) writes a `response` row (cause `response-round-opened`) at the round's `openedAt`, with the opening analyst and the opened round, from `drafting` or `rework`.
+- **Closing a response round** (`closeResponseRound`) writes a `rework` row (cause `response-round-closed`) at the round's `closedAt`, with the closing analyst and the closed round.
+- **In the act's transaction, request row first.** Both run under `withRequestLock`, and the recorder re-takes the held request row; a refused or rolled-back act writes no row.
+- **The rounds stay the authority for rounds.** Each round-stage episode starts and ends at its round's `openedAt` and `closedAt`, which a test proves. The round measures (response rounds per assessment and the time to each response's submission) are read straight from this record's rounds and responses.
+- **What does not change:** the rounds, the responses, the residual reassessment, their operations and refusals, and the rule that the stage is derived and never stored (17 D-05). Response saves and submissions never change the stage.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application opens or closes a round or reads the stage history.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** none on the contract; the rows are record 1's, linked to `csrm_assessment_rounds` through `csrm_stage_transitions_round_lnk`, and `CsrmAssessmentRound` gains no attribute.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

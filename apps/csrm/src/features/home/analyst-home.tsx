@@ -7,6 +7,7 @@ import { getMyRequestStatusSummary } from '@/features/requests/request-service';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can, type Capability } from '@/lib/capabilities/capability-adapter';
 import { E2eUiStateBoundary, resolveE2eAnalystDashboardPartial, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
+import { myRisksSummary } from '../my-risks/my-risks-service';
 import { OwnRequestsPanel, type OwnRequestHolderCounts } from './own-requests-panel';
 import type { RequestorHomeSection } from './requestor-home-presentation';
 
@@ -64,7 +65,15 @@ export async function AnalystHomeContent({ searchParams }: AnalystHomeContentPro
   const granted = session ? await sessionAdapter.capabilitiesFor(session).granted() : new Set<Capability>();
   if (!can('assessment:review', granted)) return <PermissionDeniedState action={analystHomePermissionAction} area={analystDashboardCopy.area} />;
 
-  const [state, summary, peerApprovals, openContestPoints] = await Promise.all([getAnalystDashboard(), getMyRequestStatusSummary(), peerApprovalsFigure(), openContestPointsFigure()]);
+  const [state, summary, peerApprovals, openContestPoints, myRisks] = await Promise.all([
+    getAnalystDashboard(),
+    getMyRequestStatusSummary(),
+    peerApprovalsFigure(),
+    openContestPointsFigure(),
+    // Phase 20 (20-19; 20-UI-SPEC §9.3): the treatments and reviews that need the analyst; absent on failure, never wrong.
+    can('my-risks:read', granted) ? myRisksSummary().catch(() => null) : Promise.resolve(null),
+  ]);
+  const myRisksNeedingYou = myRisks && myRisks.error === null ? myRisks.data.needsYou : null;
   // A refusal or a failed summary is authoritative: no fixture can stand in for it.
   if (state.kind !== 'ready') return <AnalystDashboard state={state} />;
   const ownRequests: RequestorHomeSection<OwnRequestHolderCounts> = summary.error || !summary.data
@@ -92,7 +101,7 @@ export async function AnalystHomeContent({ searchParams }: AnalystHomeContentPro
   const dashboard = (
     <AnalystDashboard
       assignedRows={assignedRows}
-      ownRequests={<OwnRequestsPanel canCreate={can('assessment-request:create', granted)} className={ownRequestsPlacement} state={empty ? noOwnRequests : ownRequests} />}
+      ownRequests={<OwnRequestsPanel canCreate={can('assessment-request:create', granted)} className={ownRequestsPlacement} myRisksNeedingYou={empty ? null : myRisksNeedingYou} state={empty ? noOwnRequests : ownRequests} />}
       state={{ kind: 'ready', dashboard: failTopAlerts ? withFailedTopAlerts(shown) : shown }}
     />
   );

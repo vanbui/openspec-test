@@ -169,7 +169,24 @@ test("legacy: a released risk written before any fact reads all eight as null, a
   assert.equal(written.decisionReviewDate, "2027-05-20", "DECISION_REVIEW_DATE_NOT_STORED");
   assert.equal((written.treatmentCompletedBy as Json | null)?.documentId, harness.users.riskOwner, "TREATMENT_COMPLETED_BY_NOT_LINKED");
   assert.equal((written.closedBy as Json | null)?.documentId, harness.users.analyst, "CLOSED_BY_NOT_LINKED");
-  assert.deepEqual(await readJson(detailPath, harness.identities.analyst, "ANALYST_RISK_DETAIL"), detailBefore, "ANALYST_RISK_DETAIL_CHANGED");
+  /*
+   * Phase 20 (20-10): the analyst detail of a released risk carries the tracking group, which reads the progress and
+   * completion facts by design. Every other part of the detail reads exactly as before.
+   */
+  const withoutTracking = (payload: Json) => {
+    const { tracking: _tracking, ...rest } = payload.data as Json;
+    return { ...payload, data: rest };
+  };
+  const detailAfter = await readJson(detailPath, harness.identities.analyst, "ANALYST_RISK_DETAIL");
+  assert.deepEqual(withoutTracking(detailAfter), withoutTracking(detailBefore), "ANALYST_RISK_DETAIL_CHANGED");
+  const trackingAfter = (detailAfter.data as Json).tracking as Json;
+  assert.equal(trackingAfter.progressRecordedInCsrm, true, "TRACKING_PROGRESS_NOT_READ");
+  assert.deepEqual(trackingAfter.completion, {
+    at: "2026-11-20T09:00:00.000Z",
+    by: { displayName: "Risk Owner", documentId: harness.users.riskOwner },
+    part: null,
+    statement: "Patched every host; the scan report is attached.",
+  }, "TRACKING_COMPLETION_NOT_READ");
   assert.deepEqual(await readJson(releasedPath, harness.identities.owner, "RELEASED_ASSESSMENT"), releasedBefore, "RELEASED_ASSESSMENT_CHANGED");
 
   // Cleared again, so later cases in this file read the seeded risk as seeded.

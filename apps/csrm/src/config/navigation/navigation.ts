@@ -47,7 +47,10 @@ export type NavigationCountKey =
   | 'overdueAlerts'
   // Plan 17-18 (D-28), widened by 17.1-16 (UI-D13): the assessments waiting for the viewer, a response or a decision,
   // the total of My risk assessments with awaiting=me.
-  | 'myRiskAssessmentsAwaitingYou';
+  | 'myRiskAssessmentsAwaitingYou'
+  // Phase 20 (20-19; D-20): the viewer's overdue and due-soon treatments and the reviews due to them, the total of
+  // My risks and treatments with show=needs-you.
+  | 'myRisksNeedingYou';
 
 /**
  * The figures behind the counts, by key. A key is absent while its read is refused or failed, and a zero is
@@ -86,6 +89,7 @@ export function navigationCountMeaning(key: NavigationCountKey, count: number): 
     case 'overdueAlerts':
       return 'overdue';
     case 'myRiskAssessmentsAwaitingYou':
+    case 'myRisksNeedingYou':
       return count === 1 ? 'needs you' : 'need you';
   }
 }
@@ -141,6 +145,11 @@ const home: NavigationItem = { href: homeHref, label: pageHeadings.home, capabil
 /* The Requestor's My requests and the analyst's own both count the requests whose next action is theirs (D-10). */
 const myRequests: NavigationItem = { href: '/app/requests', label: pageHeadings.myRequests, capability: 'assessment-request:read', icon: FileTextIcon, count: 'myRequestsNeedingAction' };
 const newRequest: NavigationItem = { href: '/app/requests/new', label: pageHeadings.newRequest, capability: 'assessment-request:create', icon: FilePlus2Icon };
+/*
+ * Phase 20 (20-19; D-20; UI-D10; pilot amendment 13): every person's risks and treatments, counted by what needs them and
+ * opening that list while the count shows. Its icon is one this module already imports, so the shell loads no new icon.
+ */
+const myRisks: NavigationItem = { href: '/app/my-risks', label: pageHeadings.myRisks, capability: 'my-risks:read', icon: ClipboardCheckIcon, count: 'myRisksNeedingYou', countHref: '/app/my-risks?show=needs-you' };
 
 /** The Requestor: New request first, then Home, then their own work (D-07, UI-SPEC §1.1). */
 export const requestorNavigationProfile: NavigationProfile = {
@@ -155,6 +164,7 @@ export const requestorNavigationProfile: NavigationProfile = {
         { href: '/app/questionnaires', label: pageHeadings.myQuestionnaires, capability: 'assessment-request:read', icon: ClipboardListIcon, count: 'questionnairesToAnswer' },
         // 17.1-UI-SPEC §11.2: the assessments waiting for the viewer ("My risk assessments, 1 needs you"), opening the list it counts.
         { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon, count: 'myRiskAssessmentsAwaitingYou', countHref: '/app/assessments?awaiting=me' },
+        myRisks,
       ],
     },
   ],
@@ -201,9 +211,10 @@ export const analystNavigationProfile: NavigationProfile = {
     },
     {
       id: 'own-requests',
-      label: 'My own requests',
+      // Phase 20 (20-19; UI-D10): the analyst's own work, their risks and treatments with their requests.
+      label: 'My own work',
       collapsible: { defaultCollapsed: true },
-      items: [myRequests, newRequest],
+      items: [myRequests, newRequest, myRisks],
     },
   ],
 };

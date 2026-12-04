@@ -56,12 +56,13 @@ test("example people and classes are enabled by the exact flag alone, whatever N
   }
 });
 
-test("the realm import holds the four LMS people with ids equal to their subjects", () => {
+test("the realm import holds the four LMS people and the five Phase 20 personas with ids equal to their subjects", () => {
   const realm = JSON.parse(readFileSync(path.join(repoRoot, "docker", "keycloak", "import", "idambox-realm.json"), "utf8")) as {
     users: Array<{ id?: string; email?: string; username?: string }>;
   };
-  assert.equal(realm.users.length, 9);
-  for (const entry of development().LMS_DEVELOPMENT_PEOPLE) {
+  // Nine before Phase 20, plus its five personas (docs/contract-gaps/lms-phase-20-personas.md).
+  assert.equal(realm.users.length, 14);
+  for (const entry of [...development().LMS_DEVELOPMENT_PEOPLE, ...development().LMS_PHASE20_PERSONAS]) {
     const user = realm.users.find((candidate) => candidate.email === entry.email);
     assert.deepEqual([user?.id, user?.username], [DEVELOPMENT_FIXTURE_SUBJECTS[entry.email], entry.username], entry.email);
   }

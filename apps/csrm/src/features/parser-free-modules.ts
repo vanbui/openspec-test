@@ -106,6 +106,20 @@ export const parserFreeModules: readonly ParserFreeModule[] = [
     parsers: [],
     reason: delegatesTo('contest-service'),
   },
+  /* Phase 20 (20-17): the owner page's evidence Server Actions (upload, removal and restore, download). */
+  {
+    modulePath: 'features/treatment/evidence-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('evidence-service'),
+  },
+  /* Phase 20 (20-16): the owner page's treatment Server Actions (progress, completion, reopening). */
+  {
+    modulePath: 'features/treatment/treatment-actions.ts',
+    mode: 'no-direct-response-parser',
+    parsers: [],
+    reason: delegatesTo('treatment-service'),
+  },
   /* Phase 18 (18-11): the risk table's save Server Action. */
   {
     modulePath: 'features/risk-table/risk-table-actions.ts',

@@ -21,6 +21,12 @@ const fixture = {
     released: 'RSK-E2E-P7-RELEASED-001',
     /** D-45: the one released, open Risk whose treatment action is Accept, rated Moderate. */
     accepted: 'RSK-E2E-P7-ACCEPTED-001',
+    /*
+     * Phase 20 (P20-E2; D-04): only a tracked treatment (released, Treat) is due, so the released pair raises the
+     * treatment alerts; the overdue pair above, under assessment, now reads not tracked.
+     */
+    trackedOverdue: 'RSK-E2E-P7-TRACKED-OVERDUE-001',
+    trackedDueSoon: 'RSK-E2E-P7-TRACKED-DUESOON-001',
   },
   requests: {
     overdue: 'RAR-E2E-P7-OVERDUE-001',
@@ -46,9 +52,11 @@ const reports = [
     title: 'Risk exposure',
     documentTitle: 'Risk Exposure Report | IdamBox CSRM',
     tiles: 5,
-    tableSections: ['Inherent and residual rating', 'Residual rating by treatment status', 'Under assessment'],
+    // Phase 20 (20-20; 20-UI-SPEC §10): Residual rating by assessment type follows the treatment status section.
+    tableSections: ['Inherent and residual rating', 'Residual rating by treatment status', 'Residual rating by assessment type', 'Under assessment'],
     alertSections: [],
     coverageSections: ['Most exposed Information Systems'],
+    otherSections: [],
   },
   {
     key: 'treatment-performance',
@@ -58,15 +66,18 @@ const reports = [
     tableSections: ['Due state', 'Treatment status'],
     alertSections: ['Most overdue treatments'],
     coverageSections: [],
+    otherSections: [],
   },
   {
     key: 'assessment-throughput',
     title: 'Assessment throughput',
     documentTitle: 'Assessment Throughput Report | IdamBox CSRM',
     tiles: 2,
-    tableSections: ['Released per month', 'Assessment Requests by lifecycle state'],
+    // Phase 20 (20-20): Released by assessment type follows Released per month.
+    tableSections: ['Released per month', 'Released by assessment type', 'Assessment Requests by lifecycle state'],
     alertSections: [],
     coverageSections: [],
+    otherSections: [],
   },
   {
     key: 'control-effectiveness',
@@ -76,6 +87,44 @@ const reports = [
     tableSections: ['Implementation status', 'Effectiveness rating'],
     alertSections: [],
     coverageSections: [],
+    otherSections: [],
+  },
+  // Phase 21 (21-08; ruling 20): Cycle times, fifth. Slowest items is a list and Queue ageing's table carries its own
+  // caption, so both are proved as regions of their names (otherSections).
+  {
+    key: 'cycle-times',
+    title: 'Cycle times',
+    documentTitle: 'Cycle Times Report | IdamBox CSRM',
+    tiles: 3,
+    tableSections: ['Time in each stage', 'Rounds'],
+    alertSections: [],
+    coverageSections: [],
+    otherSections: ['Slowest items', 'Queue ageing'],
+  },
+  // Phase 21 (21-11; ruling 20): Risk trend, sixth here and before Cycle times on the index. Its one section's table is
+  // named by the trend's own caption, so the section is proved as a region of its name (otherSections).
+  {
+    key: 'risk-trend',
+    title: 'Risk trend',
+    documentTitle: 'Risk Trend Report | IdamBox CSRM',
+    tiles: 3,
+    tableSections: [],
+    alertSections: [],
+    coverageSections: [],
+    otherSections: ['Open released risks by residual rating'],
+  },
+  // Phase 21 (21-14; ruling 20): AI assistance, seventh and last on the index. Runs per month, Runs by operation and
+  // provider and Proposal outcomes each carry a table of the section's name; Failed in the last 7 days lists cards and
+  // Edited before confirming is one sentence, so both are proved as regions of their names (otherSections).
+  {
+    key: 'ai-assistance',
+    title: 'AI assistance',
+    documentTitle: 'AI Assistance Report | IdamBox CSRM',
+    tiles: 4,
+    tableSections: ['Runs per month', 'Runs by operation and provider', 'Proposal outcomes'],
+    alertSections: [],
+    coverageSections: [],
+    otherSections: ['Failed in the last 7 days', 'Edited before confirming'],
   },
 ] as const;
 
@@ -179,7 +228,7 @@ async function queueRowValue(row: Locator): Promise<number> {
   return value;
 }
 
-/* The analyst Home's widgets after Needs action, in D-18 order, ending with Your own requests (UI-SPEC §5.3, E6). */
+/* The analyst Home's widgets after Needs action, in D-18 order, ending with Your own work (UI-SPEC §5.3, E6). */
 const dashboardWidgets = [
   'Review queue',
   'Treatments due',
@@ -188,7 +237,7 @@ const dashboardWidgets = [
   'Risk exposure',
   'High and Critical residual Risks',
   'Recent activity',
-  'Your own requests',
+  'Your own work',
 ] as const;
 
 /** The desktop row whose record link is `identifier`, paging forward through the list if needed. */
@@ -220,14 +269,15 @@ test('analyst alerts show the Phase 7 fixture conditions with actor-correct sour
 
   await page.goto('/app/alerts?kind=risk-treatment-overdue&pageSize=50');
   await expect(page.getByRole('combobox', { name: 'Filter by alert type' })).toHaveValue('risk-treatment-overdue');
-  const overdueRow = await findAlertRow(page, fixture.risks.overdue);
+  const overdueRow = await findAlertRow(page, fixture.risks.trackedOverdue);
   await expect(overdueRow.locator('[data-slot="badge"][data-urgency="overdue"]'), 'the urgency reads Overdue').toHaveText('Urgency: Overdue');
   await expect(overdueRow.getByText(/^Treatment overdue by \d+ days$/)).toBeVisible();
   // D-11: the Risk's own residual rating sits beside the urgency, never merged into it.
   await expect(overdueRow.getByLabel('Severity: high (3 of 4)')).toBeVisible();
   await expect(overdueRow.getByText('Target date', { exact: true })).toBeVisible();
-  expect(await overdueRow.getByRole('link', { name: fixture.risks.overdue, exact: true }).getAttribute('href')).toMatch(/^\/app\/risks\/[^/#]+$/);
-  await expect(overdueRow.getByText('Released · read-only', { exact: true })).toHaveCount(0);
+  expect(await overdueRow.getByRole('link', { name: fixture.risks.trackedOverdue, exact: true }).getAttribute('href')).toMatch(/^\/app\/risks\/[^/#]+$/);
+  // Phase 20 (P20-E2): a treatment is tracked only once released, so its alert says so.
+  await expect(overdueRow.getByText('Released · read-only', { exact: true })).toBeVisible();
 
   // D-27: an alert on released work says so.
   const releasedRow = await findAlertRow(page, fixture.risks.released);
@@ -278,7 +328,7 @@ test('analyst alerts show the Phase 7 fixture conditions with actor-correct sour
     if (width === 375) {
       await expect(mobile, 'the list renders cards at 375px').toBeVisible();
       await expect(desktop).toBeHidden();
-      const card = mobile.getByRole('listitem').filter({ has: page.getByRole('link', { name: fixture.risks.overdue, exact: true }) }).first();
+      const card = mobile.getByRole('listitem').filter({ has: page.getByRole('link', { name: fixture.risks.trackedOverdue, exact: true }) }).first();
       await expect(card.locator('[data-slot="alert-row"]')).toBeVisible();
       await expect(card.locator('[data-slot="badge"][data-urgency="overdue"]')).toHaveText('Urgency: Overdue');
     } else {
@@ -498,7 +548,7 @@ test('analyst dashboard shows what needs attention and every tile equals the lis
   await expect(homeItem).toHaveAttribute('aria-current', 'page');
   await expect(navigation.locator('[aria-current="page"]'), 'exactly one navigation item is current').toHaveCount(1);
 
-  // Needs action first: four tiles, then the eight widgets in reading order, Your own requests last.
+  // Needs action first: four tiles, then the eight widgets in reading order, Your own work last.
   const needsAction = page.getByRole('region', { name: 'Needs action', exact: true });
   await expect(needsAction.locator('[data-slot="kpi-tile"]'), 'the four Needs action tiles').toHaveCount(4);
   await expect(page.locator('[data-state-kind="error"]'), 'no unit failed').toHaveCount(0);
@@ -767,7 +817,16 @@ test('DASH03_REPORT_SCOPE: the exposure report counts each stage apart and the t
   // The Under assessment section sits apart, after the three released sections, with its own table.
   await page.goto('/app/reports/risk-exposure');
   const sections = page.locator('[data-slot="report-section"] > h2');
-  await expect(sections).toHaveText(['Inherent and residual rating', 'Residual rating by treatment status', 'Most exposed Information Systems', 'Under assessment']);
+  await expect(sections).toHaveText(['Inherent and residual rating', 'Residual rating by treatment status', 'Residual rating by assessment type', 'Most exposed Information Systems', 'Under assessment']);
+  // Phase 20 (20-20; D-22; 20-UI-SPEC §10): a non-zero by-type figure opens the register with an equal count.
+  const byType = page.getByRole('table', { name: 'Residual rating by assessment type', exact: true });
+  const typeLink = byType.getByRole('link').first();
+  await expect(typeLink, 'BY_TYPE_HAS_A_LINKED_FIGURE').toBeVisible();
+  const typeFigure = Number((await typeLink.textContent())!.replace(/[^\d]/g, ''));
+  await typeLink.click();
+  await expect(page).toHaveURL(/\/app\/risks\?.*assessmentType=/);
+  expect(await displayedResultTotal(page), 'BY_TYPE_FIGURE_EQUALS_ITS_LIST').toBe(typeFigure);
+  await page.goBack();
   const underAssessment = page.getByRole('region', { name: 'Under assessment', exact: true });
   await expect(underAssessment.getByText('Open Risks in risk assessments not yet released, by residual rating. They are not counted in the sections above.', { exact: true })).toBeVisible();
   await expect(underAssessment.getByRole('table', { name: 'Under assessment', exact: true }).getByRole('columnheader')).toHaveText(['Residual rating', 'Risks']);
@@ -779,7 +838,9 @@ test('DASH03_REPORT_SCOPE: the exposure report counts each stage apart and the t
   await expect(dueTile, 'DASH03_REPORT_DUE_WITHIN_14_DAYS').toHaveCount(1);
   await expect(page.getByRole('table', { name: 'Due state', exact: true }).getByRole('rowheader', { name: 'Due within 14 days', exact: true })).toBeVisible();
   await expect(page.getByText(/Due within 30 days/), 'DASH03_REPORT_NO_30_DAY_WINDOW').toHaveCount(0);
-  await expect(page.getByText('Open Risks whose treatment is not Complete, by target date. Includes Risks under assessment.', { exact: true })).toBeVisible();
+  // Phase 20 (D-09; 20-20): the due state is the tracked treatments' resolve date.
+  await expect(page.getByText('Tracked treatments not yet Complete, by resolve date. Released Risks only.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Due state', exact: true }).getByRole('rowheader', { name: 'No resolve date', exact: true })).toBeVisible();
   const dueSoon = await tileValue(dueTile);
   expect(dueSoon, 'DASH03_REPORT_DUE_SOON_ABOVE_ZERO').toBeGreaterThan(0);
   await page.goto('/app/alerts?kind=risk-treatment-due-soon');
@@ -990,14 +1051,14 @@ test('a Security Analyst goes from the dashboard to an alert to its source recor
   await expect(page).toHaveURL(/[?&]kind=risk-treatment-overdue(&|$)/);
   // The chip is rendered from the server's reading of the new URL, so the rows beside it are the filtered list.
   await expect(page.getByRole('button', { name: 'Remove Alert type filter' })).toBeVisible();
-  const overdueRow = await findAlertRow(page, fixture.risks.overdue);
+  const overdueRow = await findAlertRow(page, fixture.risks.trackedOverdue);
   await expect(overdueRow.getByText(/^Treatment overdue by \d+ days$/), 'the row is the treatment alert, not its Control Implementation').toBeVisible();
-  const sourceLink = overdueRow.getByRole('link', { name: fixture.risks.overdue, exact: true });
+  const sourceLink = overdueRow.getByRole('link', { name: fixture.risks.trackedOverdue, exact: true });
   const sourceHref = (await sourceLink.getAttribute('href')) ?? '';
   expect(sourceHref, 'the alert links to the analyst Risk route').toMatch(/^\/app\/risks\/[^/?#]+$/);
   await sourceLink.click();
   await expect.poll(() => new URL(page.url()).pathname, { message: 'the analyst lands on the Risk the alert names' }).toBe(sourceHref);
-  await expect(page.getByRole('heading', { level: 1, name: fixture.risks.overdue, exact: true }), 'the Risk detail shows the alert’s Risk').toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: fixture.risks.trackedOverdue, exact: true }), 'the Risk detail shows the alert’s Risk').toBeVisible();
 
   // A tile opens a list whose total is the tile's own figure: Needs attention.
   await homeItem.click();
@@ -1031,7 +1092,7 @@ test('a Security Analyst goes from the dashboard to an alert to its source recor
     await expect(page.getByRole('region', { name: 'Summary', exact: true }).getByRole('listitem'), `${report.key} KPI strip`).toHaveCount(report.tiles);
     await expect(page.locator('[data-state-kind="error"]'), `${report.key} renders no error state`).toHaveCount(0);
     await expect(page.locator('[data-slot="report-section"]'), `${report.key} renders every section`)
-      .toHaveCount(report.tableSections.length + report.alertSections.length + report.coverageSections.length);
+      .toHaveCount(report.tableSections.length + report.alertSections.length + report.coverageSections.length + report.otherSections.length);
     for (const name of report.tableSections) {
       const section = page.getByRole('region', { name, exact: true });
       await expect(section.getByRole('table', { name, exact: true }), `${report.key} · ${name} has a visible table`).toBeVisible();
@@ -1041,6 +1102,9 @@ test('a Security Analyst goes from the dashboard to an alert to its source recor
       const tableOrNote = section.getByRole('table', { name, exact: true })
         .or(section.getByText(/^[\d,]+ High or Critical residual Risks? (has|have) no impacted Information System\.$/));
       await expect(tableOrNote.first(), `${report.key} · ${name} shows its table or its coverage note`).toBeVisible();
+    }
+    for (const name of report.otherSections) {
+      await expect(page.getByRole('region', { name, exact: true }), `${report.key} · ${name} is a visible region`).toBeVisible();
     }
     for (const name of report.alertSections) {
       const section = page.getByRole('region', { name, exact: true });

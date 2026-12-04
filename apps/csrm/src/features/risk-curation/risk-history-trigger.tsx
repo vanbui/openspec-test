@@ -10,9 +10,11 @@ import type { RiskHistoryEvent } from './risk-curation-domain';
 import {
   DelayedRiskHistorySkeleton,
   HISTORY_LOAD_FAILED,
+  OWNER_HISTORY_DESCRIPTION,
   RiskHistoryFrame,
   RiskHistoryMessage,
   type RiskHistorySheetProps,
+  type RiskHistorySource,
 } from './risk-history-frame';
 
 /*
@@ -56,9 +58,11 @@ export type RiskHistoryDialogProps = {
   /** When the sheet opened; defaults to when its frame first rendered open. */
   openedAt?: number;
   proposalHref?: (event: RiskHistoryEvent) => string | null;
+  /** Phase 20 (D-19): `owner` reads the risk's people's post-release history; the analyst's history otherwise. */
+  source?: RiskHistorySource;
 };
 
-export function RiskHistoryDialog({ onOpenChange, open, openedAt, ownerKey, proposalHref, returnFocusTo, riskId, riskNumber }: RiskHistoryDialogProps) {
+export function RiskHistoryDialog({ onOpenChange, open, openedAt, ownerKey, proposalHref, returnFocusTo, riskId, riskNumber, source = 'analyst' }: RiskHistoryDialogProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const [frameOpenedAt, setFrameOpenedAt] = useState(() => Date.now());
   const [wasOpen, setWasOpen] = useState(open);
@@ -73,7 +77,7 @@ export function RiskHistoryDialog({ onOpenChange, open, openedAt, ownerKey, prop
   const [Body, setBody] = useState(() => createRiskHistorySheet(() => sinceRef.current));
 
   return (
-    <RiskHistoryFrame onOpenChange={onOpenChange} open={open} returnFocusTo={returnFocusTo} riskNumber={riskNumber} titleRef={title}>
+    <RiskHistoryFrame description={source === 'owner' ? OWNER_HISTORY_DESCRIPTION : undefined} onOpenChange={onOpenChange} open={open} returnFocusTo={returnFocusTo} riskNumber={riskNumber} titleRef={title}>
       <Body
         onReload={() => {
           setBody(() => createRiskHistorySheet(() => sinceRef.current));
@@ -85,6 +89,7 @@ export function RiskHistoryDialog({ onOpenChange, open, openedAt, ownerKey, prop
         proposalHref={proposalHref}
         riskId={riskId}
         riskNumber={riskNumber}
+        source={source}
         titleRef={title}
       />
     </RiskHistoryFrame>
@@ -95,12 +100,17 @@ export type RiskHistoryTriggerProps = {
   riskId: string;
   riskNumber: string;
   ownerKey: string | null;
-  /** `History` (ghost) on a card; `Show history` (outline) in a page header (§8.1, §11.3). */
-  variant?: 'card' | 'header';
+  /**
+   * `History` (ghost) on a card; `Show history` (outline) in a page header (§8.1, §11.3); `History` (outline) in the
+   * owner risk page's header (20-UI-SPEC §3.1).
+   */
+  variant?: 'card' | 'header' | 'page';
   proposalHref?: (event: RiskHistoryEvent) => string | null;
+  /** Phase 20 (D-19): `owner` on the owner risk page. */
+  source?: RiskHistorySource;
 };
 
-export function RiskHistoryTrigger({ ownerKey, proposalHref, riskId, riskNumber, variant = 'card' }: RiskHistoryTriggerProps) {
+export function RiskHistoryTrigger({ ownerKey, proposalHref, riskId, riskNumber, source = 'analyst', variant = 'card' }: RiskHistoryTriggerProps) {
   const [open, setOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -122,9 +132,9 @@ export function RiskHistoryTrigger({ ownerKey, proposalHref, riskId, riskNumber,
         type="button"
         variant={card ? 'ghost' : 'outline'}
       >
-        <History aria-hidden="true" />{card ? 'History' : 'Show history'}
+        <History aria-hidden="true" />{variant === 'header' ? 'Show history' : 'History'}
       </Button>
-      <RiskHistoryDialog onOpenChange={setOpen} open={open} openedAt={openedAt} ownerKey={ownerKey} proposalHref={proposalHref} returnFocusTo={trigger} riskId={riskId} riskNumber={riskNumber} />
+      <RiskHistoryDialog onOpenChange={setOpen} open={open} openedAt={openedAt} ownerKey={ownerKey} proposalHref={proposalHref} returnFocusTo={trigger} riskId={riskId} riskNumber={riskNumber} source={source} />
     </>
   );
 }

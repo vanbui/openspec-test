@@ -136,7 +136,8 @@ export function dashboardKpiTiles(counts: DashboardKpiCounts, dueSoonWindowDays:
 
 /* ------------------------------------------------------------------- widgets */
 
-export type DashboardWidgetKey = Exclude<keyof AnalystDashboardUnits, 'kpi'>;
+// Phase 20 (20-19): exposureByType is part of the Risk exposure widget, not a widget of its own.
+export type DashboardWidgetKey = Exclude<keyof AnalystDashboardUnits, 'kpi' | 'exposureByType'>;
 
 /**
  * The widgets in DOM and reading order (D-18, Phase 11 UI-SPEC §5.3): the queue first, then the
@@ -212,10 +213,11 @@ export function dashboardWidgetCopy(dueSoonWindowDays: number): Record<Dashboard
       heading: 'Treatments due',
       headingId: 'analyst-dashboard-treatments-due-heading',
       icon: TimerIcon,
-      // D-43: these figures keep both stages, and the words say so (UI-SPEC §9.4).
-      description: `Risk treatments past their target date or due within ${window}, most overdue first. Includes Risks under assessment.`,
+      // Phase 20 (D-09; 20-UI-SPEC §9.3): tracked treatments only, by their resolve date, so released Risks only.
+      description: `Tracked treatments past their resolve date or due within ${window}, most overdue first. Released Risks only.`,
       errorNoun: 'treatments due',
-      empty: { noun: 'treatments due', description: `Treatments past their target date, or due within ${window}, appear here.` },
+      // 20-review WA-13 (the pilot's approved copy, 2026-12-02): the empty state names the resolve date too.
+      empty: { noun: 'treatments due', description: `Treatments past their resolve date, or due within ${window}, appear here.` },
       links: [
         { label: 'View overdue treatments', href: '/app/alerts?kind=risk-treatment-overdue' },
         { label: 'View treatments due soon', href: '/app/alerts?kind=risk-treatment-due-soon' },
@@ -445,6 +447,59 @@ export function underAssessmentRow(exposure: DashboardRiskExposure): UnderAssess
   };
 }
 
+/* ------------------------------------------------------ Exposure by assessment type (Phase 20) */
+
+export type ExposureByTypeCell = {
+  value: number;
+  text: string;
+  /** The register list whose total equals the figure; null at zero, which stays plain (11 §8.1 rule 3). */
+  href: string | null;
+  /** `{n} {Risk|Risks}: {type}, {rating}`, which begins with the visible figure (SC 2.5.3). */
+  accessibleName: string;
+};
+
+export type ExposureByTypeRow = { key: string; label: string; critical: ExposureByTypeCell; high: ExposureByTypeCell; all: ExposureByTypeCell };
+
+/** The table's caption and its columns (20-UI-SPEC §9.3). */
+export const exposureByTypeCopy = {
+  heading: 'By assessment type',
+  caption: 'Released open Risks by assessment type',
+  columns: ['Assessment type', 'Critical', 'High', 'All ratings'],
+} as const;
+
+const EXPOSURE_TYPES = [['Project', 'Project'], ['BAU', 'BAU'], ['Other', 'Other'], [null, 'Not set']] as const;
+
+function exposureByTypeCell(value: number, type: string, label: string, rating: 'Critical' | 'High' | null): ExposureByTypeCell {
+  const text = formatCount(value);
+  const ratingText = rating ?? 'All ratings';
+  return {
+    value,
+    text,
+    href: value > 0 ? `/app/risks?state=open&stage=released&assessmentType=${type}${rating ? `&residualRating=${rating}` : ''}` : null,
+    accessibleName: `${text} ${value === 1 ? 'Risk' : 'Risks'}: ${label}, ${ratingText}`,
+  };
+}
+
+/**
+ * Phase 20 (20-11, 20-19; D-22; 20-UI-SPEC §9.3): released open Risks by assessment type, Project, BAU, Other and Not
+ * set, each with Critical, High and All ratings. A non-zero cell opens the register with `state=open&stage=released`,
+ * the type (`none` for Not set) and the rating, so the list counts the same Risks; All ratings sends no rating.
+ */
+export function exposureByTypeRows(list: DashboardSummary['exposureByAssessmentType']): ExposureByTypeRow[] {
+  return EXPOSURE_TYPES.map(([type, label]) => {
+    const entry = list.find((row) => row.assessmentType === type);
+    const value = (key: 'critical' | 'high' | 'all') => entry?.[key] ?? 0;
+    const param = type ?? 'none';
+    return {
+      key: param,
+      label,
+      critical: exposureByTypeCell(value('critical'), param, label, 'Critical'),
+      high: exposureByTypeCell(value('high'), param, label, 'High'),
+      all: exposureByTypeCell(value('all'), param, label, null),
+    };
+  });
+}
+
 /* ------------------------------------------------------ High and Critical Risks */
 
 export type DashboardTargetDate =
@@ -462,7 +517,11 @@ export type HighCriticalRiskRow = {
   overdue: boolean;
 };
 
-/** The High and Critical residual Risks in the server's order: Critical first, then soonest target date. */
+/**
+ * The High and Critical residual Risks in the server's order: Critical first, then soonest target date. 20-review WA-07
+ * (the pilot's ruling, option b, 2026-12-02): the summary serves each row's target date only, so the row keeps
+ * `Target date` and `No target date`; it never says `No resolve date` from the target date.
+ */
 export function highCriticalRiskRows(list: DashboardSummary['highCriticalRisks']): HighCriticalRiskRow[] {
   return list.rows.map((risk) => ({
     documentId: risk.documentId,

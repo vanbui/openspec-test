@@ -103,6 +103,20 @@ function RisksOverview({ risks }: { risks: readonly AssessmentReportRisk[] }) {
   );
 }
 
+/** Each overridden rating's reason, as the released record holds it; a rating that was not overridden prints no row. */
+function OverrideReasons({ risk }: Pick<AssessmentReportRisk, 'risk'>) {
+  const rows = [
+    { label: 'Reason for overriding the inherent rating', reason: risk.inherentRatingOverrideReason },
+    { label: 'Reason for overriding the residual rating', reason: risk.residualRatingOverrideReason },
+  ].filter((row): row is { label: string; reason: string } => typeof row.reason === 'string' && row.reason.trim() !== '');
+  if (rows.length === 0) return null;
+  return (
+    <dl className="grid gap-4 sm:grid-cols-2">
+      {rows.map((row) => <Fact key={row.label} label={row.label}><span className="whitespace-pre-wrap">{row.reason}</span></Fact>)}
+    </dl>
+  );
+}
+
 /** §4.3 `Risks in detail`: per Risk, its number and statement, then Phase 10 §15.2's shared read-only Risk at h4. */
 function RiskInDetail({ controls, decision, risk }: AssessmentReportRisk) {
   const headingId = `report-risk-${risk.documentId}`;
@@ -112,6 +126,8 @@ function RiskInDetail({ controls, decision, risk }: AssessmentReportRisk) {
       <p className="whitespace-pre-wrap break-words text-sm text-foreground">{text(risk.riskStatement)}</p>
       {/* Phase 17.1 (D-51; 17.1-UI-SPEC §9): the Decision group prints with the Risk. */}
       <ReleasedRiskDetails decision={decision} groupHeadingLevel={4} implementations={controls} risk={risk} />
+      {/* Phase 20 (ruling 11; 18-UI-SPEC pilot amendment 8): no overridden rating prints without its reason. */}
+      <OverrideReasons risk={risk} />
     </section>
   );
 }

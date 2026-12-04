@@ -45,6 +45,7 @@ type AdministrationItem = {
   containsPersonalData?: boolean;
   containsLegalData?: boolean;
   containsCreditCardData?: boolean;
+  usage?: { requests?: number; openRisks: number } | null;
 };
 type AdministrationWorkspaceProps = {
   kind: 'risk-types' | 'controls' | 'information-systems' | 'information-assets';
@@ -452,7 +453,7 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 administration workspace', () => {
 
     const table = screen.getByRole('table', { name: 'Information Systems results' });
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Name', 'Owner', 'Business criticality', 'Type', 'Environment', 'Deployment model', 'Lifecycle', 'Internet-facing',
+      'Name', 'Owner', 'Business criticality', 'Type', 'Environment', 'Deployment model', 'Lifecycle', 'Internet-facing', 'Requests', 'Open risks',
     ]);
     expect(within(table).getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
     expect(within(table).queryByRole('button', { name: 'Sort by Owner' })).not.toBeInTheDocument();
@@ -1666,5 +1667,50 @@ describe('ADMIN-01 capability-gated Administration discovery', () => {
     expect(screen.queryByRole('link', { name: 'Risk Types' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Information Systems' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Information Assets' })).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * 20-21 Task 3 (D-24; 20-UI-SPEC §11.1; X-65): the reference lists' usage counts. Systems and assets show Requests and
+ * Open risks, controls and Risk Types Open risks (released and open); each non-zero figure opens the list it counts.
+ */
+describe('the reference lists’ usage counts (20-21)', () => {
+  it('shows a system’s Requests and Open risks, linking the non-zero figures to equal lists', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    render(<AdministrationWorkspace
+      {...baseWorkspaceProps}
+      kind="information-systems"
+      items={[
+        { documentId: 'system-1', name: 'Customer portal', description: null, usage: { requests: 3, openRisks: 1 } },
+        { documentId: 'system-2', name: 'Payroll', description: null, usage: { requests: 0, openRisks: 0 } },
+      ]}
+      pagination={{ page: 1, pageSize: 25, pageCount: 1, total: 2 }}
+    />);
+    const table = screen.getByRole('table', { name: 'Information Systems results' });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent).slice(-2)).toEqual(['Requests', 'Open risks']);
+    expect(within(table).getByRole('link', { name: '3 requests: Customer portal' })).toHaveAttribute('href', '/app/review/requests?queue=all&informationSystem=system-1');
+    expect(within(table).getByRole('link', { name: '1 Risk: Customer portal, released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&system=system-1');
+    const payroll = within(table).getAllByRole('row').find((row) => row.textContent?.includes('Payroll'))!;
+    expect(within(payroll).getAllByRole('cell').slice(-2).map((cell) => cell.textContent)).toEqual(['0', '0']);
+    expect(within(payroll).queryAllByRole('link').map((link) => link.textContent)).toEqual(['Payroll']);
+  });
+
+  it('shows Open risks alone on controls and Risk Types, through control and riskType', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    const controls = render(<AdministrationWorkspace
+      {...baseWorkspaceProps}
+      kind="controls"
+      items={[{ documentId: 'control-1', controlNumber: 'AC-1', name: 'Access control policy', description: null, framework: 'Internal', usage: { openRisks: 2 } }]}
+      query={{ q: '', framework: '', controlType: '', sort: 'controlNumber:asc', page: 1, pageSize: 25 }}
+    />);
+    const controlTable = screen.getByRole('table', { name: 'Controls results' });
+    expect(within(controlTable).getAllByRole('columnheader').map((header) => header.textContent).at(-1)).toBe('Open risks');
+    expect(within(controlTable).queryByRole('columnheader', { name: 'Requests' })).toBeNull();
+    expect(within(controlTable).getByRole('link', { name: '2 Risks: AC-1 · Access control policy, released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&control=control-1');
+    controls.unmount();
+
+    render(<AdministrationWorkspace {...baseWorkspaceProps} items={[{ ...item, usage: { openRisks: 5 } }]} />);
+    const typeTable = screen.getByRole('table', { name: 'Risk Types results' });
+    expect(within(typeTable).getByRole('link', { name: '5 Risks: Credential misuse, released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&riskType=risk-type-1');
   });
 });

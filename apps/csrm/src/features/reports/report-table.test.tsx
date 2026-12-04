@@ -86,3 +86,16 @@ describe('ReportTable figure links', () => {
     expect(within(table).getByRole('cell', { name: '2' })).toBeInTheDocument();
   });
 });
+
+/*
+ * 20-20's phone cards (20-UI-SPEC §9; D-29) are for the screen only: print keeps the table at every width, as the other
+ * report sections print (the design-system-conformance print check), and drops the cards.
+ */
+describe('ReportTable with phone cards', () => {
+  it('prints the table at every width and never the cards', () => {
+    render(<ReportTable caption="By type" cardsBelowMd columns={['Risks']} rowHeader="Assessment type" rows={[{ key: 'project', label: 'Project', values: [3] }]} />);
+    const table = screen.getByRole('table', { name: 'By type' });
+    expect(table.closest('.max-md\\:hidden')).toHaveClass('print:block');
+    expect(screen.getByRole('list', { name: 'By type' })).toHaveClass('print:hidden');
+  });
+});

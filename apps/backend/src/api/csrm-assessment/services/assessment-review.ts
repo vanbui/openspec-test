@@ -26,6 +26,7 @@
 import type { Knex } from "knex";
 
 import { activeRisks, isActiveRisk } from "../../../csrm/active-risk";
+import { overlayReleaseBaselines } from "../../../csrm/treatment/release-baseline-overlay";
 import { activeRiskProposalJobs } from "../../../csrm/ai/risk-proposals/risk-proposal-workflow";
 import { openRiskProposalSummary } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
 import {
@@ -343,7 +344,10 @@ export async function loadReviewContext(strapi: DocumentReader, assessmentDocume
   const reviewedById = relationId(assessment.reviewedBy);
   const peerApproverId = relationId(assessment.peerApprover);
   const peerApprovedById = relationId(assessment.peerApprovedBy);
-  const risks = activeRisks(Array.isArray(assessment.risks) ? assessment.risks : []).filter(isRecord);
+  // Phase 20 (D-06): a released assessment's risks as released, so the analyst detail's readiness and review facts read
+  // the record as released; a no-op before release, when no baseline exists.
+  const loadedRisks = (Array.isArray(assessment.risks) ? assessment.risks : []).filter(isRecord);
+  const risks = activeRisks(await overlayReleaseBaselines(strapi, assessmentDocumentId, loadedRisks)).filter(isRecord);
   const riskOwnerIds = new Set<string>();
   const executiveApproverIds = new Set<string>();
   for (const risk of risks) {

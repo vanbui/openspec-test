@@ -3,6 +3,18 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 
+import {
+  createInsightAiRun,
+  createInsightAssessment,
+  createInsightHistoryRow,
+  createInsightRequest,
+  createInsightRisk,
+  historyChanges,
+  INSIGHT_FIXTURE_UIDS,
+  mountedModule,
+  numericIdOf,
+  writeInsightStageRows,
+} from "./helpers/insight-fixtures";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 import { deriveTreatmentDueState } from "../src/csrm/insights/treatment-due-state";
 import { addUtcDays, addUtcMonths, startOfUtcMonth, utcToday } from "../src/csrm/insights/utc-date";
@@ -144,7 +156,8 @@ function assertMatchesSpec(value: unknown, reference: SpecSchema, label: string)
 // The served key sets, restated literally at every level.
 const ENVELOPE_KEYS = ["data"];
 const DEFINITION_KEYS = ["description", "key", "title"];
-const RISK_EXPOSURE_KEYS = ["acceptedByResidualRating", "byInherentRating", "byResidualRating", "exposedSystems", "key", "residualByTreatmentStatus", "today", "underAssessment"];
+// Phase 20 (20-11; D-22): residualRatingByAssessmentType.
+const RISK_EXPOSURE_KEYS = ["acceptedByResidualRating", "byInherentRating", "byResidualRating", "exposedSystems", "key", "residualByTreatmentStatus", "residualRatingByAssessmentType", "today", "underAssessment"];
 const UNDER_ASSESSMENT_KEYS = ["byResidualRating"];
 const RATING_COUNT_KEYS = ["Critical", "High", "Low", "Moderate", "notRated", "total"];
 const RESIDUAL_BY_STATUS_KEYS = ["Critical", "High", "Low", "Moderate", "notRated"];
@@ -160,7 +173,8 @@ const MOST_OVERDUE_KEYS = ["rows", "total", "truncated"];
 const ALERT_ITEM_KEYS = ["dayOffset", "governingDate", "id", "kind", "link", "residualRating", "source", "urgency"];
 const ALERT_SOURCE_KEYS = ["documentId", "identifier", "released", "title", "type"];
 const ALERT_LINK_KEYS = ["documentId", "type"];
-const THROUGHPUT_KEYS = ["key", "medianDaysToRelease", "period", "periodStart", "released", "requestsByStatus", "today"];
+// Phase 20 (20-11; D-22): releasedByAssessmentType.
+const THROUGHPUT_KEYS = ["key", "medianDaysToRelease", "period", "periodStart", "released", "releasedByAssessmentType", "requestsByStatus", "today"];
 const RELEASED_KEYS = ["months", "total"];
 const THROUGHPUT_MONTH_KEYS = ["count", "monthStart", "partial"];
 const MEDIAN_KEYS = ["sampleSize", "truncated", "value"];
@@ -446,6 +460,12 @@ const REPORT_COMPONENTS: Readonly<Record<string, string>> = {
   "treatment-performance": "TreatmentPerformanceReport",
   "assessment-throughput": "AssessmentThroughputReport",
   "control-effectiveness": "ControlEffectivenessReport",
+  // Phase 21 (21-08; D-03): the cycle-times report.
+  "cycle-times": "CycleTimesReport",
+  // Phase 21 (21-11; D-03, D-13): the residual-rating trend.
+  "risk-trend": "RiskTrendReport",
+  // Phase 21 (21-14; D-03, D-21 to D-23): failed AI runs and AI assistance health.
+  "ai-assistance": "AiAssistanceReport",
 };
 
 /**
@@ -555,7 +575,7 @@ const EXPECTED_RESIDUAL_BY_TREATMENT_STATUS = {
 /** The register's value for each rating key: notRated is the `none` value (D-35). */
 const REGISTER_RATING_VALUES = { Critical: "Critical", High: "High", Moderate: "Moderate", Low: "Low", notRated: "none" } as const;
 
-test("the report index lists exactly the four reports with the web's canonical copy", async () => {
+test("the report index lists exactly the seven reports with the web's canonical copy, risk-trend before cycle-times and ai-assistance last in display order (Phase 21 D-03; ruling 15)", async () => {
   const { status, body, text } = await readJson(INDEX_PATH);
   assert.equal(status, 200, `REPORT_INDEX_READ_FAILED: ${text}`);
   assertMatchesSpec(body, { $ref: "#/components/schemas/ReportDefinitionListResponse" }, "REPORT_INDEX");
@@ -565,7 +585,7 @@ test("the report index lists exactly the four reports with the web's canonical c
     assertKeys(definition, DEFINITION_KEYS, `REPORT_DEFINITION_${index}`, "ReportDefinition");
   }
 
-  assert.equal(REPORT_COPY.length, 4, "REPORT_COPY_MAP_NOT_FOUR_ENTRIES");
+  assert.equal(REPORT_COPY.length, 7, "REPORT_COPY_MAP_NOT_SEVEN_ENTRIES");
   assert.deepEqual(
     envelope.data,
     REPORT_COPY.map(({ key, title, description }) => ({ key, title, description })),
@@ -573,7 +593,9 @@ test("the report index lists exactly the four reports with the web's canonical c
   );
   assert.deepEqual(
     (envelope.data as Array<{ key: string }>).map(({ key }) => key),
-    ["risk-exposure", "treatment-performance", "assessment-throughput", "control-effectiveness"],
+    // Ruling 15: REPORT_KEYS appends risk-trend after cycle-times and ai-assistance after it (21-14); the display order is
+    // 21-UI-SPEC's Copywriting Contract's: Risk trend, Cycle times, AI assistance.
+    ["risk-exposure", "treatment-performance", "assessment-throughput", "control-effectiveness", "risk-trend", "cycle-times", "ai-assistance"],
     "REPORT_INDEX_ORDER",
   );
 });
@@ -672,6 +694,8 @@ test("both report operations refuse every identity other than the human analyst,
     ["serviceAnalystAgent", harness.identities.serviceAnalystAgent],
     ["analystAgent", harness.identities.analystAgent],
     ["inactiveAnalyst", harness.identities.inactiveAnalyst],
+    // Phase 21 (21-08; D-25; T-21-18): Riley, a risk owner, is refused every report as Jane is.
+    ["riskOwner", harness.identities.riskOwner],
     ["no identity", undefined],
   ] as const;
   const paths = [
@@ -682,6 +706,14 @@ test("both report operations refuse every identity other than the human analyst,
     reportPath("assessment-throughput"),
     `${reportPath("assessment-throughput")}?period=3`,
     reportPath("control-effectiveness"),
+    reportPath("cycle-times"),
+    `${reportPath("cycle-times")}?period=12`,
+    // Phase 21 (21-11; D-25; T-21-25): the trend is refused as every report is.
+    reportPath("risk-trend"),
+    `${reportPath("risk-trend")}?period=6&assessmentType=BAU`,
+    // Phase 21 (21-14; D-25; T-21-33): the AI assistance report is refused as every report is.
+    reportPath("ai-assistance"),
+    `${reportPath("ai-assistance")}?period=12`,
     reportPath("unknown"),
   ];
   for (const pathName of paths) {
@@ -710,6 +742,28 @@ test("an unknown report key is a 404 to the analyst, and any other query is one 
     [`${reportPath("control-effectiveness")}?period=12`, 400, "CSRM report query is invalid."],
     [`${reportPath("treatment-performance")}?period=6`, 400, "CSRM report query is invalid."],
     [`${reportPath("treatment-performance")}?window=30`, 400, "CSRM report query is invalid."],
+    // Phase 21 (21-08; D-03; ruling 15; T-21-19): cycle-times takes the period and the scope from REPORT_PARAMETERS, nothing else.
+    [`${reportPath("cycle-times")}?stage=intake`, 400, "CSRM report query is invalid."],
+    [`${reportPath("cycle-times")}?period=3`, 400, "CSRM report query is invalid."],
+    [`${reportPath("cycle-times")}?period=6&period=12`, 400, "CSRM report query is invalid."],
+    [`${reportPath("cycle-times")}?assessmentType=Programme`, 400, "CSRM report query is invalid."],
+    [`${reportPath("cycle-times")}?viewer=1`, 400, "CSRM report query is invalid."],
+    // Phase 21 (21-11; D-13; T-21-C1): risk-trend takes the period (6 or 12) and the scope, once each, nothing else.
+    [`${reportPath("risk-trend")}?period=9`, 400, "CSRM report query is invalid."],
+    [`${reportPath("risk-trend")}?period=6&period=12`, 400, "CSRM report query is invalid."],
+    [`${reportPath("risk-trend")}?point=2026-01`, 400, "CSRM report query is invalid."],
+    [`${reportPath("risk-trend")}?rating=High`, 400, "CSRM report query is invalid."],
+    [`${reportPath("risk-trend")}?assessmentType=Programme`, 400, "CSRM report query is invalid."],
+    [`${reportPath("risk-trend")}?division=`, 400, "CSRM report query is invalid."],
+    // Phase 21 (21-14; D-03; F-B16; T-21-C6): ai-assistance takes the period (6 or 12) once and no report scope.
+    [`${reportPath("ai-assistance")}?period=9`, 400, "CSRM report query is invalid."],
+    [`${reportPath("ai-assistance")}?period=6&period=12`, 400, "CSRM report query is invalid."],
+    [`${reportPath("ai-assistance")}?assessmentType=Project`, 400, "CSRM report query is invalid."],
+    [`${reportPath("ai-assistance")}?division=Retail`, 400, "CSRM report query is invalid."],
+    [`${reportPath("ai-assistance")}?businessUnit=Payments`, 400, "CSRM report query is invalid."],
+    [`${reportPath("ai-assistance")}?outcome=failed`, 400, "CSRM report query is invalid."],
+    [`${reportPath("ai-assistance")}?window=7d`, 400, "CSRM report query is invalid."],
+    [`${reportPath("control-effectiveness")}?period=6`, 400, "CSRM report query is invalid."],
   ];
   for (const [pathName, status, message] of refusals) {
     const { status: served, body, text } = await readJson(pathName);
@@ -895,6 +949,46 @@ test("throughput figure drill-downs equal the Released assessment population and
   assertSameUtcDay();
 });
 
+/*
+ * Phase 20 (20-11; D-22): the exposure and throughput reports by the request's assessment type, each cell equal to the
+ * register's list for that type, and the type, division and business unit filters that only narrow.
+ */
+test("risk exposure and throughput break down by assessment type, each cell equal to its register list, and the scope filters only narrow (Phase 20 D-22)", async () => {
+  await seedReportFixtures();
+  const data = await readReport("risk-exposure");
+  const section = data.residualRatingByAssessmentType as { rows: Array<Record<string, unknown>>; total: number };
+  assert.deepEqual(section.rows.map((row) => row.assessmentType), ["Project", "BAU", "Other", null], "TYPE_ROWS_ORDER");
+  const byRating = data.byResidualRating as Record<string, number>;
+  assert.equal(section.total, byRating.total, "TYPE_TOTAL_IS_THE_RELEASED_TOTAL");
+  const cells = { critical: "Critical", high: "High", moderate: "Moderate", low: "Low", notRated: "none" } as const;
+  for (const row of section.rows) {
+    const type = row.assessmentType === null ? "none" : String(row.assessmentType);
+    for (const [cell, rating] of Object.entries(cells)) {
+      assert.equal(await registerTotal(`assessmentType=${type}&residualRating=${rating}&state=open&stage=released`), row[cell], `TYPE_CELL_DIFFERS_${type}_${cell}`);
+    }
+    assert.equal(await registerTotal(`assessmentType=${type}&state=open&stage=released`), row.total, `TYPE_ROW_TOTAL_DIFFERS_${type}`);
+  }
+  const project = await readReport("risk-exposure", "?assessmentType=Project");
+  assert.equal((project.byResidualRating as Record<string, number>).total, await registerTotal("assessmentType=Project&state=open&stage=released"), "TYPE_FILTER_NOT_THE_REGISTER");
+  const narrowed = project.residualRatingByAssessmentType as { rows: Array<Record<string, number>> };
+  assert.deepEqual(narrowed.rows.slice(1).map((row) => row.total), [0, 0, 0], "TYPE_FILTER_DOES_NOT_NARROW_THE_OTHER_ROWS");
+  const throughput = await readReport("assessment-throughput", "?period=12");
+  const releasedTypes = (throughput.releasedByAssessmentType as { rows: Array<{ releasedInPeriod: number }> }).rows;
+  assert.equal(releasedTypes.length, 4, "THROUGHPUT_TYPE_ROWS");
+  assert.equal(releasedTypes.reduce((sum, row) => sum + row.releasedInPeriod, 0), (throughput.released as { total: number }).total, "THROUGHPUT_TYPES_NOT_THE_RELEASES");
+  const unknownDivision = await readReport("assessment-throughput", "?period=12&division=No%20such%20division");
+  assert.equal((unknownDivision.released as { total: number }).total, 0, "THROUGHPUT_DIVISION_DOES_NOT_NARROW");
+  for (const pathName of [
+    `${reportPath("risk-exposure")}?assessmentType=project`,
+    `${reportPath("risk-exposure")}?division=`,
+    `${reportPath("control-effectiveness")}?assessmentType=Project`,
+    `${reportPath("treatment-performance")}?division=Finance`,
+  ]) {
+    const { status } = await readJson(pathName);
+    assert.equal(status, 400, `SCOPE_NOT_REFUSED_${pathName}`);
+  }
+});
+
 test("the throughput period is closed to six or twelve months, and no other query is taken", async () => {
   await seedThroughputFixtures();
   const refused = [
@@ -1059,5 +1153,416 @@ test("the exposed Information Systems are capped at ten, flagged as truncated, a
   );
   assert.deepEqual(data.byResidualRating, { ...EXPECTED_BY_RESIDUAL_RATING, High: 14, total: 17 }, "RISK_EXPOSURE_AFTER_EXTRA_RISKS");
   assert.deepEqual(data.underAssessment, { byResidualRating: EXPECTED_UNDER_ASSESSMENT_BY_RESIDUAL_RATING }, "UNDER_ASSESSMENT_AFTER_EXTRA_RISKS");
+  assertSameUtcDay();
+});
+
+/*
+ * 20-review BX-04 and WA-10 (D-22; X-10): the breakdowns by assessment type over typed releases. Each typed row holds a
+ * release of its own, so a report that ignored the request's type would fail; each cell still equals its register and
+ * Released list; and under a type filter every other type's throughput row is empty, as risk exposure's is. Last in the
+ * file: its releases are new and recent, so the throughput tests above keep their fixed populations.
+ */
+test("BX-04, WA-10: every typed row counts its own releases and risks, equal to its lists, and a type filter empties the other rows (D-22)", async () => {
+  await seedReportFixtures();
+  const harness = await harnessPromise;
+  const TYPES = ["Project", "BAU", "Other"] as const;
+  for (const [index, type] of TYPES.entries()) {
+    const request = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+      requestNumber: `P20T-RAR-${type}`, title: `Typed report request ${type}`, requestStatus: "approved", requestor: harness.users.owner,
+      assessmentType: type, division: "Typed Division", businessUnit: `Typed Unit ${type}`, submittedDate: at(D(-20 - index)),
+    });
+    const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `P20T-ASM-${type}`, assessmentStatus: "approved", summary: `Typed report assessment ${type}`, assessmentRequest: request,
+      approvalDate: at(D(-10 - index)), approvedBy: harness.users.analyst, reviewedBy: harness.users.analyst,
+    });
+    await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+      riskNumber: `P20T-RSK-${type}`, riskStatement: `Typed report risk ${type}`, assessment, residualRating: ["High", "Moderate", "Low"][index], inherentRating: "High",
+    });
+  }
+  const exposure = await readReport("risk-exposure");
+  const rows = (exposure.residualRatingByAssessmentType as { rows: Array<Record<string, unknown>> }).rows;
+  const cells = { critical: "Critical", high: "High", moderate: "Moderate", low: "Low", notRated: "none" } as const;
+  for (const row of rows) {
+    const type = row.assessmentType === null ? "none" : String(row.assessmentType);
+    if (type !== "none") assert.ok(Number(row.total) >= 1, `TYPE_ROW_EMPTY_${type}`);
+    for (const [cell, rating] of Object.entries(cells)) {
+      assert.equal(await registerTotal(`assessmentType=${type}&residualRating=${rating}&state=open&stage=released`), row[cell], `TYPED_CELL_DIFFERS_${type}_${cell}`);
+    }
+  }
+  const released = async (query: string) => {
+    const { status, body, text } = await readJson(`/api/v1/risk_assessments?status=approved&${query}&pageSize=100`);
+    assert.equal(status, 200, `TYPED_RELEASED_LIST_${text}`);
+    return ((body as { meta: { pagination: { total: number } } }).meta.pagination.total);
+  };
+  const throughput = await readReport("assessment-throughput", "?period=6");
+  const periodStart = String(throughput.periodStart);
+  const typed = (throughput.releasedByAssessmentType as { rows: Array<{ assessmentType: string | null; releasedInPeriod: number }> }).rows;
+  for (const row of typed) {
+    const type = row.assessmentType ?? "none";
+    if (type !== "none") assert.ok(row.releasedInPeriod >= 1, `THROUGHPUT_TYPE_ROW_EMPTY_${type}`);
+    assert.equal(await released(`assessmentType=${type}&approvedFrom=${periodStart}&approvedTo=${today}`), row.releasedInPeriod, `THROUGHPUT_TYPE_NOT_ITS_LIST_${type}`);
+  }
+  const project = await readReport("assessment-throughput", "?period=6&assessmentType=Project");
+  const projectRows = (project.releasedByAssessmentType as { rows: Array<{ assessmentType: string | null; releasedInPeriod: number; medianDaysToRelease: number | null }> }).rows;
+  assert.ok((projectRows.find((row) => row.assessmentType === "Project")?.releasedInPeriod ?? 0) >= 1, "THROUGHPUT_FILTERED_PROJECT_ROW_EMPTY");
+  assert.deepEqual(projectRows.filter((row) => row.assessmentType !== "Project").map((row) => [row.releasedInPeriod, row.medianDaysToRelease]), [[0, null], [0, null], [0, null]], "THROUGHPUT_TYPE_FILTER_DOES_NOT_NARROW_THE_OTHER_ROWS");
+  assert.equal(projectRows.reduce((sum, row) => sum + row.releasedInPeriod, 0), (project.released as { total: number }).total, "THROUGHPUT_FILTERED_ROWS_NOT_THE_RELEASES");
+});
+
+test("WA-05: an acceptance not confirmed at its review still counts in Accepted, as the treatmentAction=Accept list it opens lists it (pilot ruling 1)", async () => {
+  const created = await seedReportFixtures();
+  const harness = await harnessPromise;
+  const before = (await readReport("risk-exposure")).acceptedByResidualRating as Record<string, number>;
+  await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: riskNumber("NC"), riskStatement: "P7R report Risk NC, its acceptance not confirmed", assessment: created.assessments.AR,
+    residualRating: "Moderate", inherentRating: "Moderate", treatmentAction: "Accept", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed",
+  });
+  const accepted = (await readReport("risk-exposure")).acceptedByResidualRating as Record<string, number>;
+  assert.equal(accepted.Moderate, before.Moderate + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_ACCEPTED");
+  assert.equal(accepted.total, before.total + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_THE_ACCEPTED_TOTAL");
+  assert.equal(await registerTotal("residualRating=Moderate&state=open&stage=released&treatmentAction=Accept"), accepted.Moderate, "ACCEPTED_MODERATE_NOT_ITS_LIST");
+  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept"), accepted.total, "ACCEPTED_TOTAL_NOT_ITS_LIST");
+});
+
+/*
+ * Phase 21 (21-08; D-03, D-08 to D-12, D-18, D-25; ruling 15; F-B21): the cycle-times report, served through the closed
+ * parameter table, equals 21-06's computation for the same today, period, scope and viewer. Its requests sit in a
+ * division of their own, read as the report's scope; the unscoped reads compare whole figures, so the other tests'
+ * records never decide a value here. These tests run after every earlier one, so the requests they add change no
+ * figure an earlier test pins.
+ */
+type CycleTimesModule = typeof import("../src/api/csrm-analyst-insight/services/cycle-times-repository");
+type CycleTimesFigures = Awaited<ReturnType<ReturnType<CycleTimesModule["createCycleTimesRepository"]>["cycleTimes"]>>;
+
+const CYCLE_DIVISION = "P21-08 cycle times";
+const CYCLE_KEYS = ["acceptanceRoundOutcomes", "history", "key", "period", "queueAgeing", "rounds", "scope", "stages", "timeToRelease", "today"];
+/** UTC midnight of `days` after today, plus `hours`, as an instant. */
+const instantAt = (days: number, hours: number): Date => new Date(Date.parse(`${D(days)}T00:00:00.000Z`) + hours * 3_600_000);
+
+type CycleFixtures = { assigned: string; intakeOnly: string; released: string; unrecorded: string };
+let cycleFixtures: Promise<CycleFixtures> | null = null;
+
+/**
+ * Four requests in the division: A (Project, under review, assigned to Bob) entered intake 30 days ago, the
+ * questionnaire 20 days ago and drafting 3 days ago; B (BAU, submitted) entered intake yesterday; C (Project) entered
+ * intake 40 days ago and drafting 25 days ago, and was released 2 days ago, submitted 45 days ago; D (Project, submitted)
+ * has no stage row, so it predates the history.
+ */
+function seedCycleTimesFixtures(): Promise<CycleFixtures> {
+  cycleFixtures ??= (async () => {
+    const harness = await harnessPromise;
+    const assigned = await createInsightRequest(harness, { number: "P218-CT-A", status: "under-review", assessmentType: "Project", division: CYCLE_DIVISION, assignedAnalyst: harness.users.analyst, submittedDate: instantAt(-31, 9) });
+    await writeInsightStageRows(harness, assigned, [{ stage: "intake", at: instantAt(-30, 9) }, { stage: "questionnaire", at: instantAt(-20, 9) }, { stage: "drafting", at: instantAt(-3, 9) }]);
+    const intakeOnly = await createInsightRequest(harness, { number: "P218-CT-B", status: "submitted", assessmentType: "BAU", division: CYCLE_DIVISION, submittedDate: instantAt(-1, 9) });
+    await writeInsightStageRows(harness, intakeOnly, [{ stage: "intake", at: instantAt(-1, 9) }]);
+    const released = await createInsightRequest(harness, { number: "P218-CT-C", status: "approved", assessmentType: "Project", division: CYCLE_DIVISION, submittedDate: instantAt(-45, 9) });
+    await createInsightAssessment(harness, { requestDocumentId: released, number: "P218-CT-ASM-C", releasedAt: instantAt(-2, 9) });
+    await writeInsightStageRows(harness, released, [{ stage: "intake", at: instantAt(-40, 9) }, { stage: "drafting", at: instantAt(-25, 9) }, { stage: "released", at: instantAt(-2, 9) }]);
+    const unrecorded = await createInsightRequest(harness, { number: "P218-CT-D", status: "submitted", assessmentType: "Project", division: CYCLE_DIVISION, submittedDate: instantAt(-4, 9) });
+    return { assigned, intakeOnly, released, unrecorded };
+  })();
+  return cycleFixtures;
+}
+
+/** The cycle-times report as the contract publishes it, restated from 21-06's figures: the served shape, no figure recomputed. */
+function servedCycleTimes(figures: CycleTimesFigures, period: number, scope: Record<string, string>): Record<string, unknown> {
+  return {
+    key: "cycle-times",
+    today,
+    period,
+    // The scope it states, every key present, null where the read did not give it.
+    scope: { assessmentType: scope.assessmentType ?? null, division: scope.division ?? null, businessUnit: scope.businessUnit ?? null },
+    history: { recordedFrom: figures.recordedFrom, predatingOpen: figures.predatingOpen },
+    timeToRelease: figures.timeToRelease,
+    stages: figures.stages.map((stage) => ({
+      stage: stage.stage,
+      medianDays: stage.medianDays,
+      p90Days: stage.p90Days,
+      sampleSize: stage.sampleSize,
+      truncated: stage.truncated,
+      slowest: stage.slowest.map((row) => ({
+        requestDocumentId: row.requestDocumentId,
+        requestNumber: row.requestNumber,
+        title: row.title,
+        assessmentDocumentId: row.assessmentDocumentId,
+        assessmentNumber: row.assessmentNumber,
+        round: row.round === null ? null : { kind: row.round.kind, number: row.round.number },
+        durationDays: row.durationDays,
+        leftAt: row.leftAt,
+      })),
+    })),
+    rounds: figures.rounds,
+    acceptanceRoundOutcomes: figures.acceptanceRoundOutcomes,
+    queueAgeing: figures.queueAgeing,
+  };
+}
+
+test("cycle-times serves every figure of 21-06's computation for the period, the scope and the viewer, Yours being Bob's own (D-03, D-09 to D-12, D-18; F-B21)", async () => {
+  assertSameUtcDay();
+  const harness = await harnessPromise;
+  await seedCycleTimesFixtures();
+  const bob = await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, harness.users.analyst);
+  const repository = await harness.withBackendFixture(async (backend) => mountedModule<CycleTimesModule>("api/csrm-analyst-insight/services/cycle-times-repository.js")
+    .createCycleTimesRepository(backend));
+  const division = encodeURIComponent(CYCLE_DIVISION);
+  const reads: ReadonlyArray<readonly [string, 6 | 12, Record<string, string>]> = [
+    [`?division=${division}`, 6, { division: CYCLE_DIVISION }],
+    [`?period=12&division=${division}`, 12, { division: CYCLE_DIVISION }],
+    [`?period=6&division=${division}&assessmentType=Project`, 6, { assessmentType: "Project", division: CYCLE_DIVISION }],
+    ["", 6, {}],
+    ["?period=12", 12, {}],
+  ];
+  for (const [query, period, scope] of reads) {
+    const data = await readReport("cycle-times", query);
+    assert.deepEqual(sortedKeys(data, `CYCLE_TIMES${query}`), CYCLE_KEYS, `CYCLE_TIMES_KEYS${query}`);
+    const figures = await repository.cycleTimes({ today, period, scope, viewerId: bob });
+    assert.deepEqual(data, servedCycleTimes(figures, period, scope), `CYCLE_TIMES_NOT_THE_COMPUTATION${query}`);
+  }
+
+  // The division's own figures, so the equality above is never vacuous.
+  const scoped = await readReport("cycle-times", `?division=${division}`);
+  const ageing = scoped.queueAgeing as { team: { total: number; rows: Array<{ stage: string; total: number }> }; yours: { total: number; rows: Array<{ stage: string; total: number }> } };
+  assert.equal(ageing.team.total, 3, "CYCLE_TIMES_TEAM_TOTAL");
+  assert.deepEqual(ageing.team.rows.map((row) => [row.stage, row.total]), [["intake", 1], ["drafting", 1]], "CYCLE_TIMES_TEAM_ROWS");
+  // Yours is Bob's own queue (the policy's numeric id, never a query value): A alone.
+  assert.equal(ageing.yours.total, 1, "CYCLE_TIMES_YOURS_NOT_BOBS");
+  assert.deepEqual(ageing.yours.rows.map((row) => [row.stage, row.total]), [["drafting", 1]], "CYCLE_TIMES_YOURS_ROWS");
+  assert.deepEqual(scoped.history, { recordedFrom: (scoped.history as { recordedFrom: string }).recordedFrom, predatingOpen: 1 }, "CYCLE_TIMES_PREDATING");
+  assert.deepEqual(scoped.timeToRelease, { medianDays: 38, p90Days: null, sampleSize: 1, truncated: false, submissionFallbackCount: 0 }, "CYCLE_TIMES_TIME_TO_RELEASE_FROM_THE_FIRST_INTAKE");
+  const stages = scoped.stages as Array<{ stage: string; sampleSize: number; medianDays: number | null; slowest: Array<{ requestNumber: string; durationDays: number }> }>;
+  assert.deepEqual(stages.map((stage) => stage.stage), ["intake", "questionnaire", "drafting", "response", "rework", "acceptance", "returned-to-draft"], "CYCLE_TIMES_STAGE_ORDER");
+  const intake = stages.find((stage) => stage.stage === "intake");
+  assert.deepEqual([intake?.sampleSize, intake?.medianDays, intake?.slowest.map((row) => [row.requestNumber, row.durationDays])], [2, 12.5, [["P218-CT-C", 15], ["P218-CT-A", 10]]], "CYCLE_TIMES_INTAKE");
+
+  // The type narrows every figure: B (BAU) leaves the ageing; A and C keep their episodes.
+  const project = await readReport("cycle-times", `?division=${division}&assessmentType=Project`);
+  assert.deepEqual(project.scope, { assessmentType: "Project", division: CYCLE_DIVISION, businessUnit: null }, "CYCLE_TIMES_SCOPE_ECHO");
+  assert.equal((project.queueAgeing as { team: { total: number } }).team.total, 2, "CYCLE_TIMES_TYPE_DOES_NOT_NARROW");
+  const bau = await readReport("cycle-times", `?division=${division}&assessmentType=BAU`);
+  assert.equal((bau.timeToRelease as { sampleSize: number }).sampleSize, 0, "CYCLE_TIMES_BAU_HAS_A_RELEASE");
+  assert.equal((bau.queueAgeing as { yours: { total: number } }).yours.total, 0, "CYCLE_TIMES_BAU_HAS_BOBS_REQUEST");
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 (21-08 Task 2; D-04, D-11; F-B17): both throughput medians read the one time-to-release sample, from the
+ * request's first intake row, falling back to its submission date, to release. Three releases in a division of their
+ * own, all Project: R1 submitted 30 days ago, entered intake 20 days ago and released 5 days ago (15 days from intake,
+ * 25 from submission); R2 submitted 12 days ago with no stage row, released 2 days ago (10 days, by the fallback); R3
+ * with neither, released yesterday (not sampled).
+ */
+const RELEASE_DIVISION = "P21-08 time to release";
+let releaseFixtures: Promise<void> | null = null;
+
+function seedTimeToReleaseFixtures(): Promise<void> {
+  releaseFixtures ??= (async () => {
+    const harness = await harnessPromise;
+    const r1 = await createInsightRequest(harness, { number: "P218-TTR-1", status: "approved", assessmentType: "Project", division: RELEASE_DIVISION, submittedDate: instantAt(-30, 9) });
+    await writeInsightStageRows(harness, r1, [{ stage: "intake", at: instantAt(-20, 9) }, { stage: "released", at: instantAt(-5, 9) }]);
+    await createInsightAssessment(harness, { requestDocumentId: r1, number: "P218-TTR-ASM-1", releasedAt: instantAt(-5, 9) });
+    const r2 = await createInsightRequest(harness, { number: "P218-TTR-2", status: "approved", assessmentType: "Project", division: RELEASE_DIVISION, submittedDate: instantAt(-12, 9) });
+    await createInsightAssessment(harness, { requestDocumentId: r2, number: "P218-TTR-ASM-2", releasedAt: instantAt(-2, 9) });
+    const r3 = await createInsightRequest(harness, { number: "P218-TTR-3", status: "approved", assessmentType: "Project", division: RELEASE_DIVISION, submittedDate: null });
+    await createInsightAssessment(harness, { requestDocumentId: r3, number: "P218-TTR-ASM-3", releasedAt: instantAt(-1, 9) });
+  })();
+  return releaseFixtures;
+}
+
+test("both throughput medians read the one time-to-release sample, from the first intake row or the submission date, equal to cycle-times (D-04, D-11; F-B17)", async () => {
+  assertSameUtcDay();
+  await seedTimeToReleaseFixtures();
+  const division = encodeURIComponent(RELEASE_DIVISION);
+  for (const period of [6, 12] as const) {
+    const throughput = await readReport("assessment-throughput", `?period=${period}&division=${division}`);
+    assert.equal((throughput.released as { total: number }).total, 3, `TTR_RELEASES_${period}`);
+    // R1 from its intake row (15), R2 from its submission (10); R3 has neither and is not sampled.
+    assert.deepEqual(throughput.medianDaysToRelease, { value: 12.5, sampleSize: 2, truncated: false }, `TTR_OVERALL_MEDIAN_${period}`);
+    const rows = (throughput.releasedByAssessmentType as { rows: Array<{ assessmentType: string | null; medianDaysToRelease: number | null }> }).rows;
+    assert.equal(rows.find((row) => row.assessmentType === "Project")?.medianDaysToRelease, 12.5, `TTR_PROJECT_MEDIAN_NOT_THE_OVERALL_${period}`);
+    assert.deepEqual(rows.filter((row) => row.assessmentType !== "Project").map((row) => row.medianDaysToRelease), [null, null, null], `TTR_OTHER_TYPES_${period}`);
+    const cycle = await readReport("cycle-times", `?period=${period}&division=${division}`);
+    assert.deepEqual(cycle.timeToRelease, { medianDays: 12.5, p90Days: null, sampleSize: 2, truncated: false, submissionFallbackCount: 1 }, `TTR_CYCLE_TIMES_${period}`);
+    assert.equal((throughput.medianDaysToRelease as { value: number }).value, (cycle.timeToRelease as { medianDays: number }).medianDays, `TTR_ONE_DEFINITION_${period}`);
+  }
+  // The type narrows both the same way: under Project the Project row equals the overall.
+  const project = await readReport("assessment-throughput", `?division=${division}&assessmentType=Project`);
+  const projectRow = (project.releasedByAssessmentType as { rows: Array<{ assessmentType: string | null; medianDaysToRelease: number | null }> }).rows.find((row) => row.assessmentType === "Project");
+  assert.equal(projectRow?.medianDaysToRelease, (project.medianDaysToRelease as { value: number }).value, "TTR_FILTERED_PROJECT_ROW_NOT_THE_OVERALL");
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 (21-11; D-03, D-13, D-14, D-25; ruling 15; F-W15; SC1): the residual-rating trend, served through the closed
+ * parameter table, equals 21-06's computation for the same today, period and scope; the current month is the register's
+ * live count, Not rated read with residualRating=none. Its Risks sit in a division of their own, read as the report's
+ * scope, so the other tests' records never decide a pinned value. Relative to the current month m0 (m-k is k months
+ * earlier): T1 (Project) released on day 11 of m-4 with TA (Moderate, reviewed to High on day 4 of m-2), TB (Critical),
+ * TC (no rating) and TD (Moderate, closed on day 6 of m-2), and TW (High, withdrawn before the release); T2 (BAU)
+ * released on day 6 of m-2 with TE (High) and TF (Low); T3 (Project) under assessment with TG (High).
+ */
+type RiskTrendModule = typeof import("../src/api/csrm-analyst-insight/services/risk-trend-repository");
+
+const TREND_DIVISION = "P21-11 risk trend";
+const TREND_KEYS = ["available", "key", "months", "period", "today"];
+const trendMonth = (offset: number): string => addUtcMonths(currentMonthStart, offset);
+/** Day `day` of the month `offset` months from this one, at `hours` UTC. */
+const trendInstant = (offset: number, day: number, hours = 10): Date => new Date(Date.parse(`${trendMonth(offset).slice(0, 8)}${String(day).padStart(2, "0")}T00:00:00.000Z`) + hours * 3_600_000);
+let trendFixtures: Promise<void> | null = null;
+
+function seedTrendFixtures(): Promise<void> {
+  trendFixtures ??= (async () => {
+    const harness = await harnessPromise;
+    const assessment = async (key: string, type: "Project" | "BAU", releasedAt?: Date): Promise<string> => {
+      const request = await createInsightRequest(harness, { number: `P2111-RT-${key}`, status: releasedAt ? "approved" : "under-review", assessmentType: type, division: TREND_DIVISION });
+      return createInsightAssessment(harness, { requestDocumentId: request, number: `P2111-RT-ASM-${key}`, ...(releasedAt ? { releasedAt } : {}) });
+    };
+    const risk = (assessmentDocumentId: string, key: string, residualRating: string | null, extra: { closureDate?: string; withdrawnAt?: Date } = {}) =>
+      createInsightRisk(harness, { assessmentDocumentId, number: `P2111-RT-${key}`, residualRating, ...extra });
+    const t1 = await assessment("T1", "Project", trendInstant(-4, 11));
+    const t2 = await assessment("T2", "BAU", trendInstant(-2, 6));
+    const t3 = await assessment("T3", "Project");
+    const ta = await risk(t1, "TA", "High");
+    await risk(t1, "TB", "Critical");
+    await risk(t1, "TC", null);
+    const closedOn = trendInstant(-2, 6, 0).toISOString().slice(0, 10);
+    const td = await risk(t1, "TD", "Moderate", { closureDate: closedOn });
+    await risk(t1, "TW", "High", { withdrawnAt: trendInstant(-5, 2) });
+    await risk(t2, "TE", "High");
+    await risk(t2, "TF", "Low");
+    await risk(t3, "TG", "High");
+    await createInsightHistoryRow(harness, { riskDocumentId: ta, kind: "residual-reviewed", occurredAt: trendInstant(-2, 4), changes: historyChanges([{ field: "residualRating", from: "Moderate", to: "High" }]) });
+    await createInsightHistoryRow(harness, { riskDocumentId: td, kind: "risk-closed", occurredAt: trendInstant(-2, 6, 12), changes: historyChanges([{ field: "closureDate", from: null, to: closedOn }]) });
+  })();
+  return trendFixtures;
+}
+
+const trendCounts = (Critical: number, High: number, Moderate: number, Low: number, notRated: number) => ({ Critical, High, Moderate, Low, notRated, total: Critical + High + Moderate + Low + notRated });
+
+test("risk-trend serves 21-06's month-end trend for the period and the scope, its current month the register's live count (D-03, D-13, D-14; F-W15; SC1)", async () => {
+  assertSameUtcDay();
+  const harness = await harnessPromise;
+  await seedTrendFixtures();
+  const repository = await harness.withBackendFixture(async (backend) => mountedModule<RiskTrendModule>("api/csrm-analyst-insight/services/risk-trend-repository.js")
+    .createRiskTrendRepository(backend));
+  const division = encodeURIComponent(TREND_DIVISION);
+  const reads: ReadonlyArray<readonly [string, 6 | 12, Record<string, string>]> = [
+    ["", 12, {}],
+    ["?period=6", 6, {}],
+    ["?period=12", 12, {}],
+    [`?division=${division}`, 12, { division: TREND_DIVISION }],
+    [`?period=6&division=${division}`, 6, { division: TREND_DIVISION }],
+    [`?division=${division}&assessmentType=BAU`, 12, { division: TREND_DIVISION, assessmentType: "BAU" }],
+  ];
+  for (const [query, period, scope] of reads) {
+    const data = await readReport("risk-trend", query);
+    assert.deepEqual(sortedKeys(data, `RISK_TREND${query}`), TREND_KEYS, `RISK_TREND_KEYS${query}`);
+    const trend = await repository.riskTrend({ today, period, scope });
+    assert.ok(trend.available, `RISK_TREND_NOT_AVAILABLE${query}`);
+    assert.deepEqual(data, { key: "risk-trend", today, period, available: true, months: trend.months }, `RISK_TREND_NOT_THE_COMPUTATION${query}`);
+    assert.equal((data.months as unknown[]).length, period, `RISK_TREND_MONTHS${query}`);
+  }
+
+  // The division's own months: exact, and the scope narrows every month and the live point alike.
+  const scoped = (await readReport("risk-trend", `?division=${division}`)).months as Array<{ monthStart: string; partial: boolean; counts: Record<string, number> }>;
+  const tail = scoped.slice(-6).map((month) => [month.monthStart, month.partial, month.counts]);
+  assert.deepEqual(tail, [
+    [trendMonth(-5), false, trendCounts(0, 0, 0, 0, 0)],
+    [trendMonth(-4), false, trendCounts(1, 0, 2, 0, 1)],
+    [trendMonth(-3), false, trendCounts(1, 0, 2, 0, 1)],
+    [trendMonth(-2), false, trendCounts(1, 2, 0, 1, 1)],
+    [trendMonth(-1), false, trendCounts(1, 2, 0, 1, 1)],
+    [trendMonth(0), true, trendCounts(1, 2, 0, 1, 1)],
+  ], "RISK_TREND_DIVISION_MONTHS");
+  const bau = (await readReport("risk-trend", `?division=${division}&assessmentType=BAU`)).months as typeof scoped;
+  assert.deepEqual(bau.slice(-4).map((month) => month.counts), [trendCounts(0, 0, 0, 0, 0), trendCounts(0, 1, 0, 1, 0), trendCounts(0, 1, 0, 1, 0), trendCounts(0, 1, 0, 1, 0)], "RISK_TREND_BAU_DOES_NOT_NARROW");
+
+  // F-W15: the current month equals the register's live list for each rating, Not rated read as residualRating=none.
+  for (const [months, filter] of [[scoped, `division=${division}`], [bau, `division=${division}&assessmentType=BAU`]] as const) {
+    const live = months.at(-1)?.counts as Record<string, number>;
+    for (const [key, value] of Object.entries(REGISTER_RATING_VALUES)) {
+      assert.equal(await registerTotal(`state=open&stage=released&residualRating=${value}&${filter}`), live[key], `RISK_TREND_LIVE_POINT_NOT_THE_REGISTER_${key}_${filter}`);
+    }
+    assert.equal(await registerTotal(`state=open&stage=released&${filter}`), live.total, `RISK_TREND_LIVE_TOTAL_NOT_THE_REGISTER_${filter}`);
+  }
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 (21-14; D-03, D-21 to D-23, D-25; G-3; F-W19, F-W20; SC4): the AI assistance report, served through the
+ * closed parameter table, equals 21-06's computation for the same today and period. Its runs sit on one request under
+ * review, relative to today (D-k is k days before): F1 (assessment-draft, failed on D-2, job a, attempt 1) completed on
+ * retry by F1R (attempt 2); F2 (questionnaire-generation, failed on D-1, no job); I1 (assessment-draft, interrupted on
+ * D-3); OLD (failed on D-9, outside the seven days); and OPEN (assessment-draft, completed on D-5, lapsed by F1R).
+ * Every run carries distinct seeded instruction, context summary, proposal and decisions strings, none of which may be
+ * served (T-21-32).
+ */
+type AiAssistanceModule = typeof import("../src/api/csrm-analyst-insight/services/ai-assistance-repository");
+
+const AI_ASSISTANCE_KEYS = ["byOperationAndProvider", "editShare", "failedLastSevenDays", "failedOrInterruptedInPeriod", "failureRate", "key", "months", "outcomes", "period", "runsInPeriod", "today", "truncated"];
+const AI_SEEDED = ["P2114-SEEDED-INSTRUCTION", "P2114-SEEDED-SUMMARY", "P2114-SEEDED-PROPOSAL", "P2114-SEEDED-DECISION"] as const;
+const AI_RUN_CONTENT = Object.freeze({ instruction: AI_SEEDED[0], contextSummary: { note: AI_SEEDED[1] }, proposal: { note: AI_SEEDED[2] }, decisions: [{ note: AI_SEEDED[3] }] });
+/** UTC midnight of D(days), plus `hours`. */
+const aiInstant = (days: number, hours: number): Date => new Date(at(D(days), hours));
+let aiFixtures: Promise<Record<string, string>> | null = null;
+
+function seedAiAssistanceFixtures(): Promise<Record<string, string>> {
+  aiFixtures ??= (async () => {
+    const harness = await harnessPromise;
+    const request = await createInsightRequest(harness, { number: "P2114-AI-REQ", status: "under-review", division: "P21-14 AI assistance" });
+    const assessment = await createInsightAssessment(harness, { requestDocumentId: request, number: "P2114-AI-ASM" });
+    const ids: Record<string, string> = {};
+    const run = async (key: string, input: Omit<Parameters<typeof createInsightAiRun>[1], "requestDocumentId">) => {
+      ids[key] = await createInsightAiRun(harness, { requestDocumentId: request, ...AI_RUN_CONTENT, ...input });
+    };
+    await run("F1", { operation: "assessment-draft", status: "failed", startedAt: aiInstant(-2, 9), assessmentDocumentId: assessment, jobId: "p2114-job-a", attempt: 1, failureCode: "AI_PROVIDER_FAILED", failureMessage: "The provider did not answer." });
+    await run("F1R", { operation: "assessment-draft", status: "completed", startedAt: aiInstant(-2, 10), completedAt: aiInstant(-2, 11), assessmentDocumentId: assessment, jobId: "p2114-job-a", attempt: 2 });
+    await run("F2", { operation: "questionnaire-generation", status: "failed", startedAt: aiInstant(-1, 9), jobId: null, attempt: 1, failureCode: "AI_PROVIDER_FAILED", failureMessage: "The provider did not answer." });
+    await run("I1", { operation: "assessment-draft", status: "interrupted", startedAt: aiInstant(-3, 9), assessmentDocumentId: assessment, jobId: "p2114-job-b", attempt: 1 });
+    await run("OLD", { operation: "assessment-draft", status: "failed", startedAt: aiInstant(-9, 9), jobId: "p2114-job-c", attempt: 1 });
+    await run("OPEN", { operation: "assessment-draft", status: "completed", startedAt: aiInstant(-5, 9), completedAt: aiInstant(-5, 10), assessmentDocumentId: assessment });
+    return ids;
+  })();
+  return aiFixtures;
+}
+
+type ServedAiRunRow = { runDocumentId: string; status: string; recovery: string | null; target: { kind: string } };
+
+test("ai-assistance serves 21-06's failed runs of the last seven days and AI health for the period, with recovery and no run content (D-03, D-21 to D-23; F-W19, F-W20; SC4)", async () => {
+  assertSameUtcDay();
+  const harness = await harnessPromise;
+  const ids = await seedAiAssistanceFixtures();
+  const mounted = () => mountedModule<AiAssistanceModule>("api/csrm-analyst-insight/services/ai-assistance-repository.js");
+  const repository = await harness.withBackendFixture(async (backend) => mounted().createAiAssistanceRepository(backend));
+  for (const [query, period] of [["", 6], ["?period=6", 6], ["?period=12", 12]] as const) {
+    const data = await readReport("ai-assistance", query);
+    assert.deepEqual(sortedKeys(data, `AI_ASSISTANCE${query}`), AI_ASSISTANCE_KEYS, `AI_ASSISTANCE_KEYS${query}`);
+    const figures = await repository.aiAssistance({ today, period });
+    assert.deepEqual(data, { key: "ai-assistance", today, ...mounted().aiAssistanceReportFigures(figures, period) }, `AI_ASSISTANCE_NOT_THE_COMPUTATION${query}`);
+    assert.equal((data.months as unknown[]).length, period, `AI_ASSISTANCE_MONTHS${query}`);
+    assert.equal(data.runsInPeriod, (data.months as Array<{ runs: number }>).reduce((sum, month) => sum + month.runs, 0), `AI_ASSISTANCE_RUNS_IN_PERIOD${query}`);
+    // G-3: no seeded run content in the body, and no property of run content anywhere in it.
+    const text = JSON.stringify(data);
+    for (const seeded of AI_SEEDED) assert.equal(text.includes(seeded), false, `AI_ASSISTANCE_SERVED_RUN_CONTENT_${seeded}${query}`);
+    assert.doesNotMatch(text, /"(instruction|contextSummary|proposal|decisions)":/, `AI_ASSISTANCE_SERVED_A_CONTENT_PROPERTY${query}`);
+  }
+
+  // SC4: the failed and interrupted runs of today and the six days before, newest first; F1 completed on retry, while F2,
+  // whose job is null, is its own group and reads as no recovery (F-W19), and an interrupted run is never recovered.
+  const data = await readReport("ai-assistance");
+  const failed = data.failedLastSevenDays as { count: number; windowStart: string; newest: ServedAiRunRow[] };
+  assert.equal(failed.count, 3, "AI_FAILED_LAST_SEVEN_DAYS");
+  assert.equal(failed.windowStart, `${D(-6)}T00:00:00.000Z`, "AI_FAILED_WINDOW_START");
+  assert.deepEqual(failed.newest.map((row) => row.runDocumentId), [ids.F2, ids.F1, ids.I1], "AI_FAILED_NEWEST_FIRST");
+  const row = (key: string) => failed.newest.find((candidate) => candidate.runDocumentId === ids[key]);
+  assert.equal(row("F1")?.recovery, "completed-on-retry", "AI_RETRIED_RUN_NOT_RECOVERED");
+  assert.equal(row("F2")?.recovery, null, "AI_NULL_JOB_RUN_RECOVERED");
+  assert.equal(row("F2")?.target.kind, "request", "AI_NULL_JOB_RUN_TARGET");
+  assert.equal(row("I1")?.recovery, null, "AI_INTERRUPTED_RUN_RECOVERED");
+  assert.equal(row("I1")?.status, "interrupted", "AI_INTERRUPTED_STATUS");
+  assert.equal(data.runsInPeriod, 6, "AI_RUNS_IN_PERIOD");
+  assert.equal(data.failedOrInterruptedInPeriod, 4, "AI_FAILED_OR_INTERRUPTED_IN_PERIOD");
+  assert.equal(data.failureRate, 66.7, "AI_FAILURE_RATE");
+  // OPEN's proposal lapsed: F1R, a later completed assessment draft on the same assessment, replaced it; F1R is still proposed.
+  assert.deepEqual(data.outcomes, { confirmed: 0, edited: 0, dismissedOrRejected: 0, lapsed: 1, stillProposed: 1 }, "AI_PROPOSAL_OUTCOMES");
   assertSameUtcDay();
 });

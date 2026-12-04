@@ -1,0 +1,177 @@
+name: CI - full suites (on demand)
+
+# The long suites: every end-to-end run and the Strapi backend suite. They never start by
+# themselves; start them from the Actions tab ("Run workflow"), choose the branch, and tick
+# only the groups the change needs. A full run costs several hundred CI minutes, so the
+# quick suite in ci.yml is the one that runs on every pull request.
+#
+# Rough cost of each group on GitHub's runners, from local timings (Playwright installs and
+# builds add a few minutes to each job):
+#   lms      about 110 minutes (two OIDC runs of ~40, development shell, theme proof, real backend)
+#   csrm     about 95 to 125 minutes
+#   backend  about 210 to 240 minutes
+#
+# Test scripts this workflow covers (the rest are listed in ci.yml):
+#   backend  test (served-operations:write and authorization-matrix:observe run
+#            single files that test already includes)          -> backend-test
+#   csrm     test:e2e                                            -> csrm-e2e
+#   lms      test:e2e, each mode that runs specs                 -> lms-e2e, lms-e2e-real-backend
+#            scripts/verify-theme-builds.mjs (themes.spec.ts)    -> lms-theme-proof
+# Not run anywhere: csrm playwright.iam-journey.config.ts and the showcase scenarios
+# need a live Keycloak stack, and lms e2e/csrm-token-regression.spec.ts runs only
+# through scripts/lms/capture-phase5-csrm-visual.mjs.
+#
+# Each job runs on its own runner, so the slow serial Strapi suite never competes for CPU
+# with the web tests (its wall-clock guards fail under that load), and a failure names the
+# stage that broke. Timeouts are about twice the uncached times measured locally.
+# Runners are pinned to ubuntu-24.04 (see ci.yml); move every job in both workflows together.
+on:
+  workflow_dispatch:
+    inputs:
+      sanity:
+        description: 'Also run the quick sanity suite (ci.yml); about 15 minutes'
+        type: boolean
+        default: false
+      lms:
+        description: 'LMS end-to-end: OIDC in both themes, development shell, theme proof, real backend; about 110 minutes'
+        type: boolean
+        default: true
+      csrm:
+        description: 'CSRM end-to-end; about 95 to 125 minutes'
+        type: boolean
+        default: true
+      backend:
+        description: 'Backend (Strapi) suite; about 210 to 240 minutes'
+        type: boolean
+        default: true
+
+# A second full run on the same branch waits for the first instead of doubling the cost.
+concurrency:
+  group: ci-full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sanity:
+    if: ${{ inputs.sanity }}
+    uses: ./.github/workflows/ci.yml
+
+  lms-e2e:
+    # Without an explicit mode every authenticated LMS spec skips and Playwright still
+    # exits 0, so each entry names the mode it proves. These are the three runs of the
+    # Phase 5 gate; the API, OIDC protocol and attestation are local fixtures, so no
+    # Strapi or Keycloak is started.
+    # The Student and Tutor journey specs fail rather than skip outside the OIDC journey
+    # mode (critical tests must not skip), so the development shell entry runs only the
+    # specs with tests for that mode: shell.spec.ts, the development chooser in
+    # auth.spec.ts, and the sign-in checks in accessibility.spec.ts. An empty specs value
+    # runs every spec.
+    if: ${{ inputs.lms }}
+    name: LMS - end-to-end (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    # Each OIDC run took about 36 minutes locally on 2026-12-04, build included.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: OIDC journey, EdBright
+            auth: oidc
+            journey: '1'
+            shell: ''
+            theme: edbright
+            specs: ''
+          - name: OIDC journey, BProton
+            auth: oidc
+            journey: '1'
+            shell: ''
+            theme: bproton
+            specs: ''
+          - name: development shell
+            auth: development
+            journey: ''
+            shell: '1'
+            theme: edbright
+            specs: e2e/shell.spec.ts e2e/auth.spec.ts e2e/accessibility.spec.ts
+    env:
+      LMS_E2E_AUTH_MODE: ${{ matrix.auth }}
+      LMS_E2E_JOURNEY_FIXTURE: ${{ matrix.journey }}
+      LMS_E2E_SHELL_FIXTURE: ${{ matrix.shell }}
+      IDAMBOX_LMS_THEME: ${{ matrix.theme }}
+      LMS_API_BASE_URL: http://127.0.0.1:3902/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
+      # Called directly rather than through turbo, as for CSRM: the Playwright config
+      # builds its own Next app in an isolated directory.
+      - run: pnpm --filter @idambox/lms test:e2e ${{ matrix.specs }}
+
+  lms-theme-proof:
+    # themes.spec.ts skips under test:e2e; only this runner enables it. It builds both
+    # themes and proves each production sign-in page, original and with the theme
+    # switched at start, at desktop and mobile widths.
+    if: ${{ inputs.lms }}
+    name: LMS - end-to-end (production theme proof)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
+      - run: node apps/lms/scripts/verify-theme-builds.mjs
+
+  lms-e2e-real-backend:
+    # Runs student-real-backend.spec.ts and private-media.spec.ts against a real Strapi
+    # on SQLite, started by e2e/real-backend.ts from the compiled backend test helpers.
+    if: ${{ inputs.lms }}
+    name: LMS - end-to-end (OIDC, real Strapi backend)
+    runs-on: ubuntu-24.04
+    # Strapi alone may take up to ten minutes to start (real-backend.ts).
+    timeout-minutes: 90
+    env:
+      LMS_E2E_AUTH_MODE: oidc
+      LMS_E2E_REAL_BACKEND: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
+      - name: Compile the backend test helpers
+        run: |
+          pnpm --filter @idambox/backend run grading:build
+          pnpm --filter @idambox/backend exec tsc -p tests/tsconfig.json --pretty false
+      - run: pnpm --filter @idambox/lms test:e2e
+
+  csrm-e2e:
+    if: ${{ inputs.csrm }}
+    name: CSRM - end-to-end (Playwright)
+    runs-on: ubuntu-24.04
+    # 91 to 122 minutes locally (2026-12-01 to 12-04).
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idambox/csrm exec playwright install --with-deps chromium
+      # Called directly rather than through turbo: turbo's test:e2e depends on build and
+      # test, which ci.yml covers, and the Playwright config starts its own Strapi and
+      # builds its own Next app in isolated directories.
+      - run: pnpm --filter @idambox/csrm test:e2e
+
+  backend-test:
+    if: ${{ inputs.backend }}
+    name: Backend (Strapi) - tests
+    runs-on: ubuntu-24.04
+    # The suite runs one file at a time: 3h25m to 3h52m locally (2026-11-28 to 12-04).
+    # 360 is GitHub's maximum for a hosted runner.
+    timeout-minutes: 360
+    steps:
+      # Full history: lms-role-migration boots the backend as committed at an earlier
+      # release (git archive <revision>), which a single-commit checkout does not have.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: pnpm turbo run test --filter=@idambox/backend

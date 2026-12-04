@@ -133,7 +133,8 @@ function assertMatchesSpec(value: unknown, reference: SpecSchema, label: string)
 
 // The served key sets, restated literally at every level.
 const ENVELOPE_KEYS = ["data"];
-const SUMMARY_KEYS = ["dueSoonWindowDays", "highCriticalRisks", "recentActivity", "reviewQueue", "riskExposure", "today", "treatmentsDue"];
+// Phase 20 (20-11; D-22): exposureByAssessmentType.
+const SUMMARY_KEYS = ["dueSoonWindowDays", "exposureByAssessmentType", "highCriticalRisks", "recentActivity", "reviewQueue", "riskExposure", "today", "treatmentsDue"];
 const REVIEW_QUEUE_KEYS = [
   "assessmentsDraft",
   "assessmentsInReview",
@@ -570,6 +571,20 @@ test("Risk exposure counts released open Risks apart from those under assessment
     "EXPOSURE_STAGES_DO_NOT_PARTITION_THE_OPEN_REGISTER",
   );
   assertSameUtcDay();
+});
+
+test("the Home's exposure by assessment type lists Project, BAU, Other and Not set, each figure equal to its register list (Phase 20 D-22)", async () => {
+  await seedDashboardFixtures();
+  const summary = await readSummary();
+  const rows = (summary as unknown as { exposureByAssessmentType: Array<{ assessmentType: string | null; critical: number; high: number; all: number }> }).exposureByAssessmentType;
+  assert.deepEqual(rows.map((row) => row.assessmentType), ["Project", "BAU", "Other", null], "HOME_TYPE_ROWS_ORDER");
+  for (const row of rows) {
+    const type = row.assessmentType ?? "none";
+    assert.equal(await listTotal(`/api/v1/risks?assessmentType=${type}&residualRating=Critical&state=open&stage=released`), row.critical, `HOME_TYPE_CRITICAL_${type}`);
+    assert.equal(await listTotal(`/api/v1/risks?assessmentType=${type}&residualRating=High&state=open&stage=released`), row.high, `HOME_TYPE_HIGH_${type}`);
+    assert.equal(await listTotal(`/api/v1/risks?assessmentType=${type}&state=open&stage=released`), row.all, `HOME_TYPE_ALL_${type}`);
+  }
+  assert.equal(rows.reduce((sum, row) => sum + row.all, 0), await listTotal("/api/v1/risks?state=open&stage=released"), "HOME_TYPES_NOT_THE_RELEASED_TOTAL");
 });
 
 test("the High and Critical residual Risks list released open Risks only, Critical first, then the earliest target date, each with its treatment due state (D-42)", async () => {
@@ -1161,4 +1176,18 @@ test("a withdrawn Critical Risk with an overdue treatment changes no dashboard f
   await withdraw();
   assert.deepEqual(riskFigures(await readSummary()), without, "WITHDRAWN_AGAIN_CHANGED_A_DASHBOARD_FIGURE");
   assertSameUtcDay();
+});
+
+test("WA-05: an acceptance not confirmed at its review still counts in the Home's accepted figure, as the treatmentAction=Accept list it opens lists it (pilot ruling 1)", async () => {
+  const harness = await harnessPromise;
+  const created = await seedDashboardFixtures();
+  const before = (await readSummary()).riskExposure.releasedAccepted;
+  await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: riskNumber("NC"), riskStatement: riskStatement("NC"), assessment: created.ar,
+    residualRating: "Moderate", treatmentAction: "Accept", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed",
+  });
+  const accepted = (await readSummary()).riskExposure.releasedAccepted;
+  assert.equal(accepted.Moderate, before.Moderate + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_ACCEPTED");
+  assert.equal(accepted.total, before.total + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_THE_ACCEPTED_TOTAL");
+  await assertExposureEqualsTheRegister("NOT_CONFIRMED");
 });

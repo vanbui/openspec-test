@@ -1,6 +1,6 @@
 import { getWritingSubmissionCounts, requestWritingFeedback, getLatestWritingFeedback } from "../../../lms/writing/feedback-jobs";
 import type { AcademicContext } from "../../../lms/http/academic";
-import { publishWritingMark, updateWritingMarking, resetWritingSubmission } from "../../../lms/writing/transitions";
+import { amendWritingMark, publishWritingMark, updateWritingMarking, resetWritingSubmission } from "../../../lms/writing/transitions";
 
 export default {
   getWritingSubmissionCounts: (ctx: AcademicContext) => getWritingSubmissionCounts(strapi, ctx),
@@ -9,4 +9,5 @@ export default {
   resetWritingSubmission: (ctx: AcademicContext) => resetWritingSubmission(strapi, ctx),
   updateWritingMarking: (ctx: AcademicContext) => updateWritingMarking(strapi, ctx),
   publishWritingMark: (ctx: AcademicContext) => publishWritingMark(strapi, ctx),
+  amendWritingMark: (ctx: AcademicContext) => amendWritingMark(strapi, ctx),
 };

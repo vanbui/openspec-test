@@ -137,18 +137,18 @@ describe('the scope sentence (§2.2)', () => {
 });
 
 describe('the column choice (§2.4, D-06)', () => {
-  it('checks the eight visible columns and offers the 13 others unchecked below, in the view’s order', async () => {
+  it('checks the eight visible columns and offers the 22 others unchecked below, in the view’s order', async () => {
     const user = userEvent.setup();
     const { dialog } = await openDialog(user);
     const columns = within(dialog).getByRole('group', { name: 'Columns' });
     const boxes = within(columns).getAllByRole('checkbox');
 
-    expect(boxes).toHaveLength(21);
+    expect(boxes).toHaveLength(30);
     expect(boxes.slice(0, 8).every((box) => box.getAttribute('aria-checked') === 'true')).toBe(true);
     expect(boxes.slice(8).every((box) => box.getAttribute('aria-checked') === 'false')).toBe(true);
     expect(within(columns).getByRole('checkbox', { name: 'Risk number' })).toBe(boxes[0]);
     expect(within(columns).getByRole('checkbox', { name: 'Stage' })).toBe(boxes[8]);
-    expect(within(columns).getByText('8 of 21 columns')).toBeInTheDocument();
+    expect(within(columns).getByText('8 of 30 columns')).toBeInTheDocument();
     expect(within(columns).queryByRole('button', { name: 'Reset to visible' })).not.toBeInTheDocument();
   });
 
@@ -158,11 +158,11 @@ describe('the column choice (§2.4, D-06)', () => {
     const columns = within(dialog).getByRole('group', { name: 'Columns' });
 
     await user.click(within(columns).getByRole('button', { name: 'Select all' }));
-    expect(within(columns).getByText('21 of 21 columns')).toBeInTheDocument();
+    expect(within(columns).getByText('30 of 30 columns')).toBeInTheDocument();
     expect(within(columns).queryByRole('button', { name: 'Select all' })).not.toBeInTheDocument();
 
     await user.click(within(columns).getByRole('button', { name: 'Reset to visible' }));
-    expect(within(columns).getByText('8 of 21 columns')).toBeInTheDocument();
+    expect(within(columns).getByText('8 of 30 columns')).toBeInTheDocument();
     expect(within(columns).queryByRole('button', { name: 'Reset to visible' })).not.toBeInTheDocument();
   });
 
@@ -174,11 +174,11 @@ describe('the column choice (§2.4, D-06)', () => {
 
     within(columns).getByRole('button', { name: 'Select all' }).focus();
     await user.keyboard('{Enter}');
-    expect(within(columns).getByText('21 of 21 columns')).toBeInTheDocument();
+    expect(within(columns).getByText('30 of 30 columns')).toBeInTheDocument();
     expect(within(columns).getByRole('button', { name: 'Reset to visible' })).toHaveFocus();
 
     await user.keyboard('{Enter}');
-    expect(within(columns).getByText('8 of 21 columns')).toBeInTheDocument();
+    expect(within(columns).getByText('8 of 30 columns')).toBeInTheDocument();
     expect(within(columns).getByRole('button', { name: 'Select all' })).toHaveFocus();
   });
 

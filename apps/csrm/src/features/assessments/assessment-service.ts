@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { components, paths } from '../../lib/api/generated/schema';
 import { requestStatuses } from '@/features/requests/request-domain';
+import { ageBands, openRequestStages } from '@/features/reports/metrics-format';
 import {
   createStrapiClient,
   normalizeResponseParserError,
@@ -264,6 +265,17 @@ function withoutInvertedRange<T extends { approvedFrom?: string | undefined; app
     : query;
 }
 /*
+ * Phase 20 (20-21; D-22; D-24; 20-UI-SPEC §10): the analyst list and the review queue narrow by the request's type
+ * (none: no type), division and business unit, exact after trim as Strapi matches them, and the queue by an Information
+ * system or asset the request names. A malformed value falls back to no filter, as every other key does.
+ */
+const scopeFilterShape = {
+  assessmentType: z.enum(['Project', 'BAU', 'Other', 'none']).optional().catch(undefined),
+  division: z.string().trim().min(1).max(200).optional().catch(undefined),
+  businessUnit: z.string().trim().min(1).max(200).optional().catch(undefined),
+};
+const inventoryIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional().catch(undefined);
+/*
  * Plan 17.1-16 (UI-D14; 17.1-UI-SPEC §11.3): the analyst list's peer=me, the assessments whose peer approval is asked of
  * the viewer, which the analyst Home's Peer approvals for you opens. Closed as the contract publishes it; Strapi reads the
  * viewer. My risk assessments' query is built from the shape, so it never carries it.
@@ -275,6 +287,7 @@ function withoutInvertedRange<T extends { approvedFrom?: string | undefined; app
  */
 const collectionQuerySchema = z.object({
   ...collectionQueryShape,
+  ...scopeFilterShape,
   peer: z.enum(['me']).optional().catch(undefined),
   contestPoints: z.enum(['open']).optional().catch(undefined),
   assigned: z.enum(['me']).optional().catch(undefined),
@@ -300,11 +313,18 @@ const requestReviewQuerySchema = z.object({
   // D-13, D-24 (13-12): who holds the request and whether it has notes new to the viewer; Strapi reads the viewer.
   assignee: z.enum(['me', 'unassigned']).optional().catch(undefined),
   notes: z.enum(['unread']).optional().catch(undefined),
+  ...scopeFilterShape,
+  informationSystem: inventoryIdSchema,
+  informationAsset: inventoryIdSchema,
+  // Phase 21 (21-07; D-12): the request's current recorded stage, one of the six open stages, and its working days in it.
+  stage: z.enum(openRequestStages).optional().catch(undefined),
+  ageBand: z.enum(ageBands).optional().catch(undefined),
   // The orders the server serves (REVIEW_QUEUE_SORT_FIELDS): anything else in the URL falls back to the default
-  // rather than reaching Strapi as a malformed sort.
+  // rather than reaching Strapi as a malformed sort. Phase 21: inStage:desc lists the longest in its stage first.
   sort: z.enum([
     'submittedDate:desc', 'submittedDate:asc', 'dueDate:asc', 'dueDate:desc', 'requestNumber:asc', 'requestNumber:desc',
     'title:asc', 'title:desc', 'requestStatus:asc', 'requestStatus:desc', 'updatedAt:desc', 'updatedAt:asc',
+    'inStage:desc', 'inStage:asc',
   ]).catch('submittedDate:desc'),
   page: z.coerce.number().int().min(1).max(1_000_000).catch(1),
   pageSize: z.coerce.number().pipe(z.union([z.literal(10), z.literal(25), z.literal(50), z.literal(100)])).catch(25),
@@ -316,7 +336,7 @@ export type CollectionPagination = { page: number; pageSize: number; pageCount: 
 export type AssessmentCollectionResult<T> = { records: readonly T[]; pagination: CollectionPagination };
 /** One page of the review queue and the viewer the read names (13-12). */
 export type AssessmentRequestQueueResult = AssessmentCollectionResult<z.infer<typeof assessmentRequestQueueItemSchema>> & { viewer: QueuePerson };
-export function parseAssessmentCollectionQuery(value: Record<string, string | string[] | undefined>): AssessmentCollectionQuery { return collectionQuerySchema.parse({ peer: Array.isArray(value.peer) ? value.peer[0] : value.peer, contestPoints: Array.isArray(value.contestPoints) ? value.contestPoints[0] : value.contestPoints, assigned: Array.isArray(value.assigned) ? value.assigned[0] : value.assigned, q: Array.isArray(value.q) ? value.q[0] : value.q, status: Array.isArray(value.status) ? value.status[0] : value.status, overallRating: Array.isArray(value.overallRating) ? value.overallRating[0] : value.overallRating, approvedFrom: Array.isArray(value.approvedFrom) ? value.approvedFrom[0] : value.approvedFrom, approvedTo: Array.isArray(value.approvedTo) ? value.approvedTo[0] : value.approvedTo, sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
+export function parseAssessmentCollectionQuery(value: Record<string, string | string[] | undefined>): AssessmentCollectionQuery { return collectionQuerySchema.parse({ peer: Array.isArray(value.peer) ? value.peer[0] : value.peer, contestPoints: Array.isArray(value.contestPoints) ? value.contestPoints[0] : value.contestPoints, assigned: Array.isArray(value.assigned) ? value.assigned[0] : value.assigned, assessmentType: firstOf(value.assessmentType), division: firstOf(value.division), businessUnit: firstOf(value.businessUnit), q: Array.isArray(value.q) ? value.q[0] : value.q, status: Array.isArray(value.status) ? value.status[0] : value.status, overallRating: Array.isArray(value.overallRating) ? value.overallRating[0] : value.overallRating, approvedFrom: Array.isArray(value.approvedFrom) ? value.approvedFrom[0] : value.approvedFrom, approvedTo: Array.isArray(value.approvedTo) ? value.approvedTo[0] : value.approvedTo, sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
 const firstOf = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 /** My risk assessments' query from its URL (17-18): the collection's keys and the Part, Stage and Response filters. */
 export function parseMyRiskAssessmentQuery(value: Record<string, string | string[] | undefined>): MyRiskAssessmentQuery {
@@ -334,7 +354,7 @@ export function parseAssessmentRequestReviewQuery(value: Record<string, string |
   const query = parseRequestReviewParams(value);
   return reviewQueueSchema.safeParse(Array.isArray(value.queue) ? value.queue[0] : value.queue).success ? query : { ...query, queue: defaultQueue };
 }
-function parseRequestReviewParams(value: Record<string, string | string[] | undefined>): AssessmentRequestReviewQuery { return requestReviewQuerySchema.parse({ q: Array.isArray(value.q) ? value.q[0] : value.q, queue: Array.isArray(value.queue) ? value.queue[0] : value.queue, status: Array.isArray(value.status) ? value.status[0] : value.status, assignee: Array.isArray(value.assignee) ? value.assignee[0] : value.assignee, notes: Array.isArray(value.notes) ? value.notes[0] : value.notes, sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
+function parseRequestReviewParams(value: Record<string, string | string[] | undefined>): AssessmentRequestReviewQuery { return requestReviewQuerySchema.parse({ q: Array.isArray(value.q) ? value.q[0] : value.q, queue: Array.isArray(value.queue) ? value.queue[0] : value.queue, status: Array.isArray(value.status) ? value.status[0] : value.status, assignee: Array.isArray(value.assignee) ? value.assignee[0] : value.assignee, notes: Array.isArray(value.notes) ? value.notes[0] : value.notes, assessmentType: firstOf(value.assessmentType), division: firstOf(value.division), businessUnit: firstOf(value.businessUnit), informationSystem: firstOf(value.informationSystem), informationAsset: firstOf(value.informationAsset), stage: firstOf(value.stage), ageBand: firstOf(value.ageBand), sort: Array.isArray(value.sort) ? value.sort[0] : value.sort, page: Array.isArray(value.page) ? value.page[0] : value.page, pageSize: Array.isArray(value.pageSize) ? value.pageSize[0] : value.pageSize }); }
 
 /**
  * The generated query parameters of the assessment collection routes. Typing the
@@ -482,7 +502,7 @@ export function listAssessmentRequests(): Promise<TransportResult<readonly z.inf
 export function listAssessmentRequests(query: AssessmentRequestReviewQuery): Promise<TransportResult<AssessmentRequestQueueResult>>;
 export async function listAssessmentRequests(query?: AssessmentRequestReviewQuery): Promise<TransportResult<AssessmentRequestQueueResult | readonly z.infer<typeof assessmentRequestQueueItemSchema>[]>> {
   const resolved = query ?? { q: '', queue: 'requires-attention' as const, sort: 'submittedDate:desc', page: 1, pageSize: 25 };
-  const result = await request((client) => client.GET('/v1/assessment_requests', { params: { query: { ...(resolved.q ? { 'filters[q]': resolved.q } : {}), 'filters[queue]': resolved.queue, ...(resolved.status ? { 'filters[requestStatus]': resolved.status } : {}), ...(resolved.assignee ? { 'filters[assignee]': resolved.assignee } : {}), ...(resolved.notes ? { 'filters[notes]': resolved.notes } : {}), sort: resolved.sort, 'pagination[page]': resolved.page, 'pagination[pageSize]': resolved.pageSize } } }), (payload) => { const parsed = requestQueueResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination, viewer: parsed.meta.viewer }; });
+  const result = await request((client) => client.GET('/v1/assessment_requests', { params: { query: { ...(resolved.q ? { 'filters[q]': resolved.q } : {}), 'filters[queue]': resolved.queue, ...(resolved.status ? { 'filters[requestStatus]': resolved.status } : {}), ...(resolved.assignee ? { 'filters[assignee]': resolved.assignee } : {}), ...(resolved.notes ? { 'filters[notes]': resolved.notes } : {}), ...queueScopeParams(resolved), sort: resolved.sort, 'pagination[page]': resolved.page, 'pagination[pageSize]': resolved.pageSize } } }), (payload) => { const parsed = requestQueueResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination, viewer: parsed.meta.viewer }; });
   return query || result.error ? result : { data: result.data.records, error: null };
 }
 
@@ -554,8 +574,27 @@ export function listAnalystAssessments(): Promise<TransportResult<readonly Asses
 export function listAnalystAssessments(query: AssessmentCollectionQuery): Promise<TransportResult<AssessmentCollectionResult<AssessmentSummary>>>;
 export async function listAnalystAssessments(query?: AssessmentCollectionQuery): Promise<TransportResult<AssessmentCollectionResult<AssessmentSummary> | readonly AssessmentSummary[]>> {
   const resolved = query ?? { q: '', sort: 'generatedDate:desc' as const, page: 1, pageSize: 25 };
-  const result = await request((client) => client.GET('/v1/risk_assessments', { params: { query: { ...collectionParams(resolved), ...peerParams(resolved), ...contestListParams(resolved) } } }), (payload) => { const parsed = analystAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; });
+  const result = await request((client) => client.GET('/v1/risk_assessments', { params: { query: { ...collectionParams(resolved), ...peerParams(resolved), ...contestListParams(resolved), ...scopeListParams(resolved) } } }), (payload) => { const parsed = analystAssessmentListResponseSchema.parse(payload); return { records: parsed.data, pagination: parsed.meta.pagination }; });
   return query || result.error ? result : { data: result.data.records, error: null };
+}
+
+/** 20-21 (D-22): the analyst list's type, division and business unit, sent only when set, on the list and its export. */
+function scopeListParams({ assessmentType, division, businessUnit }: Pick<AssessmentCollectionQuery, 'assessmentType' | 'division' | 'businessUnit'>) {
+  return { ...(assessmentType ? { assessmentType } : {}), ...(division ? { division } : {}), ...(businessUnit ? { businessUnit } : {}) };
+}
+
+/** 20-21 (D-22, D-24): the review queue's type, scope and inventory filters, sent only when set, on the queue and its export. */
+/* 21-07 (D-12; ruling 12): with the stage and time in stage filters, sent only when set, on the queue and its export. */
+function queueScopeParams({ assessmentType, division, businessUnit, informationSystem, informationAsset, stage, ageBand }: Pick<AssessmentRequestReviewQuery, 'assessmentType' | 'division' | 'businessUnit' | 'informationSystem' | 'informationAsset' | 'stage' | 'ageBand'>) {
+  return {
+    ...(stage ? { 'filters[stage]': stage } : {}),
+    ...(ageBand ? { 'filters[ageBand]': ageBand } : {}),
+    ...(assessmentType ? { 'filters[assessmentType]': assessmentType } : {}),
+    ...(division ? { 'filters[division]': division } : {}),
+    ...(businessUnit ? { 'filters[businessUnit]': businessUnit } : {}),
+    ...(informationSystem ? { 'filters[informationSystem]': informationSystem } : {}),
+    ...(informationAsset ? { 'filters[informationAsset]': informationAsset } : {}),
+  };
 }
 
 /** 17.1-16 (UI-D14): the analyst list's peer filter, sent only when set, on the list, its count and its export. */
@@ -804,6 +843,7 @@ export async function exportReviewRequests(input: ListExportOptions & { query: A
           ...(status ? { 'filters[requestStatus]': status } : {}),
           ...(assignee ? { 'filters[assignee]': assignee } : {}),
           ...(notes ? { 'filters[notes]': notes } : {}),
+          ...queueScopeParams(input.query),
           sort,
           ...listExportParams(input),
         },
@@ -821,7 +861,7 @@ export async function exportRiskAssessments(input: ListExportOptions & { query: 
   try {
     const client = await createStrapiClient();
     const exported = await client.GET('/v1/risk_assessments/export', {
-      params: { query: { ...collectionExportParams(input.query), ...peerParams(input.query), ...contestListParams(input.query), ...listExportParams(input) } },
+      params: { query: { ...collectionExportParams(input.query), ...peerParams(input.query), ...contestListParams(input.query), ...scopeListParams(input.query), ...listExportParams(input) } },
       parseAs: 'arrayBuffer',
     });
     return checkExportResponse(exported, input.format);

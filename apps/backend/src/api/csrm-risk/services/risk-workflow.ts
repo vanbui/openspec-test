@@ -18,6 +18,7 @@ import { RISK_AI_FIELDS, applyAiFieldEdit, fieldEventsByRun, parseRiskAiProvenan
 import { isActiveRisk } from "../../../csrm/active-risk";
 import { RISK_HISTORY_FIELDS, RISK_HISTORY_RELATIONS_POPULATE, riskChanges } from "../../../csrm/risk-history-changes";
 import { latestFieldChangeAuthors, recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
+import { overlayReleaseBaselines } from "../../../csrm/treatment/release-baseline-overlay";
 import { assertEligibleExecutiveApprover } from "../../csrm-assessment/services/executive-approvers";
 import { executiveApproverRequired, overlayStageWrite, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, scaleLabel, type RatingStage } from "../../../csrm/risk-scale";
 import { compareCellBases } from "../../../csrm/risk-table/compare-and-set";
@@ -169,7 +170,9 @@ export async function loadAnalystAssessmentRiskDetails(
   if (risks.length > MAX_ASSESSMENT_RISKS) {
     throw new RiskWorkflowError(400, "CSRM assessment Risk limit is exceeded.", "limit");
   }
-  return risks;
+  // Phase 20 (D-06; F-B11): a released assessment's risks as released, from each risk's baseline when one exists, so
+  // the analyst detail, Phase 18's table read and its export show the released record while the living reads move on.
+  return overlayReleaseBaselines(strapi, assessmentDocumentId, risks);
 }
 
 /** Resolves only persisted Risk owner references; active-search policy is not used here. */

@@ -43,6 +43,9 @@ export type MitigationControlListProps = {
   riskTypeId?: string | null;
   /** Searches every active user for the control owner (D-28); the page's active-user search. */
   searchOwners?: RiskOwnerSearch;
+  /** 20-22 (D-16; 20-UI-SPEC §7.3): after release, the row's `Record delivery`, drawn only when the server allows it. */
+  /** The pressed button is passed too, so the sheet hands focus back to it on close (WT-08). */
+  onRecordDelivery?: (implementation: Mitigation, opener: HTMLButtonElement) => void;
 };
 
 const emptyValues: ControlImplementationCreateInput = {
@@ -104,7 +107,7 @@ function mergeImplementation(
   };
 }
 
-export function MitigationControlList({ implementations, mutable, onChanged, onConflict, options, riskId, riskTypeId = null, searchOwners }: MitigationControlListProps) {
+export function MitigationControlList({ implementations, mutable, onChanged, onConflict, options, riskId, riskTypeId = null, searchOwners, onRecordDelivery }: MitigationControlListProps) {
   const [mode, setMode] = useState<{ kind: 'create' } | { kind: 'edit'; id: string } | null>(null);
   const [removeErrors, setRemoveErrors] = useState<Record<string, string>>({});
   const addRef = useRef<HTMLButtonElement>(null);
@@ -170,6 +173,7 @@ export function MitigationControlList({ implementations, mutable, onChanged, onC
                 <Value label="Implemented date" value={formatDate(implementation.implementedDate)} />
                 <Value label="Review date" value={formatDate(implementation.reviewDate)} />
               </dl>
+              {onRecordDelivery ? <div><Button aria-haspopup="dialog" aria-label={`Record delivery of ${controlLabel(implementation.control)}`} className="max-md:min-h-11" onClick={(event) => onRecordDelivery(implementation, event.currentTarget)} size="sm" type="button" variant="ghost">Record delivery</Button></div> : null}
               {editing ? <div className="flex flex-wrap gap-3"><Button onClick={() => setMode({ kind: 'edit', id: implementation.documentId })} ref={(element) => { if (element) editButtons.current.set(implementation.documentId, element); else editButtons.current.delete(implementation.documentId); }} type="button" variant="outline">Edit mitigation control</Button><ConfirmDialog cancelLabel="Keep mitigation control" confirmLabel="Remove mitigation control" confirmVariant="destructive" description="This removes the control from this Risk. The control stays in the library." errorMessage={removeErrors[implementation.documentId]} onConfirm={() => remove(implementation)} pendingLabel="Removing mitigation control…" title="Remove this mitigation control?" trigger={<Button type="button" variant="outline">Remove mitigation control</Button>} /></div> : null}
             </>
           )}

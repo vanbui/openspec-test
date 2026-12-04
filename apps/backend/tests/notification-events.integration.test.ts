@@ -208,7 +208,8 @@ const EARLIER = new Date("2026-09-30T08:00:00.000Z");
 /** Runs `notify` for `event` inside one transaction, as an event's workflow does, and returns how many it wrote. */
 async function notifyInTransaction(event: NotificationEvent): Promise<number> {
   const harness = await harnessPromise;
-  return harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(() => notify(backend as never, event)));
+  // Phase 20 (D-25): notify returns the notifications it wrote; these tests count them.
+  return (await harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(() => notify(backend as never, event)))).length;
 }
 
 /** Bob assigns `requestId` (unassigned) to the second analyst over HTTP. */

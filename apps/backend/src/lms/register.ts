@@ -8,6 +8,8 @@ import { onlineTestRules } from "./model/online-test";
 import { LMS_EVENT_LOG_UID, peopleRules, refuseEventLogDatabaseWrite, registerLearnerProfileSerialization } from "./model/people";
 import { practiceRules, registerPracticeMastery } from "./model/practice";
 import { referenceRules } from "./model/reference";
+import { registerTimetableSerialization, timetableRules } from "./model/timetable";
+import { familyRules, registerFamilySerialization } from "./model/family";
 import { LMS_WRITING_SUBMISSION_UID, assertAdvisoryRelationRestated, writingReleaseLifecycle, writingRules } from "./model/writing";
 import { advisoryRelationWriteInProgress } from "./writing/feedback-authority";
 import { reviewedWritingRelationWriteInProgress } from "./writing/transitions";
@@ -51,12 +53,14 @@ export function registerLmsModel(strapi: Core.Strapi): void {
   ]);
   // Several rules may guard one UID (its own rule and parent-side guards); each runs in order.
   const rules = new Map<string, LmsDocumentRule[]>();
-  for (const rule of [...referenceRules, ...classRules, ...contentRules, ...writingRules, ...onlineTestRules, ...attemptRules, ...practiceRules, ...peopleRules]) rules.set(rule.uid, [...rules.get(rule.uid) ?? [], rule]);
+  for (const rule of [...referenceRules, ...classRules, ...contentRules, ...writingRules, ...onlineTestRules, ...attemptRules, ...practiceRules, ...peopleRules, ...timetableRules, ...familyRules]) rules.set(rule.uid, [...rules.get(rule.uid) ?? [], rule]);
   const applicable = (uid: string, action: string) => (rules.get(uid) ?? []).filter((rule) => rule.actions.some((name) => name === action));
   // Outermost: a practice-attempt create, its rules and its mastery application share one transaction, and a
   // learner-profile create takes its per-user lock before the one-profile rule reads.
   registerPracticeMastery(strapi);
   registerLearnerProfileSerialization(strapi);
+  registerTimetableSerialization(strapi);
+  registerFamilySerialization(strapi);
   strapi.documents.use(async (context, next) => {
     if (!rules.has(context.uid) || !LMS_WRITE_ACTIONS.some((action) => action === context.action)) return next();
     try {

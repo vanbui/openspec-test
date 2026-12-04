@@ -3,9 +3,9 @@
 import type { SortingState } from '@tanstack/react-table';
 import { MessageSquareDot } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
-import { type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 
-import { COLUMN_CHOICE_LISTS, type OfferedColumn } from '@/components/csrm/column-choice-storage';
+import { COLUMN_CHOICE_HIDDEN_BY_DEFAULT, COLUMN_CHOICE_LISTS, type OfferedColumn } from '@/components/csrm/column-choice-storage';
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
 import { LocalInstant } from '@/components/csrm/local-time';
 import { ParticipationStatusBadge } from '@/components/csrm/participation-status-badge';
@@ -16,9 +16,16 @@ import { EmptyState, ErrorState, PermissionDeniedState } from '@/components/stat
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { nativeSelectClassName } from '@/components/csrm/native-select';
+import { SuggestionField, useFilterDraft } from '@/components/csrm/suggestion-field';
+import { suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
+import { RelationCombobox, type RelationSearch } from '@/features/risks/risk-relation-combobox';
 import { formatRequestDate, requestStatuses, type RequestStatus } from '@/features/requests/request-domain';
 import { QueuePickUpButton } from '@/features/request-assignment/queue-pick-up-button';
 import { openPointsLabel } from '@/features/contest-points/contest-domain';
+import { ageBandLabel, ageBands, formatWorkingDays, openRequestStages } from '@/features/reports/metrics-format';
+import { requestStageLabel } from '@/features/reports/metrics-status-presentation';
+import type { ConflictReason } from '@/lib/api/conflict-reasons';
+import { listFilterRefusal } from '@/lib/api/report-refusal-copy';
 import { assessmentRatings, assessmentStatuses } from './assessment-domain';
 import type { AssessmentRequestQueueItem, AssessmentSummary, QueuePerson } from './assessment-schema';
 import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery, CollectionPagination } from './assessment-service';
@@ -44,9 +51,26 @@ type Query = AssessmentCollectionQuery | AssessmentRequestReviewQuery;
  * order, checked by default, so the defaults are today's columns: Requests' `Assigned to` checked, Assigned to me without
  * it, and Risk assessments' `Contest points` last, checked and hideable (the re-check's ruling 11).
  */
-function offeredColumns<T extends object>(columns: readonly DataTableColumn<T>[]): OfferedColumn[] {
-  return columns.map((column) => ({ id: column.id ?? column.accessorKey, header: column.header, defaultVisible: true }));
+function offeredColumns<T extends object>(columns: readonly DataTableColumn<T>[], listKey: string): OfferedColumn[] {
+  // 20-21 (20-UI-SPEC §10): a list may offer a column hidden until chosen, as Risk assessments' Division and Business unit.
+  const hidden = COLUMN_CHOICE_HIDDEN_BY_DEFAULT[listKey] ?? [];
+  return columns.map((column) => {
+    const id = column.id ?? column.accessorKey;
+    return { id, header: column.header, defaultVisible: !hidden.includes(id) };
+  });
 }
+
+/*
+ * 20-21 (D-22; 20-UI-SPEC §10): the request's type in a list's filter and column; `Not set` is a request with no type.
+ * The words are §6.2's, as the Risk register and the reports show them.
+ */
+const assessmentTypeFilters = ['Project', 'BAU', 'Other', 'none'] as const;
+const assessmentTypeLabels: Readonly<Record<(typeof assessmentTypeFilters)[number], string>> = { Project: 'Project', BAU: 'BAU', Other: 'Other', none: 'Not set' };
+
+/** The labels the queue page read for its chosen Information system and asset, which its chips and pickers show. */
+export type QueueInventoryLabels = { informationSystem?: string; informationAsset?: string };
+/** The queue's Information system and asset search, through the register's relation search Server Action. */
+export type QueueInventorySearch = (input: { kind: 'systems' | 'assets'; search: string }) => ReturnType<RelationSearch>;
 
 function requestHref(documentId: string): string {
   return `/app/review/requests/${encodeURIComponent(documentId)}`;
@@ -76,13 +100,34 @@ function requestCardAge(days: number | null): string {
   return days === null ? 'Age not recorded' : `Age ${ageLabel(days)}`;
 }
 
-/** A phone card's who-asked and age lines. */
+/** A phone card's stage line (21-UI-SPEC §7): `{stage} · {n} working {day|days} in stage`, absent when not recorded. */
+function requestCardStage(inStage: AssessmentRequestQueueItem['inStage']): string | null {
+  return inStage ? `${requestStageLabel(inStage.stage)} · ${formatWorkingDays(inStage.workingDays)} in stage` : null;
+}
+
+/** A phone card's who-asked and age lines, then (Phase 21) its time in its current stage. */
 function RequestCardFacts({ request }: { request: AssessmentRequestQueueItem }) {
+  const stage = requestCardStage(request.inStage);
   return (
     <>
       <p className="text-xs text-muted-foreground">{requestCardSummary(request)}</p>
       <p className="text-xs tabular-nums text-muted-foreground">{requestCardAge(request.daysSinceSubmission)}</p>
+      {stage ? <p className="text-xs tabular-nums text-muted-foreground">{stage}</p> : null}
     </>
+  );
+}
+
+/*
+ * 21-UI-SPEC §7 (D-12, D-27): the time in the current recorded stage, `{n} working {day|days}` right-aligned over the
+ * stage's label as a caption; `Not recorded` in the secondary text colour when the stage began before the history.
+ */
+function InStageCell({ inStage }: { inStage: AssessmentRequestQueueItem['inStage'] }) {
+  if (!inStage) return <span className="text-foreground-secondary">{NOT_RECORDED}</span>;
+  return (
+    <span className="grid justify-items-end">
+      <span>{formatWorkingDays(inStage.workingDays)}</span>
+      <span className="text-xs text-foreground-secondary">{requestStageLabel(inStage.stage)}</span>
+    </span>
   );
 }
 
@@ -111,16 +156,18 @@ function AssessmentCardRisks({ assessment }: { assessment: AssessmentSummary }) 
 }
 
 /** The queue columns the server sorts by; each column's id is its sort field (UI-D28). */
-const requestSortFields: readonly string[] = ['requestNumber', 'title', 'requestStatus', 'dueDate', 'submittedDate'];
+const requestSortFields: readonly string[] = ['requestNumber', 'title', 'requestStatus', 'dueDate', 'submittedDate', 'inStage'];
 
 function requestSortingFor(sort: string): SortingState {
   const [id, direction] = sort.split(':');
   return id && requestSortFields.includes(id) ? [{ id, desc: direction === 'desc' }] : [];
 }
 
-function requestSortFor(sorting: SortingState): AssessmentRequestReviewQuery['sort'] {
+function requestSortFor(sorting: SortingState, current?: string): AssessmentRequestReviewQuery['sort'] {
   const first = sorting[0];
   if (!first || !requestSortFields.includes(first.id)) return 'submittedDate:desc';
+  // 21-UI-SPEC §7 (D-12): In stage sorts the longest in its stage first when it is chosen, then alternates.
+  if (first.id === 'inStage' && !current?.startsWith('inStage:')) return 'inStage:desc';
   return `${first.id}:${first.desc ? 'desc' : 'asc'}` as AssessmentRequestReviewQuery['sort'];
 }
 
@@ -132,6 +179,11 @@ type ReviewQueue = AssessmentRequestReviewQuery['queue'];
 const defaultQueues: Readonly<Record<RequestQueueView, ReviewQueue>> = { requests: 'requires-attention', assigned: 'open' };
 
 function navigateFor(pathname: string, router: ReturnType<typeof useRouter>, next: Query, defaultQueue: ReviewQueue = 'requires-attention') {
+  router.replace(hrefFor(pathname, next, defaultQueue), { scroll: false });
+}
+
+/** The address of a list state: its pathname with the query's parameters, the view's default queue left out. */
+function hrefFor(pathname: string, next: Query, defaultQueue: ReviewQueue = 'requires-attention'): string {
   const params = new URLSearchParams();
 
   if (next.q) params.set('q', next.q);
@@ -144,20 +196,56 @@ function navigateFor(pathname: string, router: ReturnType<typeof useRouter>, nex
     if (next.assigned) params.set('assigned', next.assigned);
     if (next.contestPoints) params.set('contestPoints', next.contestPoints);
     if (next.peer) params.set('peer', next.peer);
+    if (next.assessmentType) params.set('assessmentType', next.assessmentType);
+    if (next.division) params.set('division', next.division);
+    if (next.businessUnit) params.set('businessUnit', next.businessUnit);
   }
   if ('queue' in next && next.queue !== defaultQueue) params.set('queue', next.queue);
   if ('queue' in next && next.assignee) params.set('assignee', next.assignee);
   if ('queue' in next && next.notes) params.set('notes', next.notes);
+  if ('queue' in next) {
+    if (next.assessmentType) params.set('assessmentType', next.assessmentType);
+    if (next.division) params.set('division', next.division);
+    if (next.businessUnit) params.set('businessUnit', next.businessUnit);
+    if (next.informationSystem) params.set('informationSystem', next.informationSystem);
+    if (next.informationAsset) params.set('informationAsset', next.informationAsset);
+    // 21-07 (D-12): the current stage and the working days in it.
+    if (next.stage) params.set('stage', next.stage);
+    if (next.ageBand) params.set('ageBand', next.ageBand);
+  }
   params.set('sort', next.sort);
   if (next.page > 1) params.set('page', String(next.page));
   params.set('pageSize', String(next.pageSize));
-  router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  return `${pathname}?${params.toString()}`;
 }
 
-function Controls({ label, onNavigate, query, showAssignee = false, statuses }: {
+/* Division and Business unit commit on Enter or when focus leaves, so each typed letter does not reload the list (X-67). */
+/* Phase 20 review WA-08 and WA-12: the drafts follow the URL without a remount, and a value chosen from the list applies at once. */
+function ScopeFields({ onNavigate, query }: { onNavigate: (next: Query) => void; query: Query }) {
+  const [division, setDivision] = useFilterDraft(query.division);
+  const [businessUnit, setBusinessUnit] = useFilterDraft(query.businessUnit);
+  const commit = (chosen: { division?: string; businessUnit?: string } = {}) => {
+    const next = { division: (chosen.division ?? division).trim() || undefined, businessUnit: (chosen.businessUnit ?? businessUnit).trim() || undefined };
+    if (next.division !== query.division || next.businessUnit !== query.businessUnit) onNavigate({ ...query, ...next, page: 1 } as Query);
+  };
+  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); commit(); };
+  return (
+    <form className="flex flex-col gap-2 sm:flex-row sm:items-start" onSubmit={submit}>
+      <SuggestionField className="sm:w-48" field="division" id={'queue' in query ? 'queue-filter-division' : 'assessments-filter-division'} label="Division" onBlur={() => commit()} onChange={setDivision} onChoose={(value) => commit({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
+      <SuggestionField className="sm:w-48" field="businessUnit" id={'queue' in query ? 'queue-filter-business-unit' : 'assessments-filter-business-unit'} label="Business unit" onBlur={() => commit()} onChange={setBusinessUnit} onChoose={(value) => commit({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
+      <button className="sr-only" type="submit">Apply filters</button>
+    </form>
+  );
+}
+
+function Controls({ inventoryLabels = {}, label, onNavigate, query, searchInventory, showAssignee = false, statuses }: {
+  /** The queue's chosen Information system and asset, by the labels the page read. */
+  inventoryLabels?: QueueInventoryLabels;
   label: string;
   onNavigate: (next: Query) => void;
   query: Query;
+  /** The queue's Information system and asset search; without it the pickers search nothing. */
+  searchInventory?: QueueInventorySearch;
   /** Requests filters by who holds a request; a view of one person's requests does not (13-UI-SPEC §2.1). */
   showAssignee?: boolean;
   statuses: readonly { value: string; label: string }[];
@@ -170,7 +258,8 @@ function Controls({ label, onNavigate, query, showAssignee = false, statuses }: 
   };
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-end" data-print="hidden">
+    <div className="space-y-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end" data-print="hidden">
       <form className="flex flex-1 gap-2" role="search" onSubmit={search}>
         <label className="grid flex-1 gap-1.5 text-sm font-medium text-foreground">
           {label}
@@ -216,6 +305,35 @@ function Controls({ label, onNavigate, query, showAssignee = false, statuses }: 
           </select>
         </label>
       )}
+      {/*
+        20-UI-SPEC pilot amendment 14 (ruling 13; N2): the analyst list's three chip-only filters as native selects after
+        Overall rating, each writing the parameter its approved chip reads, and resetting the page.
+      */}
+      {!('queue' in query) ? (
+        <>
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
+            Assigned to
+            <select className={`block min-w-32 ${nativeSelectClassName}`} value={query.assigned ?? ''} onChange={(event) => onNavigate({ ...query, assigned: (event.target.value || undefined) as AssessmentCollectionQuery['assigned'], page: 1 })}>
+              <option value="">Anyone</option>
+              <option value="me">Me</option>
+            </select>
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
+            Contest points
+            <select className={`block min-w-32 ${nativeSelectClassName}`} value={query.contestPoints ?? ''} onChange={(event) => onNavigate({ ...query, contestPoints: (event.target.value || undefined) as AssessmentCollectionQuery['contestPoints'], page: 1 })}>
+              <option value="">All</option>
+              <option value="open">Open</option>
+            </select>
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
+            Peer approval
+            <select className={`block min-w-36 ${nativeSelectClassName}`} value={query.peer ?? ''} onChange={(event) => onNavigate({ ...query, peer: (event.target.value || undefined) as AssessmentCollectionQuery['peer'], page: 1 })}>
+              <option value="">All</option>
+              <option value="me">Asked of you</option>
+            </select>
+          </label>
+        </>
+      ) : null}
       {'queue' in query && showAssignee ? (
         <label className="grid gap-1.5 text-sm font-medium text-foreground">
           Assigned to
@@ -242,6 +360,55 @@ function Controls({ label, onNavigate, query, showAssignee = false, statuses }: 
           </select>
         </label>
       ) : null}
+      </div>
+      {/* 20-21 (D-22, D-24; 20-UI-SPEC §10): the request's type, division and business unit, and on the queue its inventory. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start" data-print="hidden">
+        {/* 21-UI-SPEC §7 (D-12, D-27): the current stage, then the working days in it, first in the wrapping row so the queue never scrolls sideways at 1440. */}
+        {'queue' in query ? (
+          <>
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
+              Stage
+              <select
+                className={`block min-w-40 ${nativeSelectClassName}`}
+                value={query.stage ?? ''}
+                onChange={(event) => onNavigate({ ...query, stage: (event.target.value || undefined) as AssessmentRequestReviewQuery['stage'], page: 1 })}
+              >
+                <option value="">All stages</option>
+                {openRequestStages.map((stage) => <option key={stage} value={stage}>{requestStageLabel(stage)}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
+              Time in stage
+              <select
+                className={`block min-w-44 ${nativeSelectClassName}`}
+                value={query.ageBand ?? ''}
+                onChange={(event) => onNavigate({ ...query, ageBand: (event.target.value || undefined) as AssessmentRequestReviewQuery['ageBand'], page: 1 })}
+              >
+                <option value="">Any time</option>
+                {ageBands.map((band) => <option key={band} value={band}>{ageBandLabel(band)}</option>)}
+              </select>
+            </label>
+          </>
+        ) : null}
+        <label className="grid gap-1.5 text-sm font-medium text-foreground">
+          Assessment type
+          <select className={`block min-w-36 ${nativeSelectClassName}`} value={query.assessmentType ?? ''} onChange={(event) => onNavigate({ ...query, assessmentType: (event.target.value || undefined) as AssessmentCollectionQuery['assessmentType'], page: 1 } as Query)}>
+            <option value="">All</option>
+            {assessmentTypeFilters.map((type) => <option key={type} value={type}>{assessmentTypeLabels[type]}</option>)}
+          </select>
+        </label>
+        <ScopeFields onNavigate={onNavigate} query={query} />
+        {'queue' in query ? (
+          <>
+            <div className="sm:w-56">
+              <RelationCombobox disabled={false} kind="systems" label="Information system" onChange={(informationSystem) => onNavigate({ ...query, informationSystem, page: 1 })} options={query.informationSystem && inventoryLabels.informationSystem ? [{ documentId: query.informationSystem, label: inventoryLabels.informationSystem }] : []} searchRelations={searchInventory as RelationSearch | undefined} value={query.informationSystem} />
+            </div>
+            <div className="sm:w-56">
+              <RelationCombobox disabled={false} kind="assets" label="Information asset" onChange={(informationAsset) => onNavigate({ ...query, informationAsset, page: 1 })} options={query.informationAsset && inventoryLabels.informationAsset ? [{ documentId: query.informationAsset, label: inventoryLabels.informationAsset }] : []} searchRelations={searchInventory as RelationSearch | undefined} value={query.informationAsset} />
+            </div>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -270,10 +437,26 @@ const assigneeFilters = ['me', 'unassigned'] as const;
 const assigneeFilterLabels: Readonly<Record<(typeof assigneeFilters)[number], string>> = { me: 'Me', unassigned: 'Not picked up' };
 
 /** The chips of the Requests queue's own filters: who holds a request and new notes (13-UI-SPEC §2.2). */
-function requestFilterChips(query: AssessmentRequestReviewQuery): DataTableFilter[] {
+function requestFilterChips(query: AssessmentRequestReviewQuery, labels: QueueInventoryLabels): DataTableFilter[] {
   return [
     ...(query.assignee ? [{ id: 'assignee', label: 'Assigned to', value: assigneeFilterLabels[query.assignee] }] : []),
     ...(query.notes ? [{ id: 'notes', label: 'Notes', value: 'New notes' }] : []),
+    // 21-UI-SPEC §7 (D-12): `Stage: Rework`, `Time in stage: Over 10 working days`.
+    ...(query.stage ? [{ id: 'stage', label: 'Stage', value: requestStageLabel(query.stage) }] : []),
+    ...(query.ageBand ? [{ id: 'ageBand', label: 'Time in stage', value: ageBandLabel(query.ageBand) }] : []),
+    ...scopeFilterChips(query),
+    // 20-21 (20-UI-SPEC §10): the queue's inventory filters, chips by label.
+    ...(query.informationSystem ? [{ id: 'informationSystem', label: 'Information system', value: labels.informationSystem ?? query.informationSystem }] : []),
+    ...(query.informationAsset ? [{ id: 'informationAsset', label: 'Information asset', value: labels.informationAsset ?? query.informationAsset }] : []),
+  ];
+}
+
+/** 20-21 (D-22): the type, division and business unit chips both review lists show. */
+function scopeFilterChips(query: Pick<AssessmentCollectionQuery, 'assessmentType' | 'division' | 'businessUnit'>): DataTableFilter[] {
+  return [
+    ...(query.assessmentType ? [{ id: 'assessmentType', label: 'Assessment type', value: assessmentTypeLabels[query.assessmentType] }] : []),
+    ...(query.division ? [{ id: 'division', label: 'Division', value: query.division }] : []),
+    ...(query.businessUnit ? [{ id: 'businessUnit', label: 'Business unit', value: query.businessUnit }] : []),
   ];
 }
 
@@ -407,6 +590,15 @@ const triageColumns: DataTableColumn<AssessmentRequestQueueItem>[] = [
     numeric: 'magnitude',
     cell: (_value, request) => ageLabel(request.daysSinceSubmission),
   },
+  // 21-UI-SPEC §7 (D-12, D-27): time in the current recorded stage, sortable, the longest first when chosen.
+  {
+    id: 'inStage',
+    accessorKey: 'inStage',
+    header: 'In stage',
+    enableSorting: true,
+    numeric: 'magnitude',
+    cell: (_value, request) => <InStageCell inStage={request.inStage} />,
+  },
   {
     accessorKey: 'submittedDate',
     header: 'Submitted',
@@ -489,6 +681,25 @@ const assessmentColumns: DataTableColumn<AssessmentSummary>[] = [
     cell: (_value, assessment) => <LocalInstant fallback={NOT_RELEASED} style="date" value={assessment.approvalDate} />,
   },
   /*
+   * 20-21 (D-22; 20-UI-SPEC §10): the request's type, `Not set` without one, then its division and business unit, which
+   * Columns offers hidden by default (COLUMN_CHOICE_HIDDEN_BY_DEFAULT); Contest points stays last.
+   */
+  {
+    accessorKey: 'assessmentType',
+    header: 'Assessment type',
+    cell: (_value, assessment) => (assessment.assessmentType ? assessmentTypeLabels[assessment.assessmentType] : assessmentTypeLabels.none),
+  },
+  {
+    accessorKey: 'division',
+    header: 'Division',
+    cell: (_value, assessment) => assessment.division ?? assessmentTypeLabels.none,
+  },
+  {
+    accessorKey: 'businessUnit',
+    header: 'Business unit',
+    cell: (_value, assessment) => assessment.businessUnit ?? assessmentTypeLabels.none,
+  },
+  /*
    * 17.2-UI-SPEC §11 (17.2-14; D-16) and pilot amendment 7 (17.2-PLAN-CHECK ruling 36): the open contest points,
    * `{o} open`, blank at zero, always the last column. A table's columns never depend on the page's contents, so the
    * column stands on every page and under every filter.
@@ -504,8 +715,9 @@ function openContestPoints(open: number): string {
   return `${countFormatter.format(open)} open`;
 }
 
-const clearedAssessmentFilters = { overallRating: undefined, approvedFrom: undefined, approvedTo: undefined, peer: undefined, assigned: undefined, contestPoints: undefined } as const;
-const clearedRequestFilters = { assignee: undefined, notes: undefined } as const;
+const clearedScopeFilters = { assessmentType: undefined, division: undefined, businessUnit: undefined } as const;
+const clearedAssessmentFilters = { overallRating: undefined, approvedFrom: undefined, approvedTo: undefined, peer: undefined, assigned: undefined, contestPoints: undefined, ...clearedScopeFilters } as const;
+const clearedRequestFilters = { assignee: undefined, notes: undefined, ...clearedScopeFilters, informationSystem: undefined, informationAsset: undefined, stage: undefined, ageBand: undefined } as const;
 
 /** The chips of the risk assessment list's own filters: the overall rating and the released date range (UI-SPEC §7.2). */
 function assessmentFilterChips(query: AssessmentCollectionQuery): DataTableFilter[] {
@@ -519,6 +731,7 @@ function assessmentFilterChips(query: AssessmentCollectionQuery): DataTableFilte
     ...(query.contestPoints ? [{ id: 'contestPoints', label: 'Contest points', value: 'Open' }] : []),
     // 17.1-UI-SPEC §11.3 (17.1-16): peer=me has no control and shows only as its chip, as the released dates do.
     ...(query.peer ? [{ id: 'peer', label: 'Peer approval', value: 'Asked of you' }] : []),
+    ...scopeFilterChips(query),
   ];
 }
 
@@ -537,6 +750,8 @@ function ListFrame<T extends { documentId: string }>({
   emptyCopy,
   emptyDescription,
   filtered,
+  inventoryLabels = {},
+  refusal,
   loadingLabel,
   noun,
   onNavigate,
@@ -562,6 +777,10 @@ function ListFrame<T extends { documentId: string }>({
   emptyCopy?: { noun: string; description: string; filteredNoun: string };
   emptyDescription?: string;
   filtered: boolean;
+  /** The queue's chosen Information system and asset labels, for their chips. */
+  inventoryLabels?: QueueInventoryLabels;
+  /** 21-07 (Z1): the refused read's status and reason, so a refused filter value reads as the filtered error. */
+  refusal?: ListRefusal;
   loadingLabel: string;
   noun: string;
   onNavigate: (page: number) => void;
@@ -590,15 +809,17 @@ function ListFrame<T extends { documentId: string }>({
   const filters: DataTableFilter[] = [
     ...(query.q ? [{ id: 'q', label: 'Search', value: query.q }] : []),
     ...(query.status && statusLabelFor ? [{ id: 'status', label: 'Status', value: statusLabelFor(query.status) }] : []),
-    ...('queue' in query ? requestFilterChips(query) : assessmentFilterChips(query)),
+    ...('queue' in query ? requestFilterChips(query, inventoryLabels) : assessmentFilterChips(query)),
   ];
   const clearFilter = (id: string) => navigateFor(pathname, router, { ...query, ...clearedFilter(id), page: 1 } as Query, defaultQueue);
   const clearChips = () => navigateFor(pathname, router, { ...query, q: '', status: undefined, ...('queue' in query ? clearedRequestFilters : clearedAssessmentFilters), page: 1 } as Query, defaultQueue);
+  const refused = listFilterRefusal(refusal?.status, refusal?.reason);
+  const clearedHref = hrefFor(pathname, { ...query, q: '', status: undefined, ...('queue' in query ? { queue: defaultQueue, ...clearedRequestFilters } : clearedAssessmentFilters), page: 1 } as Query, defaultQueue);
 
   return (
     <DataTable
       ariaLabel={ariaLabel}
-      columnChoice={{ listKey: columnChoiceKey, offered: offeredColumns(columns) }}
+      columnChoice={{ listKey: columnChoiceKey, offered: offeredColumns(columns, columnChoiceKey) }}
       columns={columns}
       data={[...data]}
       densityUserId={densityUserId}
@@ -620,7 +841,9 @@ function ListFrame<T extends { documentId: string }>({
             ? <EmptyState filtered noun={emptyCopy.filteredNoun} onClearFilters={clearFilters} />
             : <EmptyState description={emptyCopy.description} kind="cleared" noun={emptyCopy.noun} />
           : <EmptyState description={emptyDescription} filtered={filtered} noun={noun} onClearFilters={clearFilters} />,
-        error: <ErrorState noun={noun} retry={() => router.refresh()} />,
+        error: refused.kind === 'blocked'
+          ? <ErrorState action={{ label: 'Clear filters', href: clearedHref }} description={refused.message} noun={noun} />
+          : <ErrorState noun={noun} retry={() => router.refresh()} />,
         permission: <PermissionDeniedState area={noun} />,
       }}
       totalCount={totalCount}
@@ -628,18 +851,30 @@ function ListFrame<T extends { documentId: string }>({
   );
 }
 
+/** A refused queue read's status and closed reason, as the transport served them (21-07; Z1). */
+export type ListRefusal = { status?: number; reason?: ConflictReason };
+
 export function AssessmentRequestList({
   pagination,
   query: requestedQuery = { q: '', queue: 'requires-attention', sort: 'submittedDate:desc', page: 1, pageSize: 25 },
+  refusal,
   requests,
+  searchInventory,
+  selectedLabels = {},
   showAssignee = true,
   state,
   view = 'requests',
   viewer = null,
 }: {
   requests: readonly AssessmentRequestQueueItem[];
+  /** 20-21: the Information system and asset search the queue's pickers use, passed by the page. */
+  searchInventory?: QueueInventorySearch;
+  /** 20-21: the labels the page read for the queue's chosen Information system and asset. */
+  selectedLabels?: QueueInventoryLabels;
   pagination?: CollectionPagination;
   query?: AssessmentRequestReviewQuery;
+  /** 21-07 (Z1): with state `error`, the refused read's status and reason; a 400 reads as the filtered error. */
+  refusal?: ListRefusal;
   /** Requests shows who holds each request; a view of one person's own requests leaves the column out (13-UI-SPEC §2.1). */
   showAssignee?: boolean;
   state?: AssessmentCollectionState;
@@ -667,9 +902,11 @@ export function AssessmentRequestList({
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Queue: <span className="font-medium text-foreground">{queueLabels[query.queue]}</span></p>
       <Controls
+        inventoryLabels={selectedLabels}
         label="Search by number or title"
         onNavigate={navigate}
         query={query}
+        searchInventory={searchInventory}
         showAssignee={holders}
         statuses={statuses}
       />
@@ -682,11 +919,13 @@ export function AssessmentRequestList({
         densityUserId="assessment-review-requests"
         emptyCopy={assigned ? assignedEmptyCopy : undefined}
         emptyDescription={query.queue === 'requires-attention' ? undefined : `There is no work in the ${queueLabels[query.queue]} queue. Return to the default queue to see work requiring attention.`}
-        filtered={Boolean(query.q || query.status || query.assignee || query.notes || query.queue !== defaultQueue)}
+        filtered={Boolean(query.q || query.status || query.assignee || query.notes || query.assessmentType || query.division || query.businessUnit || query.informationSystem || query.informationAsset || query.stage || query.ageBand || query.queue !== defaultQueue)}
+        inventoryLabels={selectedLabels}
+        refusal={refusal}
         loadingLabel="Loading assessment requests for review"
         noun="assessment requests"
         onNavigate={(page) => navigate({ ...query, page })}
-        onSortingChange={(sorting) => navigate({ ...query, sort: requestSortFor(sorting), page: 1 })}
+        onSortingChange={(sorting) => navigate({ ...query, sort: requestSortFor(sorting, query.sort), page: 1 })}
         page={pagination?.page ?? query.page}
         pageSize={pagination?.pageSize ?? query.pageSize}
         query={query}
@@ -759,7 +998,7 @@ export function AssessmentList({
         columns={assessmentColumns}
         data={assessments}
         densityUserId="assessment-review-assessments"
-        filtered={Boolean(query.q || query.status || query.overallRating || query.approvedFrom || query.approvedTo || query.peer || query.assigned || query.contestPoints)}
+        filtered={Boolean(query.q || query.status || query.overallRating || query.approvedFrom || query.approvedTo || query.peer || query.assigned || query.contestPoints || query.assessmentType || query.division || query.businessUnit)}
         loadingLabel="Loading risk assessments for review"
         noun="risk assessments"
         onNavigate={(page) => navigate({ ...query, page })}

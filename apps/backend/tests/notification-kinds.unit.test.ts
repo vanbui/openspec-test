@@ -105,19 +105,25 @@ function factsFor(kind: string): Record<string, unknown> {
 }
 
 /** The three kinds a decider is asked in, which open the analyst page for a human Security Analyst (decision 11). */
-const DECIDER_KINDS: readonly string[] = ["acceptance-requested", "decision-voided", "executive-approval-requested"];
+// Phase 20 (D-25): a decision waiting opens the same decisions, under decision 11, as the decider kinds do.
+/* Phase 20 (D-25): notify returns the notifications it wrote; these cases count them. */
+const notifyCount = async (...args: Parameters<typeof notify>): Promise<number> => (await notify(...args)).length;
+const DECIDER_KINDS: readonly string[] = ["acceptance-requested", "decision-voided", "executive-approval-requested", "decision-waiting"];
 
 /* ---------------------------------------------------------------- the registry ---------------------------------------------------------------- */
 
-test("registry: exactly the eighteen kinds and the four parts, under the approved content type (D-08, D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17)", () => {
+test("registry: exactly the twenty-six kinds and the five parts (Phase 20 adds eight and the treatment owner), under the approved content type (D-08, D-11; Phase 17 D-57; Phase 17.1 D-54; Phase 17.2 D-17)", () => {
   assert.equal(NOTIFICATION_UID, "api::csrm-notification.csrm-notification");
   assert.deepEqual([...NOTIFICATION_KINDS], [
     "request-assigned", "questionnaire-released", "questionnaire-submitted", "assessment-released", "note-added", "response-requested", "response-submitted",
     "acceptance-requested", "decision-voided", "executive-approval-requested", "decision-recorded", "acceptance-round-recalled",
     "peer-approval-requested", "peer-approval-given",
     "contest-point-raised", "contest-point-answered", "contest-point-replied", "assessment-returned",
+    // Phase 20 (D-25; 20-UI-SPEC §13): the six reminders and the two acts' notifications.
+    "treatment-due-soon", "treatment-overdue", "treatment-overdue-escalated", "decision-waiting", "decision-review-due",
+    "assessment-review-due", "treatment-assigned", "decision-review-not-confirmed",
   ]);
-  assert.deepEqual([...NOTIFICATION_PARTS], ["requestor", "security-analyst", "risk-owner", "executive-approver"]);
+  assert.deepEqual([...NOTIFICATION_PARTS], ["requestor", "security-analyst", "risk-owner", "executive-approver", "treatment-owner"]);
   for (const kind of NOTIFICATION_KINDS) {
     assert.equal(isNotificationKind(kind), true, `KIND_NOT_HELD_${kind}`);
     assert.equal(notificationKindSpec(kind)?.kind, kind, `KIND_SPEC_MISSING_${kind}`);
@@ -255,6 +261,15 @@ test("registry: each kind's parts, subject, recipients, analyst read, actor nami
       analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne,
       namesActor: { requestor: true, "security-analyst": true, "risk-owner": true, "executive-approver": true }, usesNoteAnchor: false,
     },
+    /* Phase 20 (D-25): the system's reminders (actor system, emailed) and the two acts' notifications, each explicit. */
+    "treatment-due-soon": { kind: "treatment-due-soon", parts: ["treatment-owner"], subject: "risk", recipients: "explicit", analystReadOperation: null, namesActor: {}, usesNoteAnchor: false, actor: "system", email: true },
+    "treatment-overdue": { kind: "treatment-overdue", parts: ["treatment-owner"], subject: "risk", recipients: "explicit", analystReadOperation: null, namesActor: {}, usesNoteAnchor: false, actor: "system", email: true },
+    "treatment-overdue-escalated": { kind: "treatment-overdue-escalated", parts: ["security-analyst", "risk-owner"], subject: "risk", recipients: "explicit", analystReadOperation: "GET:/api/v1/risks/{riskId}", namesActor: { "security-analyst": true }, usesNoteAnchor: false, actor: "system", email: true },
+    "decision-waiting": { kind: "decision-waiting", parts: ["risk-owner", "executive-approver"], subject: "assessment", recipients: "explicit", analystReadOperation: null, namesActor: {}, usesNoteAnchor: false, actor: "system", email: true },
+    "decision-review-due": { kind: "decision-review-due", parts: ["risk-owner", "executive-approver"], subject: "risk", recipients: "explicit", analystReadOperation: null, namesActor: {}, usesNoteAnchor: false, actor: "system", email: true },
+    "assessment-review-due": { kind: "assessment-review-due", parts: ["security-analyst"], subject: "assessment", recipients: "explicit", analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne, namesActor: {}, usesNoteAnchor: false, actor: "system", email: true },
+    "treatment-assigned": { kind: "treatment-assigned", parts: ["treatment-owner"], subject: "risk", recipients: "explicit", analystReadOperation: null, namesActor: {}, usesNoteAnchor: false },
+    "decision-review-not-confirmed": { kind: "decision-review-not-confirmed", parts: ["security-analyst"], subject: "risk", recipients: "explicit", analystReadOperation: "GET:/api/v1/risks/{riskId}", namesActor: { "security-analyst": true }, usesNoteAnchor: false },
   } as const;
   assert.deepEqual(Object.keys(expected), [...NOTIFICATION_KINDS], "KIND_SPECS_NOT_EVERY_KIND");
   for (const [kind, spec] of Object.entries(expected)) {
@@ -695,6 +710,7 @@ test("reversal reads: reversing the event reads the recipient's notification abo
       kinds: [
         "request-assigned", "questionnaire-submitted", "note-added", "response-submitted", "decision-recorded", "peer-approval-requested", "peer-approval-given",
         "contest-point-raised", "contest-point-replied", "assessment-returned",
+        "treatment-overdue-escalated", "assessment-review-due", "decision-review-not-confirmed",
       ],
       subject: "request",
       recipient: "former-assignee",
@@ -1184,14 +1200,14 @@ test("recipient rule contest-raiser: the raiser alone, in the part the event nam
     contest: { pointNumber: 2, entrySequence: 3, answerOutcome: "kept" }, contestRaiser, at: AT,
   }) as never;
   const one = notifyStub(BOB);
-  assert.equal(await notify(one.strapi, answered({ documentId: OWNER, part: "risk-owner" })), 1);
+  assert.equal(await notifyCount(one.strapi, answered({ documentId: OWNER, part: "risk-owner" })), 1);
   assert.deepEqual(told(one.created), [[OWNER, "risk-owner"]]);
   assert.deepEqual(one.created[0].facts, { schemaVersion: 1, actorDocumentId: BOB, pointNumber: 2, entrySequence: 3, answerOutcome: "kept" });
   assert.equal(one.created[0].assessment, "assessment-document-id");
   const none = notifyStub(BOB);
-  assert.equal(await notify(none.strapi, answered(null)), 0, "A_FORMER_RAISER_WAS_TOLD");
-  assert.equal(await notify(notifyStub(BOB).strapi, answered({ documentId: INACTIVE, part: "requestor" })), 0, "AN_INACTIVE_RAISER_WAS_TOLD");
-  assert.equal(await notify(notifyStub(BOB).strapi, answered({ documentId: OWNER, part: "risk-owner" }, OWNER)), 0, "THE_ACTOR_WAS_TOLD");
+  assert.equal(await notifyCount(none.strapi, answered(null)), 0, "A_FORMER_RAISER_WAS_TOLD");
+  assert.equal(await notifyCount(notifyStub(BOB).strapi, answered({ documentId: INACTIVE, part: "requestor" })), 0, "AN_INACTIVE_RAISER_WAS_TOLD");
+  assert.equal(await notifyCount(notifyStub(BOB).strapi, answered({ documentId: OWNER, part: "risk-owner" }, OWNER)), 0, "THE_ACTOR_WAS_TOLD");
   await assert.rejects(notify(notifyStub(BOB).strapi, answered(undefined)), NotificationServiceError, "ANSWER_WITHOUT_ITS_RAISER");
   await assert.rejects(notify(notifyStub(BOB).strapi, answered({ documentId: OWNER, part: "security-analyst" })), NotificationServiceError, "RAISER_IN_THE_ANALYST_PART");
   await assert.rejects(notify(notifyStub(BOB).strapi, { ...(answered({ documentId: OWNER, part: "risk-owner" }) as object), contest: { pointNumber: 2 } } as never),
@@ -1204,14 +1220,14 @@ test("recipient rule contest-thread: the raiser in their part, the assigned anal
     contest: { pointNumber: 1, entrySequence: 4 }, contestRaiser, contestAnswererDocumentIds: answerers, at: AT,
   }) as never;
   const byJane = notifyStub(BOB);
-  assert.equal(await notify(byJane.strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, [BOB, SECOND, JANE])), 3);
+  assert.equal(await notifyCount(byJane.strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, [BOB, SECOND, JANE])), 3);
   assert.deepEqual(told(byJane.created), [[OWNER, "risk-owner"], [BOB, "security-analyst"], [SECOND, "security-analyst"]]);
   assert.deepEqual(byJane.created[0].facts, { schemaVersion: 1, actorDocumentId: JANE, pointNumber: 1, entrySequence: 4 });
   const byRaiser = notifyStub(BOB);
-  assert.equal(await notify(byRaiser.strapi, replied(OWNER, { documentId: OWNER, part: "risk-owner" }, [SECOND])), 2);
+  assert.equal(await notifyCount(byRaiser.strapi, replied(OWNER, { documentId: OWNER, part: "risk-owner" }, [SECOND])), 2);
   assert.deepEqual(told(byRaiser.created), [[BOB, "security-analyst"], [SECOND, "security-analyst"]]);
   const unassigned = notifyStub(null);
-  assert.equal(await notify(unassigned.strapi, replied(BOB, null, [])), 0, "AN_UNASSIGNED_THREAD_WITHOUT_ITS_RAISER_TOLD_SOMEONE");
+  assert.equal(await notifyCount(unassigned.strapi, replied(BOB, null, [])), 0, "AN_UNASSIGNED_THREAD_WITHOUT_ITS_RAISER_TOLD_SOMEONE");
   await assert.rejects(notify(notifyStub(BOB).strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, undefined)), NotificationServiceError, "REPLY_WITHOUT_ITS_ANSWERERS");
   await assert.rejects(notify(notifyStub(BOB).strapi, replied(JANE, { documentId: OWNER, part: "risk-owner" }, [""])), NotificationServiceError, "REPLY_WITH_AN_EMPTY_ANSWERER");
   await assert.rejects(notify(notifyStub(BOB).strapi, replied(JANE, undefined, [])), NotificationServiceError, "REPLY_WITHOUT_ITS_RAISER");
@@ -1224,12 +1240,100 @@ test("recipient rule returned-participants: the assigned analyst in the analyst 
   }) as never;
   const participants = [{ documentId: JANE, part: "requestor" }, { documentId: OWNER, part: "risk-owner" }, { documentId: APPROVER, part: "executive-approver" }];
   const assigned = notifyStub(BOB);
-  assert.equal(await notify(assigned.strapi, returned(participants)), 3);
+  assert.equal(await notifyCount(assigned.strapi, returned(participants)), 3);
   assert.deepEqual(told(assigned.created), [[BOB, "security-analyst"], [JANE, "requestor"], [APPROVER, "executive-approver"]]);
   assert.deepEqual(assigned.created[0].facts, { schemaVersion: 1, actorDocumentId: OWNER, roundNumber: 1 });
   const unassigned = notifyStub(null);
-  assert.equal(await notify(unassigned.strapi, returned(participants)), 2);
+  assert.equal(await notifyCount(unassigned.strapi, returned(participants)), 2);
   assert.deepEqual(told(unassigned.created), [[JANE, "requestor"], [APPROVER, "executive-approver"]]);
   await assert.rejects(notify(notifyStub(BOB).strapi, returned(undefined)), NotificationServiceError, "RETURN_WITHOUT_ITS_PARTICIPANTS");
   await assert.rejects(notify(notifyStub(BOB).strapi, returned([{ documentId: SECOND, part: "security-analyst" }])), NotificationServiceError, "A_PARTICIPANT_IN_THE_ANALYST_PART");
+});
+
+/* ------------------------------------- Phase 20 (D-25; T-20-32): who may act, a person or the system ------------------------------------- */
+
+/* The six system kinds, whose actor is null because no person acted; every other kind names who acted. */
+const SYSTEM_KINDS: readonly string[] = [
+  "treatment-due-soon", "treatment-overdue", "treatment-overdue-escalated", "decision-waiting", "decision-review-due", "assessment-review-due",
+];
+
+/* Each Phase 20 kind's well-formed envelope: calendar dates, counts, a nullable person and closed words. */
+const PHASE20_FACTS: Readonly<Record<string, Record<string, unknown>>> = {
+  "treatment-due-soon": { schemaVersion: 1, actorDocumentId: null, dueDate: "2026-12-10" },
+  "treatment-overdue": { schemaVersion: 1, actorDocumentId: null, dueDate: "2026-11-30" },
+  "treatment-overdue-escalated": { schemaVersion: 1, actorDocumentId: null, dueDate: "2026-11-30", treatmentOwnerDocumentId: "treatment-owner-document-id" },
+  "decision-waiting": { schemaVersion: 1, actorDocumentId: null, roundNumber: 2, daysWaiting: 5 },
+  "decision-review-due": { schemaVersion: 1, actorDocumentId: null, reviewDate: "2027-01-15", stage: "lead", subjectKind: "acceptance" },
+  "assessment-review-due": { schemaVersion: 1, actorDocumentId: null, reviewDate: "2027-01-15" },
+  "treatment-assigned": { schemaVersion: 1, actorDocumentId: ACTOR },
+  "decision-review-not-confirmed": { schemaVersion: 1, actorDocumentId: ACTOR, reviewerPart: "executive-approver" },
+};
+
+/** Any kind's well-formed envelope, Phase 20's included. */
+function anyKindFacts(kind: string): Record<string, unknown> {
+  return kind in PHASE20_FACTS ? { ...PHASE20_FACTS[kind] } : factsFor(kind);
+}
+
+/** The writer's input that builds `facts`: the note travels as its id and sequence, and the version is the builder's. */
+function inputOf(facts: Record<string, unknown>): Record<string, unknown> {
+  const { schemaVersion: _version, noteDocumentId, noteSequence, ...rest } = facts;
+  return noteDocumentId === undefined ? rest : { ...rest, note: { documentId: noteDocumentId, sequence: noteSequence } };
+}
+
+test("actor: the six system kinds, and only they, are the registry's system kinds (Phase 20 D-25; T-20-32)", () => {
+  assert.deepEqual(NOTIFICATION_KINDS.filter((kind) => notificationKindSpec(kind)?.actor === "system"), SYSTEM_KINDS);
+});
+
+test("actor: the builder takes a null actor for a system kind alone, and refuses a person's id on a system kind and a null actor on a person kind (Phase 20 D-25; T-20-32)", () => {
+  for (const kind of NOTIFICATION_KINDS) {
+    const valid = anyKindFacts(kind);
+    assert.deepEqual(buildNotificationFacts(kind, inputOf(valid) as never), valid, `VALID_REFUSED_${kind}`);
+    if (SYSTEM_KINDS.includes(kind)) {
+      assert.equal(valid.actorDocumentId, null, `SYSTEM_FIXTURE_NAMES_AN_ACTOR_${kind}`);
+      for (const actor of [ACTOR, "", undefined]) {
+        assert.throws(() => buildNotificationFacts(kind, { ...inputOf(valid), actorDocumentId: actor } as never), NotificationFactsError, `SYSTEM_KIND_TOOK_AN_ACTOR_${kind}_${String(actor)}`);
+      }
+    } else {
+      assert.equal(valid.actorDocumentId, ACTOR, `PERSON_FIXTURE_NAMES_NOBODY_${kind}`);
+      for (const actor of [null, undefined, ""]) {
+        assert.throws(() => buildNotificationFacts(kind, { ...inputOf(valid), actorDocumentId: actor } as never), NotificationFactsError, `PERSON_KIND_TOOK_NO_ACTOR_${kind}_${String(actor)}`);
+      }
+    }
+  }
+});
+
+test("actor: the parser reads a null actor for a system kind alone, and returns null for a person's id on a system kind or a null actor on a person kind (Phase 20 D-25; T-20-32)", () => {
+  for (const kind of NOTIFICATION_KINDS) {
+    const valid = anyKindFacts(kind);
+    assert.deepEqual(parseNotificationFacts(kind, valid), valid, `VALID_NOT_READ_${kind}`);
+    const swapped = { ...valid, actorDocumentId: SYSTEM_KINDS.includes(kind) ? ACTOR : null };
+    assert.equal(parseNotificationFacts(kind, swapped), null, `${SYSTEM_KINDS.includes(kind) ? "SYSTEM_KIND_READ_AN_ACTOR" : "PERSON_KIND_READ_NO_ACTOR"}_${kind}`);
+  }
+});
+
+test("actor: notify writes a system kind with a null actor and a person kind with its actor, and refuses each the other way, writing nothing (Phase 20 D-25; T-20-32)", async () => {
+  const event = (kind: string, actorDocumentId: string | null) => {
+    const facts = PHASE20_FACTS[kind];
+    const { schemaVersion: _version, actorDocumentId: _actor, roundNumber, ...phase20 } = facts;
+    const part = notificationKindSpec(kind)!.parts[0];
+    return {
+      kind, actorDocumentId, requestDocumentId: "request-document-id", riskDocumentId: "risk-document-id", assessmentDocumentId: "assessment-document-id",
+      recipients: [{ userDocumentId: SECOND, part }], ...(roundNumber === undefined ? {} : { roundNumber }), phase20, at: AT,
+    } as never;
+  };
+  for (const kind of Object.keys(PHASE20_FACTS)) {
+    const system = SYSTEM_KINDS.includes(kind);
+    const own = system ? null : BOB;
+    const written = notifyStub(BOB);
+    assert.equal(await notifyCount(written.strapi, event(kind, own)), 1, `NOT_WRITTEN_${kind}`);
+    assert.deepEqual(written.created[0].facts, { ...PHASE20_FACTS[kind], actorDocumentId: own }, `FACTS_${kind}`);
+    const refused = notifyStub(BOB);
+    await assert.rejects(notify(refused.strapi, event(kind, system ? BOB : null)), NotificationServiceError, `${system ? "SYSTEM_KIND_TOOK_AN_ACTOR" : "PERSON_KIND_TOOK_NO_ACTOR"}_${kind}`);
+    assert.deepEqual(refused.created, [], `REFUSED_BUT_WROTE_${kind}`);
+  }
+  // An earlier person kind is refused with no actor too: the new kinds widened nothing.
+  const assigned = notifyStub(BOB);
+  await assert.rejects(notify(assigned.strapi, { kind: "request-assigned", actorDocumentId: null, requestDocumentId: "request-document-id", assigneeDocumentId: SECOND, at: AT } as never),
+    NotificationServiceError, "REQUEST_ASSIGNED_TOOK_NO_ACTOR");
+  assert.deepEqual(assigned.created, [], "REQUEST_ASSIGNED_REFUSED_BUT_WROTE");
 });

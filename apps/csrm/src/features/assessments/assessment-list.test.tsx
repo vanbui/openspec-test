@@ -12,6 +12,9 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/features/request-assignment/assignment-actions', () => ({ changeAssigneeAction: assignmentMocks.changeAssigneeAction }));
 vi.mock('@/components/ui/success-toast', () => ({ successToast: assignmentMocks.successToast }));
 vi.mock('sonner', () => ({ toast: { error: assignmentMocks.toastError } }));
+/* X-67: the Division and Business unit suggestion fields ask the values in use through the request's Server Action. */
+const suggestRequestFieldValuesAction = vi.hoisted(() => vi.fn(async (): Promise<readonly string[]> => ['Finance', 'Facilities']));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction }));
 /* 18-03: the lists' column chooser loads through next/dynamic, the App Router's as the app bundles it. */
 vi.mock('next/dynamic', async () => {
   const appDynamic = await import('next/dist/shared/lib/app-dynamic') as unknown as { default: { default?: unknown } | unknown };
@@ -44,6 +47,7 @@ const assessmentRequest: AssessmentRequestQueueItem = {
   assignee: null,
   pickUp: 'allowed',
   unreadNotes: 0,
+  inStage: null,
 };
 
 const viewer = { documentId: 'bob-id', displayName: 'Bob Doe' };
@@ -150,9 +154,9 @@ describe('assessment review list record navigation', () => {
     );
 
     const headers = container.querySelectorAll('th');
-    // Nine triage columns and Assigned to on the request queue (D-29; 13-12), eight on the risk assessment list (D-31;
-    // 17.2-PLAN-CHECK ruling 36: Contest points always last).
-    expect(headers).toHaveLength(18);
+    // Nine triage columns, Assigned to and (21-07) In stage on the request queue (D-29; 13-12), nine on the risk assessment
+    // list (D-31; 20-21's Assessment type; 17.2-PLAN-CHECK ruling 36: Contest points always last).
+    expect(headers).toHaveLength(20);
     for (const header of headers) {
       expect(header).toHaveClass(
         'font-mono',
@@ -308,6 +312,7 @@ describe('the request queue triage columns', () => {
     assignee: null,
     pickUp: 'not-offered',
     unreadNotes: 0,
+    inStage: null,
   };
 
   function desktopRows(container: HTMLElement) {
@@ -323,7 +328,7 @@ describe('the request queue triage columns', () => {
     const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
 
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'Submitted',
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'In stage', 'Submitted',
     ]);
   });
 
@@ -336,12 +341,12 @@ describe('the request queue triage columns', () => {
     const [row] = desktopRows(container);
 
     expect(cellTexts(row)).toEqual([
-      'RAR-2026-TRIAGE', 'Customer portal', 'Jane Requestor', 'Project', 'High', 'Submitted', 'Not picked up', '30 Oct 2026', '4 days', '28 Sept 2026',
+      'RAR-2026-TRIAGE', 'Customer portal', 'Jane Requestor', 'Project', 'High', 'Submitted', 'Not picked up', '30 Oct 2026', '4 days', 'Not recorded', '28 Sept 2026',
     ]);
     const cells = within(row).getAllByRole('cell');
     expect(cells[4].querySelector('[data-slot="badge"]'), 'business criticality is plain text').toBeNull();
     expect(cells[4].querySelector('svg')).toBeNull();
-    expect(cells[9].querySelector('time')).toHaveAttribute('dateTime', '2026-09-27T23:30:00.000Z');
+    expect(cells[10].querySelector('time')).toHaveAttribute('dateTime', '2026-09-27T23:30:00.000Z');
   });
 
   it('writes the age out in days, zero and one included', () => {
@@ -374,15 +379,15 @@ describe('the request queue triage columns', () => {
     const [row] = desktopRows(container);
 
     expect(cellTexts(row).slice(2)).toEqual([
-      'Not recorded', 'Not provided', 'Not provided', 'Submitted', 'Not picked up', 'Not provided', 'Not recorded', 'Not recorded',
+      'Not recorded', 'Not provided', 'Not provided', 'Submitted', 'Not picked up', 'Not provided', 'Not recorded', 'Not recorded', 'Not recorded',
     ]);
   });
 
-  it('sorts by request, title, status, due date and submission, where the server sorts, and not by age', () => {
+  it('sorts by request, title, status, due date, time in stage and submission, where the server sorts, and not by age', () => {
     navigationMocks.replace.mockClear();
     render(<AssessmentRequestList requests={[triageRequest]} />);
 
-    for (const header of ['Request', 'Title', 'Status', 'Due date', 'Submitted']) {
+    for (const header of ['Request', 'Title', 'Status', 'Due date', 'In stage', 'Submitted']) {
       expect(screen.getByRole('button', { name: `Sort by ${header}` })).toBeInTheDocument();
     }
     for (const header of ['Requestor', 'Assessment type', 'Business criticality', 'Assigned to', 'Age']) {
@@ -418,6 +423,7 @@ describe('the request queue views and phone cards', () => {
     assignee: null,
     pickUp: 'not-offered',
     unreadNotes: 0,
+    inStage: null,
   };
 
   function mobileCards(container: HTMLElement) {
@@ -502,6 +508,7 @@ describe('the Assigned to column and Pick up on the Requests queue', () => {
     assignee: { documentId: 'sam-id', displayName: 'Sam Analyst' },
     pickUp: 'not-offered',
     unreadNotes: 0,
+    inStage: null,
   };
   const open: AssessmentRequestQueueItem = { ...base, documentId: 'open-id', requestNumber: 'RAR-2026-OPEN', assignee: null, pickUp: 'allowed' };
   const waiting: AssessmentRequestQueueItem = { ...base, documentId: 'waiting-id', requestNumber: 'RAR-2026-WAIT', assignee: null, pickUp: 'not-offered' };
@@ -589,6 +596,7 @@ describe('the Requests queue filters, unread line and labels (13-12)', () => {
     assignee: null,
     pickUp: 'allowed',
     unreadNotes: 2,
+    inStage: null,
   };
   const defaults = { q: '', queue: 'requires-attention' as const, sort: 'submittedDate:desc' as const, page: 1, pageSize: 25 as const };
 
@@ -733,9 +741,9 @@ describe('the risk assessment list columns', () => {
   const cellTexts = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent);
 
   /* 17.2-PLAN-CHECK ruling 36; 17.2-UI-SPEC pilot amendment 7: Contest points is always the last column, on every page. */
-  it('heads the eight columns in order, Request title in place of Summary and Contest points last, on a page with or without an open point', () => {
+  it('heads the nine columns in order, Request title in place of Summary, Assessment type before Contest points last, on a page with or without an open point (20-21)', () => {
     const headers = [
-      'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released', 'Contest points',
+      'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released', 'Assessment type', 'Contest points',
     ];
     const plain = render(<AssessmentList assessments={[rated]} />);
     expect(within(plain.container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(headers);
@@ -756,7 +764,7 @@ describe('the risk assessment list columns', () => {
     const [row] = desktopRows(container);
 
     expect(cellTexts(row)).toEqual([
-      'ASM-2026-2XX26G', 'UAT-A: Brightwage People cloud HR and payroll platform', 'Released', '4', 'Critical', 'Bob Doe', '27 Sept 2026', '',
+      'ASM-2026-2XX26G', 'UAT-A: Brightwage People cloud HR and payroll platform', 'Released', '4', 'Critical', 'Bob Doe', '27 Sept 2026', 'Not set', '',
     ]);
     const cells = within(row).getAllByRole('cell');
     const rating = within(cells[4]).getByLabelText('Severity: critical (4 of 4)');
@@ -778,7 +786,7 @@ describe('the risk assessment list columns', () => {
     const { container } = render(<AssessmentList assessments={[bare]} />);
     const [row] = desktopRows(container);
 
-    expect(cellTexts(row)).toEqual(['ASM-2026-BARE', 'Not recorded', 'Draft', '0', 'Not rated', 'Not recorded', 'Not released', '']);
+    expect(cellTexts(row)).toEqual(['ASM-2026-BARE', 'Not recorded', 'Draft', '0', 'Not rated', 'Not recorded', 'Not released', 'Not set', '']);
   });
 
   it('shows the number with its status, the request title, the Risks with the highest residual rating, who drafted it and when it was released on each card', () => {
@@ -930,12 +938,12 @@ describe('the risk assessment list’s contest points (17.2-14)', () => {
     expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
   });
 
-  it('shows Assigned to: Me beside Contest points: Open for the Home row’s address, with no control, and Clear filters removes both', () => {
+  it('shows Assigned to: Me beside Contest points: Open for the Home row’s address, its control set to Me, and Clear filters removes both', () => {
     navigationMocks.replace.mockClear();
     render(<AssessmentList assessments={[contested]} pagination={{ page: 1, pageSize: 25, pageCount: 2, total: 26 }} query={{ ...base, assigned: 'me', contestPoints: 'open' }} />);
     const chips = screen.getAllByRole('button', { name: /^Remove .+ filter$/ }).map((button) => button.parentElement?.textContent?.trim());
     expect(chips).toEqual(['Assigned to: Me', 'Contest points: Open']);
-    expect(screen.queryByRole('combobox', { name: /Assigned to/ })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Assigned to' })).toHaveValue('me');
     fireEvent.click(screen.getAllByRole('button', { name: 'Next page' })[0]!);
     expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assigned=me&contestPoints=open&sort=generatedDate%3Adesc&page=2&pageSize=25', { scroll: false });
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
@@ -943,16 +951,16 @@ describe('the risk assessment list’s contest points (17.2-14)', () => {
   });
 
   /* 17.2-PLAN-CHECK ruling 36: a table's columns never depend on the page's contents. */
-  it('heads eight columns with Contest points last on a page without an open point, its cells blank, filtered or not', () => {
+  it('heads nine columns with Contest points last on a page without an open point, its cells blank, filtered or not', () => {
     for (const query of [base, { ...base, contestPoints: 'open' as const }]) {
       const view = render(<AssessmentList assessments={[assessment, { ...assessment, documentId: 'second-id', assessmentNumber: 'ASM-0051' }]} query={query} />);
       const table = view.container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!;
       const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent);
-      expect(headers).toHaveLength(8);
+      expect(headers).toHaveLength(9);
       expect(headers.at(-1)).toBe('Contest points');
       for (const row of within(table).getAllByRole('row').slice(1)) {
         const cells = within(row).getAllByRole('cell');
-        expect(cells).toHaveLength(8);
+        expect(cells).toHaveLength(9);
         expect(cells.at(-1)).toHaveTextContent(/^$/);
       }
       view.unmount();
@@ -1053,12 +1061,12 @@ describe('the Assigned to me view (13-13)', () => {
     expect(screen.getByText('Requests you’re accountable for, and what each needs next.')).toBeInTheDocument();
   });
 
-  it('shows the nine queue columns without Assigned to, and no Assigned to filter, holder line or Pick up', () => {
+  it('shows the ten queue columns without Assigned to, and no Assigned to filter, holder line or Pick up', () => {
     const { container } = render(<AssessmentRequestList query={open} requests={[held]} view="assigned" viewer={viewer} />);
     const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
 
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted',
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'In stage', 'Submitted',
     ]);
     expect(screen.queryByRole('combobox', { name: 'Assigned to' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Notes' })).toBeInTheDocument();
@@ -1105,11 +1113,11 @@ describe('the Assigned to me view (13-13)', () => {
     expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
   });
 
-  it('loads with the nine-column queue skeleton', () => {
+  it('loads with the ten-column queue skeleton', () => {
     const { container } = render(<AssessmentRequestListSkeleton view="assigned" />);
     const layout = container.querySelector<HTMLElement>('[data-slot="data-table-loading-desktop"]') as HTMLElement;
     expect(within(layout).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted',
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'In stage', 'Submitted',
     ]);
   });
 });
@@ -1119,23 +1127,23 @@ describe('the Assigned to me view (13-13)', () => {
  * from the server module, which sends no client code, under the queue's default columns.
  */
 describe('the review queues’ server skeleton (18-03)', () => {
-  it('heads the Requests skeleton with the ten default columns, Assigned to after Status, under the queue’s loading name', async () => {
+  it('heads the Requests skeleton with the eleven default columns, Assigned to after Status and In stage after Age, under the queue’s loading name', async () => {
     const { AssessmentRequestListSkeleton: ServerSkeleton } = await import('./assessment-list-skeleton');
     const { container } = render(<ServerSkeleton />);
     expect(screen.getByRole('status', { name: 'Loading assessment requests for review' })).toBeInTheDocument();
     const layout = container.querySelector<HTMLElement>('[data-slot="data-table-loading-desktop"]') as HTMLElement;
     expect(within(layout).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'Submitted',
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'In stage', 'Submitted',
     ]);
   });
 
-  it('heads the Assigned to me skeleton with the nine columns, without Assigned to', async () => {
+  it('heads the Assigned to me skeleton with the ten columns, without Assigned to', async () => {
     const { AssessmentRequestListSkeleton: ServerSkeleton } = await import('./assessment-list-skeleton');
     const { container } = render(<ServerSkeleton view="assigned" />);
     expect(screen.getByRole('status', { name: 'Loading assessment requests for review' })).toBeInTheDocument();
     const layout = container.querySelector<HTMLElement>('[data-slot="data-table-loading-desktop"]') as HTMLElement;
     expect(within(layout).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted',
+      'Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'In stage', 'Submitted',
     ]);
   });
 
@@ -1173,7 +1181,7 @@ describe('the review lists’ column chooser (18-03)', () => {
     await user.click(columnsButton);
     const assignedTo = await screen.findByRole('checkbox', { name: 'Assigned to' });
     expect(assignedTo).toBeChecked();
-    expect(chooserLabels()).toEqual(['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'Submitted']);
+    expect(chooserLabels()).toEqual(['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Assigned to', 'Due date', 'Age', 'In stage', 'Submitted']);
 
     await user.click(assignedTo);
     expect(headersOf(container)).not.toContain('Assigned to');
@@ -1189,7 +1197,25 @@ describe('the review lists’ column chooser (18-03)', () => {
     await user.click(await screen.findByRole('button', { name: 'Columns' }));
     await screen.findByRole('checkbox', { name: 'Request' });
     expect(screen.queryByRole('checkbox', { name: 'Assigned to' })).not.toBeInTheDocument();
-    expect(headersOf(container)).toEqual(['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'Submitted']);
+    expect(headersOf(container)).toEqual(['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status', 'Due date', 'Age', 'In stage', 'Submitted']);
+  });
+
+  /*
+   * 21-07 (D-27; 21-UI-SPEC §7): In stage is offered after Age and shown by default, also for a column choice stored
+   * before it existed (its order names no In stage); a choice that hid it after it existed keeps it hidden.
+   */
+  it('shows In stage for a choice stored before it existed, and keeps it hidden where the viewer hid it (21-07)', async () => {
+    const before = ['requestNumber', 'title', 'requestorName', 'assessmentType', 'businessCriticality', 'requestStatus', 'assignee', 'dueDate', 'daysSinceSubmission', 'submittedDate'];
+    window.localStorage.setItem('csrm:data-table-columns:review-requests', JSON.stringify({ visible: before.filter((id) => id !== 'assessmentType'), order: before }));
+    const { container, unmount } = render(<AssessmentRequestList requests={[queueItem]} viewer={viewer} />);
+    await waitFor(() => expect(headersOf(container)).not.toContain('Assessment type'));
+    expect(headersOf(container)).toContain('In stage');
+    unmount();
+
+    window.localStorage.setItem('csrm:data-table-columns:review-requests', JSON.stringify({ visible: before, order: [...before, 'inStage'] }));
+    const hidden = render(<AssessmentRequestList requests={[queueItem]} viewer={viewer} />);
+    await waitFor(() => expect(headersOf(hidden.container)).toContain('Assessment type'));
+    expect(headersOf(hidden.container)).not.toContain('In stage');
   });
 
   it('offers Contest points last on Risk assessments, checked by default and hideable, and Reset to default restores it', async () => {
@@ -1207,5 +1233,273 @@ describe('the review lists’ column chooser (18-03)', () => {
     expect(headersOf(container)).not.toContain('Contest points');
     await user.click(screen.getByRole('button', { name: 'Reset to default' }));
     expect(headersOf(container).at(-1)).toBe('Contest points');
+  });
+});
+
+/*
+ * 20-21 Task 2 (D-22, D-24; 20-UI-SPEC §10; F-W23): the review queue filters by the request's type, division, business
+ * unit, Information system and Information asset, each with its chip by label.
+ */
+describe('the review queue’s type and inventory filters (20-21)', () => {
+  const defaults = { q: '', queue: 'requires-attention' as const, sort: 'submittedDate:desc' as const, page: 1, pageSize: 25 as const };
+  const optionPairs = (select: HTMLElement) => [...select.querySelectorAll('option')].map((option) => [option.textContent, option.value]);
+
+  it('offers Assessment type with Not set and writes it', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} viewer={viewer} />);
+    const type = screen.getByRole('combobox', { name: 'Assessment type' });
+    expect(optionPairs(type)).toEqual([['All', ''], ['Project', 'Project'], ['BAU', 'BAU'], ['Other', 'Other'], ['Not set', 'none']]);
+    fireEvent.change(type, { target: { value: 'Project' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assessmentType=Project&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('filters by an exact Division through its suggestion field', async () => {
+    navigationMocks.replace.mockClear();
+    const user = userEvent.setup();
+    render(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} viewer={viewer} />);
+    await user.type(screen.getByRole('textbox', { name: 'Division' }), 'Finance{Enter}');
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?division=Finance&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    expect(screen.getByRole('textbox', { name: 'Business unit' })).toBeInTheDocument();
+  });
+
+  /* Phase 20 review WA-08 (G-4; WCAG 2.4.3): the URL arriving from Division's commit keeps the focus and the typing in Business unit. */
+  it('keeps the focus and the typed text in Business unit when Division’s filter arrives (WA-08)', async () => {
+    navigationMocks.replace.mockClear();
+    const user = userEvent.setup();
+    const view = render(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} viewer={viewer} />);
+    await user.type(screen.getByRole('textbox', { name: 'Division' }), 'Finance');
+    await user.tab();
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?division=Finance&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    await user.keyboard('Pay');
+    view.rerender(<AssessmentRequestList query={{ ...defaults, division: 'Finance' }} requests={[assessmentRequest]} viewer={viewer} />);
+    const businessUnit = screen.getByRole('textbox', { name: 'Business unit' });
+    expect(businessUnit).toHaveFocus();
+    expect(businessUnit).toHaveValue('Pay');
+    expect(screen.getByRole('textbox', { name: 'Division' })).toHaveValue('Finance');
+    // A filter the URL clears (Clear filters, a chip) still empties the field.
+    view.rerender(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} viewer={viewer} />);
+    expect(screen.getByRole('textbox', { name: 'Division' })).toHaveValue('');
+  });
+
+  /* Phase 20 review WA-12: choosing a value in use applies the filter at once. */
+  it('applies the Division chosen from the values in use (WA-12)', async () => {
+    navigationMocks.replace.mockClear();
+    const user = userEvent.setup();
+    render(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} viewer={viewer} />);
+    await user.type(screen.getByRole('textbox', { name: 'Division' }), 'F');
+    await user.click(await screen.findByRole('option', { name: 'Finance' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?division=Finance&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('picks an Information system and an Information asset from their record pickers', async () => {
+    navigationMocks.replace.mockClear();
+    const user = userEvent.setup();
+    const searchInventory = vi.fn(async ({ kind }: { kind: 'systems' | 'assets'; search: string }) => ({
+      ok: true as const,
+      data: kind === 'systems' ? [{ documentId: 'system-portal', label: 'Customer portal' }] : [{ documentId: 'asset-identity', label: 'Identity records' }],
+    }));
+    render(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} searchInventory={searchInventory} viewer={viewer} />);
+    await user.type(screen.getByRole('combobox', { name: 'Information system' }), 'Cust');
+    await user.click(await screen.findByRole('option', { name: 'Customer portal' }));
+    expect(searchInventory).toHaveBeenCalledWith({ kind: 'systems', search: 'Cust' });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?informationSystem=system-portal&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    await user.type(screen.getByRole('combobox', { name: 'Information asset' }), 'Iden');
+    await user.click(await screen.findByRole('option', { name: 'Identity records' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?informationAsset=asset-identity&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('shows each filter as a chip by its label, keeps them on every navigation, and Clear filters removes them', () => {
+    navigationMocks.replace.mockClear();
+    const query = { ...defaults, assessmentType: 'Project' as const, division: 'Finance', businessUnit: 'Payroll', informationSystem: 'system-portal', informationAsset: 'asset-identity' };
+    render(<AssessmentRequestList pagination={{ page: 1, pageSize: 25, pageCount: 2, total: 26 }} query={query} requests={[assessmentRequest]} selectedLabels={{ informationSystem: 'Customer portal', informationAsset: 'Identity records' }} viewer={viewer} />);
+    const chips = screen.getAllByRole('button', { name: /^Remove .+ filter$/ }).map((button) => button.parentElement?.textContent?.trim());
+    expect(chips).toEqual(['Assessment type: Project', 'Division: Finance', 'Business unit: Payroll', 'Information system: Customer portal', 'Information asset: Identity records']);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next page' })[0]!);
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assessmentType=Project&division=Finance&businessUnit=Payroll&informationSystem=system-portal&informationAsset=asset-identity&sort=submittedDate%3Adesc&page=2&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+});
+
+/*
+ * 20-21 Task 2 (D-22; 20-UI-SPEC §10 and pilot amendment 14; ruling 13): the analyst's Risk assessments list filters by
+ * type, division and business unit, shows the Assessment type column with Division and Business unit in Columns, and its
+ * three chip-only filters gain native selects after Overall rating.
+ */
+describe('the analyst list’s type filters, column and filter controls (20-21)', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => window.localStorage.clear());
+  const base = { q: '', sort: 'generatedDate:desc' as const, page: 1, pageSize: 25 as const };
+  const optionPairs = (select: HTMLElement) => [...select.querySelectorAll('option')].map((option) => [option.textContent, option.value]);
+
+  it('offers Assessment type, Division and Business unit, each writing its parameter and showing its chip', async () => {
+    navigationMocks.replace.mockClear();
+    const user = userEvent.setup();
+    const view = render(<AssessmentList assessments={[assessment]} query={base} />);
+    const type = screen.getByRole('combobox', { name: 'Assessment type' });
+    expect(optionPairs(type)).toEqual([['All', ''], ['Project', 'Project'], ['BAU', 'BAU'], ['Other', 'Other'], ['Not set', 'none']]);
+    fireEvent.change(type, { target: { value: 'BAU' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assessmentType=BAU&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    await user.type(screen.getByRole('textbox', { name: 'Business unit' }), 'Payroll{Enter}');
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?businessUnit=Payroll&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    expect(screen.getByRole('textbox', { name: 'Division' })).toBeInTheDocument();
+    view.unmount();
+
+    render(<AssessmentList assessments={[assessment]} query={{ ...base, assessmentType: 'none', division: 'Finance', businessUnit: 'Payroll' }} />);
+    expect(screen.getByText('Assessment type: Not set')).toBeInTheDocument();
+    expect(screen.getByText('Division: Finance')).toBeInTheDocument();
+    expect(screen.getByText('Business unit: Payroll')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('shows the request’s type, Not set without one, and offers Division and Business unit unchecked in Columns before Contest points', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<AssessmentList assessments={[{ ...assessment, assessmentType: 'Project', division: 'Finance', businessUnit: 'Payroll' }, { ...assessment, documentId: 'untyped-id', assessmentNumber: 'ASM-0043' }]} />);
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]')!;
+    const [typed, untyped] = within(table).getAllByRole('row').slice(1);
+    expect(within(typed!).getAllByRole('cell').at(-2)).toHaveTextContent(/^Project$/);
+    expect(within(untyped!).getAllByRole('cell').at(-2)).toHaveTextContent(/^Not set$/);
+
+    await user.click(await screen.findByRole('button', { name: 'Columns' }));
+    expect(await screen.findByRole('checkbox', { name: 'Division' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Business unit' })).not.toBeChecked();
+    const labels = Array.from(document.querySelectorAll<HTMLLabelElement>('[data-slot="column-chooser"] label')).map((label) => label.textContent);
+    expect(labels.slice(-4)).toEqual(['Assessment type', 'Division', 'Business unit', 'Contest points']);
+    await user.click(screen.getByRole('checkbox', { name: 'Division' }));
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toContain('Division');
+  });
+
+  it('adds Assigned to, Contest points and Peer approval selects after Overall rating, each writing its parameter', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentList assessments={[assessment]} query={base} />);
+    const selects = screen.getAllByRole('combobox').map((select) => select.getAttribute('aria-label') ?? select.closest('label')?.firstChild?.textContent);
+    const rating = selects.indexOf('Filter by overall rating');
+    expect(selects.slice(rating + 1, rating + 4)).toEqual(['Assigned to', 'Contest points', 'Peer approval']);
+
+    const assigned = screen.getByRole('combobox', { name: 'Assigned to' });
+    expect(optionPairs(assigned)).toEqual([['Anyone', ''], ['Me', 'me']]);
+    fireEvent.change(assigned, { target: { value: 'me' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assigned=me&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+
+    const contest = screen.getByRole('combobox', { name: 'Contest points' });
+    expect(optionPairs(contest)).toEqual([['All', ''], ['Open', 'open']]);
+    fireEvent.change(contest, { target: { value: 'open' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?contestPoints=open&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+
+    const peer = screen.getByRole('combobox', { name: 'Peer approval' });
+    expect(optionPairs(peer)).toEqual([['All', ''], ['Asked of you', 'me']]);
+    fireEvent.change(peer, { target: { value: 'me' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?peer=me&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('shows each control’s value with its chip, and Anyone or All clears it, resetting the page', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentList assessments={[assessment]} query={{ ...base, page: 3, assigned: 'me', contestPoints: 'open', peer: 'me' }} />);
+    expect(screen.getByRole('combobox', { name: 'Assigned to' })).toHaveValue('me');
+    expect(screen.getByRole('combobox', { name: 'Contest points' })).toHaveValue('open');
+    expect(screen.getByRole('combobox', { name: 'Peer approval' })).toHaveValue('me');
+    expect(screen.getByText('Peer approval: Asked of you')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Contest points' }), { target: { value: '' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?assigned=me&peer=me&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Assigned to' }), { target: { value: '' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?contestPoints=open&peer=me&sort=generatedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+});
+
+/*
+ * 21-07 (D-12, D-27; 21-UI-SPEC §7 and §11 Z1; pilot amendment 10): the queue shows how long each open request has been in
+ * its current recorded stage, filters by the stage and the working days in it, and reads a refused filter value as the
+ * filtered error with Clear filters.
+ */
+describe('the queue’s In stage column, Stage and Time in stage filters and filtered error (21-07)', () => {
+  const staged: AssessmentRequestQueueItem = {
+    ...assessmentRequest,
+    documentId: 'staged-id',
+    requestNumber: 'RAR-2026-STAGED',
+    inStage: { stage: 'rework', enteredAt: '2026-11-02T09:00:00.000Z', workingDays: 12, calendarDays: 16 },
+  };
+  const defaults = { q: '', queue: 'requires-attention' as const, sort: 'submittedDate:desc' as const, page: 1, pageSize: 25 as const };
+  const desktopCell = (container: HTMLElement, rowIndex: number, header: string) => {
+    const table = container.querySelector<HTMLElement>('[data-slot="data-table-desktop"]') as HTMLElement;
+    const headers = within(table).getAllByRole('columnheader').map((cell) => cell.textContent);
+    const row = within(table).getAllByRole('row')[rowIndex + 1];
+    return within(row).getAllByRole('cell')[headers.indexOf(header)];
+  };
+
+  it('shows 12 working days above Rework in the In stage column after Age, and Not recorded without a stage history', () => {
+    const { container } = render(<AssessmentRequestList requests={[staged, { ...staged, documentId: 'bare-id', requestNumber: 'RAR-2026-BARE', inStage: null }]} />);
+    const cell = desktopCell(container, 0, 'In stage');
+    expect(cell).toHaveTextContent(/^12 working daysRework$/);
+    expect(within(cell).getByText('12 working days')).toBeInTheDocument();
+    expect(within(cell).getByText('Rework')).toBeInTheDocument();
+    expect(cell.className).toContain('text-right');
+    expect(cell.className).toContain('tabular-nums');
+    const bare = desktopCell(container, 1, 'In stage');
+    expect(bare).toHaveTextContent(/^Not recorded$/);
+    expect(within(bare).getByText('Not recorded')).toHaveClass('text-foreground-secondary');
+    const { container: one } = render(<AssessmentRequestList requests={[{ ...staged, inStage: { ...staged.inStage!, stage: 'intake', workingDays: 1 } }]} />);
+    expect(desktopCell(one, 0, 'In stage')).toHaveTextContent(/^1 working dayIntake$/);
+  });
+
+  it('sorts by In stage longest first when chosen', () => {
+    navigationMocks.replace.mockClear();
+    render(<AssessmentRequestList query={defaults} requests={[staged]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by In stage' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?sort=inStage%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('offers Stage and Time in stage, each a removable chip, and Clear filters resets both', () => {
+    navigationMocks.replace.mockClear();
+    const { rerender } = render(<AssessmentRequestList query={defaults} requests={[staged]} viewer={viewer} />);
+    const stage = screen.getByRole('combobox', { name: 'Stage' });
+    expect([...stage.querySelectorAll('option')].map((option) => [option.textContent, option.value])).toEqual([
+      ['All stages', ''], ['Intake', 'intake'], ['Questionnaire', 'questionnaire'], ['Drafting', 'drafting'], ['Response round', 'response'], ['Rework', 'rework'], ['Acceptance round', 'acceptance'],
+    ]);
+    fireEvent.change(stage, { target: { value: 'rework' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?stage=rework&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    const band = screen.getByRole('combobox', { name: 'Time in stage' });
+    expect([...band.querySelectorAll('option')].map((option) => [option.textContent, option.value])).toEqual([
+      ['Any time', ''], ['0 to 2 days', '0-2'], ['3 to 5 days', '3-5'], ['6 to 10 days', '6-10'], ['Over 10 working days', 'over-10'], ['Not recorded', 'not-recorded'],
+    ]);
+    fireEvent.change(band, { target: { value: 'over-10' } });
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?ageBand=over-10&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+
+    rerender(<AssessmentRequestList query={{ ...defaults, queue: 'open', stage: 'rework', ageBand: 'over-10' }} requests={[staged]} viewer={viewer} />);
+    expect(screen.getByRole('combobox', { name: 'Stage' })).toHaveValue('rework');
+    expect(screen.getByRole('combobox', { name: 'Time in stage' })).toHaveValue('over-10');
+    expect(screen.getByText('Stage: Rework')).toBeInTheDocument();
+    expect(screen.getByText('Time in stage: Over 10 working days')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Stage filter' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?queue=open&ageBand=over-10&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Time in stage filter' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?queue=open&stage=rework&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?queue=open&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+
+    // Narrowed only by a stage or a band, an empty list reads as filtered.
+    rerender(<AssessmentRequestList query={{ ...defaults, ageBand: 'not-recorded' }} requests={[]} viewer={viewer} />);
+    expect(screen.getByText('No assessment requests match these filters')).toBeInTheDocument();
+  });
+
+  it('adds Rework · 12 working days in stage to the phone card, and nothing without a stage history', () => {
+    const { container } = render(<AssessmentRequestList requests={[staged, { ...staged, documentId: 'bare-id', requestNumber: 'RAR-2026-BARE', inStage: null }]} />);
+    const cards = [...container.querySelectorAll<HTMLElement>('[data-slot="data-table-mobile"] article')];
+    expect(cards[0]).toHaveTextContent('Rework · 12 working days in stage');
+    expect(cards[1]).not.toHaveTextContent('in stage');
+  });
+
+  it('reads a refused filter value as the filtered error with Clear filters, and any other failure as the locked error', () => {
+    render(<AssessmentRequestList query={{ ...defaults, queue: 'open', stage: 'rework' }} refusal={{ status: 400, reason: 'LIST_FILTER_INVALID' }} requests={[]} state="error" />);
+    expect(screen.getByText('One of these filters isn’t recognised.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/app/review/assessments?sort=submittedDate%3Adesc&pageSize=25');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('keeps We couldn’t load with Try again for a failure that is not a refused filter', () => {
+    render(<AssessmentRequestList query={defaults} refusal={{ status: 503 }} requests={[]} state="error" />);
+    expect(screen.getByText('We couldn’t load assessment requests')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('One of these filters isn’t recognised.')).not.toBeInTheDocument();
   });
 });

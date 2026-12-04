@@ -37,6 +37,10 @@ function fakeStrapi() {
           if (typeof where.id === "number" && Object.keys(where).length === 1) return rows.get(where.id) ?? null;
           const found = byLookup.get(key(uid, where));
           if (found) return found;
+          // lms-phase-20: the consent history event resolves its user by documentId.
+          if (uid === "api::idambox-user.idambox-user" && typeof where.documentId === "string" && Object.keys(where).length === 1) {
+            for (const row of rows.values()) if (row.documentId === where.documentId) return row;
+          }
           const email = typeof where.email === "string" ? where.email : "";
           if (reference.has(uid) || (uid === "api::idambox-user.idambox-user" && email.endsWith("@idambox.com"))) {
             const row = make({ ...where, tiers: [] });
@@ -75,7 +79,8 @@ test("the UAT2 term seeds one believable term on the first boot and nothing on t
   assert.equal(first.tests, 12);
   assert.ok((first.submissions ?? 0) > 60, "the marking queue needs more than one page");
   assert.ok((first.attempts ?? 0) > 100, "Test Insights needs a distribution");
-  assert.equal(first.enrolments, 3);
+  // Three single leads and the lms-phase-20 pending two-child family.
+  assert.equal(first.enrolments, 4);
   const created = creates.length;
   const second = await seedLmsUat2Term(strapi, env, new Date(now.getTime() + 86_400_000));
   assert.deepEqual(second, {}, "a second boot creates nothing");

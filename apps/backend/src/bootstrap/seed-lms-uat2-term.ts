@@ -1,6 +1,12 @@
 import type { Core } from "@strapi/strapi";
 import { buildLmsUatGuidePdf, storeLmsPdf } from "./seed-lms-uat-class-content";
+import { recordConsent } from "../lms/family/consents";
+import { LMS_LEARNER_CONSENT_UID } from "../lms/model/family";
 import { createPendingEnrolment } from "../lms/enrolment/pending";
+import { createFamilyEnrolment } from "../lms/enrolment/family";
+import { withTrustedSessionChange } from "../lms/model/timetable";
+import { weeklyDates } from "../lms/timetable/admin";
+import { centreDay } from "../lms/timetable/centre-time";
 
 /*
  * The v2.0 product-gap UAT world (IDAMBOX_SEED_LMS_UAT=true, through seedLmsUatScenario): one tutoring term with six
@@ -37,6 +43,8 @@ const QUESTION = "api::lms-online-test-question.lms-online-test-question";
 const ATTEMPT = "api::lms-online-test-attempt.lms-online-test-attempt";
 const ANSWER = "api::lms-online-test-answer.lms-online-test-answer";
 const KNOWLEDGE_POINT = "api::lms-knowledge-point.lms-knowledge-point";
+const SESSION = "api::lms-session.lms-session";
+const ATTENDANCE = "api::lms-attendance.lms-attendance";
 const PROFILE = "api::lms-learner-profile.lms-learner-profile";
 const ENROLMENT = "api::lms-enrolment.lms-enrolment";
 
@@ -60,6 +68,17 @@ export function uat2LearnerName(index: number): { firstName: string; lastName: s
   return { firstName, lastName, email: `${handle}@${UAT2_EMAIL_DOMAIN}`, username: handle };
 }
 
+/** "Tuesday 4:30–5:30 pm" or "Saturday 9:00–10:00 am": ISO weekday, 24-hour start and minutes (lms-phase-19 seeds). */
+export function uat2Schedule(day: string): { weekday: number; startTime: string; durationMinutes: number } {
+  const match = /^(\w+) (\d{1,2}):(\d{2})–(\d{1,2}):(\d{2}) (am|pm)$/.exec(day);
+  const weekday = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].indexOf(match?.[1] ?? "") + 1;
+  if (!match || weekday < 1) throw new Error("LMS_UAT2_SCHEDULE_INVALID");
+  const pm = match[6] === "pm";
+  const to24 = (hour: number) => pm && hour < 12 ? hour + 12 : !pm && hour === 12 ? 0 : hour;
+  const start = to24(Number(match[2])) * 60 + Number(match[3]), end = to24(Number(match[4])) * 60 + Number(match[5]);
+  return { weekday, startTime: `${String(Math.floor(start / 60)).padStart(2, "0")}:${match[3]}`, durationMinutes: end - start };
+}
+
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
 
 export const UAT2_BACKGROUND_TUTORS = Object.freeze([
@@ -68,22 +87,24 @@ export const UAT2_BACKGROUND_TUTORS = Object.freeze([
 ] as const);
 
 type ClassKey = "c1" | "c2" | "c3" | "c4" | "c5" | "c6";
-type Signer = "studentOne" | "studentTwo" | "tutor" | "tutorAnalyst";
+type Signer = "studentOne" | "studentTwo" | "tutor" | "tutorAnalyst" | "pip" | "year11" | "tutorTwo";
 const SIGNERS: Record<Signer, string> = {
   studentOne: "lms.student.one@idambox.com", studentTwo: "lms.student.two@idambox.com",
   tutor: "lms.tutor@idambox.com", tutorAnalyst: "lms.tutor.analyst@idambox.com",
+  // lms-phase-20-personas: the Year 2 and Year 11 Students and the second Tutor.
+  pip: "lms.student.year2@idambox.com", year11: "lms.student.year11@idambox.com", tutorTwo: "lms.tutor.two@idambox.com",
 };
 
 /** Six classes over four year levels; Tutor One teaches three, Tutor Analyst two, and c2 has both and both Students. */
 export const UAT2_CLASSES = Object.freeze([
   { key: "c1", className: "UAT2: English Grade 2 – Young Writers", subject: "English", grade: 2, day: "Saturday 9:00–10:00 am", campus: "UAT-NORTH",
-    tutors: ["tutor"], students: [], learners: range(0, 7), year: "Y2" },
+    tutors: ["tutor", "tutorTwo"], students: ["pip"], learners: range(0, 7), year: "Y2" },
   { key: "c2", className: "UAT2: Maths Grade 5 – Problem Solving", subject: "Maths", grade: 5, day: "Tuesday 4:30–5:30 pm", campus: "UAT-NORTH",
     tutors: ["tutor", "tutorAnalyst"], students: ["studentOne", "studentTwo"], learners: range(8, 29), year: "Y5", zoom: "https://meet.example.test/uat2-maths-g5" },
   { key: "c3", className: "UAT2: English Grade 4 – Narrative and Persuasive Writing", subject: "English", grade: 4, day: "Wednesday 4:30–5:30 pm",
-    campus: "UAT-NORTH", tutors: ["tutor"], students: ["studentOne"], learners: range(30, 45), year: "Y4" },
+    campus: "UAT-NORTH", tutors: ["tutor", "tutorTwo"], students: ["studentOne"], learners: range(30, 45), year: "Y4" },
   { key: "c4", className: "UAT2: GA Grade 7 – Selective Entry Preparation", subject: "GA", grade: 7, day: "Thursday 5:00–6:30 pm", campus: "UAT-SOUTH",
-    tutors: ["tutorAnalyst"], students: ["studentTwo"], learners: range(46, 63), year: "Y7", zoom: "https://meet.example.test/uat2-ga-g7" },
+    tutors: ["tutorAnalyst"], students: ["studentTwo", "year11"], learners: range(46, 63), year: "Y7", zoom: "https://meet.example.test/uat2-ga-g7" },
   { key: "c5", className: "UAT2: Maths Grade 6 – Fractions and Ratios", subject: "Maths", grade: 6, day: "Monday 4:30–5:30 pm", campus: "UAT-SOUTH",
     tutors: ["priya"], students: [], learners: range(20, 31), year: "Y6" },
   { key: "c6", className: "UAT2: GA Grade 3 – Thinking Skills", subject: "GA", grade: 3, day: "Friday 4:00–5:00 pm", campus: "UAT-SOUTH",
@@ -213,6 +234,13 @@ export async function seedLmsUat2Term(strapi: Core.Strapi, env: NodeJS.ProcessEn
   for (const index of range(0, 63)) {
     const name = uat2LearnerName(index);
     learners.push(await person(name.email, name.firstName, name.lastName, name.username));
+  }
+  // lms-phase-20-ai-consent item 2: the UAT world's fictional learners have recorded AI consent, written once, so the
+  // Tutor AI journeys keep working; a later withdrawal is never overwritten.
+  for (const learner of learners) {
+    if (await query(LMS_LEARNER_CONSENT_UID).findOne({ where: { student: { documentId: learner.documentId }, kind: "AI_MARKING" } })) continue;
+    await recordConsent(strapi, { student: learner.documentId, kind: "AI_MARKING", status: "GIVEN", via: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
+    bump("consents");
   }
 
   // Term, campuses and classes.
@@ -476,6 +504,50 @@ export async function seedLmsUat2Term(strapi: Core.Strapi, env: NodeJS.ProcessEn
     if (await query(ENROLMENT).findOne({ where: { contactEmail: lead.contactEmail } })) continue;
     await createPendingEnrolment(strapi, { ...lead, campus: north });
     bump("enrolments");
+  }
+  // lms-phase-20-families-consent item 14: one pending two-child family for the admin approval journey (the family
+  // duplicate rule makes a repeat boot add nothing). The younger child has no email of their own.
+  if (!await query(ENROLMENT).findOne({ where: { contactEmail: "uat2.family.ngata@example.test" } })) {
+    await createFamilyEnrolment(strapi, { guardian: { firstName: "Hana", lastName: "Ngata", email: "uat2.family.ngata@example.test", relationship: "PARENT" },
+      campus: north, privacyNoticeVersion: "2026-11-28", children: [
+        { firstName: "Tama", lastName: "Ngata", email: "uat2.tama.ngata@example.test", dateOfBirth: "2016-04-12", yearLevel: "Y4", consents: { AI_MARKING: true, MEDIA: true, COMMUNICATION: true } },
+        { firstName: "Kiri", lastName: "Ngata", dateOfBirth: "2019-09-30", yearLevel: "Y1", consents: { AI_MARKING: false, MEDIA: true, COMMUNICATION: true } },
+      ] }, now);
+    bump("enrolments");
+  }
+
+  // lms-phase-19-timetable-attendance "Seeds": a term of sessions per class from its usual day; in c2 one future session
+  // cancelled, one moved and a make-up booked; Student One's past c2 and c3 sessions with recorded attendance.
+  for (const [key, lmsClass] of classes) {
+    if (await query(SESSION).findOne({ where: { lmsClass: { id: lmsClass.id } } })) continue;
+    const online = "zoom" in lmsClass.spec ? { onlineLink: lmsClass.spec.zoom } : {};
+    for (const date of weeklyDates(centreDay(new Date(termStart)), centreDay(new Date(termEnd)), uat2Schedule(lmsClass.spec.day))) {
+      await docs(SESSION).create({ data: { lmsClass: lmsClass.documentId, startsAt: date.startsAt, endsAt: date.endsAt,
+        campus: campuses.get(lmsClass.spec.campus)!.documentId, room: key === "c4" ? "Library" : "2", ...online } });
+      bump("sessions");
+    }
+    const sessions = await query(SESSION).findMany({ where: { lmsClass: { id: lmsClass.id } }, orderBy: [{ startsAt: "asc" }] });
+    const future = sessions.filter(row => Date.parse(String(row.startsAt)) > now.getTime());
+    if (key === "c2" && future.length >= 3) {
+      const [cancel, move] = future;
+      await withTrustedSessionChange(strapi, cancel.documentId, () => (strapi.documents(SESSION as never) as unknown as { update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Row> })
+        .update({ documentId: cancel.documentId, data: { status: "CANCELLED", changeNote: "Staff training day" } }));
+      const shift = (value: unknown, days: number) => new Date(Date.parse(String(value)) + days * DAY).toISOString();
+      await withTrustedSessionChange(strapi, move.documentId, () => (strapi.documents(SESSION as never) as unknown as { update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Row> })
+        .update({ documentId: move.documentId, data: { startsAt: shift(move.startsAt, 1), endsAt: shift(move.endsAt, 1), originalStartsAt: move.startsAt, changeNote: "Moved for the school swimming carnival" } }));
+      await docs(SESSION).create({ data: { lmsClass: lmsClass.documentId, kind: "MAKE_UP", makeUpFor: cancel.documentId, startsAt: shift(cancel.startsAt, 2),
+        endsAt: shift(cancel.endsAt, 2), campus: campuses.get(lmsClass.spec.campus)!.documentId, room: "2", changeNote: "Make-up for the training day" } });
+      bump("sessionChanges");
+    }
+    const one = signer.get("studentOne")!, tutor = signer.get("tutor")!;
+    if (key !== "c2" && key !== "c3") continue;
+    const past = sessions.filter(row => Date.parse(String(row.endsAt)) < now.getTime() && row.status === "SCHEDULED");
+    for (const [index, session] of past.entries()) {
+      const status = index === 1 ? "ABSENT" : index === 3 ? "LATE" : "PRESENT";
+      await docs(ATTENDANCE).create({ data: { session: session.documentId, student: one.documentId, status, ...(status === "ABSENT" ? { absenceReason: "SICK" } : {}),
+        recordedBy: tutor.documentId, recordedAt: session.endsAt } });
+      bump("attendance");
+    }
   }
 
   const summary = Object.entries(counts).map(([name, count]) => `${count} ${name}`).join(", ");

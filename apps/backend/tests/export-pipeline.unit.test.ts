@@ -447,7 +447,7 @@ test("a CSV holds a BOM, CRLF lines, one quoted header row and the data only, th
   assert.ok(text.endsWith("\r\n"));
   assert.deepEqual(text.split("\r\n"), [
     VISIBLE_LABELS.map((label) => `"${label}"`).join(","),
-    `"RSK-001","'=HYPERLINK(""https://example.test"",""Click"")","High","Moderate","In Progress","Jane Owner",2027-01-31,"ASM-001"`,
+    `"RSK-001","'=HYPERLINK(""https://example.test"",""Click"")","High","Moderate","In progress","Jane Owner",2027-01-31,"ASM-001"`,
     "",
   ]);
   for (const about of ["About this export", "Exported", "Values that look like formulas"]) assert.equal(text.includes(about), false, about);

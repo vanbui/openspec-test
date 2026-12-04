@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readApprovedTestDetailOperation, approvedExamOperations } from "./helpers/lms-endpoint-runtime";
+import { readApprovedTestDetailOperation, readApprovedPhase16Operations, readApprovedPhase17Operations, readApprovedPhase17Grants, readApprovedPhase19Operations, readApprovedPhase20Operations, approvedExamOperations } from "./helpers/lms-endpoint-runtime";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -58,6 +58,15 @@ const testDetail = readApprovedTestDetailOperation();
 const testDetailKey = testDetail ? `${testDetail.method}:${testDetail.path}` : null;
 if (testDetail && testDetailKey) lmsOperations.set(testDetailKey, testDetail);
 for (const exam of approvedExamOperations) lmsOperations.set(`${exam.method}:${exam.path}`, exam);
+// lms-phase-16-student-clarity item 2: the approved practice topic catalogue, read through the same checker.
+const phase16Keys = new Set<string>();
+for (const row of readApprovedPhase16Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
+// lms-phase-17 records: the approved Tutor reads and the amendment, read through the same checker.
+for (const row of readApprovedPhase17Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
+// lms-phase-19-timetable-attendance items 3 to 6, read through the same checker.
+for (const row of readApprovedPhase19Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
+// lms-phase-20-families-consent items 4 and 7 to 9, read through the same checker.
+for (const row of readApprovedPhase20Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
 const examKeys = new Set(approvedExamOperations.map(exam => `${exam.method}:${exam.path}`));
 const isPublicLms = (key: string): boolean => lmsOperations.get(key)?.role.includes("public") === true;
 const HTTP_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
@@ -153,7 +162,6 @@ const UNSERVED_REASONS: Readonly<Record<string, string>> = {
   "GET:/api/v1/control_implementations/{implementationId}": "reserved detail intent: a control implementation is read through its Risk (GET /api/v1/risks/{riskId}/control_implementations) and mutated through the served PATCH and DELETE /api/v1/control_implementations/{implementationId}",
   "GET:/api/v1/control_implementations/overdue": "reserved intent: superseded by the Phase 7 alerts and the Risk Register treatment due state",
   "GET:/api/v1/control_implementations/status_summary": "reserved intent: superseded by the Phase 7 analyst dashboard",
-  "POST:/api/v1/risks/{riskId}/close": "deferred beyond this milestone: nothing closes a Risk yet",
   "GET:/api/v1/risks/overdue": "reserved intent: superseded by the Phase 7 alerts and the Risk Register state and treatment due filters",
   "GET:/api/v1/risks/status_summary": "reserved intent: superseded by the Phase 7 analyst dashboard summary",
   "GET:/api/csrm-information-systems": "unmounted in Phase 8 (D-44): the served `/v1/information_{systems,assets}` selectors are the only read surface",
@@ -406,7 +414,7 @@ async function observeResponder(harness: AuthorizationHttpHarness, mountedPath: 
 function specOnlyReason(key: string, operationId: string, pluginRoutes: readonly MountedPluginRoute[]): string | null {
   if (key.includes(":/api/v1/lms/")) {
     const row = lmsOperations.get(key);
-    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key)) return null;
+    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key) || phase16Keys.has(key)) return null;
     return row?.operationId === operationId ? `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}` : null;
   }
   const specPath = key.slice(key.indexOf(":") + "/api".length + 1);
@@ -540,7 +548,8 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
       const ledger = lmsOperations.get(catalogueUrl);
       if (!ledger) problems.push(`LMS_NOT_IN_LEDGER_${catalogueUrl}`);
       else {
-        const expected = ledger.functionAPI === null ? [] : [ledger.functionAPI];
+        const expected = ledger.functionAPI === null ? [] : [ledger.functionAPI,
+          ...readApprovedPhase17Grants().filter(grant => grant.url === catalogueUrl).map(grant => grant.id)];
         if (JSON.stringify(grants.functionApiIds) !== JSON.stringify(expected)) problems.push(`NOT_CATALOGUED_${route.method}_${route.path}`);
         if (specOperation?.operationId !== ledger.operationId) problems.push(`LMS_NOT_IN_LEDGER_${catalogueUrl}`);
         const security = specification.paths[ledger.specPath]?.[route.method.toLowerCase()]?.security;
@@ -698,7 +707,7 @@ function firstDifference(checkedIn: JsonObject, mountedNow: JsonObject): string 
 
 test("only approved LMS ledger operations receive a pending reason", () => {
   for (const [key, row] of lmsOperations) {
-    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key)) { assert.equal(specOnlyReason(key, row.operationId, []), null); continue; }
+    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key) || phase16Keys.has(key)) { assert.equal(specOnlyReason(key, row.operationId, []), null); continue; }
     assert.equal(specOnlyReason(key, row.operationId, []), `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}`);
     assert.equal(specOnlyReason(key, "lms/unapproved", []), null);
   }

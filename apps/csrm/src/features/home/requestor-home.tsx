@@ -3,7 +3,9 @@ import Link from 'next/link';
 
 import { LocalInstant } from '@/components/csrm/local-time';
 import { RecordLink } from '@/components/csrm/record-link';
+import { AlertUrgencyBadge } from '@/components/csrm/alert-urgency-badge';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
+import { StatusBadge } from '@/components/csrm/status-badge';
 import { RetryableErrorState } from '@/components/states/retryable-error-state';
 import { EmptyState, PermissionDeniedState } from '@/components/states/states';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +25,7 @@ import {
   releasedItemView,
   requestorHomeCopy,
   sectionFooter,
+  treatmentItemView,
   withAnalystItemView,
   withOthersFooter,
   withOthersItems,
@@ -33,6 +36,7 @@ import {
   type RequestorHomeData,
   type RequestorHomeSectionCopy,
   type RequestorHomeState,
+  type TreatmentItemView,
   type UnreadMarker,
   type WithAnalystItemView,
 } from './requestor-home-presentation';
@@ -152,6 +156,21 @@ function AwaitedResponseRow({ item }: { item: AwaitedResponseItemView }) {
   );
 }
 
+/* Phase 20 (20-UI-SPEC §9.2): a treatment or review that needs the viewer, opening the owner page's section. */
+function TreatmentRow({ item }: { item: TreatmentItemView }) {
+  return (
+    <li className={homeRowClassName}>
+      <RecordLink className={recordLinkClassName} href={item.href}>{item.title}</RecordLink>
+      <p className="mt-1 text-xs tabular-nums text-foreground-secondary">{item.caption}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {item.badge?.kind === 'status' ? <StatusBadge family="treatment" value={item.badge.value} /> : null}
+        {item.badge?.kind === 'urgency' ? <AlertUrgencyBadge urgency={item.badge.value} /> : null}
+        <p className="break-words text-sm text-foreground">{item.nextStep}</p>
+      </div>
+    </li>
+  );
+}
+
 function NeedsActionSection({ home, canCreate }: { home: RequestorHomeData; canCreate: boolean }) {
   const copy = requestorHomeCopy.needsAction;
   const section = home.needsAction;
@@ -163,8 +182,11 @@ function NeedsActionSection({ home, canCreate }: { home: RequestorHomeData; canC
   const awaitedAll = awaitedItemViews(responses.data.records);
   const awaited = awaitedAll.slice(0, copy.bound);
   const requests = requestsNotAwaited(section.data.items, awaitedAll.map((item) => item.href));
-  const items = requests.items.slice(0, copy.bound - awaited.length).map(needsActionItemView);
-  if (awaited.length + items.length === 0) {
+  // Phase 20 (§9.2): after 17.1's decision items, the treatments and reviews, then the requests and questionnaires.
+  const treatmentAll = home.treatments?.items ?? [];
+  const treatments = treatmentAll.slice(0, copy.bound - awaited.length).map(treatmentItemView);
+  const items = requests.items.slice(0, copy.bound - awaited.length - treatments.length).map(needsActionItemView);
+  if (awaited.length + treatments.length + items.length === 0) {
     return (
       <HomeSection copy={copy}>
         {isFirstUse(home)
@@ -174,11 +196,20 @@ function NeedsActionSection({ home, canCreate }: { home: RequestorHomeData; canC
     );
   }
 
-  const footer = needsActionFooter(awaited.length + items.length, { requests: section.data.pagination.total, responses: responses.data.total, repeated: requests.repeated });
+  const footer = needsActionFooter(awaited.length + treatments.length + items.length, {
+    requests: section.data.pagination.total,
+    responses: responses.data.total,
+    repeated: requests.repeated,
+    // 20-review WA-11 (ruling 16): the needs-you list's served total, not the first rows' length, so the note and the
+    // link agree past the read's 25 rows; the list itself stays capped at the section's bound.
+    risks: home.treatments?.listTotal ?? 0,
+    risksList: treatmentAll.length > 0 ? home.treatments?.listTotal ?? 0 : 0,
+  });
   return (
     <HomeSection copy={copy} footer={<HomeSectionFooter links={footer.links} note={footer.note} />}>
       <ul role="list">
         {awaited.map((item) => <AwaitedResponseRow item={item} key={`response-${item.key}`} />)}
+        {treatments.map((item) => <TreatmentRow item={item} key={item.key} />)}
         {items.map((item) => <NeedsActionRow item={item} key={item.key} />)}
       </ul>
     </HomeSection>

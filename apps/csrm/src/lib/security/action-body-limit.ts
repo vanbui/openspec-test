@@ -40,6 +40,9 @@ export const ATTACHMENT_ACTION_PATHS: readonly RegExp[] = [
   /^\/app\/requests\/[^/]+$/,
   /^\/app\/requests\/[^/]+\/edit$/,
   /^\/app\/review\/requests\/[^/]+$/,
+  // Phase 20 (20-17; D-18; F-W18): the owner risk page's evidence, and the analyst risk page's (20-22).
+  /^\/app\/my-risks\/[^/]+$/,
+  /^\/app\/risks\/[^/]+$/,
 ];
 
 const DECIMAL_LENGTH = /^[0-9]+$/;

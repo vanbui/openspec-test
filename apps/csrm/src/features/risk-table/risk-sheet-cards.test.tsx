@@ -4,7 +4,7 @@ import { useState, type ReactElement, type ReactNode } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { toast } from 'sonner';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi, type MockInstance } from 'vitest';
 import { searchAfterPause } from '@/test/debounced-search';
 
 /*
@@ -436,6 +436,25 @@ describe('the Risk form and mitigation controls on the sheet (moved from the Ove
     expect(searchOwners).toHaveBeenCalledWith({ search: 'Zo' });
   });
 
+  it('returns focus to Add mitigation control even when the next frame runs before the form closes', async () => {
+    // A frame-timed focus found no button when the closing render committed after the frame, and focus fell to the dialog.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { callback(0); return 0; });
+    onTestFinished(() => frame.mockRestore());
+    const created: ControlImplementation = { ...implementation, documentId: 'implementation-2', control: 'control-2', controlSummary: applicableApp11 };
+    actionMocks.createControlImplementationAction.mockResolvedValue({ ok: true, data: created });
+    await openSheet(editorProps);
+    serveSheet({ implementations: [implementation, created] });
+    const region = screen.getByRole('region', { name: 'Mitigation controls for RSK-0042' });
+
+    await userEvent.click(within(region).getByRole('button', { name: 'Add mitigation control' }));
+    fireEvent.click(within(region).getAllByRole('combobox', { name: 'Control' }).at(-1)!);
+    fireEvent.click(screen.getByRole('option', { name: 'APP-11 · Security of personal information' }));
+    await userEvent.click(within(region).getByRole('button', { name: 'Add mitigation control' }));
+
+    await waitFor(() => expect(within(region).getAllByRole('button', { name: 'Save mitigation control' })).toHaveLength(2));
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Add mitigation control' })).toHaveFocus());
+  });
+
   it('confirms an added mitigation control on its form and returns focus to that Risk’s Add mitigation control', async () => {
     const savedAt = new Date('2026-09-28T01:00:05.000Z');
     const created: ControlImplementation = { ...implementation, documentId: 'implementation-2', control: 'control-2', controlSummary: applicableApp11 };
@@ -487,7 +506,7 @@ describe('a released Risk on the sheet (moved from the Overview, 18-17 W-4)', ()
     expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
     expect(definitionValue('Information system impacted')).toHaveTextContent(/^Customer portal$/);
     expect(definitionValue('Risk owner')).toHaveTextContent(/^Bob Doe$/);
-    expect(definitionValue('Treatment status').querySelector('[data-slot="badge"]')).toHaveTextContent('In Progress');
+    expect(definitionValue('Treatment status').querySelector('[data-slot="badge"]')).toHaveTextContent('In progress');
     expect(definitionValue('Target date')).toHaveTextContent(/^30 October 2026$/);
     expect(definitionValue('Control')).toHaveTextContent(/^AC-1 · Access control$/);
     expect(screen.queryByText('Reusable control')).not.toBeInTheDocument();

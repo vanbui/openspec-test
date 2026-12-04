@@ -49,7 +49,7 @@ vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal
   listMyQuestionnaires: mocks.listMyQuestionnaires,
   listQuestionnairesForReview: mocks.listQuestionnairesForReview,
 }));
-vi.mock('@/features/requests/request-service', () => ({ listMyRequests: mocks.listMyRequests }));
+vi.mock('@/features/requests/request-service', () => ({ listMyRequests: mocks.listMyRequests, readQueueInventoryLabels: async () => ({}) }));
 vi.mock('@/features/exports/export-actions', () => actions);
 vi.mock('@/components/csrm/export/export-button', () => ({
   ExportButton: (props: { heading: string }) => {
@@ -368,6 +368,12 @@ describe('the header Export on every list (19-11)', () => {
       name: 'Requests',
       list: () => <AssessmentRequestList query={{ q: 'portal', queue: 'open', status: 'submitted', assignee: 'unassigned', notes: 'unread', sort: 'submittedDate:desc', page: 1, pageSize: 25 }} requests={[]} viewer={viewer} />,
       chips: () => reviewQueueFilterChips({ q: 'portal', status: 'submitted', assignee: 'unassigned', notes: 'unread' }),
+    },
+    {
+      // 21-07 (ruling 12; F-W8): the queue's Stage and Time in stage, which the queue ageing figures open.
+      name: 'Requests by stage and time in stage',
+      list: () => <AssessmentRequestList query={{ q: '', queue: 'open', assignee: 'me', stage: 'rework', ageBand: 'over-10', sort: 'inStage:desc', page: 1, pageSize: 25 }} requests={[]} viewer={viewer} />,
+      chips: () => reviewQueueFilterChips({ q: '', status: undefined, assignee: 'me', notes: undefined, stage: 'rework', ageBand: 'over-10' }),
     },
     {
       name: 'Assigned to me',

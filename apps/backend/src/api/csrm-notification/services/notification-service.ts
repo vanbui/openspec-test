@@ -68,9 +68,18 @@ export type NotificationAcceptancePart = Extract<NotificationPart, "requestor" |
 /** What happened, as the event's workflow knows it: every record by its documentId. */
 export type NotificationEvent = {
   kind: NotificationKind;
-  /** The IdamBox User who acted; never told. */
-  actorDocumentId: string;
+  /** The IdamBox User who acted; never told. Phase 20 (D-25): null for a system kind, and only for one. */
+  actorDocumentId: string | null;
   requestDocumentId: string;
+  /** Phase 20 (D-25): the risk, for a kind whose subject is a risk. */
+  riskDocumentId?: string;
+  /** Phase 20 (D-25): for an `explicit` kind, each recipient and the part they are told in. */
+  recipients?: ReadonlyArray<{ userDocumentId: string; part: NotificationPart }>;
+  /** Phase 20 (D-25): the system and act kinds' values, each for the kind whose envelope holds it. */
+  phase20?: {
+    dueDate?: string; treatmentOwnerDocumentId?: string | null; daysWaiting?: number; reviewDate?: string;
+    stage?: "lead" | "due" | "overdue"; subjectKind?: "acceptance" | "exception"; reviewerPart?: "risk-owner" | "executive-approver";
+  };
   /** The questionnaire, for a kind whose subject is the questionnaire. */
   questionnaireDocumentId?: string;
   /** The assessment, for a kind whose subject is the assessment. */
@@ -147,7 +156,17 @@ function relationDocumentId(value: unknown): string | null {
 
 /** Refuses an event that lacks a relation its kind needs, so a notification never points at nothing. */
 function assertEvent(spec: NotificationKindSpec, event: NotificationEvent): void {
-  if (!isDocumentId(event.actorDocumentId)) throw new NotificationServiceError("CSRM notification actor is invalid.");
+  // Phase 20 (D-25): a system kind has no actor; every other kind names who acted.
+  if (spec.actor === "system" ? event.actorDocumentId !== null : !isDocumentId(event.actorDocumentId)) {
+    throw new NotificationServiceError("CSRM notification actor is invalid.");
+  }
+  if (spec.subject === "risk" && !isDocumentId(event.riskDocumentId)) throw new NotificationServiceError("CSRM notification risk is missing.");
+  if (spec.recipients === "explicit") {
+    const recipients = event.recipients;
+    if (!Array.isArray(recipients) || !recipients.every((entry) => isRecord(entry) && isDocumentId(entry.userDocumentId) && isNotificationPart(entry.part))) {
+      throw new NotificationServiceError("CSRM notification recipients are invalid.");
+    }
+  }
   if (!isDocumentId(event.requestDocumentId)) throw new NotificationServiceError("CSRM notification request is invalid.");
   if (!(event.at instanceof Date) || Number.isNaN(event.at.getTime())) throw new NotificationServiceError("CSRM notification time is invalid.");
   for (const value of [event.questionnaireDocumentId, event.assessmentDocumentId, event.assigneeDocumentId, event.peerApproverDocumentId, event.executiveApproverDocumentId]) {
@@ -206,6 +225,7 @@ function factsOf(spec: NotificationKindSpec, event: NotificationEvent) {
       ...(event.roundNumber === undefined ? {} : { roundNumber: event.roundNumber }),
       ...(event.acceptance ?? {}),
       ...(event.contest ?? {}),
+      ...(event.phase20 ?? {}),
     });
   } catch (error) {
     if (error instanceof NotificationFactsError) throw new NotificationServiceError(error.message);
@@ -327,6 +347,9 @@ async function recipientsOf(strapi: NotifyStrapi, spec: NotificationKindSpec, ev
       const answerers: Candidate[] = (event.contestAnswererDocumentIds ?? []).map((documentId) => ({ documentId, part: "security-analyst" }));
       return [...raiser, ...await assignedAnalystCandidates(strapi, event), ...answerers];
     }
+    case "explicit":
+      // Phase 20 (D-25): the event names each recipient and their part; assertEvent has checked them.
+      return (event.recipients ?? []).map(({ userDocumentId, part }) => ({ documentId: userDocumentId, part }));
     case "returned-participants":
       // Phase 17.2 (D-17): the assigned analyst in the analyst part, then every participant the send back names, in their
       // part; notify drops the sender. assertEvent has checked each participant.
@@ -356,12 +379,15 @@ async function isEligibleRecipient(strapi: NotifyStrapi, documentId: string): Pr
   });
 }
 
+/** Phase 20 (D-25): one created notification, by its recipient. */
+export type NotifiedRecipient = { recipientDocumentId: string; notificationId: string };
+
 /**
- * Writes one notification per eligible recipient of `event` inside the caller's transaction and returns how many it
- * wrote. Throws NotificationServiceError outside a transaction, for an unknown kind, and for an event missing a
+ * Writes one notification per eligible recipient of `event` inside the caller's transaction and returns each one it
+ * wrote, by recipient (Phase 20 D-25; a caller that only counts reads `.length`). Throws NotificationServiceError outside a transaction, for an unknown kind, and for an event missing a
  * relation its kind needs; any write failure propagates, so the event's transaction fails with it.
  */
-export async function notify(strapi: NotifyStrapi, event: NotificationEvent): Promise<number> {
+export async function notify(strapi: NotifyStrapi, event: NotificationEvent): Promise<NotifiedRecipient[]> {
   if (!strapi.db.inTransaction()) {
     throw new NotificationServiceError("A notification is written only inside its event's transaction.");
   }
@@ -371,14 +397,14 @@ export async function notify(strapi: NotifyStrapi, event: NotificationEvent): Pr
   const facts = factsOf(spec, event);
   const candidates = await recipientsOf(strapi, spec, event);
   const told = new Set<string>();
-  let written = 0;
+  const written: NotifiedRecipient[] = [];
   for (const candidate of candidates) {
     // Never the person who acted, and one notification per person per event.
     if (candidate.documentId === event.actorDocumentId || told.has(candidate.documentId)) continue;
     if (!spec.parts.includes(candidate.part)) throw new NotificationServiceError("CSRM notification part is not told for this kind.");
     told.add(candidate.documentId);
     if (!(await isEligibleRecipient(strapi, candidate.documentId))) continue;
-    await strapi.documents(NOTIFICATION_UID).create({
+    const created = await strapi.documents(NOTIFICATION_UID).create({
       data: {
         recipient: candidate.documentId,
         recipientPart: candidate.part,
@@ -386,11 +412,12 @@ export async function notify(strapi: NotifyStrapi, event: NotificationEvent): Pr
         assessmentRequest: event.requestDocumentId,
         ...(event.questionnaireDocumentId === undefined ? {} : { questionnaire: event.questionnaireDocumentId }),
         ...(event.assessmentDocumentId === undefined ? {} : { assessment: event.assessmentDocumentId }),
+        ...(event.riskDocumentId === undefined ? {} : { risk: event.riskDocumentId }),
         facts,
         notifiedAt: event.at.toISOString(),
       },
     });
-    written += 1;
+    written.push({ recipientDocumentId: candidate.documentId, notificationId: relationDocumentId(created) ?? "" });
   }
   return written;
 }

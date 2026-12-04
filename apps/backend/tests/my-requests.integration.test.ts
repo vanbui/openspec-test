@@ -29,9 +29,9 @@ const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
 
 const MY_REQUESTS_PATH = "/api/v1/my_requests";
-/** The fifteen published item keys, sorted, restated literally rather than read from the implementation. */
+/** The sixteen published item keys, sorted, restated literally rather than read from the implementation. */
 const ITEM_KEYS = [
-  "assignee", "daysSinceSubmission", "documentId", "dueDate", "holder", "nextAction", "questionnaire", "requestNumber",
+  "assignee", "daysSinceSubmission", "documentId", "dueDate", "holder", "inStage", "nextAction", "questionnaire", "requestNumber",
   "requestStatus", "returned", "stage", "submittedDate", "title", "unreadNotes", "updatedAt",
 ];
 const DAY_MS = 86_400_000;
@@ -1038,4 +1038,52 @@ test("a returned request is the analyst's and reads who sent it back, and a name
   }
   assert.equal(byId.get(returned.documentId)?.nextAction?.summary, "Risk Owner sent the assessment back. The Security Analyst is reworking it.", "THE_REQUESTOR_READS_WHO_SENT_IT_BACK");
   assert.equal(byId.get(awaited.documentId)?.nextAction?.summary, "Waiting for the participants to respond to round 1.", "THE_NAMELESS_RESPONDER'S_LINE");
+});
+
+/*
+ * Phase 21 (21-07; D-17, D-25; 21-UI-SPEC §9; F-B15): each of the Requestor's own requests carries the time in its current
+ * recorded stage, with the calendar days the Home's With others line reads, through the existing owner-scoped read and
+ * nothing else: another Requestor lists no row of it and is refused its read as before. Runs last in this file, so the
+ * requests it adds change no earlier test's exact list.
+ */
+test("Jane's own request in intake for 3 calendar days carries inStage with 3 calendar days; a request before the history carries null; Maya sees none of it (21-07)", async () => {
+  const harness = await harnessPromise;
+  const now = Date.now();
+  const today = utcToday(new Date(now));
+  const create = async (requestNumber: string, rows: ReadonlyArray<{ stage: string; at: Date }>) => {
+    const documentId = await harness.createAssessmentRequestFixture({ requestNumber, title: `Stage line ${requestNumber}`, requestStatus: "submitted", requestor: "owner" });
+    let sequence = 0;
+    for (const row of rows) {
+      sequence += 1;
+      await harness.createFixtureDocument("api::csrm-stage-transition.csrm-stage-transition", {
+        request: documentId, stage: row.stage, enteredAt: row.at.toISOString(), cause: "request-submitted", sequence,
+      });
+    }
+    return documentId;
+  };
+  const enteredAt = new Date(Date.parse(`${today}T00:00:00.000Z`) - 3 * DAY_MS + 9 * 3_600_000);
+  const threeDays = await create("MYR-INSTAGE-001", [{ stage: "intake", at: enteredAt }]);
+  const before = await create("MYR-INSTAGE-002", []);
+
+  const jane = await ownerList([["q", "MYR-INSTAGE"]]);
+  const byId = new Map(jane.rows.map((row) => [String(row.documentId), row]));
+  assert.deepEqual(byId.get(threeDays)?.inStage, {
+    stage: "intake",
+    enteredAt: enteredAt.toISOString(),
+    workingDays: byId.get(threeDays)?.inStage?.workingDays,
+    calendarDays: 3,
+  }, "THREE_CALENDAR_DAYS_IN_INTAKE");
+  assert.ok(Number.isSafeInteger(byId.get(threeDays)?.inStage?.workingDays) && byId.get(threeDays)?.inStage?.workingDays <= 3, "WORKING_DAYS_WITHIN_THE_CALENDAR_DAYS");
+  assert.equal(byId.get(before)?.inStage, null, "BEFORE_THE_HISTORY_IS_NULL");
+  assert.equal(byId.get(threeDays)?.holder, "analyst", "SUBMITTED_REQUEST_IS_WITH_THE_SECURITY_ANALYST");
+
+  // Maya lists no row of Jane's request and learns none of its time; her read of it is refused as before.
+  const maya = await readMyRequests(harness.identities.otherRequestor, [["pageSize", "50"]]);
+  const served = JSON.stringify(maya.rows);
+  for (const documentId of [threeDays, before]) assert.equal(served.includes(documentId), false, `JANES_REQUEST_LISTED_FOR_MAYA_${documentId}`);
+  assert.equal(served.includes("MYR-INSTAGE"), false, "JANES_REQUEST_NUMBER_LISTED_FOR_MAYA");
+  assert.equal(served.includes(enteredAt.toISOString()), false, "JANES_STAGE_TIME_SERVED_TO_MAYA");
+  const refused = await harness.request({ path: `/api/csrm-assessment-requests/${threeDays}`, identity: harness.identities.otherRequestor });
+  assert.equal(refused.status, 403, "MAYA_READ_OF_JANES_REQUEST_NOT_REFUSED");
+  assert.equal((await refused.text()).includes(enteredAt.toISOString()), false, "JANES_STAGE_TIME_IN_THE_REFUSAL");
 });

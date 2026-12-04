@@ -345,16 +345,90 @@ const PHASE_18_REASON_STATUSES: Readonly<Record<(typeof PHASE_18_REASONS)[number
   SAVED_VIEW_INVALID: 400,
 };
 
+/*
+ * Phase 20 (D-03 item 10; docs/contract-gaps/phase-20-treatment-tracking.md, "Operations, Functions, Reasons and Bounds"):
+ * the post-release refusals in the record's order, each with its status, appended after Phase 18's in one contract
+ * change ahead of the plans that throw them, closing the list. TREATMENT_CHANGED is served in TreatmentConflictResponse.
+ */
+const PHASE_20_REASON_STATUSES = [
+  ["TREATMENT_EVIDENCE_REQUIRED", 400],
+  ["NOT_RISK_PERSON", 403],
+  ["TREATMENT_FIELD_NOT_PERMITTED", 403],
+  ["TREATMENT_ACT_NOT_PERMITTED", 403],
+  ["RISK_NOT_RELEASED", 409],
+  ["TREATMENT_NOT_TRACKED", 409],
+  ["RISK_CLOSED", 409],
+  ["RISK_NOT_CLOSED", 409],
+  ["TREATMENT_CHANGED", 409],
+  ["TREATMENT_COMPLETE", 409],
+  ["TREATMENT_NOT_COMPLETE", 409],
+  ["COMPLETION_UNDO_UNAVAILABLE", 409],
+  ["ACTOR_IS_TREATMENT_OWNER", 409],
+  ["REVIEW_NOT_APPLICABLE", 409],
+  ["REVIEW_NOT_DUE", 409],
+  ["REVIEW_AUTHORITY_MISSING", 409],
+  ["CONTROL_DELIVERY_NOT_ALLOWED", 409],
+] as const;
+const PHASE_20_REASONS = PHASE_20_REASON_STATUSES.map(([code]) => code);
+
+/*
+ * Phase 21 (D-03 item 7; 21-PLAN-CHECK ruling 13; docs/contract-gaps/phase-21-stage-history.md, "Report Keys,
+ * Drill-downs, Filters and Reasons"): the three management metrics refusals in the record's order, each with its status,
+ * appended after Phase 20's in one contract change ahead of the plans that throw them, closing the list.
+ */
+const PHASE_21_REASON_STATUSES = [
+  ["REQUEST_HAS_STAGE_HISTORY", 409],
+  ["REPORT_RECORDS_QUERY_INVALID", 400],
+  ["LIST_FILTER_INVALID", 400],
+] as const;
+const PHASE_21_REASONS = PHASE_21_REASON_STATUSES.map(([code]) => code);
+
+test("the 3 Phase 21 reasons close the one list, in the record's order, directly after Phase 20's, each described with its status, and no insight reason (D-03 item 7; ruling 13)", () => {
+  assert.equal(PHASE_21_REASONS.length, 3);
+  assert.deepEqual(CONFLICT_REASONS.slice(-PHASE_21_REASONS.length), [...PHASE_21_REASONS], "PHASE_21_REASONS_NOT_APPENDED_IN_ORDER");
+  assert.equal(CONFLICT_REASONS.indexOf("CONTROL_DELIVERY_NOT_ALLOWED"), CONFLICT_REASONS.length - PHASE_21_REASONS.length - 1, "PHASE_21_REASONS_NOT_AFTER_PHASE_20");
+  for (const code of PHASE_21_REASONS) assert.equal(CONFLICT_REASONS.filter((reason: string) => reason === code).length, 1, `${code}_NOT_ONCE`);
+  // Ruling 13: the insight denial keeps its message-only 403, so no insight-scope reason is listed or published.
+  assert.equal(CONFLICT_REASONS.some((code) => code.startsWith("INSIGHT_")), false, "INSIGHT_REASON_LISTED");
+  for (const schemaName of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
+    const reason = specification.components?.schemas?.[schemaName]?.properties?.error?.properties?.details?.properties?.reason;
+    for (const [code, status] of PHASE_21_REASON_STATUSES) {
+      assert.ok((reason?.enum as string[] | undefined)?.includes(code), `${code}_NOT_PUBLISHED_IN_${schemaName}`);
+      assert.ok(String(reason?.description).includes(`${status} ${code} (`), `${code}_NOT_DESCRIBED_WITH_ITS_STATUS_IN_${schemaName}`);
+    }
+    assert.equal((reason?.enum as string[]).some((code) => code.startsWith("INSIGHT_")), false, `INSIGHT_REASON_PUBLISHED_IN_${schemaName}`);
+  }
+});
+
+test("the 17 Phase 20 reasons sit, in the record's order, directly after Phase 18's and directly before Phase 21's, each described with its status (D-03 item 10)", () => {
+  assert.equal(PHASE_20_REASONS.length, 17);
+  const phase20End = CONFLICT_REASONS.length - PHASE_21_REASONS.length;
+  assert.deepEqual(CONFLICT_REASONS.slice(phase20End - PHASE_20_REASONS.length, phase20End), [...PHASE_20_REASONS], "PHASE_20_REASONS_NOT_APPENDED_IN_ORDER");
+  assert.equal(CONFLICT_REASONS.indexOf("SAVED_VIEW_INVALID"), CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - 1, "PHASE_20_REASONS_NOT_AFTER_PHASE_18");
+  // Reused, never restated (the approved record): one code per rule.
+  for (const reused of ["OWN_REQUEST", "ASSESSMENT_NOT_MUTABLE", "ASSESSMENT_CHANGED", "OWNER_NOT_ELIGIBLE", "ACTOR_IS_RISK_OWNER", "ACTOR_IS_EXECUTIVE_APPROVER",
+    "DECISION_NOT_PERMITTED", "ATTACHMENTS_CLOSED", "SCALE_VALUE_INVALID", "RATING_SCALE_VALUES_REQUIRED", "RATING_OVERRIDE_REASON_REQUIRED", ...PHASE_20_REASONS]) {
+    assert.equal(CONFLICT_REASONS.filter((code) => code === reused).length, 1, `${reused}_NOT_ONCE`);
+  }
+  for (const schemaName of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
+    const reason = specification.components?.schemas?.[schemaName]?.properties?.error?.properties?.details?.properties?.reason;
+    for (const [code, status] of PHASE_20_REASON_STATUSES) {
+      assert.ok((reason?.enum as string[] | undefined)?.includes(code), `${code}_NOT_PUBLISHED_IN_${schemaName}`);
+      assert.ok(String(reason?.description).includes(`${status} ${code} (`), `${code}_NOT_DESCRIBED_WITH_ITS_STATUS_IN_${schemaName}`);
+    }
+  }
+});
+
 /** The Phase 19 reasons as they sit in the list: directly before Phase 17's, then Phase 17.1's, then Phase 17.2's. */
 function phase19Slice(): string[] {
-  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length;
+  const end = CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length;
   return CONFLICT_REASONS.slice(end - PHASE_19_REASONS.length, end);
 }
 
 test("the 21 Phase 19 export and import reasons sit, in their recorded order, directly before Phase 17's (D-03 group 4)", () => {
   assert.equal(PHASE_19_REASONS.length, 21);
   assert.deepEqual(phase19Slice(), [...PHASE_19_REASONS], "PHASE_19_REASONS_NOT_APPENDED_IN_ORDER");
-  assert.equal(CONFLICT_REASONS.indexOf("RISK_CURATION_UNDO_UNAVAILABLE"), CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length - PHASE_19_REASONS.length - 1, "PHASE_19_REASONS_NOT_AFTER_PHASE_16");
+  assert.equal(CONFLICT_REASONS.indexOf("RISK_CURATION_UNDO_UNAVAILABLE"), CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length - PHASE_17_REASONS.length - PHASE_19_REASONS.length - 1, "PHASE_19_REASONS_NOT_AFTER_PHASE_16");
   assert.equal((CONFLICT_REASONS as readonly string[]).includes("EXPORT_NOT_RELEASED"), false, "A_PARALLEL_NOT_RELEASED_CODE_EXISTS");
   for (const schemaName of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
     const reason = specification.components?.schemas?.[schemaName]?.properties?.error?.properties?.details?.properties?.reason;
@@ -367,7 +441,7 @@ test("the 21 Phase 19 export and import reasons sit, in their recorded order, di
 
 test("the 19 Phase 17 reasons sit, in the approved record's order, after Phase 19's and directly before Phase 17.1's (D-03 item 11)", () => {
   assert.equal(PHASE_17_REASONS.length, 19);
-  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length;
+  const end = CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - PHASE_17_1_REASONS.length;
   assert.deepEqual(CONFLICT_REASONS.slice(end - PHASE_17_REASONS.length, end), [...PHASE_17_REASONS], "PHASE_17_REASONS_NOT_APPENDED_IN_ORDER");
   assert.equal(CONFLICT_REASONS.indexOf("IMPORT_CSV_MALFORMED"), end - PHASE_17_REASONS.length - 1, "PHASE_17_REASONS_NOT_AFTER_PHASE_19");
   // Phase 13's assigned-analyst refusals are the policy module's own constants, published once here.
@@ -390,7 +464,7 @@ test("the 19 Phase 17 reasons sit, in the approved record's order, after Phase 1
 
 test("the 24 Phase 17.1 reasons sit, in 17.1-01's recorded order, directly after Phase 17's and directly before Phase 17.2's (D-03 item 11)", () => {
   assert.equal(PHASE_17_1_REASONS.length, 24);
-  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length;
+  const end = CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length;
   assert.deepEqual(CONFLICT_REASONS.slice(end - PHASE_17_1_REASONS.length, end), [...PHASE_17_1_REASONS], "PHASE_17_1_REASONS_NOT_APPENDED_IN_ORDER");
   assert.equal(CONFLICT_REASONS.indexOf("NOT_ASSIGNED_ANALYST"), end - PHASE_17_1_REASONS.length - 1, "PHASE_17_1_REASONS_NOT_AFTER_PHASE_17");
   // Reused, never restated (the approved records): one code per rule, the Phase 13, 16 and 17 codes the operations return.
@@ -409,9 +483,9 @@ test("the 24 Phase 17.1 reasons sit, in 17.1-01's recorded order, directly after
 
 test("the 8 Phase 17.2 reasons sit, in 17.2-01's recorded order, directly after Phase 17.1's and directly before Phase 18's (D-02 item 10)", () => {
   assert.equal(PHASE_17_2_REASONS.length, 8);
-  const end = CONFLICT_REASONS.length - PHASE_18_REASONS.length;
+  const end = CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length;
   assert.deepEqual(CONFLICT_REASONS.slice(end - PHASE_17_2_REASONS.length, end), [...PHASE_17_2_REASONS], "PHASE_17_2_REASONS_NOT_APPENDED_IN_ORDER");
-  assert.equal(CONFLICT_REASONS.indexOf("RELEASE_NOT_CONFIRMED"), CONFLICT_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - 1, "PHASE_17_2_REASONS_NOT_AFTER_PHASE_17_1");
+  assert.equal(CONFLICT_REASONS.indexOf("RELEASE_NOT_CONFIRMED"), CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length - PHASE_17_2_REASONS.length - 1, "PHASE_17_2_REASONS_NOT_AFTER_PHASE_17_1");
   // Reused, never restated (the approved record): one code per rule, the Phase 13, 16, 17 and 17.1 codes the operations return.
   for (const reused of ["ACCEPTANCE_ROUND_OPEN", "ACCEPTANCE_ROUND_NOT_OPEN", "ACCEPTANCE_ROUND_CHANGED", "ACTOR_IS_EXECUTIVE_APPROVER",
     "SUBMISSION_NOT_READY", "REVIEW_NOT_READY", "RELEASE_NOT_READY", "NOT_A_PARTICIPANT", "ACTOR_IS_RISK_OWNER", "OWN_REQUEST",
@@ -431,10 +505,11 @@ test("the 8 Phase 17.2 reasons sit, in 17.2-01's recorded order, directly after 
   }
 });
 
-test("the 12 Phase 18 reasons close the one list, in 18-01's recorded order, directly after Phase 17.2's, each described with its status (D-03 item 8)", () => {
+test("the 12 Phase 18 reasons sit, in 18-01's recorded order, directly after Phase 17.2's and directly before Phase 20's, each described with its status (D-03 item 8)", () => {
   assert.equal(PHASE_18_REASONS.length, 12);
-  assert.deepEqual(CONFLICT_REASONS.slice(-PHASE_18_REASONS.length), [...PHASE_18_REASONS], "PHASE_18_REASONS_NOT_APPENDED_IN_ORDER");
-  assert.equal(CONFLICT_REASONS.indexOf("UNDO_NOT_AVAILABLE"), CONFLICT_REASONS.length - PHASE_18_REASONS.length - 1, "PHASE_18_REASONS_NOT_AFTER_PHASE_17_2");
+  const phase18End = CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length;
+  assert.deepEqual(CONFLICT_REASONS.slice(phase18End - PHASE_18_REASONS.length, phase18End), [...PHASE_18_REASONS], "PHASE_18_REASONS_NOT_APPENDED_IN_ORDER");
+  assert.equal(CONFLICT_REASONS.indexOf("UNDO_NOT_AVAILABLE"), CONFLICT_REASONS.length - PHASE_21_REASONS.length - PHASE_20_REASONS.length - PHASE_18_REASONS.length - 1, "PHASE_18_REASONS_NOT_AFTER_PHASE_17_2");
   // Reused, never restated (the approved record): the guard's five codes, the withdrawn risk and Phase 19's import
   // refusals keep their one code, and so do the cell reasons that are already conflict reasons.
   for (const reused of ["ASSESSMENT_NOT_MUTABLE", "RESPONSE_ROUND_OPEN", "ACCEPTANCE_ROUND_OPEN", "ACTOR_IS_RISK_OWNER", "ACTOR_IS_EXECUTIVE_APPROVER",

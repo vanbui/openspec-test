@@ -1,3 +1,4 @@
+import { usageCountsFor } from "./reference-usage";
 import { readFile, stat } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { basename } from "node:path";
@@ -640,6 +641,8 @@ export async function listAdministration(input: {
   kind: AdministrationKind;
   state: unknown;
   query: unknown;
+  /** Phase 20 (D-24; F-W8): each row's usage, read only here, after the administration scope check. */
+  usage?: (documentIds: readonly string[]) => Promise<ReadonlyMap<string, unknown>>;
 }): Promise<RecordValue> {
   assertAdministrationScope(input.state);
   const parsed = parseAdministrationQuery(input.kind, input.query);
@@ -649,9 +652,16 @@ export async function listAdministration(input: {
   const ordered = ids.map((id) => byId.get(id));
   if (ordered.some((document) => document === undefined)) invalid();
   return {
-    data: ordered.map((document) => projectAdministrationRecord(input.kind, document!)),
+    data: await withUsage(ordered.map((document) => projectAdministrationRecord(input.kind, document!)), input.usage),
     meta: { pagination: { page: parsed.page, pageSize: parsed.pageSize, pageCount: Math.ceil(total / parsed.pageSize), total } },
   };
+}
+
+/** Phase 20 (D-24): the administration list rows with their usage counts, when the caller reads them. */
+async function withUsage(rows: RecordValue[], usage?: (documentIds: readonly string[]) => Promise<ReadonlyMap<string, unknown>>): Promise<RecordValue[]> {
+  if (!usage || rows.length === 0) return rows;
+  const counts = await usage(rows.map((row) => String(row.documentId)));
+  return rows.map((row) => ({ ...row, usage: counts.get(String(row.documentId)) ?? null }));
 }
 
 export async function getAdministration(input: {
@@ -970,5 +980,7 @@ export default ({ strapi }: { strapi: unknown }) => ({
   list: (input: { kind: AdministrationKind; state: unknown; query: unknown }) => listAdministration({
     ...input,
     repository: createStrapiAdministrationRepository(strapi, input.kind),
+    // Phase 20 (D-24; F-W8): the administration list's usage counts; selectors and pickers never come here.
+    usage: (documentIds) => usageCountsFor(strapi, input.kind, documentIds),
   }),
 });

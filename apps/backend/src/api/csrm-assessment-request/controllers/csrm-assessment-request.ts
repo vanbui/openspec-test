@@ -47,6 +47,7 @@ import {
   revertRequestToDraft,
   type AssessmentRequestActor,
 } from "../services/request-workflow";
+import { STAGE_TRANSITION_UID, withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { requestsExportView } from "../../../csrm/exports/export-views";
 import { runListExport } from "../../../csrm/exports/run-export";
 import { resolveExportActor, sendExportError, sendExportFile } from "../../../csrm/exports/send-export";
@@ -79,7 +80,7 @@ async function requestAssessmentAiInputs(strapi: unknown, requestDocumentId: str
 }
 
 type ErrorContext = {
-  badRequest?: (message: string) => unknown;
+  badRequest?: (message: string, details?: { reason: ConflictReason }) => unknown;
   conflict?: (message: string, details?: { reason: ConflictReason }) => unknown;
   forbidden?: (message: string, details?: { reason: ConflictReason }) => unknown;
   status: number;
@@ -93,10 +94,12 @@ type AssessmentRequestDocuments = {
   update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<unknown>;
 };
 
-function denyBadRequest(ctx: ErrorContext, message: string): unknown {
-  if (ctx.badRequest) return ctx.badRequest(message);
+/** A 400; Phase 21 (ruling 13): a list query refusal names its closed reason, LIST_FILTER_INVALID. */
+function denyBadRequest(ctx: ErrorContext, message: string, reason?: ConflictReason): unknown {
+  const details = conflictDetails(reason);
+  if (ctx.badRequest) return details ? ctx.badRequest(message, details) : ctx.badRequest(message);
   ctx.status = 400;
-  return { data: null, error: { status: 400, name: "BadRequestError", message } };
+  return { data: null, error: { status: 400, name: "BadRequestError", message, ...(details ? { details } : {}) } };
 }
 
 /** A 403 that names the identity-relative rule which refused the operation (Phase 13 D-20: NOT_REQUEST_REQUESTOR). */
@@ -113,6 +116,12 @@ function denyConflict(ctx: ErrorContext, message: string, reason?: ConflictReaso
   if (ctx.conflict) return ctx.conflict(message, details);
   ctx.status = 409;
   return { data: null, error: { status: 409, name: "ConflictError", message, ...(details ? { details } : {}) } };
+}
+
+/* Phase 21 (D-05): the request's stage rows, counted inside the delete's request lock. */
+async function countStageRows(strapi: unknown, documentId: string): Promise<number> {
+  const rows = (strapi as { db: { query: (uid: string) => { count: (query: Record<string, unknown>) => Promise<number> } } }).db.query(STAGE_TRANSITION_UID);
+  return Number(await rows.count({ where: { request: { documentId } } }));
 }
 
 /* Whether the request's assessment relation is set; a missing request has none (the core delete answers for it). */
@@ -207,7 +216,7 @@ export default factories.createCoreController(
           ? this.transformResponse(sanitized, meta)
           : { data: sanitized, meta };
       } catch (error) {
-        if (error instanceof AssessmentRequestQueryError) return denyBadRequest(ctx, error.message);
+        if (error instanceof AssessmentRequestQueryError) return denyBadRequest(ctx, error.message, error.reason);
         throw error;
       }
     },
@@ -348,14 +357,36 @@ export default factories.createCoreController(
         }
 
         const documents = strapi.documents(UID) as unknown as AssessmentRequestDocuments;
-        const persisted = await documents.findOne({ documentId, populate: { requestor: true } });
-        if (!persisted) return denyBadRequest(ctx, "CSRM assessment request workflow is denied.");
-        // Both actors write only the published update body; neither can name an owner (T-08-A2). Only the
-        // request's own requestor submits it (D-20, O-5), decided against the resolved IdamBox User.
-        const data = actor === "requestor"
-          ? prepareRequestorUpdate(persisted, input)
-          : prepareAnalystUpdate(persisted, input, new Date(), ctx.state.idamboxUser?.documentId);
-        const document = await documents.update({ documentId, data });
+        const actorDocumentId: unknown = ctx.state.idamboxUser?.documentId;
+        // Phase 21 (D-07; Orchestrator Confirmation): the clock is read once, so a submission's submittedDate and its
+        // stage row's entry time are one instant.
+        const submittedAt = new Date();
+        /*
+         * Phase 21 (D-05, D-07; 21-RESEARCH Pitfall 1; F-I3): the request is re-read under the per-request lock, so two
+         * submits of one draft cannot both pass the draft check, and the write runs in the stage recorder, which writes the
+         * request's entry to intake in the same transaction (or nothing, when the act changes no stage).
+         */
+        const outcome = await withRequestLock(strapi as unknown as RequestLockStrapi, documentId, () => withStageRecording(
+          strapi as unknown as StageRecordingStrapi,
+          {
+            requestDocumentId: documentId,
+            cause: "request-submitted",
+            actorDocumentId: typeof actorDocumentId === "string" && actorDocumentId.length > 0 ? actorDocumentId : null,
+            at: submittedAt,
+          },
+          async () => {
+            const persisted = await documents.findOne({ documentId, populate: { requestor: true } });
+            if (!persisted) return { denied: true as const };
+            // Both actors write only the published update body; neither can name an owner (T-08-A2). Only the
+            // request's own requestor submits it (D-20, O-5), decided against the resolved IdamBox User.
+            const data = actor === "requestor"
+              ? prepareRequestorUpdate(persisted, input, submittedAt)
+              : prepareAnalystUpdate(persisted, input, submittedAt, actorDocumentId);
+            return { denied: false as const, document: await documents.update({ documentId, data }) };
+          },
+        ));
+        if (outcome.denied) return denyBadRequest(ctx, "CSRM assessment request workflow is denied.");
+        const { document } = outcome;
         const sanitized = this.sanitizeOutput ? await this.sanitizeOutput(document, ctx) : document;
         return this.transformResponse ? this.transformResponse(sanitized) : { data: sanitized };
       } catch (error) {
@@ -372,8 +403,9 @@ export default factories.createCoreController(
      * the lock first makes the count non-zero (409 REQUEST_HAS_NOTES, nothing deleted), and a create waiting behind
      * the delete finds the request gone and answers 404. Phase 14 (D-04 item 11) adds REQUEST_HAS_ATTACHMENTS after
      * it, counting every attachment, removed and blocked ones included, under the same lock every attachment write
-     * takes. A missing request keeps the core delete's answer. This is the only lock holder on the delete path, so the
-     * lock is never nested.
+     * takes. Phase 21 (D-05) adds REQUEST_HAS_STAGE_HISTORY last, so a request with an assessment, notes or files keeps the
+     * reason it answers today. A missing request keeps the core delete's answer. This is the only lock holder on the
+     * delete path, so the lock is never nested.
      */
     async delete(ctx) {
       const documentId = ctx.params?.id;
@@ -392,6 +424,11 @@ export default factories.createCoreController(
         // ever left referencing a deleted request; an upload waiting behind this lock finds the request gone (404).
         if (await countStoredRequestAttachments(strapi as unknown as AttachmentsStrapi, documentId) > 0) {
           return denyConflict(ctx, "CSRM assessment request holds attachments and cannot be deleted.", "REQUEST_HAS_ATTACHMENTS");
+        }
+        // Phase 21 (D-05; the Orchestrator Confirmation; ruling 4): a request with recorded stage history is never deleted,
+        // so its rows stay append-only and follow the request's retention. A never-submitted draft has none.
+        if (await countStageRows(strapi, documentId) > 0) {
+          return denyConflict(ctx, "CSRM assessment request has stage history.", "REQUEST_HAS_STAGE_HISTORY");
         }
         return super.delete(ctx);
       });

@@ -102,7 +102,7 @@ export async function serveStudentWriting(host: Core.Strapi, ctx: AcademicContex
     if (initial && (!current || relation(current, "student")?.documentId !== caller
       || relation(current, "writingHomework")?.documentId !== homeworkId)) return denied();
     const outcome = await decideLmsScope(lmsOperationDescriptor(operation)!, ["student"], {
-      membership: { userDocumentId: caller, studentClassIds: new Set([lmsClass.documentId]), tutorClassIds: new Set(), entranceTestIds: new Set() },
+      membership: { userDocumentId: caller, studentClassIds: new Set([lmsClass.documentId]), tutorClassIds: new Set(), entranceTestIds: new Set(), childStudentIds: new Set() },
       reader, params: admitted.params, body: data, now: new Date(),
     });
     if (!outcome) return denied();

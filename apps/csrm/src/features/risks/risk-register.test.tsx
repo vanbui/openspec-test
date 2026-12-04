@@ -4,17 +4,40 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { searchAfterPause } from '@/test/debounced-search';
 import { PageHeader } from '@/components/shell/app-shell';
 import type { RiskPickerOption, RiskRegisterItem, RiskRegisterPayload, RiskRegisterQuery } from './risk-schema';
 import { RiskRegisterTable } from './risk-register';
 import { RiskRegisterFilters } from './risk-register-filters';
+import { createSavedViewAction, deleteSavedViewAction } from '@/features/saved-views/saved-views-actions';
 
 const replace = vi.fn();
 let search = '';
 
 vi.mock('server-only', () => ({}));
+/* 20-21 (F-B19): counts the views menu's loads, so a test can prove it loads only when the pill is pressed. */
+const menuLoads = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@/features/risk-table/views-menu', async (importOriginal) => {
+  menuLoads.count += 1;
+  return importOriginal();
+});
+/* 20-21 (F-B19): counts the further filter fields' loads, so a test can prove they load only when More filters opens. */
+const moreFilterLoads = vi.hoisted(() => ({ count: 0 }));
+vi.mock('./risk-register-more-filters', async (importOriginal) => {
+  moreFilterLoads.count += 1;
+  return importOriginal();
+});
+/* X-67: the Division and Business unit suggestion fields ask the values in use through the request's Server Action. */
+const suggestRequestFieldValuesAction = vi.hoisted(() => vi.fn(async (): Promise<readonly string[]> => ['Finance', 'Facilities']));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction }));
+vi.mock('@/features/saved-views/saved-views-actions', () => ({ createSavedViewAction: vi.fn(), updateSavedViewAction: vi.fn(), deleteSavedViewAction: vi.fn() }));
+/* WR-04: the views menu's toasts pass through, recorded, so a test can press the delete's Undo without a Toaster. */
+const successToastCalls = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/success-toast', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/components/ui/success-toast')>();
+  return { ...original, successToast: (...args: Parameters<typeof original.successToast>) => { successToastCalls(...args); return original.successToast(...args); } };
+});
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/risks',
   useRouter: () => ({ replace }),
@@ -51,6 +74,14 @@ const overdueRisk: RiskRegisterItem = {
   accepted: false,
   stage: 'released',
   treatmentAction: 'Treat',
+  assessmentType: null,
+  division: null,
+  businessUnit: null,
+  treatmentProgress: 'In Progress',
+  resolveDate: '2025-09-12',
+  decisionReview: null,
+  closedOn: null,
+  decision: null,
 };
 
 const undatedRisk: RiskRegisterItem = {
@@ -83,11 +114,15 @@ const options: {
   assessments: readonly RiskPickerOption[];
   systems: readonly RiskPickerOption[];
   assets: readonly RiskPickerOption[];
+  controls: readonly RiskPickerOption[];
+  riskTypes: readonly RiskPickerOption[];
 } = {
   owners: [{ documentId: 'user-bob', label: 'Bob Doe' }],
   assessments: [{ documentId: 'assessment-alpha', label: 'RA-2026-001 · Customer portal' }],
   systems: [{ documentId: 'system-portal', label: 'Customer portal' }],
   assets: [{ documentId: 'asset-identity', label: 'Identity records' }],
+  controls: [{ documentId: 'control-ac1', label: 'AC-1 — Access control policy' }],
+  riskTypes: [{ documentId: 'risk-type-exposure', label: 'Internet Exposure' }],
 };
 
 function renderRegister(overrides: Partial<React.ComponentProps<typeof RiskRegisterTable>> = {}) {
@@ -112,8 +147,152 @@ beforeEach(() => {
   search = '';
 });
 
+/*
+ * 20-21 Task 2 (D-22, D-24, D-29; 20-UI-SPEC §6.2; F-B19): the register's further filters. The fields behind More filters
+ * and the phone sheet load on demand, so the register's first load gains only their chips; each writes its own parameter.
+ */
+describe('the register filters on demand (20-21)', () => {
+  const optionsOf = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => [option.getAttribute('value'), option.textContent]);
+  const openMoreFilters = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'More filters' }));
+    const dialog = screen.getByRole('dialog', { name: 'More filters' });
+    await within(dialog).findByRole('combobox', { name: 'Assessment type' });
+    return dialog;
+  };
+
+  it('loads the further fields only when More filters opens', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    expect(moreFilterLoads.count).toBe(0);
+    expect(screen.queryByRole('combobox', { name: 'Assessment type' })).not.toBeInTheDocument();
+    await openMoreFilters(user);
+    expect(moreFilterLoads.count).toBe(1);
+  });
+
+  it('offers Assessment type with Not set, writes it, and shows its chip', async () => {
+    const user = userEvent.setup();
+    const view = renderRegister();
+    const dialog = await openMoreFilters(user);
+    const type = within(dialog).getByRole('combobox', { name: 'Assessment type' });
+    expect(optionsOf(type)).toEqual([['', 'All'], ['Project', 'Project'], ['BAU', 'BAU'], ['Other', 'Other'], ['none', 'Not set']]);
+    await user.selectOptions(type, 'Project');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?assessmentType=Project&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    view.unmount();
+
+    renderRegister({ query: { ...query, assessmentType: 'none' } });
+    expect(screen.getByText('Assessment type: Not set')).toBeInTheDocument();
+  });
+
+  it('offers Progress and Decision review, each writing its parameter and showing its chip', async () => {
+    const user = userEvent.setup();
+    const view = renderRegister();
+    const dialog = await openMoreFilters(user);
+    const progress = within(dialog).getByRole('combobox', { name: 'Progress' });
+    expect(optionsOf(progress)).toEqual([['', 'All'], ['Not Started', 'Not started'], ['In Progress', 'In progress'], ['Complete', 'Complete']]);
+    await user.selectOptions(progress, 'In progress');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?progress=In+Progress&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    const review = within(dialog).getByRole('combobox', { name: 'Decision review' });
+    expect(optionsOf(review)).toEqual([['', 'All'], ['due-soon', 'Due soon'], ['overdue', 'Overdue'], ['not-confirmed', 'Not confirmed'], ['reviewer-missing', 'Reviewer needed'], ['confirmed', 'Confirmed']]);
+    await user.selectOptions(review, 'Overdue');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?decisionReview=overdue&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    view.unmount();
+
+    renderRegister({ query: { ...query, progress: 'In Progress', decisionReview: 'overdue', dueState: 'not-tracked' } });
+    expect(screen.getByText('Progress: In progress')).toBeInTheDocument();
+    expect(screen.getByText('Decision review: Overdue')).toBeInTheDocument();
+    expect(screen.getByText('Due state: Not tracked')).toBeInTheDocument();
+  });
+
+  it('filters by an exact Division and Business unit through the suggestion fields', async () => {
+    const user = userEvent.setup();
+    const view = renderRegister();
+    const dialog = await openMoreFilters(user);
+    const division = within(dialog).getByRole('textbox', { name: 'Division' });
+    await user.type(division, 'Finance{Enter}');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?division=Finance&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    expect(within(dialog).getByRole('textbox', { name: 'Business unit' })).toBeInTheDocument();
+    view.unmount();
+
+    renderRegister({ query: { ...query, division: 'Finance', businessUnit: 'Payroll' } });
+    expect(screen.getByText('Division: Finance')).toBeInTheDocument();
+    expect(screen.getByText('Business unit: Payroll')).toBeInTheDocument();
+  });
+
+  /* Phase 20 review WA-08 and WA-12: the URL from Division's commit keeps Business unit's focus and text; a chosen value applies at once. */
+  it('keeps Business unit’s focus and text when Division’s filter arrives, and applies a chosen value (WA-08, WA-12)', async () => {
+    const user = userEvent.setup();
+    const view = renderRegister();
+    const dialog = await openMoreFilters(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Division' }), 'Finance');
+    await user.tab();
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?division=Finance&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    await user.keyboard('Pay');
+    // The same tree as renderRegister's, with the URL's new division.
+    view.rerender(
+      <>
+        <PageHeader title="Risk register" description="Search and manage Risks from released risk assessments and from those still under assessment." />
+        <RiskRegisterTable risks={[overdueRisk, undatedRisk]} query={{ ...query, division: 'Finance' }} pagination={{ page: 1, pageSize: 25, pageCount: 4, total: 82 }} selectedLabels={{}} pickerOptions={options} densityUserId="Bob Doe" />
+      </>,
+    );
+    const businessUnit = within(screen.getByRole('dialog', { name: 'More filters' })).getByRole('textbox', { name: 'Business unit' });
+    expect(businessUnit).toHaveFocus();
+    expect(businessUnit).toHaveValue('Pay');
+    view.unmount();
+
+    replace.mockClear();
+    renderRegister();
+    const again = await openMoreFilters(user);
+    await user.type(within(again).getByRole('textbox', { name: 'Division' }), 'F');
+    await user.click(await within(again).findByRole('option', { name: 'Finance' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?division=Finance&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+  });
+
+  it('picks a Control and a Risk Type, chips naming the control by its number and the type by its name', async () => {
+    const user = userEvent.setup();
+    const searchRelations = vi.fn(async ({ kind }: { kind: string; search: string }) => ({
+      ok: true as const,
+      data: kind === 'controls' ? [{ documentId: 'control-ac2', label: 'AC-2 — Account management' }] : [{ documentId: 'risk-type-misuse', label: 'Insider Misuse' }],
+    }));
+    const view = renderRegister({ searchRelations });
+    const dialog = await openMoreFilters(user);
+    await user.type(within(dialog).getByRole('combobox', { name: 'Control' }), 'AC');
+    await user.click(await screen.findByRole('option', { name: 'AC-2 — Account management' }));
+    expect(searchRelations).toHaveBeenCalledWith({ kind: 'controls', search: 'AC' });
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?control=control-ac2&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    await user.type(within(dialog).getByRole('combobox', { name: 'Risk Type' }), 'Ins');
+    await user.click(await screen.findByRole('option', { name: 'Insider Misuse' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?riskType=risk-type-misuse&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    view.unmount();
+
+    renderRegister({ query: { ...query, control: 'control-ac1', riskType: 'risk-type-exposure' } });
+    expect(screen.getByText('Control: AC-1')).toBeInTheDocument();
+    expect(screen.getByText('Risk Type: Internet Exposure')).toBeInTheDocument();
+  });
+
+  it('offers the further fields in the phone sheet, and Clear filters clears them with the rest', async () => {
+    const user = userEvent.setup();
+    renderRegister({ query: { ...query, assessmentType: 'BAU', progress: 'Complete' } });
+    await user.click(screen.getByRole('button', { name: 'Filters (2)' }));
+    const sheet = screen.getByRole('dialog', { name: 'Risk register filters' });
+    expect(await within(sheet).findByRole('combobox', { name: 'Assessment type' })).toHaveValue('BAU');
+    for (const name of ['Progress', 'Decision review', 'Control', 'Risk Type']) expect(within(sheet).getByRole('combobox', { name })).toBeInTheDocument();
+    for (const name of ['Division', 'Business unit']) expect(within(sheet).getByRole('textbox', { name })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+  });
+});
+
 describe('RiskRegisterTable', () => {
-  it('renders the honest responsive register contract with eight sortable columns', () => {
+  /* The further fields load on demand (20-21): load them once, so the cases below find them as soon as More filters opens. */
+  beforeAll(async () => {
+    const view = render(<RiskRegisterFilters activeCount={0} disabled={false} onChange={vi.fn()} pickerOptions={options} query={query} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    await screen.findByRole('combobox', { name: 'Due state' });
+    view.unmount();
+  });
+
+  it('renders the honest responsive register contract with Standard’s eight sortable columns, Assessment type offered but off (20-21; P20-E6)', () => {
     renderRegister();
 
     expect(screen.getByRole('heading', { level: 1, name: 'Risk register' })).toBeInTheDocument();
@@ -126,6 +305,9 @@ describe('RiskRegisterTable', () => {
       expect(screen.getByRole('columnheader', { name })).toHaveAttribute('aria-sort');
       expect(screen.getByRole('button', { name: `Sort by ${name}` })).toBeInTheDocument();
     }
+    // P20-E6: Standard keeps Phase 11's eight columns, so the pinned print check holds; the type is one click away in Columns.
+    expect(screen.getAllByRole('columnheader')).toHaveLength(8);
+    expect(screen.queryByRole('columnheader', { name: 'Assessment type' })).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Target date' })).toHaveAttribute('aria-sort', 'ascending');
     expect(screen.getAllByLabelText('Severity: critical (4 of 4)')).not.toHaveLength(0);
     expect(screen.getAllByLabelText('Severity: high (3 of 4)')).not.toHaveLength(0);
@@ -285,8 +467,8 @@ describe('RiskRegisterTable', () => {
     const mobile = document.querySelector<HTMLElement>('[data-slot="data-table-mobile"]');
     if (!mobile) throw new Error('Mobile Risk Register surface is missing.');
     for (const [riskNumber, label, tone] of [
-      ['RSK-2026-020', 'Not Started', 'neutral'],
-      ['RSK-2026-021', 'In Progress', 'info'],
+      ['RSK-2026-020', 'Not started', 'neutral'],
+      ['RSK-2026-021', 'In progress', 'info'],
       ['RSK-2026-022', 'Overdue', 'danger'],
       ['RSK-2026-023', 'Complete', 'success'],
     ] as const) {
@@ -756,7 +938,7 @@ describe('RiskRegisterTable', () => {
     const accepted = within(row('RSK-2026-030')).getByText('Accepted', { exact: true });
     expect(accepted, 'the marker is a caption line').toHaveClass('text-xs', 'text-foreground-secondary');
     const badge = row('RSK-2026-030').querySelector<HTMLElement>('[data-slot="badge"][data-tone]') as HTMLElement;
-    expect(badge, 'the treatment status badge').toHaveTextContent(/^In Progress$/);
+    expect(badge, 'the treatment status badge').toHaveTextContent(/^In progress$/);
     expect(badge.closest('td'), 'the marker shares the treatment status cell').toBe(accepted.closest('td'));
     expect(badge.compareDocumentPosition(accepted) & Node.DOCUMENT_POSITION_FOLLOWING, 'the marker follows the badge').toBeTruthy();
     expect(within(card('RSK-2026-030')).getByText('Released · Accepted', { exact: true })).toHaveClass('text-xs', 'text-foreground-secondary');
@@ -823,7 +1005,7 @@ describe('RiskRegisterTable', () => {
       ['overdue', 'Overdue'],
       ['due-soon', 'Due soon'],
       ['later', 'Due later'],
-      ['no-target-date', 'No target date'],
+      ['no-target-date', 'No resolve date'],
       ['complete-or-closed', 'Complete or closed'],
       ['not-tracked', 'Not tracked'],
     ]);
@@ -1004,5 +1186,163 @@ describe('RiskRegisterTable', () => {
     expect(page).not.toContain("'use client'");
     expect(page).not.toContain('targetDateFrom');
     expect(page).not.toContain('targetDateTo');
+  });
+});
+
+/* Phase 20 (20-21; D-23; X-59, X-61, X-62; 20-UI-SPEC §6.1): the register's views, columns and cells. */
+describe('the register views', () => {
+  const acceptedRisk: RiskRegisterItem = {
+    ...overdueRisk,
+    documentId: 'risk-gamma',
+    riskNumber: 'RSK-2026-003',
+    treatmentStatus: null,
+    treatmentProgress: null,
+    treatmentAction: 'Accept',
+    accepted: true,
+    assessmentType: 'Project',
+    division: 'Finance',
+    businessUnit: null,
+    decisionReview: { date: '2027-03-01', state: 'due-soon' },
+    decision: { decidedBy: { documentId: 'user-alice', displayName: 'Alice Analyst' }, authority: 'risk-owner' },
+  };
+  const views = [
+    { id: 'view-mine', name: 'My Project risks', visibility: 'personal' as const, owner: { documentId: 'user-bob', displayName: 'Bob Doe' }, mine: true, definition: { schemaVersion: 1 as const, columns: [{ key: 'riskNumber' }, { key: 'division' }], sort: [], filters: [{ key: 'assessmentType', kind: 'contains' as const, value: 'Project' }] } },
+    { id: 'view-shared', name: 'Finance BAU', visibility: 'analysts' as const, owner: { documentId: 'user-alice', displayName: 'Alice Analyst' }, mine: false, definition: { schemaVersion: 1 as const, columns: [{ key: 'riskNumber' }, { key: 'businessUnit' }], sort: [{ key: 'assessmentType', direction: 'asc' as const }], filters: [{ key: 'division', kind: 'contains' as const, value: 'Finance' }] } },
+  ];
+  const storedColumns = () => JSON.parse(window.localStorage.getItem('csrm:data-table-columns:risk-register') ?? 'null') as { visible: string[] } | null;
+  const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent?.trim());
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('shows View: Standard and loads the views menu only when the pill is pressed (F-B19)', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    const pill = screen.getByRole('button', { name: 'View: Standard' });
+    expect(menuLoads.count).toBe(0);
+    await user.click(pill);
+    const menu = await screen.findByRole('menu', { name: 'View: Standard' });
+    expect(menuLoads.count).toBe(1);
+    expect(within(menu).getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual(['Standard', 'Project', 'BAU', 'Accepted risks']);
+  });
+
+  it('writes Project’s type and sort into the address and shows its Division and Business unit columns', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    await user.click(screen.getByRole('button', { name: 'View: Standard' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Project' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?assessmentType=Project&sort=residualRating%3Adesc&pageSize=25', { scroll: false });
+    expect(storedColumns()?.visible).toEqual(['riskNumber', 'riskStatement', 'inherentRating', 'residualRating', 'treatmentStatus', 'treatmentOwner', 'targetDate', 'assessment', 'assessmentType', 'division', 'businessUnit']);
+    expect(await screen.findByRole('columnheader', { name: 'Division' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Business unit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View: Project' })).toBeInTheDocument();
+    expect(window.localStorage.getItem('csrm:risk-register:view')).toBe('builtin:project');
+  });
+
+  it('writes BAU’s type into the address', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    await user.click(screen.getByRole('button', { name: 'View: Standard' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'BAU' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?assessmentType=BAU&sort=residualRating%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  it('shows Accepted risks’ seven columns after Risk number, its decision cells, and sorts by Review by', async () => {
+    const user = userEvent.setup();
+    renderRegister({ risks: [acceptedRisk] });
+    await user.click(screen.getByRole('button', { name: 'View: Standard' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Accepted risks' }));
+    // 21-12 (ruling 17): the view holds the confirmed acceptances.
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=confirmed&sort=reviewBy%3Aasc&pageSize=25', { scroll: false });
+    await screen.findByRole('columnheader', { name: 'Decided by' });
+    expect(headers()).toEqual(['Risk number', 'Statement', 'Residual rating', 'Decided by', 'Authority', 'Review by', 'Decision review', 'Assessment type']);
+    const row = screen.getByRole('row', { name: /RSK-2026-003/ });
+    for (const text of ['Alice Analyst', 'Risk owner', '1 Mar 2027', 'Due soon', 'Project']) expect(within(row).getByText(text)).toBeInTheDocument();
+  });
+
+  it('applies the last view used to an empty address, never to an address that names a set (UI-D11)', async () => {
+    window.localStorage.setItem('csrm:risk-register:view', 'builtin:bau');
+    const { unmount } = renderRegister({ addressEmpty: true });
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?assessmentType=BAU&sort=residualRating%3Adesc&pageSize=25', { scroll: false });
+    expect(screen.getByRole('button', { name: 'View: BAU' })).toBeInTheDocument();
+    unmount();
+    replace.mockReset();
+    renderRegister({ query: { ...query, system: 'system-portal' } });
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'View: BAU' })).toBeInTheDocument();
+  });
+
+  it('falls back to Standard when the browser’s storage fails', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    renderRegister({ addressEmpty: true });
+    expect(screen.getByRole('button', { name: 'View: Standard' })).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('lists the analyst’s own views and other analysts’ shared views, a shared one offering only Save as new view', async () => {
+    const user = userEvent.setup();
+    renderRegister({ savedViews: views });
+    await user.click(screen.getByRole('button', { name: 'View: Standard' }));
+    const menu = await screen.findByRole('menu', { name: 'View: Standard' });
+    expect(within(menu).getByText('Your views')).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitemradio', { name: 'My Project risks' })).toBeInTheDocument();
+    expect(within(menu).getByText('Shared by analysts')).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitemradio', { name: /Finance BAU/ }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?division=Finance&sort=assessmentType%3Aasc&pageSize=25', { scroll: false });
+    await user.click(screen.getByRole('button', { name: 'View: Finance BAU' }));
+    const again = await screen.findByRole('menu', { name: 'View: Finance BAU' });
+    expect(within(again).getByRole('menuitem', { name: 'Save as new view' })).toBeInTheDocument();
+    expect(within(again).queryByRole('menuitem', { name: 'Rename view' })).not.toBeInTheDocument();
+    expect(within(again).queryByRole('menuitem', { name: 'Delete view' })).not.toBeInTheDocument();
+  });
+
+  /* WR-04 (D-23; X-59): the register's views are saved, and saved again by a delete's Undo, under their own key. */
+  it('saves a new view, and a deleted view again through Undo, under the register’s own view key (WR-04)', async () => {
+    // The dialog's Share switch measures itself.
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+    const user = userEvent.setup();
+    const saved = { ...views[0]!, viewKey: 'risk-register', updatedAt: '2026-11-21T00:00:00.000Z' };
+    vi.mocked(createSavedViewAction).mockResolvedValue({ ok: true, data: { ...saved, id: 'view-new', name: 'Finance risks' } } as never);
+    vi.mocked(deleteSavedViewAction).mockResolvedValue({ ok: true, data: null } as never);
+    renderRegister({ savedViews: views });
+    await user.click(screen.getByRole('button', { name: 'View: Standard' }));
+    await user.click(within(await screen.findByRole('menu', { name: 'View: Standard' })).getByRole('menuitem', { name: 'Save as new view' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save as new view' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'View name' }), 'Finance risks');
+    await user.click(within(dialog).getByRole('button', { name: 'Save view' }));
+    await vi.waitFor(() => expect(createSavedViewAction).toHaveBeenCalledWith(expect.objectContaining({ viewKey: 'risk-register', name: 'Finance risks' })));
+
+    vi.mocked(createSavedViewAction).mockClear();
+    vi.mocked(createSavedViewAction).mockResolvedValue({ ok: true, data: saved } as never);
+    await user.click(await screen.findByRole('button', { name: 'View: Finance risks' }));
+    await user.click(within(await screen.findByRole('menu', { name: 'View: Finance risks' })).getByRole('menuitemradio', { name: 'My Project risks' }));
+    await user.click(await screen.findByRole('button', { name: 'View: My Project risks' }));
+    await user.click(within(await screen.findByRole('menu', { name: 'View: My Project risks' })).getByRole('menuitem', { name: 'Delete view' }));
+    await vi.waitFor(() => expect(successToastCalls).toHaveBeenCalledWith('Deleted view “My Project risks”.', expect.anything()));
+    const options = successToastCalls.mock.calls.at(-1)![1] as { action: { onClick: () => void } };
+    act(() => options.action.onClick());
+    await vi.waitFor(() => expect(createSavedViewAction).toHaveBeenCalledWith(expect.objectContaining({ viewKey: 'risk-register', name: 'My Project risks' })));
+  });
+
+  it('reads a tracked treatment as its badge then {progress} · {due phrase}, and a closed row as Closed {date} under its number (X-62)', () => {
+    renderRegister({ today: '2025-09-15', risks: [overdueRisk, { ...undatedRisk, closedOn: '2026-01-05' }] });
+    expect(screen.getAllByText('In progress · Overdue by 3 days')).not.toHaveLength(0);
+    const closedRow = screen.getByRole('row', { name: /RSK-2026-002/ });
+    expect(within(closedRow).getByText('Closed 5 Jan 2026')).toBeInTheDocument();
+  });
+
+  it('offers the further columns in Columns, Not set for an empty type, division or business unit', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    await user.click(await screen.findByRole('button', { name: 'Columns' }));
+    for (const name of ['Assessment type', 'Division', 'Business unit', 'Progress', 'Resolve by', 'Decision review', 'Closed on']) {
+      expect(await screen.findByRole('checkbox', { name })).toBeInTheDocument();
+    }
+    // P20-E6: the type is off in Standard; turning it on shows Not set for an empty type.
+    expect(screen.getByRole('checkbox', { name: 'Assessment type' })).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Assessment type' }));
+    expect((await screen.findAllByText('Not set')).length).toBeGreaterThan(0);
   });
 });

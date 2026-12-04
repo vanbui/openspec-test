@@ -670,7 +670,7 @@ test('REQ08_REQUESTOR_SEES_ASSIGNEE @journey: Jane reads that Bob Doe holds her 
   const withAnalyst = page.getByRole('region', { name: 'With others', exact: true });
   const item = withAnalyst.getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) });
   await expect(item, 'REQ08_REQUESTOR_SEES_ASSIGNEE: the Home lists the request with the Security Analyst').toHaveCount(1);
-  await expect(item.getByText(new RegExp(`^${requestNumber} · Submitted (today|1 day ago) · Assigned to Bob Doe$`)), 'REQ08_REQUESTOR_SEES_ASSIGNEE: line 2 names Bob').toBeVisible();
+  await expect(item.getByText(new RegExp(`^${requestNumber} · With the Security Analyst (since today|for 1 day) · Assigned to Bob Doe$`)), 'REQ08_REQUESTOR_SEES_ASSIGNEE: line 2 names Bob').toBeVisible();
   await expect(item.getByText(named, { exact: true })).toBeVisible();
   await expectNoSeriousViolations(page, `Jane’s Home naming Bob at ${width}px`);
   await expectNoHorizontalOverflow(page, 'REQ08_REQUESTOR_SEES_ASSIGNEE (Home)');

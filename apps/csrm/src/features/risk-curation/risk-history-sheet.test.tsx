@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const actions = vi.hoisted(() => ({ readRiskHistoryAction: vi.fn() }));
+const actions = vi.hoisted(() => ({ readRiskHistoryAction: vi.fn(), readMyRiskHistoryAction: vi.fn() }));
 vi.mock('./risk-curation-actions', () => actions);
+const ownerActions = actions;
 
 import type { RiskHistoryEvent, RiskHistoryPage } from './risk-curation-domain';
 import { RiskHistoryTrigger } from './risk-history-trigger';
@@ -70,6 +71,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   actions.readRiskHistoryAction.mockReset();
+  ownerActions.readMyRiskHistoryAction.mockReset();
   window.localStorage.clear();
 });
 
@@ -298,5 +300,100 @@ describe('the history sheet’s read', () => {
     await act(async () => { await user.click(trigger); });
     await screen.findByRole('dialog', { name: 'History of R-3' });
     await waitFor(() => expect(actions.readRiskHistoryAction).toHaveBeenCalledTimes(2));
+  });
+});
+
+/*
+ * Phase 20 (20-UI-SPEC §12; D-19): the risk's people read the post-release history through the owner read, with its own
+ * description and end line, each Phase 20 kind's label and icon, the part each row was made in, and the daily run's rows
+ * attributed to CSRM. The analyst's history is unchanged.
+ */
+describe('the owner history (Phase 20)', () => {
+  const ann = { documentId: 'owner-1', displayName: 'Ann Owner' };
+  const post = (id: string, overrides: Partial<RiskHistoryEvent>) => event(id, { sourceKind: 'post-release', actor: ann, actorPart: 'treatment-owner', changes: { schemaVersion: 1, fields: [] }, ...overrides });
+  const rows: RiskHistoryEvent[] = [
+    post('p-7', { kind: 'risk-closed', actor: bob, actorPart: 'security-analyst', reason: 'Treatment delivered' }),
+    post('p-6', { kind: 'residual-reviewed', actor: bob, actorPart: 'security-analyst', reason: 'Controls in place' }),
+    post('p-5', { kind: 'treatment-completed', reason: 'Signed off' }),
+    // As treatment-evidence.ts writes it: the file as a {documentId, label} value.
+    post('p-4', { kind: 'evidence-added', changes: { schemaVersion: 1, fields: [{ field: 'evidence', from: null, to: { documentId: 'ev-1', label: 'sign-off.pdf' } }] } }),
+    post('p-3', { kind: 'progress-noted', actor: null, actorPart: 'risk-owner', reason: 'Vendor booked' }),
+    post('p-2', { kind: 'progress-set', changes: { schemaVersion: 1, fields: [{ field: 'treatmentProgress', from: 'Not Started', to: 'In Progress' }] } }),
+    post('p-8', { kind: 'status-derived', sourceKind: 'scheduled-run', actor: null, actorPart: undefined, changes: { schemaVersion: 1, fields: [{ field: 'treatmentStatus', from: 'In Progress', to: 'Overdue' }] } }),
+    // As release-baseline.ts writes it and the owner read serves it: no field list and no part (WR-05).
+    post('p-1', { kind: 'release-baseline', actor: bob, actorPart: undefined, changes: null }),
+  ];
+
+  async function openOwnerHistory(user = userEvent.setup()) {
+    render(<RiskHistoryTrigger ownerKey={null} riskId="risk-9" riskNumber="RSK-0009" source="owner" variant="page" />);
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    return screen.findByRole('dialog', { name: 'History of RSK-0009' });
+  }
+
+  it('reads the owner history, with its description, the Phase 20 labels, parts, CSRM and the end line', async () => {
+    ownerActions.readMyRiskHistoryAction.mockResolvedValue(page(rows));
+    const sheet = await openOwnerHistory();
+    expect(sheet).toHaveAccessibleDescription('Changes since this risk was released, newest first.');
+    expect(await within(sheet).findByText('Changes before release aren’t shown here.')).toBeInTheDocument();
+    expect(ownerActions.readMyRiskHistoryAction).toHaveBeenCalledWith({ riskId: 'risk-9', page: 1, pageSize: 25 });
+    expect(actions.readRiskHistoryAction).not.toHaveBeenCalled();
+    const entries = within(within(sheet).getByRole('list', { name: 'Changes to RSK-0009' })).getAllByRole('listitem').filter((item) => item.hasAttribute('data-history-entry'));
+    expect(entries.map((entry) => entry.querySelector('[data-history-label]')?.textContent)).toEqual([
+      'Risk closed', 'Residual review recorded', 'Treatment marked complete', 'Evidence added', 'Progress note added', 'Progress set to In progress', 'Became overdue', 'Values at release recorded',
+    ]);
+    for (const entry of entries) expect(entry.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(entries[0]).toHaveTextContent(/by Bob Analyst · Security Analyst/);
+    expect(entries[2]).toHaveTextContent(/by Ann Owner · Treatment owner/);
+    expect(entries[4]).toHaveTextContent(/by Risk owner/);
+    expect(entries[4]).not.toHaveTextContent(/a Security Analyst/);
+    expect(entries[3]).toHaveTextContent('File: sign-off.pdf');
+    expect(entries[6]!.textContent).toMatch(/by CSRM/);
+    // 20-review item 13: the release baseline names no one, only when it was recorded.
+    expect(entries[7]!.querySelector('[data-history-label] + p')?.textContent).toMatch(/^\d{1,2} \S+ \d{4}/);
+    expect(entries[7]).not.toHaveTextContent(/ by |Bob Analyst/);
+    expect(within(sheet).queryByText(/Recorded from/)).toBeNull();
+  });
+
+  it('names no role for a baseline written by a person the reader can\u2019t see, who is served with no part (WR-03)', async () => {
+    // release-baseline.ts writes the baseline with the first post-release act's actor; the owner read hides a person no
+    // longer among the risk's people (a null actor), and the baseline's envelope holds no part.
+    ownerActions.readMyRiskHistoryAction.mockResolvedValue(page([post('p-1', { kind: 'release-baseline', actor: null, actorPart: undefined, changes: null })]));
+    const sheet = await openOwnerHistory();
+    const label = await within(sheet).findByText('Values at release recorded');
+    const entry = label.closest('li')!;
+    expect(entry).not.toHaveTextContent(/Security Analyst/);
+    expect(entry).not.toHaveTextContent(/ by /);
+  });
+
+  it('tells the risk\u2019s people that changes before release aren\u2019t shown, when nothing has changed since (WR-09)', async () => {
+    ownerActions.readMyRiskHistoryAction.mockResolvedValue(page([]));
+    const sheet = await openOwnerHistory();
+    expect(await within(sheet).findByText('No changes recorded yet')).toBeInTheDocument();
+    expect(within(sheet).getByText('Changes before release aren’t shown here.')).toBeInTheDocument();
+  });
+
+  it('names no one on the release baseline in the analyst\u2019s history either, only when it was recorded (item 13)', async () => {
+    actions.readRiskHistoryAction.mockResolvedValue(page([post('p-1', { kind: 'release-baseline', actor: bob, actorPart: undefined, changes: null })]));
+    const { sheet } = await openHistory();
+    const entry = (await within(sheet).findByText('Values at release recorded')).closest('li')!;
+    expect(entry.querySelector('[data-history-label] + p')?.textContent).toMatch(/^\d{1,2} \S+ \d{4}/);
+    expect(entry).not.toHaveTextContent(/ by |Bob Analyst|Security Analyst/);
+  });
+
+  it('keeps the analyst history unchanged: no parts, its own description and read', async () => {
+    actions.readRiskHistoryAction.mockResolvedValue(page([event('a-1', { kind: 'withdrawn', actorPart: 'security-analyst', reason: 'Duplicate' })]));
+    const { sheet } = await openHistory();
+    expect(sheet).toHaveAccessibleDescription('Every change to this risk and its mitigation controls, newest first.');
+    const entry = await within(sheet).findByText('Risk withdrawn');
+    expect(entry.closest('li')).toHaveTextContent(/by Bob Analyst/);
+    expect(entry.closest('li')).not.toHaveTextContent(/· Security Analyst/);
+    expect(within(sheet).queryByText('Changes before release aren’t shown here.')).toBeNull();
+    expect(ownerActions.readMyRiskHistoryAction).not.toHaveBeenCalled();
+  });
+
+  it('says a refused owner read in the history’s own words', async () => {
+    ownerActions.readMyRiskHistoryAction.mockResolvedValue({ ok: false, kind: 'blocked', status: 404, message: 'This risk’s history isn’t available.' });
+    const sheet = await openOwnerHistory();
+    expect(await within(sheet).findByText('This risk’s history isn’t available.')).toBeInTheDocument();
   });
 });

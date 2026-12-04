@@ -150,21 +150,25 @@ v1.0's requirements are archived in `.planning/workstreams/csrm/milestones/v1.0-
 
 ### Risk Register and Oversight
 
-- [ ] **RISK-03**: Assessment type (BAU, Project, Other), division and business unit are register columns, filters, saved views and report dimensions.
+- [x] **RISK-03**: Assessment type (BAU, Project, Other), division and business unit are register columns, filters, saved views and report dimensions.
   - Acceptance: (1) the register, the review queues and the assessment list show and filter by assessment type, with "Project" and "BAU" saved views; (2) the exposure and throughput reports and the analyst Home break down by type.
   - Trace: O1 · UAT-045 · Phase 20
-- [ ] **RISK-04**: Released risks track treatment to closure without reopening the assessment.
+  - Complete (2026-12-03, Phase 20, its verification): proven by Phase 20's code, the review's fixes and the final gate at `434ee158` (`20-VERIFICATION.md`).
+- [x] **RISK-04**: Released risks track treatment to closure without reopening the assessment.
   - Acceptance: (1) after release, the treatment owner updates treatment status, progress notes and evidence; the risk owner also changes the treatment owner, the plan and the due date, each with a reason; a Security Analyst can do all of these, re-rates residual risk after treatment and closes the risk with a reason, each as a recorded review; statements, inherent ratings and the decision record stay frozen (decision 9); (2) the released assessment is unchanged, and the risk's history shows each change with actor, time and the old and new values; (3) a risk released under the acceptance flow starts tracking from its owner's Treat decision (ASSESS-20), and a risk released before it from its released treatment fields.
   - Trace: O1, PD-5 · UAT-046 · Phase 20
+  - Complete (2026-12-03, Phase 20, its verification): proven by Phase 20's code, the review's fixes and the final gate at `434ee158` (`20-VERIFICATION.md`).
   - Amended (2026-10-01, G-16): criterion 1 states who may change what and freezes the decision record, criterion 2 adds the old and new values, and criterion 3 is new.
-- [ ] **RISK-05**: Risk, treatment and control owners see the risks and treatments they own.
+- [x] **RISK-05**: Risk, treatment and control owners see the risks and treatments they own.
   - Acceptance: (1) "My risks and treatments" lists, scoped by Strapi, the records where the viewer is risk, treatment or control owner, with due-soon and overdue flags, the decisions and executive approvals awaiting them, the decisions to make again after a change, and the decisions due for review, and nobody else's; a risk owner sees the treatment of each of their risks, whoever owns it; (2) owners can update treatment progress on their released risks where RISK-04 allows; (3) another person's risk or treatment returns the refusal a missing record gets, by any route.
   - Trace: O1, Q1, PD-5 · UAT-058 · Phase 20
+  - Complete (2026-12-03, Phase 20, its verification): proven by Phase 20's code, the review's fixes and the final gate at `434ee158` (`20-VERIFICATION.md`).
   - Amended (2026-10-01, G-12, G-16): criterion 1 adds executive approvals, decisions to make again and the risk owner's view of their risks' treatments; criterion 3 is new.
   - Amended (2026-10-01, Phase 20 context D-17): a due acceptance or exception review is confirmed or declined by whoever holds the authority, without changing the decision records.
-- [ ] **RISK-06**: Treatments move through a recorded lifecycle to completion on evidence, and become Overdue by their date.
+- [x] **RISK-06**: Treatments move through a recorded lifecycle to completion on evidence, and become Overdue by their date.
   - Acceptance: (1) people set a treatment's status to Not Started, In Progress or Complete, and the server sets Overdue once `treatmentResolveDate` has passed without completion, in a daily run and on any update; (2) every read, export, Home figure, alert, report and reminder derives due soon and overdue from the same date by the same rule (`targetDate` only for a treated risk without a resolve date), and an overdue treatment leaves Overdue only on completion or a date change, returning to its last progress status; (3) completion needs an evidence statement and records who completed it and when, progress notes are append-only and attributed, and evidence files can be attached through Phase 14's attachment service; (4) a due-date change needs a reason, is made by the risk owner or a Security Analyst, and is recorded with the old and new dates; (5) an unrelated user gets the refusal a missing record gets for any treatment read or update, and a treatment owner who is not the risk owner is refused any change to a risk field, the plan or the due date, in the API and the UI.
   - Trace: PD-5, O1 · Phase 20 (G-16, reversing Phase 7 D-04 in part)
+  - Complete (2026-12-03, Phase 20, its verification): proven by Phase 20's code, the review's fixes and the final gate at `434ee158` (`20-VERIFICATION.md`).
 
 ### Administration
 
@@ -173,9 +177,10 @@ v1.0's requirements are archived in `.planning/workstreams/csrm/milestones/v1.0-
   - Trace: O2 · UAT-007, UAT-053 · Phase 10
   - Remainder (2026-09-27, Phase 10 plan check): the Information Asset owner needs a content-type change and moves to Phase 22 with a contract-gap record. Control titles are decided (decision 15) and stay in Phase 10.
   - Partial by decision (2026-10-03, Phase 10 verified): the system owner by name with the owner and criticality columns, the APP titles, the 386 control titles and the Risk Type descriptions are delivered. The Information Asset owner (criterion 1, asset half) stays open, and Phase 22 closes ADMIN-05.
-- [ ] **ADMIN-06**: Systems, assets, controls and Risk Types show where they are used.
+- [x] **ADMIN-06**: Systems, assets, controls and Risk Types show where they are used.
   - Acceptance: (1) each record has a "Used in" panel (requests, open risks by residual rating, control implementations by status) whose figures open the filtered list; (2) the lists show usage counts.
   - Trace: O2 · UAT-047 · Phase 20
+  - Complete (2026-12-03, Phase 20, its verification): proven by Phase 20's code, the review's fixes and the final gate at `434ee158` (`20-VERIFICATION.md`).
 - [ ] **ADMIN-07**: An Admin role owns reference data and product configuration, and Security Analysts keep read access.
   - Acceptance: (1) a user with the Admin role manages Risk Types, Controls, Information Systems and Information Assets and their imports, and a Security Analyst without it can read but not change them, enforced in Strapi; (2) the Admin maintains the configuration (the likelihood and consequence scales, the rating bands, the risk appetite with its acceptance authority and review intervals, divisions and business units, the active Risk Types, shared register views, the peer-review threshold and the AI data policy), and the forms, the AI and release readiness use it; (3) direct URLs to Admin screens show the permission state to everyone else; (4) the Admin holds no Security Analyst rights by default, and every configuration change records who, when, and the old and new values (decision 1, G-1).
   - Trace: R1, O2 · UAT-061 · Phase 22
@@ -234,11 +239,13 @@ v1.0's requirements are archived in `.planning/workstreams/csrm/milestones/v1.0-
   - Amended (2026-10-01, Phase 17.1 context D-54): peer approval requested and peer approval given join Phase 17.1's events.
   - Complete (2026-10-26, Phase 19.1, the pilot's verification ruling): the centre, its per-person read state and readability checks, and the events that exist before Phase 17. The later events are proven by Phases 17, 17.1, 17.2 and 20 under their own success criteria, starting with Phase 17's criterion 5.
   - Amended (2026-10-01, Phase 20 context): Phase 20 adds the `treatment-assigned` and `decision-review-not-confirmed` kinds.
-- [ ] **NOTIFY-02**: Users receive due-date reminders in the app and by email.
+- [x] **NOTIFY-02**: Users receive due-date reminders in the app and by email.
   - Acceptance: (1) treatments due within seven days or overdue remind their treatment owner, acceptance and exemption reviews due remind the risk owner or executive approver who decided, an assessment's next review due reminds the assigned analyst, and a decision waiting more than seven days reminds its decider; overdue treatments escalate to the assigned analyst and the risk owner; (2) email goes through Strapi's email plugin, with a capture provider in development and tests so nothing leaves the machine, and the production mail provider is deployment configuration (decision 18).
   - Trace: O1, Q1, PD-5 · UAT-046, UAT-058 · Phase 20
+  - Complete (2026-12-03, Phase 20, its verification): proven by Phase 20's code, the review's fixes and the final gate at `434ee158` (`20-VERIFICATION.md`).
   - Amended (2026-10-01, G-16, G-18): each reminder names its recipient, a decision left waiting is reminded, and escalation reaches the risk owner as well as the assigned analyst.
   - Amended (2026-10-01, Phase 20 context D-17, D-25 to D-28): reminders cover due decision reviews, which their holder confirms or declines; deliveries are recorded once each, and emails carry the record number only.
+  - Amended (2026-12-03, Phase 20 verification; D-28 as amended by the pilot's ruling 4 (A), 2026-11-23): email goes through the shared platform mailer (`apps/backend/src/platform/mailer`), not Strapi's email plugin. Development and tests use its `stub` transport into csrm's capture mailbox; production uses its `resend` provider as deployment configuration. A stub provider outside development is mode none with one boot warning (the operator's RC2-B1 ruling, 2026-11-30).
 - [x] **NOTIFY-04**: Participants and analysts are told in the app about contest points and returned assessments.
   - Acceptance: (1) a contest point raised notifies the assigned analyst, an answer notifies the point's raiser, and an assessment sent back notifies the assigned analyst and the other participants; (2) each notification opens the point or the assessment, and nobody is told about a point on an assessment they do not take part in; (3) these events stay in the app (decision 18).
   - Trace: PD-3 · Phase 17.2 (G-18)
@@ -302,7 +309,7 @@ v1.0's requirements are archived in `.planning/workstreams/csrm/milestones/v1.0-
 | ASSESS-15, ASSESS-16, ASSESS-17, ASSESS-18, ASSESS-19 | Phase 18 | Complete |
 | CSV-01, CSV-02, CSV-03 | Phase 19 | Pending |
 | NOTIFY-01 | Phase 19.1 | Complete |
-| RISK-03, RISK-04, RISK-05, RISK-06, ADMIN-06, NOTIFY-02 | Phase 20 | Pending |
+| RISK-03, RISK-04, RISK-05, RISK-06, ADMIN-06, NOTIFY-02 | Phase 20 | Complete |
 | DASH-04, DASH-05 | Phase 21 | Pending |
 | ADMIN-07, ADMIN-08 | Phase 22 | Pending |
 

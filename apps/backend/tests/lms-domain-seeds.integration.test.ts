@@ -46,13 +46,16 @@ bothEngines("LMS catalogue seed", async (dialect, t) => {
     const strapi = booted.strapi;
     const rows = await lmsCatalogueRows(strapi);
 
-    await t.test("seeds 2 Roles, 15 Functions and 45 FunctionAPIs", () => {
+    await t.test("seeds 3 Roles, 22 Functions and 64 FunctionAPIs", () => {
       assert.ok(rows.application);
-      assert.deepEqual(rows.roles.map((role) => role.name), ["Student", "Tutor"]);
-      assert.equal(rows.functions.length, 15);
-      assert.equal(rows.functionApis.length, 45);
-      assert.equal(new Set(rows.functionApis.map((api) => api.url)).size, 45);
-      assert.deepEqual(rows.roles.map((role) => (role.functions as Row[]).length), [11, 10]);
+      assert.deepEqual(rows.roles.map((role) => role.name), ["Student", "Tutor", "Parent"]);
+      assert.equal(rows.functions.length, 22);
+      assert.equal(rows.functionApis.length, 64);
+      // Phase 17 item 5 grants the two homework reads to Tutors through their own Function, so two URLs repeat.
+      assert.equal(new Set(rows.functionApis.map((api) => api.url)).size, 62);
+      // Phase 19 adds My Week to both roles, My Attendance to Student and Roll to Tutor.
+      // Phase 20 adds the Parent Role with its two Functions (lms-phase-20-families-consent item 13).
+      assert.deepEqual(rows.roles.map((role) => (role.functions as Row[]).length), [13, 14, 2]);
     });
 
     await t.test("only the approved membership operation is added under both profile roles", () => {
@@ -60,16 +63,19 @@ bothEngines("LMS catalogue seed", async (dialect, t) => {
         .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: { method: string; path: string; functionAPI: string | null }[] };
       const expected = historical.operations.filter(row => row.functionAPI).map(row => `${row.method}:${row.path}`);
       assert.equal(expected.length, 43);
-      assert.deepEqual(rows.functionApis.map(api => api.url).sort(), [...expected, approvedMembership.operationKey, approvedTestDetail.operationKey].sort());
+      // Phase 17 adds its approved FunctionAPIs: four new URLs and the two existing homework URLs granted to Tutors.
+      assert.deepEqual(rows.functionApis.map(api => api.url).sort(), [...expected, approvedMembership.operationKey, approvedTestDetail.operationKey, approvedPracticeTopics.operationKey,
+        ...approvedPhase17.map(([, , url]) => url), ...approvedPhase19.map(([, , url]) => url), ...approvedPhase20.map(([, , url]) => url)].sort());
       const profile = rows.functions.find(fn => fn.name === "Profile")!;
       assert.ok(profile);
       assert.deepEqual((profile.functionApis as Row[]).map(api => api.url).sort(),
         ["GET:/api/v1/lms/me/profile", "PUT:/api/v1/lms/me/profile", approvedMembership.operationKey].sort());
-      for (const role of rows.roles) assert.ok((role.functions as Row[]).some(fn => fn.documentId === profile.documentId));
+      // Student and Tutor hold Profile; the Parent Role holds only its two family Functions (the Parent reaches Profile through the birthright).
+      for (const role of rows.roles.filter(row => row.name !== "Parent")) assert.ok((role.functions as Row[]).some(fn => fn.documentId === profile.documentId));
     });
 
     await t.test("Student is the lms birthright", () => {
-      assert.deepEqual(rows.roles.map((role) => [role.name, role.birthright]), [["Student", true], ["Tutor", false]]);
+      assert.deepEqual(rows.roles.map((role) => [role.name, role.birthright]), [["Student", true], ["Tutor", false], ["Parent", false]]);
     });
 
     const person = await strapi.documents(USER as never).create({ data: { username: "seed-fresh", email: "seed-fresh@lms.test", displayName: "Fresh",
@@ -94,7 +100,8 @@ bothEngines("LMS catalogue seed", async (dialect, t) => {
     await t.test("the API-only Function is stored without a menu path", () => {
       const publish = rows.functions.find((fn) => fn.name === "Publish Mark API");
       assert.equal(publish?.menuPath, null);
-      assert.deepEqual((publish?.functionApis as Row[]).map((api) => api.url), [TUTOR_ONLY_OPERATION]);
+      // docs/contract-gaps/lms-phase-17-amend-published-mark.md: amending is the same Tutor authority as publishing.
+      assert.deepEqual((publish?.functionApis as Row[]).map((api) => api.url).sort(), [TUTOR_ONLY_OPERATION, "POST:/api/v1/lms/writing_submissions/{submissionId}/amend"].sort());
     });
 
     await t.test("a second boot leaves the same rows and documentIds", async () => {
@@ -203,7 +210,7 @@ bothEngines("LMS catalogue seed isolation", async (dialect, t) => {
       assert.ok(before.roles.length > 0 && before.userRoles.some(([, roles]) => (roles as string[]).length > 0));
       await seedWith("true");
       const rows = await lmsCatalogueRows(strapi);
-      assert.deepEqual([rows.roles.length, rows.functions.length, rows.functionApis.length], [2, 15, 45]);
+      assert.deepEqual([rows.roles.length, rows.functions.length, rows.functionApis.length], [3, 22, 64]);
       assert.deepEqual(await platformSnapshot(strapi), before);
     });
 
@@ -216,20 +223,23 @@ bothEngines("LMS catalogue seed isolation", async (dialect, t) => {
       await strapi.documents("api::function-api.function-api" as never).update({ documentId: access.documentId,
         data: { url: "GET:/api/v1/current_user/effective_access" } } as never);
       const additions = current.functionApis.filter((api) => api.documentId !== access.documentId && !oldUrls.has(String(api.url)));
-      // Five Phase 4 additions, the approved Phase 5 membership operation and the approved Phase 6 test-detail operation.
+      // Five Phase 4 additions, the approved Phase 5 membership, Phase 6 test-detail and Phase 16 practice-topics operations.
       assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === approvedTestDetail.operationKey), [approvedTestDetail.operationKey]);
       assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === approvedMembership.operationKey), [approvedMembership.operationKey]);
-      assert.equal(additions.length, 7);
+      assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === approvedPracticeTopics.operationKey), [approvedPracticeTopics.operationKey]);
+      // Phase 17 adds four operations with new URLs (gradebook, Student page, insights, amend); Phase 19 four more.
+      // Phase 20 adds the eight Parent operations.
+      assert.equal(additions.length, 24);
       for (const api of additions) await strapi.documents("api::function-api.function-api" as never).delete({ documentId: api.documentId } as never);
       const tutor = current.roles.find((role) => role.name === "Tutor")!;
       const person = await strapi.documents(USER as never).create({ data: { username: "seed-upgrade", email: "seed-upgrade@lms.test",
         displayName: "Upgrade", accountStatus: "active", protected: false, roles: [tutor.documentId] } } as never) as unknown as Row;
       const before = await lmsCatalogueRows(strapi);
-      assert.equal(before.functionApis.length, 38);
+      assert.equal(before.functionApis.length, 40, "64 less the twenty-four additions");
       const platform = await platformSnapshot(strapi);
       await seedWith("true");
       const after = await lmsCatalogueRows(strapi);
-      assert.equal(after.functionApis.length, 45);
+      assert.equal(after.functionApis.length, 64);
       assert.deepEqual(after.roles.map((role) => role.documentId), before.roles.map((role) => role.documentId));
       assert.deepEqual(after.functions.map((fn) => fn.documentId), before.functions.map((fn) => fn.documentId));
       for (const api of before.functionApis) assert.ok(after.functionApis.some((row) => row.documentId === api.documentId));
@@ -237,7 +247,9 @@ bothEngines("LMS catalogue seed isolation", async (dialect, t) => {
       assert.deepEqual(await platformSnapshot(strapi), platform);
       assert.equal(await gateAdmits(strapi, person, "GET:/api/v1/me/access"), true);
       assert.equal(await gateAdmits(strapi, person, "GET:/api/v1/current_user/effective_access"), false);
-      for (const api of additions) assert.equal(await gateAdmits(strapi, person, String(api.url)), true);
+      // The Tutor person holds every restored grant except the Parent-only family operations.
+      const parentUrls = new Set<string>(approvedPhase20.map(([, , url]) => url));
+      for (const api of additions) assert.equal(await gateAdmits(strapi, person, String(api.url)), !parentUrls.has(String(api.url)));
       const snapshot = identities(after);
       writes.length = 0;
       armed = true;
@@ -257,7 +269,11 @@ bothEngines("LMS catalogue seed isolation", async (dialect, t) => {
       const tutor = rows.roles.find((role) => role.name === "Tutor")!;
       const tutorOnly = (tutor.functions as Row[]).map((fn) => fn.documentId)
         .filter((id) => !(student.functions as Row[]).some((fn) => fn.documentId === id));
-      const operations = rows.functions.filter((fn) => tutorOnly.includes(fn.documentId)).flatMap((fn) => (fn.functionApis as Row[]).map((api) => api.url as string));
+      // Phase 17 item 5 grants Tutors two homework reads every Student already holds; only Tutor-only URLs are checked.
+      const studentUrls = new Set(rows.functions.filter((fn) => (student.functions as Row[]).some((held) => held.documentId === fn.documentId))
+        .flatMap((fn) => (fn.functionApis as Row[]).map((api) => api.url as string)));
+      const operations = rows.functions.filter((fn) => tutorOnly.includes(fn.documentId)).flatMap((fn) => (fn.functionApis as Row[]).map((api) => api.url as string))
+        .filter((url) => !studentUrls.has(url));
       assert.ok(operations.includes(TUTOR_ONLY_OPERATION));
       for (const operation of operations) assert.equal(await gateAdmits(strapi, analyst, operation), false, operation);
       assert.equal(await gateAdmits(strapi, analyst, STUDENT_OPERATION), true);
@@ -269,6 +285,39 @@ bothEngines("LMS catalogue seed isolation", async (dialect, t) => {
 
 /** The Phase 6 approved Student test-detail addition (docs/contract-gaps/lms-student-test-detail.md). */
 const approvedTestDetail = { id: "functionApi.tests.getOnlineTest", functionId: "function.tests.tests", operationKey: "GET:/api/v1/lms/online_tests/{testId}" };
+/** The Phase 16 approved practice topic catalogue (docs/contract-gaps/lms-phase-16-student-clarity.md, item 2). */
+const approvedPracticeTopics = { id: "functionApi.practice.listPracticeTopics", functionId: "function.practice.practice", operationKey: "GET:/api/v1/lms/practice/{subjectId}/topics" };
+/** The Phase 17 approved Tutor additions (docs/contract-gaps/lms-phase-17-tutor-workspace.md items 1, 2, 4, 5). */
+const approvedPhase17 = [
+  ["functionApi.classes.getClassGradebook", "function.classes.gradebook", "GET:/api/v1/lms/classes/{classId}/gradebook"],
+  ["functionApi.classes.getTutoredStudent", "function.classes.gradebook", "GET:/api/v1/lms/tutor/students/{studentId}"],
+  ["functionApi.tests.getTestInsights", "function.tests.tutor_insights", "GET:/api/v1/lms/online_tests/{testId}/insights"],
+  ["functionApi.homework.tutorListWritingHomeworks", "function.homework.tutor_read", "GET:/api/v1/lms/writing_homeworks"],
+  ["functionApi.homework.tutorGetWritingHomework", "function.homework.tutor_read", "GET:/api/v1/lms/writing_homeworks/{homeworkId}"],
+  // docs/contract-gaps/lms-phase-17-amend-published-mark.md, option (a).
+  ["functionApi.marking.amendWritingMark", "function.marking.publish_api", "POST:/api/v1/lms/writing_submissions/{submissionId}/amend"],
+];
+const approvedPhase17Functions = ["function.classes.gradebook", "function.homework.tutor_read"];
+// docs/contract-gaps/lms-phase-19-timetable-attendance.md items 3 to 7.
+const approvedPhase19 = [
+  ["functionApi.timetable.listSessions", "function.timetable.sessions", "GET:/api/v1/lms/sessions"],
+  ["functionApi.attendance.getSessionRoll", "function.attendance.roll", "GET:/api/v1/lms/sessions/{sessionId}/roll"],
+  ["functionApi.attendance.recordSessionRoll", "function.attendance.roll", "PUT:/api/v1/lms/sessions/{sessionId}/roll"],
+  ["functionApi.attendance.listOwnAttendance", "function.attendance.own", "GET:/api/v1/lms/attendance"],
+];
+const approvedPhase19Functions = ["function.timetable.sessions", "function.attendance.roll", "function.attendance.own"];
+/** lms-phase-20-families-consent item 13: the Parent operations. */
+const approvedPhase20 = [
+  ["functionApi.family.listChildren", "function.family.children", "GET:/api/v1/lms/me/children"],
+  ["functionApi.family.listChildSessions", "function.family.children", "GET:/api/v1/lms/children/{studentId}/sessions"],
+  ["functionApi.family.getChildWork", "function.family.children", "GET:/api/v1/lms/children/{studentId}/work"],
+  ["functionApi.family.listChildResults", "function.family.children", "GET:/api/v1/lms/children/{studentId}/results"],
+  ["functionApi.family.listChildAttendance", "function.family.children", "GET:/api/v1/lms/children/{studentId}/attendance"],
+  ["functionApi.family.getChildProgress", "function.family.children", "GET:/api/v1/lms/children/{studentId}/progress"],
+  ["functionApi.family.getChildConsents", "function.family.consents", "GET:/api/v1/lms/children/{studentId}/consents"],
+  ["functionApi.family.recordChildConsents", "function.family.consents", "PUT:/api/v1/lms/children/{studentId}/consents"],
+] as const;
+const approvedPhase20Functions: readonly string[] = ["function.family.children", "function.family.consents"];
 
 test("the approved catalogue preserves Phase 3 roles and grants except the exact five additions, approved membership and access correction", () => {
   type Catalogue = { roles: unknown[]; functions: { id: string; functionApiIds: string[] }[];
@@ -283,11 +332,23 @@ test("the approved catalogue preserves Phase 3 roles and grants except the exact
   const expected = [...ledger.operations.filter((row) => row.functionAPI).map((row) =>
     [row.functionAPI, row.functionId, `${row.method}:${row.path}`]),
     [approvedMembership.functionAPI.id, approvedMembership.functionAPI.functionId, approvedMembership.operationKey],
-    [approvedTestDetail.id, approvedTestDetail.functionId, approvedTestDetail.operationKey]].sort();
+    [approvedTestDetail.id, approvedTestDetail.functionId, approvedTestDetail.operationKey],
+    [approvedPracticeTopics.id, approvedPracticeTopics.functionId, approvedPracticeTopics.operationKey], ...approvedPhase17, ...approvedPhase19, ...approvedPhase20].sort();
   assert.deepEqual(bootstrap.functionApis.map((api) => [api.id, api.functionId, api.url]).sort(), expected);
   const oldIds = new Set(draft.functionApis.map((api) => api.id));
-  assert.deepEqual(bootstrap.roles, draft.roles);
-  assert.deepEqual(bootstrap.functions.map((fn) => ({ ...fn, functionApiIds: fn.functionApiIds.filter((id) => oldIds.has(id)) })), draft.functions);
+  // Phase 17 adds two Tutor-only Functions; the Student role and every other grant are unchanged.
+  type RoleRow = { id: string; functionIds: string[] };
+  // Phase 20 adds the Parent Role with exactly its two Functions (lms-phase-20-families-consent item 13).
+  const parent = (bootstrap.roles as (RoleRow & Record<string, unknown>)[]).filter((role) => role.id === "role.parent");
+  assert.deepEqual(parent.map((role) => ({ name: role.name, birthright: role.birthright, application: role.application, functionIds: role.functionIds })),
+    [{ name: "Parent", birthright: false, application: "lms", functionIds: [...approvedPhase20Functions] }]);
+  assert.deepEqual((bootstrap.roles as RoleRow[]).filter((role) => role.id !== "role.parent").map((role) => ({ ...role, functionIds: role.functionIds.filter((id) => !approvedPhase17Functions.includes(id) && !approvedPhase19Functions.includes(id)) })), draft.roles);
+  // Phase 19 adds My Week to both roles, Roll to Tutor and My Attendance to Student.
+  assert.deepEqual((bootstrap.roles as RoleRow[]).filter((role) => role.id !== "role.parent").map((role) => [role.id, role.functionIds.filter((id) => approvedPhase19Functions.includes(id))]),
+    [["role.student", ["function.timetable.sessions", "function.attendance.own"]], ["role.tutor", ["function.timetable.sessions", "function.attendance.roll"]]]);
+  assert.deepEqual((bootstrap.roles as RoleRow[]).filter((role) => role.functionIds.some((id) => approvedPhase17Functions.includes(id))).map((role) => role.id), ["role.tutor"]);
+  assert.deepEqual(bootstrap.functions.filter((fn) => !approvedPhase17Functions.includes(fn.id) && !approvedPhase19Functions.includes(fn.id) && !approvedPhase20Functions.includes(fn.id))
+    .map((fn) => ({ ...fn, functionApiIds: fn.functionApiIds.filter((id) => oldIds.has(id)) })), draft.functions);
   assert.deepEqual(bootstrap.functionApis.filter((api) => oldIds.has(api.id)).map((api) =>
     api.id === "function.dashboard.dashboard.api.01" ? { ...api, url: "GET:/api/v1/current_user/effective_access" } : api), draft.functionApis);
 });

@@ -27,6 +27,9 @@ import {
   type AssessmentRiskSummary,
   analystViewerDocumentId,
   buildAssessmentCollectionQuery,
+  loadScopeSpellings,
+  readAssessmentCollectionPage,
+  type ScopeSpellings,
   parseAnalystPeerFilter,
   parseAnalystListFilters,
   projectAnalystAssessmentDetail,
@@ -45,6 +48,8 @@ import {
 import {
   findReadableAssessment,
   findReadableReleasedAssessment,
+  releasedControlImplementationsOf,
+  releasedRisksOf,
   type AssessmentViewer,
 } from "../services/released-assessment-read";
 import {
@@ -287,7 +292,7 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
    * assessment detail only. The documents come back unprojected, so a caller can check each against the rule again.
    */
   async function readAssessmentRisks(assessmentDocumentId: string, page: ReadPage = FIRST_READ_PAGE): Promise<RecordValue[]> {
-    return (strapi as { documents: (uid: string) => AssessmentDocuments })
+    const risks = await (strapi as { documents: (uid: string) => AssessmentDocuments })
       .documents("api::csrm-risk.csrm-risk")
       .findMany({
         filters: { assessment: { documentId: { $eq: assessmentDocumentId } }, ...ACTIVE_RISK_FILTER },
@@ -297,6 +302,8 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         start: page.start,
         limit: page.limit,
       });
+    // Phase 20 (D-06): a released assessment's risks as released (a no-op before release, when no baseline exists).
+    return releasedRisksOf(strapi, assessmentDocumentId, risks);
   }
 
   /** Phase 17 (D-26): the Risks of the assessment holding an open AI proposal item (Phase 15's fold). */
@@ -317,7 +324,8 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         start: page.start,
         limit: page.limit,
       });
-    return implementations.map(projectControlImplementationSummary);
+    // Phase 20 (D-06, D-16): a released risk's delivery facts as released.
+    return (await releasedControlImplementationsOf(strapi, riskDocumentId, implementations)).map(projectControlImplementationSummary);
   }
 
   /*
@@ -401,8 +409,12 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
     try {
       const peerAskedIds = await peerAskedIdsFor(ctx.query, ctx.state);
       const openPointAssessmentIds = await openPointAssessmentIdsFor(ctx.query);
-      const { dataQuery, countQuery, pagination } = buildAssessmentCollectionQuery(ctx.query, ctx.state, peerAskedIds, openPointAssessmentIds);
-      const [found, total] = await Promise.all([documents().findMany(dataQuery), documents().count(countQuery)]);
+      // 20-review BA-04: the division and business unit, matched after trim and case-fold, resolved before the list.
+      const scopeSpellings = await loadScopeSpellings(connection(), ctx.query);
+      const built = buildAssessmentCollectionQuery(ctx.query, ctx.state, peerAskedIds, openPointAssessmentIds, scopeSpellings);
+      const { pagination } = built;
+      // Ruling D-2 on S2-U-2: beyond 200 spellings, the list walks its own order instead of binding them.
+      const { found, total } = await readAssessmentCollectionPage(documents(), built);
       const riskSummaries = await riskSummariesFor(connection(), found.map((document) => document.id));
       const stages = await assessmentStagesFor(strapi, found);
       const ready = await readyToReleaseAndCloseIds(strapi, found);
@@ -466,15 +478,18 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
     async exportAssessments(ctx: RecordValue) {
       let peerAskedIds: string[] | undefined;
       let openPointAssessmentIds: string[] | undefined;
+      let scopeSpellings: ScopeSpellings | undefined;
       try {
         peerAskedIds = await peerAskedIdsFor(ctx.query, ctx.state);
         // Phase 17.2 (ruling 21): resolved as the list resolves it, so the export holds exactly the list's rows.
         openPointAssessmentIds = await openPointAssessmentIdsFor(ctx.query);
+        // 20-review BA-04: likewise the division and business unit.
+        scopeSpellings = await loadScopeSpellings(connection(), ctx.query);
       } catch (error) {
         // The export's own scope check refuses a caller outside the analyst scope, and logs it (D-13).
         if (!(error instanceof AssessmentScopeError)) throw error;
       }
-      return exportList(ctx, riskAssessmentsExportView(strapi, { peerAskedIds, openPointAssessmentIds }));
+      return exportList(ctx, riskAssessmentsExportView(strapi, { peerAskedIds, openPointAssessmentIds, scopeSpellings }));
     },
     /* GET /api/v1/my_risk_assessments/export: the assessments the caller takes part in, for every person (D-04; Phase 17 D-28). */
     async exportMyAssessments(ctx: RecordValue) {
@@ -505,7 +520,7 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         if (actor(ctx) === "requestor") {
           // Phase 17 (D-22 to D-25, D-27): the participant projection from the gate on; everyone else, the missing record.
           const viewer = participantViewer(ctx);
-          const readable = await findReadableAssessment({ documents: documents(), rounds: rounds(), viewer, documentId, populate: structuredClone(PARTICIPANT_DETAIL_POPULATE) });
+          const readable = await findReadableAssessment({ documents: documents(), rounds: rounds(), viewer, documentId, populate: structuredClone(PARTICIPANT_DETAIL_POPULATE), releasedValues: strapi });
           // Plan 17-09 (D-25, D-37): the open or latest round, with the viewer's own response status; 17.1-09 (D-47 as
           // amended): the acceptance round, the review disclosure and the viewer's pending acts.
           return readable

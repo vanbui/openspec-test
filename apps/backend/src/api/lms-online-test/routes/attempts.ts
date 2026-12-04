@@ -27,6 +27,17 @@ const router: Core.RouterConfig = {
       },
     },
     {
+      method: "GET", path: "/v1/lms/online_tests/:testId/insights", handler: "attempts.getTestInsights",
+      config: {
+        auth: { strategies: ["idambox-keycloak"] },
+        policies: [
+          { name: "global::idambox-app-enabled", config: { application: "lms" } },
+          { name: "global::idambox-function-api", config: { application: "lms", operation: "GET:/api/v1/lms/online_tests/{testId}/insights" } },
+          { name: "global::lms-record-scope", config: { operation: "GET:/api/v1/lms/online_tests/{testId}/insights" } },
+        ],
+      },
+    },
+    {
       method: "GET", path: "/v1/lms/online_tests/:testId/kp_cohort", handler: "attempts.getTestKpCohort",
       config: {
         auth: { strategies: ["idambox-keycloak"] },

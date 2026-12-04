@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
+import { withAssessmentMovedUnderTheLock } from "./helpers/assessment-move";
 import { decideForReleaseAndClose, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -776,4 +777,51 @@ test("BR-04: on an assessment whose request link is gone, send back answers a ca
     assert.deepEqual(JSON.parse(reply.text), JSON.parse(fabricated.text), `${who}_SEND_BACK_READS_AS_MISSING`);
   }
   await refusedUnchanged(h, fixture, () => sendBack(h, h.identities.analyst, fixture), 409, "ASSESSMENT_RECORD_UNAVAILABLE", "ANALYST_SEND_BACK");
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * Phase 21 ruling 9 (21-05; F-B9; R-08-37): send back takes the request's lock first, as every other act does
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+test("ruling 9: send back asks for the request's lock before anything is written and does not settle while it is held; let in, it answers 200 with the round returned", async () => {
+  const h = await harnessPromise;
+  const fixture = await openRoundFixture(h);
+  await ownerPoint(h, fixture);
+  // The harness holds the request lock's door (request-lock.js from the mounted dist build, as the running instance
+  // loads it): the first call for this request waits there, holding nothing, until it is let in.
+  await h.withHeldRequestLock(fixture.requestId, async (lock) => {
+    let settled = false;
+    const pending = sendBack(h, h.identities.riskOwner, fixture).finally(() => { settled = true; });
+    const reached = await Promise.race([
+      lock.atDoor.then(() => true),
+      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), 15_000); }),
+    ]);
+    assert.equal(reached, true, "SEND_BACK_NEVER_ASKED_FOR_THE_REQUEST_LOCK");
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    assert.equal(settled, false, "SEND_BACK_SETTLED_WHILE_THE_REQUEST_LOCK_WAS_HELD");
+    const [waiting] = await acceptanceRoundsOf(h, fixture.assessmentId);
+    assert.equal(waiting.closedAt ?? null, null, "THE_ROUND_CLOSED_BEFORE_THE_REQUEST_LOCK");
+    lock.admitFirst();
+    const reply = await pending;
+    assert.equal(ok(reply, 200, "SEND_BACK_AFTER_THE_LOCK").outcome, "returned", "RETURNED_AFTER_THE_LOCK");
+  });
+  const [round] = await acceptanceRoundsOf(h, fixture.assessmentId);
+  assert.deepEqual([round.outcome, round.closedBy], ["returned", h.users.riskOwner], "THE_ROUND_RETURNED_BY_THE_RISK_OWNER");
+});
+
+test("ruling 9: a send back while the assessment moves to another request under the lock is 409 ASSESSMENT_CHANGED with nothing written, and the move rolls back with it", async () => {
+  const h = await harnessPromise;
+  const fixture = await openRoundFixture(h);
+  await ownerPoint(h, fixture);
+  sequence += 1;
+  const elsewhere = await h.createFixtureDocument(REQUEST_UID, {
+    requestNumber: `REQ-RETURN-MOVED-${sequence}`, title: `Send-back request elsewhere ${sequence}`, requestStatus: "under-review",
+    requestor: h.users.owner, assignedAnalyst: h.users.analyst,
+  });
+  const before = await persistence(h, fixture);
+  const moved = await withAssessmentMovedUnderTheLock(h, { assessmentId: fixture.assessmentId, toRequestId: elsewhere }, () => sendBack(h, h.identities.riskOwner, fixture));
+  assert.equal(moved.moved, true, "THE_SEND_BACK_WAS_NOT_MOVED");
+  refused(moved.result, 409, "ASSESSMENT_CHANGED", "MOVED_SEND_BACK");
+  assert.deepEqual(await persistence(h, fixture), before, "A_MOVED_SEND_BACK_WROTE");
+  assert.equal(relationId((await h.getAssessment(fixture.assessmentId))?.assessmentRequest), fixture.requestId, "THE_SEND_BACK'S_MOVE_WAS_NOT_ROLLED_BACK");
 });

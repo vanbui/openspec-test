@@ -249,6 +249,9 @@ describe('notifications service: the list and the mark (D-03, D-17, D-19)', () =
       'acceptance-requested', 'decision-voided', 'executive-approval-requested', 'decision-recorded', 'acceptance-round-recalled',
       'peer-approval-requested', 'peer-approval-given',
       'contest-point-raised', 'contest-point-answered', 'contest-point-replied', 'assessment-returned',
+      // Phase 20 (D-25; 20-UI-SPEC §13).
+      'treatment-due-soon', 'treatment-overdue', 'treatment-overdue-escalated', 'decision-waiting', 'decision-review-due',
+      'assessment-review-due', 'treatment-assigned', 'decision-review-not-confirmed',
     ]);
     useMockClient();
     const submitted = { ...item, kind: 'response-submitted', destination: '/app/review/assessments/a3#participants' };

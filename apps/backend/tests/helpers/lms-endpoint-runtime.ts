@@ -58,6 +58,26 @@ export function readApprovedPasswordSetupSchemas(ledgerSchemas: Record<string, u
       description: "lms-enrolment-approval-amendment-2: what the approval did about the learner's password-setup email; absent on an idempotent replay." } } } } } };
 }
 const testDetailOperation = readApprovedTestDetailOperation();
+/** Approved Phase 16 additions (docs/contract-gaps/lms-phase-16-student-clarity.md), read through the same checker. */
+export const readApprovedPhase16Operations = () => phase16Operations;
+const phase16Operations = (JSON.parse(execFileSync(process.execPath,
+  [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--contract"],
+  { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 })).phase16Operations ?? []) as Operation[];
+/** Approved Phase 17 additions (docs/contract-gaps/lms-phase-17-*.md), read through the same checker. */
+const phase17Result = JSON.parse(execFileSync(process.execPath,
+  [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--contract"],
+  { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 })) as { phase17Operations?: Operation[]; phase17Grants?: { id: string; url: string }[]; phase17MatrixRows?: { row: string; role: string[]; scope: Record<string, string | null> }[] };
+const phase17Operations = (phase17Result.phase17Operations ?? []) as Operation[];
+export const readApprovedPhase17Operations = () => phase17Operations;
+/** FunctionAPIs Phase 17 adds to existing operations (lms-phase-17-tutor-workspace item 5). */
+export const readApprovedPhase17Grants = () => phase17Result.phase17Grants ?? [];
+/** Approved Phase 19 additions (docs/contract-gaps/lms-phase-19-timetable-attendance.md), read through the same checker. */
+const phase19Operations = ((phase17Result as { phase19Operations?: Operation[] }).phase19Operations ?? []) as Operation[];
+export const readApprovedPhase19Operations = () => phase19Operations;
+/** Approved Phase 20 additions (docs/contract-gaps/lms-phase-20-families-consent.md), read through the same checker. */
+const phase20Operations = ((phase17Result as { phase20Operations?: Operation[] }).phase20Operations ?? []) as Operation[];
+export const readApprovedPhase20Operations = () => phase20Operations;
+const phase17MatrixRows = new Map((phase17Result.phase17MatrixRows ?? []).map(row => [row.row, row]));
 export const approvedExamOperations = (JSON.parse(execFileSync(process.execPath,
   [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--contract"],
   { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 })).exams ?? []) as (Operation & {
@@ -71,7 +91,7 @@ const routePath = (value: string) => value.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
 /** Missing future rows are allowed here; the final contract gate requires the complete ledger. */
 export function assertReviewedLmsRoute(apiName: string, routerName: string, route: ReviewedRoute, mounted = false): void {
   const file = `apps/backend/src/api/${apiName}/routes/${routerName}.ts`;
-  const operation = [...reviewedLmsOperations, membershipOperation, ...(testDetailOperation ? [testDetailOperation] : []), ...approvedExamOperations].find((entry) => entry.routeFiles.includes(file)
+  const operation = [...reviewedLmsOperations, membershipOperation, ...(testDetailOperation ? [testDetailOperation] : []), ...phase16Operations, ...phase17Operations, ...phase19Operations, ...phase20Operations, ...approvedExamOperations].find((entry) => entry.routeFiles.includes(file)
     && entry.method === route.method && entry.path === `/api${routePath(route.path)}`);
   assert.ok(operation, `Unreviewed LMS route: ${file} ${route.method} ${route.path}`);
   assert.equal(route.handler, operation.handler, `Handler drift: ${operation.row}`);
@@ -88,7 +108,7 @@ export function assertReviewedLmsRoute(apiName: string, routerName: string, rout
     ]);
   } else {
     const exam = approvedExamOperations.some(row => row.row === operation.row);
-    assert.ok(exam || ["44", "45", "46"].includes(operation.row), "Only reviewed public rows bypass bearer admission");
+    assert.ok(exam || ["44", "45", "46", "family-enrolment"].includes(operation.row), "Only reviewed public rows bypass bearer admission");
     assert.equal(route.config?.auth, false);
     assert.deepEqual(policies, exam ? [app, "global::lms-exam-token"] : [app]);
   }
@@ -261,7 +281,9 @@ type LedgerOperation = Operation & {
   role: string[]; scope: Record<string, string | null>; projection: string; specPath: string | null;
   request: { schema: WireSchema } | null; response: { name?: string }; errors: number[];
 };
-export const lmsLedger = [...reviewedLmsOperations, ...(testDetailOperation ? [testDetailOperation] : [])] as LedgerOperation[];
+export const lmsLedger = [...reviewedLmsOperations.map(operation => phase17MatrixRows.has(operation.row)
+  ? { ...operation, role: phase17MatrixRows.get(operation.row)!.role, scope: phase17MatrixRows.get(operation.row)!.scope } : operation),
+...(testDetailOperation ? [testDetailOperation] : []), ...phase16Operations, ...phase17Operations, ...phase19Operations, ...phase20Operations] as LedgerOperation[];
 const openApi = JSON.parse(fs.readFileSync(path.join(repositoryDir, "docs/references/specification.json"), "utf8")) as {
   paths: Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: WireSchema }> }> }>>;
   components: { schemas: Record<string, WireSchema> };
@@ -483,10 +505,11 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
   const stable = await makeTest();
   const submitted = await create(ATTEMPT, { student: one.documentId, onlineTest: stable.test.documentId, attemptSource: "ONLINE",
     attemptStatus: "SUBMITTED", startedAt: new Date().toISOString(), submittedAt: new Date().toISOString(), score: 0 });
-  await create("api::lms-online-test-answer.lms-online-test-answer", { attempt: submitted.documentId, question: stable.question.documentId,
+  const mistake = await create("api::lms-online-test-answer.lms-online-test-answer", { attempt: submitted.documentId, question: stable.question.documentId,
     selectedOptionIndices: [1], selectedOptionTexts: ["wrong"], isCorrect: false, pointsAwarded: 0 });
   const set = await create("api::lms-question-set.lms-question-set", { owner: one.documentId, subjectLevel: pair.documentId, name: "Matrix mistakes" });
-  const item = await create("api::lms-question-set-item.lms-question-set-item", { questionSet: set.documentId, question: stable.question.documentId });
+  // A mistake item keeps its source answer; without it the item is bank content, practice only after its test closes (Phase 16 item 2).
+  const item = await create("api::lms-question-set-item.lms-question-set-item", { questionSet: set.documentId, question: stable.question.documentId, sourceAnswer: mistake.documentId });
   let sequence = 0;
   const privateValues = [bytes.toString(), "Matrix private class material", "Matrix private Student writing", playbackUrl, "https://private.example.test/matrix-embed", "matrix-private-answer", "matrix-private-phone"];
   return {
@@ -499,7 +522,7 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
       const ids: Record<string, string> = { classId: classA.documentId, moduleId: module.documentId, homeworkId: homework.documentId,
         announcementId: announcement.documentId, materialId: material.documentId, fileId: file.documentId,
         recordingId: recording.documentId, videoId: video.documentId, testId: stable.test.documentId, subjectId: subject,
-        attemptId: submitted.documentId, enrolmentId: lead.documentId };
+        attemptId: submitted.documentId, enrolmentId: lead.documentId, studentId: one.documentId };
       let data: Record<string, unknown> = {};
       if (["15", "16", "18", "31", "32", "33", "34", "35"].includes(row)) {
         const draft = row === "15" || row === "16";
@@ -512,6 +535,32 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
         if (["31", "34", "35"].includes(row)) data.expectedUpdatedAt = new Date(String(submission.updatedAt)).toISOString();
         if (row === "31") Object.assign(data, { tutorFeedback: "Matrix reviewed feedback", tutorCorrection: "Matrix reviewed correction",
           tutorRubric: [{ criterionId: criterion.documentId, points: 3 }], finalScore: 3 });
+      }
+      // lms-phase-17-amend-published-mark: a freshly published mark per request, amended with complete new values.
+      if (row === "amend-writing-mark") {
+        const submission = await create(SUBMISSION, { student: one.documentId, writingHomework: homework.documentId,
+          submissionText: "Matrix private Student writing", submissionStatus: "SUBMITTED", published: false, submittedAt: new Date().toISOString(),
+          tutorFeedback: "Reviewed", tutorRubric: JSON.stringify([{ criterionId: criterion.documentId, points: 3 }]), finalScore: 3, markedAt: new Date().toISOString() });
+        const meta = strapi.db.metadata.get(SUBMISSION as never);
+        const column = (name: string) => (meta.attributes[name] as unknown as { columnName: string }).columnName;
+        const join = (meta.attributes.publishedBy as unknown as { joinTable: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } } }).joinTable;
+        await strapi.db.getConnection(meta.tableName).where(column("documentId"), submission.documentId)
+          .update({ [column("published")]: true, [column("releasedAt")]: new Date().toISOString(), [column("markVersion")]: 1 });
+        const stored = await strapi.db.query(SUBMISSION as never).findOne({ where: { documentId: submission.documentId } }) as { id: number; updatedAt: unknown };
+        const tutorRow = await strapi.db.query(USER as never).findOne({ where: { documentId: tutor.documentId } }) as { id: number };
+        await strapi.db.getConnection(join.name).insert({ [join.joinColumn.name]: stored.id, [join.inverseJoinColumn.name]: tutorRow.id });
+        ids.submissionId = submission.documentId;
+        data = { expectedUpdatedAt: new Date(String(stored.updatedAt)).toISOString(), tutorFeedback: "Matrix amended feedback",
+          tutorCorrection: "Matrix amended correction", tutorRubric: [{ criterionId: criterion.documentId, points: 3 }], finalScore: 3,
+          amendmentNote: "Matrix amendment note" };
+      }
+      // lms-phase-19: a fresh open session in Class A per request, so each roll save starts from an empty roll.
+      if (row === "session-roll" || row === "record-session-roll") {
+        const start = Date.now() - 10 * 60 * 1000 + (++sequence) * 1000;
+        const session = await create("api::lms-session.lms-session", { lmsClass: classA.documentId, campus: campus.documentId,
+          startsAt: new Date(start).toISOString(), endsAt: new Date(start + 60 * 60 * 1000).toISOString() });
+        ids.sessionId = session.documentId;
+        if (row === "record-session-roll") data = { expectedUpdatedAt: null, entries: [{ studentId: one.documentId, status: "PRESENT" }] };
       }
       if (row === "14") data = { homeworkId: homework.documentId, submissionText: "Matrix draft" };
       if (row === "15") data = { submissionText: "Matrix revised draft" };
@@ -528,8 +577,18 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
         questionId: stable.question.documentId, selectedOptionIndices: [1] };
       if (row === "43") data = { attemptId: submitted.documentId };
       if (row === "46") data = { firstName: "Matrix", lastName: "Public", contactEmail: "matrix-public@example.test", campus: campus.documentId };
+      // lms-phase-20: no matrix actor holds the Parent Role, so every child read is refused before scope; the child is Student One.
+      if (["child-sessions", "child-work", "child-results", "child-attendance", "child-progress", "child-consents", "record-child-consents"].includes(row)) ids.studentId = one.documentId;
+      if (row === "record-child-consents") data = { AI_MARKING: { status: "GIVEN", expectedUpdatedAt: null } };
+      if (row === "family-enrolment") data = { guardian: { firstName: "Matrix", lastName: "Family", email: `matrix-family-${++sequence}@example.test`, relationship: "PARENT" },
+        campus: campus.documentId, privacyNoticeVersion: "2026-11-28",
+        children: [{ firstName: "Matrix", lastName: `Child ${sequence}`, dateOfBirth: "2016-05-01", yearLevel: "Y4", consents: { AI_MARKING: false, MEDIA: false, COMMUNICATION: false } }] };
       let route = operation.path.replace(/\{([^}]+)\}/g, (_whole, key: string) => { assert.ok(ids[key], key); return ids[key]; });
       if (row === "01") route += "?application=lms";
+      if (row === "timetable-sessions" || row === "child-sessions") {
+        const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+        route += `?from=${day(-2)}&to=${day(2)}`;
+      }
       // Explicit class filters make empty foreign collections meaningful instead of leaking other classes/counts.
       if (operation.scope.kind === "collection" && ["06", "08", "11", "13", "17", "39"].includes(row)) route += `?classId=${classA.documentId}`;
       let bearer = tokens[actor];

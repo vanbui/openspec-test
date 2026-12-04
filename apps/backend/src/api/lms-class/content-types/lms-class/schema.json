@@ -18,6 +18,7 @@
     "tutors": { "type": "relation", "relation": "manyToMany", "target": "api::idambox-user.idambox-user" },
     "modules": { "type": "relation", "relation": "oneToMany", "target": "api::lms-module.lms-module", "mappedBy": "lmsClass" },
     "announcements": { "type": "relation", "relation": "manyToMany", "target": "api::lms-announcement.lms-announcement", "mappedBy": "classes" },
-    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus", "inversedBy": "classes" }
+    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus", "inversedBy": "classes" },
+    "sessions": { "type": "relation", "relation": "oneToMany", "target": "api::lms-session.lms-session", "mappedBy": "lmsClass" }
   }
 }

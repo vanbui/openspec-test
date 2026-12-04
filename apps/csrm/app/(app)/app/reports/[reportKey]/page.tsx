@@ -8,15 +8,17 @@ import { RetryableErrorState } from '@/components/states/retryable-error-state';
 import { exportReportAction } from '@/features/exports/export-actions';
 import { exportReportScopeSentence } from '@/features/exports/export-scope';
 import { exportReport as reportExportSpec } from '@/features/exports/export-vocabulary';
+import { canReadReports, reportSessionCapabilities, reportsMetadataTitle } from '@/features/reports/report-access';
 import { isReportKey, reportCopy, type ReportKey } from '@/features/reports/report-copy';
 import { ReportDetailFrame, ReportDetailLayout, ReportDetailSkeleton } from '@/features/reports/report-detail';
+import { ReportFilters } from '@/features/reports/report-filters';
 import { ReportPeriodControl } from '@/features/reports/report-period-control';
-import { asAtLabel, zeroedReport } from '@/features/reports/report-presentation';
-import { reportPeriodSchema, type Report, type ReportPeriod } from '@/features/reports/report-schema';
+import { asAtLabel, parseReportScopeFilters, reportScopeChips, zeroedReport, type ReportScopeFilters } from '@/features/reports/report-presentation';
+import { isPeriodReportKey, REPORT_PARAMETERS, reportPeriodOf } from '@/features/reports/report-periods';
+import type { Report, ReportPeriod } from '@/features/reports/report-schema';
 import { getReport } from '@/features/reports/report-service';
 import { ReportsPageHeader } from '@/features/reports/reports-page-header';
-import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
-import { can, type Capability } from '@/lib/capabilities/capability-adapter';
+import { can } from '@/lib/capabilities/capability-adapter';
 import { E2eUiStateBoundary, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
 
 type RouteSearchParams = Record<string, string | string[] | undefined>;
@@ -26,34 +28,23 @@ type ReportPageProps = {
   searchParams: Promise<RouteSearchParams>;
 };
 
-/** The one title a viewer who may not read reports sees on every report URL, and an analyst on an unknown key. */
-const reportsMetadataTitle = 'Reports | IdamBox CSRM';
-
 /*
- * Resolved before the key is even read, in the page and in its metadata, so a viewer who may not
- * read reports gets the same header, state and document title for every key and cannot tell a
- * real report from an invented one (D-16, T-07-07-01). Presentation only: Strapi authorises the
- * read itself.
+ * The capability check (report-access.ts, shared with the records page; Phase 21 F-B23) is resolved before the key is
+ * even read, in the page and in its metadata, so a viewer who may not read reports gets the same header, state and
+ * document title for every key and cannot tell a real report from an invented one (D-16, T-07-07-01).
  */
-async function sessionCapabilities(): Promise<ReadonlySet<Capability>> {
-  const sessionAdapter = getSessionAdapter();
-  const session = await sessionAdapter.current();
-  return session ? sessionAdapter.capabilitiesFor(session).granted() : new Set<Capability>();
-}
-
-async function canReadReports(): Promise<boolean> {
-  return can('assessment:review', await sessionCapabilities());
-}
-
 export async function generateMetadata({ params }: Pick<ReportPageProps, 'params'>): Promise<Metadata> {
   if (!(await canReadReports())) return { title: reportsMetadataTitle };
   const { reportKey } = await params;
   return { title: isReportKey(reportKey) ? reportCopy(reportKey).metadataTitle : reportsMetadataTitle };
 }
 
-/** Only the throughput report has a period: an absent or unknown value reads as six months (UI-D8). */
+/**
+ * Only a report whose REPORT_PARAMETERS entry takes a period has one (Phase 21 F-B16): an absent or unknown value reads
+ * as the report's default (UI-D8), six months, or twelve for the Risk trend (21-11; UI-D10).
+ */
 function periodOf(reportKey: ReportKey, query: RouteSearchParams): ReportPeriod | undefined {
-  return reportKey === 'assessment-throughput' ? reportPeriodSchema.parse(query.period) : undefined;
+  return isPeriodReportKey(reportKey) ? reportPeriodOf(reportKey, query.period) : undefined;
 }
 
 /*
@@ -70,19 +61,20 @@ function reportHeaderAction(period: ReportPeriod | undefined, exportButton?: Rea
 /*
  * The header's Export (Phase 19 X-30, D-22, UI-D5): a fixed-table view of the report's tables in the vocabulary's (the
  * page's) order, with no column choice. The scope comes from this read's as-at date, so no second read is made; the
- * action is bound to the report's key and sends the report's own query, the period alone.
+ * action is bound to the report's key and sends the report's own query, the period and the scope filters.
  */
-function ReportExport({ period, report, reportKey }: { period?: ReportPeriod; report: Report; reportKey: ReportKey }) {
+function ReportExport({ filters = {}, period, report, reportKey }: { filters?: ReportScopeFilters; period?: ReportPeriod; report: Report; reportKey: ReportKey }) {
   const { title } = reportCopy(reportKey);
   const tables = reportExportSpec(reportKey).tables.map(({ heading, key }) => ({ key, heading }));
+  // Phase 20 review WA-04, WC-01 (D-22; X-30): the file holds the filtered figures the page shows, and the dialog names the filters.
   return (
     <ExportButton
       action={exportReportAction.bind(null, reportKey)}
-      chips={[]}
+      chips={reportScopeChips(filters).map(({ label, value }) => ({ label, value }))}
       fixedTables={tables}
       heading={title}
       multiplePages={false}
-      query={period === undefined ? {} : { period: `${period}` }}
+      query={{ ...(period === undefined ? {} : { period: `${period}` }), ...filters }}
       scope={exportReportScopeSentence({ title, asAt: asAtLabel(report.today).date, ...(period === undefined ? {} : { period: `${period} months` }), tables: tables.length })}
       searchActive={false}
       total={tables.length}
@@ -100,7 +92,10 @@ function ReportExport({ period, report, reportKey }: { period?: ReportPeriod; re
 export async function ReportDetailContent({ reportKey, searchParams }: { reportKey: ReportKey; searchParams: Promise<RouteSearchParams> }) {
   const query = await searchParams;
   const period = periodOf(reportKey, query);
-  const result = period === undefined ? await getReport(reportKey) : await getReport(reportKey, { period });
+  // Phase 20 (20-20; D-22): a report that takes the scope (Phase 21 F-B16) narrows by the URL's closed scope filters.
+  const scoped = REPORT_PARAMETERS[reportKey].scope;
+  const filters = scoped ? parseReportScopeFilters(query) : {};
+  const result = await getReport(reportKey, { ...(period === undefined ? {} : { period }), ...filters });
   const copy = reportCopy(reportKey);
   const page = (body: ReactNode, exportButton?: ReactNode) => (
     <ReportDetailLayout action={reportHeaderAction(period, exportButton)} copy={copy}>{body}</ReportDetailLayout>
@@ -114,10 +109,11 @@ export async function ReportDetailContent({ reportKey, searchParams }: { reportK
   if (fixtureState === 'permission') return page(<E2eUiStateBoundary state={fixtureState}><PermissionDeniedState area="reports" /></E2eUiStateBoundary>);
   if (fixtureState === 'empty') return page(<E2eUiStateBoundary state={fixtureState}><ReportDetailFrame report={zeroedReport(result.data)} /></E2eUiStateBoundary>);
 
-  const exportButton = can('reports:export', await sessionCapabilities())
-    ? <ReportExport period={period} report={result.data} reportKey={reportKey} />
+  const exportButton = can('reports:export', await reportSessionCapabilities())
+    ? <ReportExport filters={filters} period={period} report={result.data} reportKey={reportKey} />
     : undefined;
-  const frame = <ReportDetailFrame report={result.data} />;
+  const filterRow = scoped ? <ReportFilters filters={filters} /> : undefined;
+  const frame = <ReportDetailFrame filterRow={filterRow} filters={filters} report={result.data} />;
   return page(fixtureState ? <E2eUiStateBoundary state={fixtureState}>{frame}</E2eUiStateBoundary> : frame, exportButton);
 }
 

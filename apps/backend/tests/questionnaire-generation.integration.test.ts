@@ -447,7 +447,11 @@ test("mounted CR-101 every questionnaire mutation locks the request row before t
   }
   assert.equal(byTransaction.size, 7, `LOCK_ORDER_TRANSACTION_COUNT_${byTransaction.size}`);
   for (const [transaction, uids] of byTransaction) {
-    assert.deepEqual(uids, [REQUEST_UID, QUESTIONNAIRE_UID], `LOCK_ORDER_TRANSACTION_${transaction}_LOCKED_${uids.join("_THEN_")}`);
+    // Phase 21 (21-05; F-I2): the stage recorder inside a release or a return to review re-takes the request row the
+    // transaction already holds, after both locks. A re-take orders nothing new, so the order is the first taking of each.
+    const firstTaken = uids.filter((uid, index) => uids.indexOf(uid) === index);
+    assert.deepEqual(firstTaken, [REQUEST_UID, QUESTIONNAIRE_UID], `LOCK_ORDER_TRANSACTION_${transaction}_LOCKED_${uids.join("_THEN_")}`);
+    assert.deepEqual(uids.slice(0, 2), [REQUEST_UID, QUESTIONNAIRE_UID], `LOCK_ORDER_TRANSACTION_${transaction}_DOES_NOT_START_REQUEST_THEN_QUESTIONNAIRE`);
   }
 });
 

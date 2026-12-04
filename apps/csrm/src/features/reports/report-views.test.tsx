@@ -1,3 +1,4 @@
+import { zeroResidualRatingByAssessmentType, zeroReleasedByAssessmentType } from '@/features/reports/report-presentation';
 import '@testing-library/jest-dom/vitest';
 
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -9,14 +10,17 @@ import { installTestResizeObserver, stubHorizontalGeometry, TestResizeObserver }
 
 const navigation = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn() }));
 
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async (): Promise<readonly string[]> => []) }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/reports/assessment-throughput',
   useRouter: () => navigation,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import { AssessmentThroughputReportView } from './assessment-throughput-report';
 import { ControlEffectivenessReportView } from './control-effectiveness-report';
 import { ReportDetailFrame } from './report-detail';
+import { ReportFilters } from './report-filters';
 import { ReportBody, ReportPeriodControl, ReportTransitionProvider } from './report-period-control';
 import type {
   AssessmentThroughputReport,
@@ -56,6 +60,7 @@ const riskExposure: RiskExposureReport = {
     risksWithoutSystem: 1,
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 2, Moderate: 0, Low: 0, notRated: 1, total: 4 } },
+  residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
 };
 
 const noStatus = { notStarted: 0, inProgress: 0, overdue: 0, complete: 0, notProvided: 0, total: 0 };
@@ -69,6 +74,7 @@ const emptyExposure: RiskExposureReport = {
   residualByTreatmentStatus: { Critical: noStatus, High: noStatus, Moderate: noStatus, Low: noStatus, notRated: noStatus },
   exposedSystems: { rows: [], total: 0, truncated: false, risksWithoutSystem: 0 },
   underAssessment: { byResidualRating: noRating },
+  residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
 };
 
 const controlEffectiveness: ControlEffectivenessReport = {
@@ -116,6 +122,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
   },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
+  releasedByAssessmentType: zeroReleasedByAssessmentType(),
 };
 
 function section(name: string) {
@@ -255,6 +262,7 @@ describe('risk-exposure report', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Inherent and residual rating',
       'Residual rating by treatment status',
+      'Residual rating by assessment type',
       'Most exposed Information Systems',
       'Under assessment',
     ]);
@@ -274,7 +282,7 @@ describe('risk-exposure report', () => {
     render(<RiskExposureReportView report={riskExposure} />);
 
     const crossTab = section('Residual rating by treatment status');
-    expect(within(crossTab).getByText(/Treatment status is the value recorded on each Risk\. Overdue by target date is in the Treatment performance report\.$/)).toBeInTheDocument();
+    expect(within(crossTab).getByText(/Treatment status is the value recorded on each Risk\. Overdue is set by each treatment’s resolve date\.$/)).toBeInTheDocument();
     expect(crossTab.querySelector('[data-slot="bar-chart"]')).toBeNull();
 
     // A phone-width section: the matrix is wider than its region.
@@ -288,7 +296,7 @@ describe('risk-exposure report', () => {
     expect(region).toHaveAttribute('data-overflow', 'true');
     expect(region).toHaveAttribute('data-overflow-end', 'false');
     const table = within(region).getByRole('table', { name: 'Residual rating by treatment status' });
-    expect(columnHeaders(table)).toEqual(['Residual rating', 'Not Started', 'In Progress', 'Overdue', 'Complete', 'Not provided', 'Total']);
+    expect(columnHeaders(table)).toEqual(['Residual rating', 'Not started', 'In progress', 'Overdue', 'Complete', 'Not provided', 'Total']);
     expect(bodyRows(table)).toEqual([
       ['Critical', '1', '1', '0', '0', '0', '2'],
       ['High', '1', '1', '0', '0', '1', '3'],
@@ -449,10 +457,11 @@ describe('control-effectiveness report', () => {
       ['Planned: view the Risks with Planned mitigation controls', '/app/risks?mitigationStatus=Planned&state=open'],
       ['Implemented: view the Risks with Implemented mitigation controls', '/app/risks?mitigationStatus=Implemented&state=open'],
       ['Retired: view the Risks with Retired mitigation controls', '/app/risks?mitigationStatus=Retired&state=open'],
+      // Phase 20 (20-19; ruling 14; F-B25): Not provided opens 20-10's list.
+      ['Not provided: view the Risks with mitigation controls whose implementation status is not recorded', '/app/risks?mitigationStatus=not-provided&state=open'],
     ]);
-    // Every link is a row header; no figure poses as an equal list, and Not provided has no list.
+    // Every link is a row header; no figure poses as an equal list.
     for (const link of within(statusTable).getAllByRole('link')) expect(link.closest('th')).toHaveAttribute('scope', 'row');
-    expect(within(within(statusTable).getByRole('rowheader', { name: 'Not provided' })).queryByRole('link')).not.toBeInTheDocument();
 
     const ratingTable = within(section('Effectiveness rating')).getByRole('table', { name: 'Effectiveness rating' });
     expect(namedLinks(ratingTable)).toEqual([
@@ -506,9 +515,31 @@ describe('report detail frame', () => {
       'Summary',
       'Inherent and residual rating',
       'Residual rating by treatment status',
+      'Residual rating by assessment type',
       'Most exposed Information Systems',
       'Under assessment',
     ]);
+  });
+
+  /*
+   * Phase 20 review WA-01 (X-10; D-22; 20-UI-SPEC §10, "Every figure link carries the active filters"): under a scope
+   * filter, every link the filtered report renders (its Summary tiles, its table figures, the lifecycle table and the
+   * coverage note's View Critical and View High) opens its list narrowed by the same filters.
+   */
+  it.each([
+    ['risk-exposure', riskExposure],
+    ['assessment-throughput', assessmentThroughput],
+  ] as const)('carries the active scope filters on every link of the filtered %s report (WA-01)', (_key, report) => {
+    const filters = { assessmentType: 'Project', division: 'Retail Banking', businessUnit: 'Cards' } as const;
+    const { container } = render(<ReportDetailFrame filters={filters} report={report} />);
+
+    const hrefs = Array.from(container.querySelectorAll('a[href]')).map((link) => link.getAttribute('href') ?? '');
+    expect(hrefs.length).toBeGreaterThan(5);
+    const unscoped = hrefs.filter((href) => {
+      const params = new URLSearchParams(href.split('?')[1] ?? '');
+      return params.get('assessmentType') !== 'Project' || params.get('division') !== 'Retail Banking' || params.get('businessUnit') !== 'Cards';
+    });
+    expect(unscoped).toEqual([]);
   });
 
   it('keeps the three-tile strip of the other reports at three columns from sm', () => {
@@ -539,7 +570,7 @@ describe('treatment-performance report', () => {
     expect(within(summary).getAllByRole('link')).toHaveLength(3);
     expect(within(summary).getByRole('link', { name: 'Overdue 2' })).toHaveAttribute('href', '/app/alerts?kind=risk-treatment-overdue');
     expect(within(summary).getByRole('link', { name: 'Due within 14 days 2' })).toHaveAttribute('href', '/app/alerts?kind=risk-treatment-due-soon');
-    expect(within(summary).getByRole('link', { name: 'No target date 2' })).toHaveAttribute('href', '/app/risks?dueState=no-target-date');
+    expect(within(summary).getByRole('link', { name: 'No resolve date 2' })).toHaveAttribute('href', '/app/risks?dueState=no-target-date');
   });
 
   it('opens each non-zero due state and treatment status figure’s records from its table cell, and keeps a zero plain', () => {
@@ -549,15 +580,15 @@ describe('treatment-performance report', () => {
     expect(within(dueTable).getAllByRole('link').map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual([
       ['2 Risks: Overdue', '/app/alerts?kind=risk-treatment-overdue'],
       ['2 Risks: Due within 14 days', '/app/alerts?kind=risk-treatment-due-soon'],
-      ['2 Risks: No target date', '/app/risks?dueState=no-target-date'],
+      ['2 Risks: No resolve date', '/app/risks?dueState=no-target-date'],
     ]);
     // Due later is zero here, so its figure is plain text (X-10).
     expect(within(within(dueTable).getByRole('row', { name: /Due later/ })).queryByRole('link')).not.toBeInTheDocument();
 
     const statusTable = within(section('Treatment status')).getByRole('table', { name: 'Treatment status' });
     expect(within(statusTable).getAllByRole('link').map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual([
-      ['3 Risks: Not Started', '/app/risks?state=open&treatmentStatus=Not+Started'],
-      ['2 Risks: In Progress', '/app/risks?state=open&treatmentStatus=In+Progress'],
+      ['3 Risks: Not started', '/app/risks?state=open&treatmentStatus=Not+Started'],
+      ['2 Risks: In progress', '/app/risks?state=open&treatmentStatus=In+Progress'],
       ['1 Risk: Overdue', '/app/risks?state=open&treatmentStatus=Overdue'],
       ['1 Risk: Complete', '/app/risks?state=open&treatmentStatus=Complete'],
       ['1 Risk: Not provided', '/app/risks?state=open&treatmentStatus=none'],
@@ -576,18 +607,18 @@ describe('treatment-performance report', () => {
 
     const dueState = section('Due state');
     const dueChart = dueState.querySelector('[data-slot="bar-chart"]')!;
-    expect(within(dueState).getByText('Open Risks whose treatment is not Complete, by target date. Includes Risks under assessment.')).toBeInTheDocument();
-    expect(barLabels(dueChart)).toEqual(['Overdue 2', 'Due within 14 days 2', 'Due later 1', 'No target date 2']);
+    expect(within(dueState).getByText('Tracked treatments not yet Complete, by resolve date. Released Risks only.')).toBeInTheDocument();
+    expect(barLabels(dueChart)).toEqual(['Overdue 2', 'Due within 14 days 2', 'Due later 1', 'No resolve date 2']);
     expect(marks(dueChart).every((mark) => mark.classList.contains('bg-chart-1'))).toBe(true);
     const dueTable = within(dueState).getByRole('table', { name: 'Due state' });
     expect(columnHeaders(dueTable)).toEqual(['Due state', 'Risks']);
-    expect(bodyRows(dueTable)).toEqual([['Overdue', '2'], ['Due within 14 days', '2'], ['Due later', '1'], ['No target date', '2']]);
+    expect(bodyRows(dueTable)).toEqual([['Overdue', '2'], ['Due within 14 days', '2'], ['Due later', '1'], ['No resolve date', '2']]);
 
     const status = section('Treatment status');
     // This section's population is every open Risk in either stage, and its description says so (D-43).
     expect(within(status).getByText('All open Risks, by the treatment status recorded on each Risk. Includes Risks under assessment.')).toBeInTheDocument();
     const statusChart = status.querySelector('[data-slot="bar-chart"]')!;
-    expect(barLabels(statusChart)).toEqual(['Not Started 3', 'In Progress 2', 'Overdue 1', 'Complete 1', 'Not provided 1']);
+    expect(barLabels(statusChart)).toEqual(['Not started 3', 'In progress 2', 'Overdue 1', 'Complete 1', 'Not provided 1']);
     expect(marks(statusChart).every((mark) => mark.classList.contains('bg-chart-1'))).toBe(true);
     const statusTable = within(status).getByRole('table', { name: 'Treatment status' });
     expect(columnHeaders(statusTable)).toEqual(['Treatment status', 'Risks']);
@@ -642,7 +673,7 @@ describe('treatment-performance report', () => {
     }
     const mostOverdue = section('Most overdue treatments');
     expect(within(mostOverdue).getByRole('heading', { level: 3, name: 'No overdue treatments' })).toBeInTheDocument();
-    expect(within(mostOverdue).getByText('Treatments past their target date appear here.')).toBeInTheDocument();
+    expect(within(mostOverdue).getByText('Treatments past their resolve date appear here.')).toBeInTheDocument();
     expect(within(mostOverdue).queryByRole('link')).not.toBeInTheDocument();
   });
 });
@@ -662,7 +693,7 @@ describe('assessment-throughput report', () => {
   it('shows a missing median as Not available, never as zero', () => {
     render(<ReportDetailFrame report={{ ...assessmentThroughput, medianDaysToRelease: { value: null, sampleSize: 0, truncated: false } }} />);
 
-    const median = screen.getByText('Median days to release').closest<HTMLElement>('[data-slot="kpi-tile"]')!;
+    const median = screen.getAllByText('Median days to release').map((element) => element.closest<HTMLElement>('[data-slot="kpi-tile"]')).find(Boolean)!;
     expect(within(median).getByText('Not available')).toBeInTheDocument();
     expect(within(median).getByText('No release in this period has a submission date.')).toBeInTheDocument();
     expect(within(median).queryByText('0')).not.toBeInTheDocument();
@@ -731,7 +762,7 @@ describe('assessment-throughput report', () => {
     ]);
 
     expect(expectInertCharts(container)).toHaveLength(2);
-    expect(expectTextEquivalentTables(container)).toHaveLength(2);
+    expect(expectTextEquivalentTables(container)).toHaveLength(3);
   });
 
   it('says there are no Assessment Requests yet when the review scope is empty', () => {
@@ -818,5 +849,35 @@ describe('report period control', () => {
     expect(body).not.toHaveAttribute('aria-busy');
     expect(twelve).toBeChecked();
     expect(twelve).toHaveFocus();
+  });
+});
+
+/* Phase 20 review WA-12: choosing a value in use in the report's filter row applies the filter at once. */
+describe('report filters (WA-12)', () => {
+  it('applies the Division chosen from the values in use', async () => {
+    const { suggestRequestFieldValuesAction } = await import('@/features/requests/request-actions');
+    vi.mocked(suggestRequestFieldValuesAction).mockResolvedValueOnce(['Finance']);
+    const user = userEvent.setup();
+    render(<ReportFilters filters={{}} />);
+    await user.type(screen.getByRole('textbox', { name: 'Division' }), 'F');
+    await user.click(await screen.findByRole('option', { name: 'Finance' }));
+    expect(navigation.replace).toHaveBeenLastCalledWith('/app/reports/assessment-throughput?division=Finance', { scroll: false });
+  });
+});
+
+/* Phase 20 review WA-13 (20-UI-SPEC §10): the filter row sits under the description, and its select keeps the shared focus ring. */
+describe('report filter row placement and focus (WA-13)', () => {
+  it('places the filter row before the as-at line and the Summary', () => {
+    render(<ReportDetailFrame filterRow={<ReportFilters filters={{}} />} report={riskExposure} />);
+    const filters = screen.getByRole('region', { name: 'Report filters' });
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    const asAt = screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === 'Computed from current records as at 24 Sept 2026.');
+    expect(filters.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(filters.compareDocumentPosition(asAt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('gives Assessment type the shared select’s visible focus ring and a phone-sized target', () => {
+    render(<ReportFilters filters={{}} />);
+    expect(screen.getByRole('combobox', { name: 'Assessment type' })).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring', 'h-11', 'md:h-9');
   });
 });

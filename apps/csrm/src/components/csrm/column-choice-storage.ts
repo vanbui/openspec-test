@@ -15,6 +15,14 @@ export const COLUMN_CHOICE_LISTS = {
   assessments: 'review-assessments',
 } as const;
 
+/*
+ * The columns a list offers in its chooser but leaves hidden until chosen (20-21; D-22; 20-UI-SPEC §10): Risk assessments'
+ * request division and business unit. Every other offered column is shown by default.
+ */
+export const COLUMN_CHOICE_HIDDEN_BY_DEFAULT: Readonly<Record<string, readonly string[]>> = {
+  [COLUMN_CHOICE_LISTS.assessments]: ['division', 'businessUnit'],
+};
+
 export type StoredColumnChoice = { visible: string[]; order: string[] };
 
 /** A column the list offers in its chooser. */
@@ -59,7 +67,8 @@ export function writeStoredColumnChoice(listKey: string, choice: StoredColumnCho
 
 /**
  * The choice a list shows: the stored one bounded to the offered columns, else the defaults. The first offered column is
- * the list's identifier, always first and always shown; offered columns the stored order lacks follow it in their order.
+ * the list's identifier, always first and always shown; offered columns the stored order lacks follow it in their order,
+ * shown when they are shown by default (a column added after the choice was stored).
  */
 export function resolveColumnChoice(offered: readonly OfferedColumn[], stored: StoredColumnChoice | null): StoredColumnChoice {
   const ids = offered.map((column) => column.id);
@@ -69,6 +78,11 @@ export function resolveColumnChoice(offered: readonly OfferedColumn[], stored: S
   const ordered = stored.order.filter((id) => known.has(id) && id !== fixed);
   const order = [...(fixed ? [fixed] : []), ...ordered, ...ids.filter((id) => id !== fixed && !ordered.includes(id))];
   const shown = new Set(stored.visible.filter((id) => known.has(id)));
+  /*
+   * 21-07 (D-27; 21-UI-SPEC §7): a column the list began offering after the choice was stored (its order does not name it)
+   * shows when the list shows it by default, as the queue's In stage; a column the viewer hid stays hidden.
+   */
+  for (const column of offered) if (column.defaultVisible && !stored.order.includes(column.id)) shown.add(column.id);
   if (fixed) shown.add(fixed);
   return { visible: order.filter((id) => shown.has(id)), order };
 }

@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "description": "Phase 21's interim Playwright allow-list (21-PLAN-CHECK iteration 2, ruling 2; canonical form 12 (21), in the form of 20's list). It is committed empty with 21-gate-static.sh before PHASE_21_BASE and no entry is predicted. The full detached runs at the end of 21-05, 21-07, 21-10, 21-13, 21-15 and 21-17 (ruling 20) and in 21-18's gate compare their failures with it, matched by file, title path and project; any failure not listed stops the plan and is fixed at its source, never listed. Entries are only ever removed, never added, and the phase gate requires the list empty. file is relative to apps/csrm/e2e; titlePath is the test's describe titles, then its own title, exactly as Playwright reports them.",
+  "entries": [],
+  "skippedWhileListed": []
+}

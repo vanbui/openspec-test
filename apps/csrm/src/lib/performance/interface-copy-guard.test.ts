@@ -104,6 +104,8 @@ const guardedDirectories = [
   'src/lib/spreadsheets',
   // Phase 18 (18-UI-SPEC; plan 18-14): every shipped module of saved views.
   'src/features/saved-views',
+  // Phase 20 review WC-05 (20-UI-SPEC §7; plan 20-22): every shipped module of the analyst's post-release panel and dialogs.
+  'src/features/risks/post-release',
 ] as const;
 const excludedModules = new Set(['src/components/shell/role-switcher.tsx']);
 const directoryModules = guardedDirectories.flatMap((directory) => readdirSync(resolve(webRoot, directory), { recursive: true, encoding: 'utf8' })
@@ -189,6 +191,8 @@ export const guardedFiles = [...new Set([
   'src/components/csrm/column-chooser.tsx',
   'src/components/csrm/confirm-dialog.tsx',
   'src/components/csrm/data-grid.tsx',
+  // Phase 21 (21-UI-SPEC §2.1, UI-D5; plan 21-04): the tile delta and sparkline.
+  'src/components/csrm/kpi-tile-trend.tsx',
   'src/components/csrm/local-time.tsx',
   'src/components/csrm/navigation-guard.tsx',
   // Phase 18 (X-58; 18-UI-SPEC §1.1; plan 18-05): the record's local navigation.
@@ -197,6 +201,10 @@ export const guardedFiles = [...new Set([
   'src/components/csrm/record-header-actions.tsx',
   'src/components/csrm/relation-picker.tsx',
   'src/components/csrm/revert-audit-summary.tsx',
+  // Phase 21 (X-69; 21-UI-SPEC §2.2; plan 21-04): counts on the risk matrix.
+  'src/components/csrm/risk-matrix.tsx',
+  // Phase 21 (X-68; 21-UI-SPEC §2.1; plan 21-04): the trend by rating.
+  'src/components/csrm/risk-trend-chart.tsx',
   'src/components/csrm/save-status.tsx',
   // Phase 12 (WR-406): the AI review badges, `AI proposed` and `No source cited`.
   'src/components/csrm/status-badge.tsx',
@@ -287,20 +295,31 @@ export const guardedFiles = [...new Set([
   'src/features/quick-find/quick-find-actions.ts',
   'src/features/quick-find/quick-find-dialog.tsx',
   'src/features/quick-find/quick-find-domain.ts',
+  // Phase 21 (21-14; F-B14): the AI assistance report page, a new copy-bearing module.
+  'src/features/reports/ai-assistance-report.tsx',
   'src/features/reports/assessment-throughput-report.tsx',
   'src/features/reports/control-effectiveness-report.tsx',
+  'src/features/reports/cycle-times-report.tsx',
+  'src/features/reports/queue-ageing.tsx',
+  'src/features/reports/report-access.ts',
   'src/features/reports/report-copy.ts',
+  'src/features/reports/report-detail-skeleton.tsx',
   'src/features/reports/report-detail.tsx',
+  'src/features/reports/report-drill-down-skeleton.tsx',
+  'src/features/reports/report-drill-down-table.tsx',
+  'src/features/reports/report-drill-down.tsx',
   'src/features/reports/report-index.tsx',
   'src/features/reports/report-period-control.tsx',
   'src/features/reports/report-periods.ts',
   'src/features/reports/report-presentation.ts',
+  'src/features/reports/report-records-presentation.ts',
   'src/features/reports/report-schema.ts',
   'src/features/reports/report-section.tsx',
   'src/features/reports/report-service.ts',
   'src/features/reports/report-table.tsx',
   'src/features/reports/reports-page-header.tsx',
   'src/features/reports/risk-exposure-report.tsx',
+  'src/features/reports/risk-trend-report.tsx',
   'src/features/reports/treatment-performance-report.tsx',
   'src/features/requests/request-actions.ts',
   'src/features/requests/request-context-details.tsx',
@@ -337,9 +356,52 @@ export const guardedFiles = [...new Set([
   'src/features/risks/risk-register-filters.tsx',
   'src/features/risks/risk-register.tsx',
   'src/lib/api/refusal-copy.ts',
+  // Phase 21 (21-UI-SPEC §11 Z1, pilot amendment 8; plan 21-07): family Z in its own module.
+  'src/lib/api/report-refusal-copy.ts',
   // Phase 18 (18-UI-SPEC §12, pilot amendment 10; plan 18-11): family X in its own module.
   'src/lib/api/risk-table-refusal-copy.ts',
   'src/lib/time/format-instant.ts',
+  // Phase 20 (20-UI-SPEC §3, §4; plan 20-16; F-W15): the owner risk page, its tracking panel and forms, and its routes.
+  'app/(app)/app/my-risks/[documentId]/error.tsx',
+  'app/(app)/app/my-risks/[documentId]/loading.tsx',
+  'app/(app)/app/my-risks/[documentId]/page.tsx',
+  'src/features/treatment/completion-form.tsx',
+  // Phase 20 (20-UI-SPEC §5; plan 20-17): the decision review.
+  'src/features/treatment/decision-review.tsx',
+  // Phase 20 (20-UI-SPEC §3.4, §3.5; plan 20-17): progress notes and evidence.
+  'src/features/treatment/evidence-actions.ts',
+  // 20-review WT-11 (20-UI-SPEC §3.4, §4.2): files with a progress note and a completion.
+  'src/features/treatment/evidence-file-chips.tsx',
+  'src/features/treatment/evidence-section.tsx',
+  'src/features/treatment/evidence-service.ts',
+  'src/features/treatment/evidence-uploads.ts',
+  'src/features/treatment/not-added-files.tsx',
+  'src/features/treatment/owner-risk-skeleton.tsx',
+  'src/features/treatment/owner-risk-view.tsx',
+  // 20-review WT-11 (20-UI-SPEC §4.4): the owner change's On this request group.
+  'src/features/treatment/owner-suggestions.ts',
+  'src/features/treatment/progress-notes.tsx',
+  'src/features/treatment/tracking-panel.tsx',
+  'src/features/treatment/treatment-actions.ts',
+  // Phase 20 (20-UI-SPEC §4.4; plan 20-17): the reasoned change sheets.
+  'src/features/treatment/treatment-change-sheet.tsx',
+  'src/features/treatment/treatment-domain.ts',
+  'src/features/treatment/treatment-revalidation.ts',
+  'src/features/treatment/treatment-schema.ts',
+  'src/features/treatment/treatment-service.ts',
+  'src/features/treatment/treatment-status-presentation.ts',
+  'src/lib/api/treatment-refusal-copy.ts',
+  // Phase 20 (20-UI-SPEC §2; plan 20-18; F-W15): My risks and treatments and its routes.
+  'app/(app)/app/my-risks/(list)/error.tsx',
+  'app/(app)/app/my-risks/(list)/loading.tsx',
+  'app/(app)/app/my-risks/(list)/page.tsx',
+  'src/features/my-risks/my-risks-domain.ts',
+  'src/features/my-risks/my-risks-list.tsx',
+  'src/features/my-risks/my-risks-schema.ts',
+  'src/features/my-risks/my-risks-service.ts',
+  // Phase 20 review WC-05 (20-UI-SPEC §11.1, §11.2; plans 20-20, 20-21): Used in and the suggestion field.
+  'src/components/csrm/suggestion-field.tsx',
+  'src/components/csrm/usage-panel.tsx',
 ])].sort();
 
 /** JSON copy files whose every string value is shown to a person (UI-SPEC §11.2). */
@@ -455,7 +517,7 @@ export function findInternalTerms(source: string, fileName: string, terms: reado
 
 describe('the interface copy guard', () => {
   it('covers every production module in the directories required by UI-SPEC §11.2', () => {
-    const directories = ['src/features/home', 'src/features/analyst-dashboard', 'src/features/reports', 'src/features/quick-find', 'src/components/shell', 'src/config/navigation'];
+    const directories = ['src/features/home', 'src/features/analyst-dashboard', 'src/features/reports', 'src/features/quick-find', 'src/components/shell', 'src/config/navigation', 'src/features/treatment', 'src/features/my-risks'];
     const excluded = new Set(['src/components/shell/role-switcher.tsx']);
     for (const directory of directories) {
       for (const name of readdirSync(resolve(webRoot, directory), { recursive: true, encoding: 'utf8' })) {
@@ -752,6 +814,10 @@ const phase19Contract = readFileSync(resolve(phase19ContractRoot, '19-UI-SPEC.md
 const phase17Contract = readFileSync(resolve(phase19ContractRoot, '17-UI-SPEC.md'), 'utf8');
 /* Phase 18 (18-19; pilot amendments 7, 10 and 17): the risk import and the current view's export, whose copy 18-UI-SPEC writes. */
 const phase18Contract = readFileSync(resolve(phase19ContractRoot, '18-UI-SPEC.md'), 'utf8');
+/* Phase 20 (20-16; F-W15): 20-UI-SPEC as the pilot approved it, pilot amendments 1 to 14 included; its strings join the approved set. */
+const phase20Contract = readFileSync(resolve(phase19ContractRoot, '20-UI-SPEC.md'), 'utf8');
+/* Phase 21 (21-04; F-B14, ruling 19): 21-UI-SPEC as the pilot approved it, pilot amendments 1 to 11 included; its strings join the approved set. */
+const phase21Contract = readFileSync(resolve(phase19ContractRoot, '21-UI-SPEC.md'), 'utf8');
 const supersededContracts = ['10-UI-SPEC.md', '06-UI-SPEC.md'].map((path) => readFileSync(resolve(phase19ContractRoot, path), 'utf8'));
 
 /** The export, report and import modules whose every readable literal the contract must admit. */
@@ -829,7 +895,7 @@ const retiredByAmendmentR2 = ['{} CSV columns', 'CSV row', 'Future step'];
  */
 const awaitingThePilot: Readonly<Record<string, readonly string[]>> = {};
 
-const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...contractStrings(phase18Contract), ...supersededContracts.flatMap(contractStrings)];
+const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...contractStrings(phase18Contract), ...contractStrings(phase20Contract), ...contractStrings(phase21Contract), ...supersededContracts.flatMap(contractStrings)];
 
 /*
  * 18-REVIEW WD-16 (18-19 finding 4): §2.5's keymap is a table whose cells are table text, not backticked strings, so they
@@ -974,6 +1040,13 @@ describe('the Phase 19 export, report and import copy is drawn from the contract
     expect(phase18Keymap).toEqual(expect.arrayContaining(['Keys', 'Not editing', 'Editing', 'Move one cell', 'Home, End', 'Move the caret, or the editor’s list', 'Ctrl+Z, Ctrl+Y (and Ctrl+Shift+Z)']));
     expect(phase18Keymap).not.toContain('Edit committed');
     expect(approvedFor('src/features/risk-table/risk-table-export.tsx')).not.toContain('Move one cell');
+  });
+
+  it('admits Phase 21’s approved words through 21-UI-SPEC (21-04; F-B14)', () => {
+    for (const text of ['Over 10 working days', 'Completed on retry', 'Response round', 'With risk owners and executive approvers', '{} of 10 needed']) {
+      expect(admittedBy(phase19Approved, text), text).toBe(true);
+    }
+    expect(admittedBy(phase19Approved, 'Over 10 days and counting.')).toBe(false);
   });
 
   it('retires §10’s Phase 10 strings, R1’s and R2’s, wherever an older contract still holds them', () => {

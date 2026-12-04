@@ -26,6 +26,10 @@ const PROJECTION_RESOURCES: Readonly<Record<LmsOperationDescriptor['resource'] |
   'writing-homework': 'writing-homework', 'writing-submission': 'writing-submission', 'online-test': 'online-test', attempt: 'online-test-attempt',
   'question-set': 'question-set', 'practice-attempt': 'question-attempt', job: 'job',
   module: 'module', 'class-recording': 'class-recording', 'homework-video': 'homework-video',
+  // lms-phase-19-timetable-attendance: computed responses; each service picks its fields explicitly.
+  session: null, attendance: null,
+  // lms-phase-20-families-consent: computed responses through the child's own projections.
+  child: null,
 });
 
 const DENIED = 'LMS record access is denied.';
@@ -36,6 +40,8 @@ const decisionSlot: unique symbol = Symbol('idambox.lmsScopeDecision');
 
 const holds = (roles: RoleGrant[], operation: string) =>
   roles.some((role) => role.functions?.some((fn) => fn.functionApis?.some((api) => api.url === operation)));
+/** An explicit LMS Role of this name holds the operation (lms-phase-20-families-consent item 6: branches are bound to Roles). */
+const roleHolds = (roles: RoleGrant[], name: string, operation: string) => holds(roles.filter((role) => role.name === name), operation);
 
 /** The scope decision this policy stored for the current request, for the future controller. */
 export function lmsScopeDecision(state: PolicyContext['state']): LmsScopeDecision | null {
@@ -44,8 +50,9 @@ export function lmsScopeDecision(state: PolicyContext['state']): LmsScopeDecisio
 
 /**
  * `global::lms-record-scope` with `{ operation }` (record 03-13), listed after `global::idambox-function-api` with
- * `{ application: "lms", operation }`. It reuses only that admission, takes the Student branch from the birthright
- * and the Tutor branch from an explicit LMS Role, and admits when any applicable branch's rule holds.
+ * `{ application: "lms", operation }`. It reuses only that admission, takes the Student branch from the birthright,
+ * the Tutor branch from the explicit Tutor Role and the Parent branch from the explicit Parent Role, and admits when
+ * any applicable branch's rule holds.
  */
 export default async (policyContext: PolicyContext, config: { operation?: unknown } | undefined, { strapi }: { strapi: Core.Strapi }) => {
   const deny = () => (policyContext.forbidden ? policyContext.forbidden(DENIED) : false);
@@ -69,13 +76,14 @@ export default async (policyContext: PolicyContext, config: { operation?: unknow
   }
   const applicable: LmsBranch[] = [];
   if (descriptor.student && holds(grants.requestorRoles, operation)) applicable.push('student');
-  if (descriptor.tutor && holds(grants.explicitRoles, operation)) applicable.push('tutor');
+  if (descriptor.tutor && roleHolds(grants.explicitRoles, 'Tutor', operation)) applicable.push('tutor');
+  if (descriptor.parent && roleHolds(grants.explicitRoles, 'Parent', operation)) applicable.push('parent');
   if (!applicable.length) return deny();
 
   // The body is read as data only (Strapi's { data } envelope); rules never take an owner, class or student from it.
   const raw = policyContext.request?.body as { data?: unknown } | undefined;
   const body = raw?.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data as Record<string, unknown> : null;
-  const membership = await resolveLmsMembership(strapi, { documentId: identity.documentId }).catch(error => {
+  const membership = await resolveLmsMembership(strapi, { documentId: identity.documentId }, { children: applicable.includes('parent') }).catch(error => {
     if (descriptor.resource !== 'membership') throw error;
     throw Object.assign(new Error('LMS membership is unavailable.'), { status: 503, name: 'ServiceUnavailableError', expose: true });
   });

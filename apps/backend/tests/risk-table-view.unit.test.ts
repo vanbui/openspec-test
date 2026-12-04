@@ -36,7 +36,8 @@ const OFFERED = ["riskStatement", "riskCause", "residualLikelihood", "residualRa
 
 test("the vocabulary is pinned", () => {
   assert.equal(RISK_TABLE_VIEW_SCHEMA_VERSION, 1);
-  assert.deepEqual(RISK_TABLE_VIEW_KEYS, ["assessment-risks"]);
+  // Phase 20 (20-10; D-23): the Risk register's views join the closed vocabulary.
+  assert.deepEqual(RISK_TABLE_VIEW_KEYS, ["assessment-risks", "risk-register"]);
   assert.deepEqual(RISK_TABLE_FILTER_KINDS, ["contains", "oneOf", "dateRange", "isEmpty", "present"]);
   assert.equal(OFF_SCALE_TAG, "__off_scale__");
   assert.equal(RISK_TABLE_VIEW_MAX_BYTES, 16_384);

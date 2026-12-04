@@ -16,12 +16,19 @@ import type { ReportKey } from './report-copy';
 import {
   parseReportDefinitionListPayload,
   parseReportPayload,
+  parseReportRecordsPayload,
   reportDefinitionListResponseSchema,
+  reportRecordsRequestSchema,
+  reportRecordsResponseSchema,
   reportRequestSchema,
   reportResponseSchemas,
+  type RecordsReportKey,
   type ReportDefinition,
   type ReportFor,
   type ReportPeriod,
+  type ReportRecords,
+  type ReportRecordsQuery,
+  type ReportRequest,
 } from './report-schema';
 
 type ClientResponse = {
@@ -31,6 +38,7 @@ type ClientResponse = {
 };
 
 const REPORT_PATH = '/v1/reports/{reportKey}';
+const REPORT_RECORDS_PATH = '/v1/reports/{reportKey}/records';
 
 /**
  * The index and every report branch are parsed closed, with no narrowing, and
@@ -56,6 +64,14 @@ export const responseParserModule = {
     },
     { label: 'reports.getReport.assessmentThroughput', path: REPORT_PATH, method: 'get', branch: 'AssessmentThroughputReport', parser: reportResponseSchemas['assessment-throughput'] },
     { label: 'reports.getReport.controlEffectiveness', path: REPORT_PATH, method: 'get', branch: 'ControlEffectivenessReport', parser: reportResponseSchemas['control-effectiveness'] },
+    // Phase 21 (21-08; D-03): the cycle-times report, closed with the contract's own bounds and nothing narrower.
+    { label: 'reports.getReport.cycleTimes', path: REPORT_PATH, method: 'get', branch: 'CycleTimesReport', parser: reportResponseSchemas['cycle-times'] },
+    // Phase 21 (21-11; D-03, D-13): the risk-trend report, closed with the contract's own bounds and nothing narrower.
+    { label: 'reports.getReport.riskTrend', path: REPORT_PATH, method: 'get', branch: 'RiskTrendReport', parser: reportResponseSchemas['risk-trend'] },
+    // Phase 21 (21-14; D-03, D-21 to D-23; G-3): the AI assistance report, closed with the contract's own bounds and nothing narrower.
+    { label: 'reports.getReport.aiAssistance', path: REPORT_PATH, method: 'get', branch: 'AiAssistanceReport', parser: reportResponseSchemas['ai-assistance'] },
+    // Phase 21 (21-09; D-02, D-26; F-I7): the records behind a report figure, closed per kind with the contract's bounds.
+    { label: 'reports.getReportRecords', component: 'ReportRecordsResponse', parser: reportRecordsResponseSchema },
   ] as const satisfies readonly ContractResponseParser[],
   // Phase 19 D-22: a report's export is a file, checked by the shared validator's export rule instead of a zod parser.
   fileResponses: [
@@ -69,6 +85,9 @@ const reportOperations = {
   'treatment-performance': 'reports.getReport.treatmentPerformance',
   'assessment-throughput': 'reports.getReport.assessmentThroughput',
   'control-effectiveness': 'reports.getReport.controlEffectiveness',
+  'cycle-times': 'reports.getReport.cycleTimes',
+  'risk-trend': 'reports.getReport.riskTrend',
+  'ai-assistance': 'reports.getReport.aiAssistance',
 } as const satisfies Record<ReportKey, string>;
 
 async function request<T>(
@@ -94,23 +113,43 @@ export async function listReportDefinitions(): Promise<TransportResult<ReportDef
 }
 
 export type ReportOptions = {
-  /** assessment-throughput only; absent reads the server's default of six months. */
+  /** A report whose REPORT_PARAMETERS entry takes a period only; absent reads the server's default (six months, twelve for risk-trend). */
   period?: ReportPeriod;
+  /** Phase 20 (20-20; D-22): a report whose REPORT_PARAMETERS entry takes the scope only (Phase 21 F-B16), each closed. */
+  assessmentType?: 'Project' | 'BAU' | 'Other' | 'none';
+  division?: string;
+  businessUnit?: string;
 };
 
 /**
- * One server-computed report. Only the throughput report sends a period; a
- * period for any other report, or a key outside the closed set, is refused
- * before any read.
+ * One server-computed report. A report sends a period and the scope only where its REPORT_PARAMETERS entry takes them
+ * (Phase 21 F-B16); anything else, or a key outside the closed set, is refused before any read.
  */
 export async function getReport<K extends ReportKey>(key: K, options: ReportOptions = {}): Promise<TransportResult<ReportFor<K>>> {
-  const input = reportRequestSchema.parse({ key, ...options });
+  const input = reportRequestSchema.parse({ key, ...options }) as ReportRequest;
   return request(
-    (client) => (input.key === 'assessment-throughput' && input.period !== undefined
-      ? client.GET(REPORT_PATH, { params: { path: { reportKey: input.key }, query: { period: input.period } } })
-      : client.GET(REPORT_PATH, { params: { path: { reportKey: input.key } } })),
+    (client) => {
+      const { key: reportKey, ...query } = input;
+      return Object.keys(query).length > 0
+        ? client.GET(REPORT_PATH, { params: { path: { reportKey }, query } })
+        : client.GET(REPORT_PATH, { params: { path: { reportKey } } });
+    },
     (payload) => parseReportPayload(key, payload),
     reportOperations[key],
+  );
+}
+
+/**
+ * Phase 21 (21-09; D-02, D-03 items 2 and 7, D-26): the records behind one figure of a report with a drill-down, one
+ * page at a time. The query is the closed set Strapi takes, refused before any read when it is not; Strapi authorises
+ * the read and computes the figure and its records together, so the total is the figure.
+ */
+export async function getReportRecords(key: RecordsReportKey, query: ReportRecordsQuery): Promise<TransportResult<ReportRecords>> {
+  const { key: reportKey, ...parsed } = reportRecordsRequestSchema.parse({ key, ...query });
+  return request(
+    (client) => client.GET(REPORT_RECORDS_PATH, { params: { path: { reportKey }, query: parsed } }),
+    parseReportRecordsPayload,
+    'reports.getReportRecords',
   );
 }
 
@@ -120,7 +159,7 @@ export type ReportExportInput = {
   /** One of the report's table keys, CSV only. */
   table?: string;
   timeZone?: string;
-  /** The report's own query: only assessment-throughput takes one, its period. */
+  /** The report's own query: the period and the scope where its REPORT_PARAMETERS entry takes them. */
   query: Readonly<Record<string, string>>;
 };
 

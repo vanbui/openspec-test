@@ -1,0 +1,21 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_stage_transitions",
+  "info": {
+    "singularName": "csrm-stage-transition",
+    "pluralName": "csrm-stage-transitions",
+    "displayName": "CSRM Stage Transition",
+    "description": "One immutable row per stage a request enters (Phase 21, docs/contract-gaps/phase-21-stage-history.md): the stage, when and by whom it was entered, the act that caused it and its round. Written only by the stage recorder inside the act's transaction."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "request": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment-request.csrm-assessment-request" },
+    "stage": { "type": "string", "required": true, "maxLength": 32 },
+    "enteredAt": { "type": "datetime", "required": true },
+    "enteredBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "cause": { "type": "string", "required": true, "maxLength": 64 },
+    "round": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-assessment-round.csrm-assessment-round" },
+    "sequence": { "type": "integer", "required": true, "min": 1 }
+  }
+}

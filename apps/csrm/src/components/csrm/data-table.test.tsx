@@ -626,6 +626,8 @@ describe('phone card rows', () => {
       'src/features/assessments/released-assessment-list.tsx',
       'src/features/questionnaires/questionnaire-list.tsx',
       'src/features/questionnaires/questionnaire-review-list.tsx',
+      // Phase 21 (21-11; 21-UI-SPEC §5.1): a trend point's phone card, its Risk number beside its rating now.
+      'src/features/reports/report-drill-down-table.tsx',
       'src/features/requests/request-table.tsx',
       'src/features/risks/risk-register.tsx',
     ]);

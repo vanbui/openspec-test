@@ -22,7 +22,7 @@ export function validateLmsCatalogue(value: unknown): LmsCatalogue {
   const catalogue = value as Partial<LmsCatalogue> | null;
   if (!catalogue || !Array.isArray(catalogue.roles) || !Array.isArray(catalogue.functions) || !Array.isArray(catalogue.functionApis)) invalid("shape");
   const { roles, functions, functionApis } = catalogue as LmsCatalogue;
-  if (roles.length !== 2 || functions.length !== 15 || functionApis.length !== 45) invalid("counts");
+  if (roles.length !== 3 || functions.length !== 22 || functionApis.length !== 64) invalid("counts");
   const functionIds = new Set(functions.map((entry) => entry.id));
   const apiIds = new Set(functionApis.map((entry) => entry.id));
   if (functionIds.size !== functions.length || apiIds.size !== functionApis.length) invalid("duplicate ids");

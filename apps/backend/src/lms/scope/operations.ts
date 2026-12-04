@@ -6,7 +6,7 @@
 export type LmsScopeKind = "self" | "collection" | "entity" | "create" | "write" | "action" | "aggregate";
 export type LmsScopeResource =
   | "membership" | "access" | "learner-profile" | "class" | "announcement" | "material" | "file" | "writing-homework" | "writing-submission"
-  | "module" | "class-recording" | "homework-video" | "online-test" | "attempt" | "question-set" | "practice-attempt" | "progress" | "job";
+  | "module" | "class-recording" | "homework-video" | "online-test" | "attempt" | "question-set" | "practice-attempt" | "progress" | "job" | "session" | "attendance" | "child";
 
 export type LmsOperationDescriptor = {
   resource: LmsScopeResource;
@@ -15,6 +15,8 @@ export type LmsOperationDescriptor = {
   params: readonly string[];
   student?: string;
   tutor?: string;
+  /** lms-phase-20-families-consent item 6: the Parent branch, admitted by an ACTIVE guardian link. */
+  parent?: string;
   /** Fields a caller may write, for write kinds; the controller copies only these. */
   writable?: readonly string[];
 };
@@ -43,8 +45,8 @@ export const LMS_SCOPE_OPERATIONS: Readonly<Record<string, LmsOperationDescripto
   "GET:/api/v1/lms/materials": d({ resource: "material", kind: "collection", params: [], student: "student-module-content", tutor: "tutor-module-content" }),
   "GET:/api/v1/lms/materials/{materialId}": d({ resource: "material", kind: "entity", params: ["materialId"], student: "student-material", tutor: "tutor-material" }),
   "GET:/api/v1/lms/files/{fileId}": d({ resource: "file", kind: "entity", params: ["fileId"], student: "student-file", tutor: "tutor-file" }),
-  "GET:/api/v1/lms/writing_homeworks": d({ resource: "writing-homework", kind: "collection", params: [], student: "student-homeworks" }),
-  "GET:/api/v1/lms/writing_homeworks/{homeworkId}": d({ resource: "writing-homework", kind: "entity", params: ["homeworkId"], student: "student-homework" }),
+  "GET:/api/v1/lms/writing_homeworks": d({ resource: "writing-homework", kind: "collection", params: [], student: "student-homeworks", tutor: "tutor-homeworks" }),
+  "GET:/api/v1/lms/writing_homeworks/{homeworkId}": d({ resource: "writing-homework", kind: "entity", params: ["homeworkId"], student: "student-homework", tutor: "tutor-homework" }),
   "GET:/api/v1/lms/writing_homeworks/feed": d({ resource: "writing-homework", kind: "collection", params: [], student: "student-open-homeworks" }),
   "POST:/api/v1/lms/writing_submissions": d({ resource: "writing-submission", kind: "create", params: [], student: "submission-create" }),
   "PUT:/api/v1/lms/writing_submissions/{submissionId}": d({ resource: "writing-submission", kind: "write", params: SUBMISSION, student: "own-draft-submission", writable: ["submissionText"] }),
@@ -60,6 +62,7 @@ export const LMS_SCOPE_OPERATIONS: Readonly<Record<string, LmsOperationDescripto
   "GET:/api/v1/lms/question_sets": d({ resource: "question-set", kind: "collection", params: [], student: "own-question-sets" }),
   "POST:/api/v1/lms/question_sets/materialize": d({ resource: "question-set", kind: "create", params: [], student: "materialize-owned-attempt" }),
   "GET:/api/v1/lms/practice/{subjectId}": d({ resource: "question-set", kind: "collection", params: ["subjectId"], student: "own-practice-sets" }),
+  "GET:/api/v1/lms/practice/{subjectId}/topics": d({ resource: "question-set", kind: "collection", params: ["subjectId"], student: "enrolled-practice-topics" }),
   "POST:/api/v1/lms/practice/{subjectId}/attempts": d({ resource: "practice-attempt", kind: "create", params: ["subjectId"], student: "practice-attempt-create" }),
   "GET:/api/v1/lms/progress/mastery": d({ resource: "progress", kind: "aggregate", params: [], student: "own-progress" }),
   "GET:/api/v1/lms/progress/score_trend": d({ resource: "progress", kind: "aggregate", params: [], student: "own-progress" }),
@@ -70,9 +73,30 @@ export const LMS_SCOPE_OPERATIONS: Readonly<Record<string, LmsOperationDescripto
   "GET:/api/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs/latest": d({ resource: "job", kind: "entity", params: SUBMISSION, tutor: "tutor-submission" }),
   "POST:/api/v1/lms/writing_submissions/{submissionId}/reset": d({ resource: "writing-submission", kind: "action", params: SUBMISSION, tutor: "tutor-submission" }),
   "POST:/api/v1/lms/writing_submissions/{submissionId}/publish": d({ resource: "writing-submission", kind: "action", params: SUBMISSION, tutor: "tutor-submission" }),
+  // lms-phase-17-amend-published-mark, option (a).
+  "POST:/api/v1/lms/writing_submissions/{submissionId}/amend": d({ resource: "writing-submission", kind: "action", params: ["submissionId"], tutor: "tutor-submission" }),
+  // lms-phase-17-tutor-workspace items 1 and 2.
+  "GET:/api/v1/lms/classes/{classId}/gradebook": d({ resource: "class", kind: "aggregate", params: ["classId"], tutor: "tutored-class" }),
+  "GET:/api/v1/lms/tutor/students/{studentId}": d({ resource: "class", kind: "aggregate", params: ["studentId"], tutor: "tutored-student" }),
   "GET:/api/v1/lms/online_tests/{testId}/preview": d({ resource: "online-test", kind: "entity", params: TEST, tutor: "tutored-module-test" }),
   "GET:/api/v1/lms/online_tests/{testId}/score_stats": d({ resource: "online-test", kind: "aggregate", params: TEST, tutor: "tutored-module-test" }),
+  // lms-phase-17-tutor-workspace item 4.
+  "GET:/api/v1/lms/online_tests/{testId}/insights": d({ resource: "online-test", kind: "aggregate", params: ["testId"], tutor: "tutored-module-test" }),
   "GET:/api/v1/lms/online_tests/{testId}/kp_cohort": d({ resource: "online-test", kind: "aggregate", params: TEST, tutor: "tutored-module-test" }),
+  // lms-phase-19-timetable-attendance items 3 to 6.
+  "GET:/api/v1/lms/sessions": d({ resource: "session", kind: "collection", params: [], student: "student-sessions", tutor: "tutor-sessions" }),
+  "GET:/api/v1/lms/sessions/{sessionId}/roll": d({ resource: "session", kind: "entity", params: ["sessionId"], tutor: "tutor-session" }),
+  "PUT:/api/v1/lms/sessions/{sessionId}/roll": d({ resource: "session", kind: "action", params: ["sessionId"], tutor: "tutor-session" }),
+  "GET:/api/v1/lms/attendance": d({ resource: "attendance", kind: "collection", params: [], student: "own-attendance" }),
+  // lms-phase-20-families-consent items 7 to 9: the Parent branch, by ACTIVE guardian link.
+  "GET:/api/v1/lms/me/children": d({ resource: "child", kind: "self", params: [], parent: "self" }),
+  "GET:/api/v1/lms/children/{studentId}/sessions": d({ resource: "child", kind: "entity", params: ["studentId"], parent: "linked-child" }),
+  "GET:/api/v1/lms/children/{studentId}/work": d({ resource: "child", kind: "entity", params: ["studentId"], parent: "linked-child" }),
+  "GET:/api/v1/lms/children/{studentId}/results": d({ resource: "child", kind: "entity", params: ["studentId"], parent: "linked-child" }),
+  "GET:/api/v1/lms/children/{studentId}/attendance": d({ resource: "child", kind: "entity", params: ["studentId"], parent: "linked-child" }),
+  "GET:/api/v1/lms/children/{studentId}/progress": d({ resource: "child", kind: "entity", params: ["studentId"], parent: "linked-child" }),
+  "GET:/api/v1/lms/children/{studentId}/consents": d({ resource: "child", kind: "entity", params: ["studentId"], parent: "linked-child" }),
+  "PUT:/api/v1/lms/children/{studentId}/consents": d({ resource: "child", kind: "action", params: ["studentId"], parent: "linked-child" }),
 });
 
 /** Resources no human caller reaches through any operation (record): enrolment, event log, AI settings, exam tokens. */
@@ -81,5 +105,5 @@ export const LMS_DENIED_RESOURCES = Object.freeze(["lms-enrolment", "lms-event-l
 export function lmsOperationDescriptor(operation: unknown): LmsOperationDescriptor | null {
   if (typeof operation !== "string" || !Object.prototype.hasOwnProperty.call(LMS_SCOPE_OPERATIONS, operation)) return null;
   const descriptor = LMS_SCOPE_OPERATIONS[operation];
-  return descriptor.student || descriptor.tutor ? descriptor : null;
+  return descriptor.student || descriptor.tutor || descriptor.parent ? descriptor : null;
 }

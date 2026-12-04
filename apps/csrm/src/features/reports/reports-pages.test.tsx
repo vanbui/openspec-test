@@ -1,3 +1,4 @@
+import { zeroResidualRatingByAssessmentType, zeroReleasedByAssessmentType } from '@/features/reports/report-presentation';
 import '@testing-library/jest-dom/vitest';
 
 import { render, screen, within } from '@testing-library/react';
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []) }));
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
   usePathname: () => '/app/reports',
@@ -84,6 +86,7 @@ const riskExposure: RiskExposureReport = {
     risksWithoutSystem: 1,
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 0, Moderate: 0, Low: 0, notRated: 1, total: 2 } },
+  residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
 };
 
 const assessmentThroughput: AssessmentThroughputReport = {
@@ -104,6 +107,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
   },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
+  releasedByAssessmentType: zeroReleasedByAssessmentType(),
 };
 
 type RouteSearchParams = Record<string, string | string[] | undefined>;
@@ -436,7 +440,7 @@ describe('Report detail route', () => {
     await renderReportPage('risk-exposure');
 
     expect(mocks.getReport).toHaveBeenCalledTimes(1);
-    expect(mocks.getReport).toHaveBeenCalledWith('risk-exposure');
+    expect(mocks.getReport).toHaveBeenCalledWith('risk-exposure', {});
     const breadcrumb = screen.getByRole('navigation', { name: 'breadcrumb' });
     expect(within(breadcrumb).getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/app/reports');
     expect(within(breadcrumb).getByText('Risk exposure')).toHaveAttribute('aria-current', 'page');
@@ -476,7 +480,7 @@ describe('Report detail route', () => {
   it('offers no period control, and sends no period, for any other report', async () => {
     await renderReportPage('risk-exposure', { period: '12' });
 
-    expect(mocks.getReport).toHaveBeenCalledWith('risk-exposure');
+    expect(mocks.getReport).toHaveBeenCalledWith('risk-exposure', {});
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
   });
 
@@ -522,7 +526,7 @@ describe('Report detail route', () => {
     expect(calls).toEqual(['report', 'fixture']);
     const boundary = document.querySelector<HTMLElement>('[data-ui-state="empty"]');
     expect(boundary).not.toBeNull();
-    expect(within(boundary!).getAllByRole('heading', { name: 'No released open Risks' })).toHaveLength(3);
+    expect(within(boundary!).getAllByRole('heading', { name: 'No released open Risks' })).toHaveLength(4); // Phase 20 (20-20): with Residual rating by assessment type.
     expect(within(boundary!).getByRole('heading', { name: 'No Risks under assessment' })).toBeInTheDocument();
     expect(within(boundary!).queryByRole('table')).not.toBeInTheDocument();
     expect(within(boundary!).getByRole('link', { name: 'Released open Risks 0 Released Risks only' })).toHaveAttribute('href', '/app/risks?state=open&stage=released');
@@ -559,8 +563,10 @@ describe('Report detail route files', () => {
   it('resolves the capability before it validates the key, in the page and in its metadata', () => {
     const page = route('page.tsx');
     expect(page).toContain('export async function generateMetadata');
-    expect(page).toContain("can('assessment:review'");
-    expect(page.indexOf("can('assessment:review'")).toBeLessThan(page.indexOf('isReportKey('));
+    // Phase 21 (21-10; F-B23): the check lives in report-access.ts, which the records page reads too.
+    expect(readFileSync(resolve(process.cwd(), 'src/features/reports/report-access.ts'), 'utf8')).toContain("can('assessment:review'");
+    expect(page).toContain('canReadReports()');
+    expect(page.indexOf('canReadReports()')).toBeLessThan(page.indexOf('isReportKey('));
     expect(page).toContain('getReport(');
     expect(page).not.toContain("'use client'");
   });
@@ -631,11 +637,13 @@ describe('the report header’s Export (19-11)', () => {
       chips: [],
       searchActive: false,
       multiplePages: false,
-      total: 4,
-      scope: 'The Risk exposure report as at 24 Sept 2026, with its 4 tables.',
+      total: 5,
+      scope: 'The Risk exposure report as at 24 Sept 2026, with its 5 tables.',
       fixedTables: [
         { key: 'ratings', heading: 'Inherent and residual rating' },
         { key: 'residual-by-treatment-status', heading: 'Residual rating by treatment status' },
+        // Phase 20 (20-11; pilot amendment 7): the type table follows the treatment-status table.
+        { key: 'residual-rating-by-assessment-type', heading: 'Residual rating by assessment type' },
         { key: 'exposed-systems', heading: 'Most exposed Information Systems' },
         { key: 'under-assessment', heading: 'Under assessment' },
       ],
@@ -655,7 +663,26 @@ describe('the report header’s Export (19-11)', () => {
     expect(lastAction('Assessment throughput')).toHaveAccessibleName('Export Assessment throughput');
     expect(mocks.exportButton).toHaveBeenCalledWith(expect.objectContaining({
       query: { period: '12' },
-      scope: 'The Assessment throughput report as at 24 Sept 2026, for 12 months, with its 2 tables.',
+      scope: 'The Assessment throughput report as at 24 Sept 2026, for 12 months, with its 3 tables.',
+    }));
+  });
+
+  /* Phase 20 review WA-04 and WC-01 (D-22; X-30): the filtered page's Export sends the filters and names them. */
+  it('exports a filtered report with its scope filters and their chips (WA-04, WC-01)', async () => {
+    holding('assessment:review', 'reports:export');
+    mocks.getReport.mockResolvedValue({ data: { ...assessmentThroughput, period: 12 }, error: null });
+    render(await resolveServerTree(await ReportDetailContent({
+      reportKey: 'assessment-throughput',
+      searchParams: Promise.resolve({ period: '12', assessmentType: 'Project', division: 'Retail Banking', businessUnit: 'Cards' }),
+    })));
+
+    expect(mocks.exportButton).toHaveBeenCalledWith(expect.objectContaining({
+      query: { period: '12', assessmentType: 'Project', division: 'Retail Banking', businessUnit: 'Cards' },
+      chips: [
+        { label: 'Assessment type', value: 'Project' },
+        { label: 'Division', value: 'Retail Banking' },
+        { label: 'Business unit', value: 'Cards' },
+      ],
     }));
   });
 

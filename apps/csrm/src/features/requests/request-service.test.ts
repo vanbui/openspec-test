@@ -54,6 +54,8 @@ const myRequestItem = {
   // D-17, D-24: the assignee's display name alone, and the notes new to the Requestor.
   assignee: { displayName: 'Bob Doe' },
   unreadNotes: 2,
+  // 21-07 (D-17): the time in the current stage, here before the stage history.
+  inStage: null,
 };
 
 async function loadService() {

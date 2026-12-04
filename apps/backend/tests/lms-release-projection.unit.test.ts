@@ -16,9 +16,11 @@ const STUDENT: LmsProjectionDecision = { branches: ["student"], callerDocumentId
 const TUTOR: LmsProjectionDecision = { branches: ["tutor"], callerDocumentId: "tutorone0000000000000000" };
 
 const DRAFT = ["documentId", "submissionText", "submissionStatus", "submittedAt", "createdAt", "updatedAt", "writingHomework"];
-const RELEASE = [...DRAFT, "tutorFeedback", "tutorCorrection", "tutorRubric", "finalScore", "markedAt", "releasedAt"];
+// lms-phase-17-amend-published-mark (A1): the released version travels with the mark.
+const VERSION = ["markVersion", "amendedAt", "amendmentNote"];
+const RELEASE = [...DRAFT, "tutorFeedback", "tutorCorrection", "tutorRubric", "finalScore", "markedAt", "releasedAt", ...VERSION];
 const TUTOR_VIEW = [...DRAFT, "aiDraftFeedback", "aiDraftCorrection", "aiDraftRubric", "aiRequestedAt", "tutorFeedback", "tutorCorrection", "tutorRubric",
-  "finalScore", "markedAt", "published", "releasedAt", "student"];
+  "finalScore", "markedAt", "published", "releasedAt", ...VERSION, "student"];
 
 /** A submission carrying every schema attribute, the framework's own fields and an injected unknown key. */
 function fullSubmission(overrides: Record<string, unknown> = {}) {

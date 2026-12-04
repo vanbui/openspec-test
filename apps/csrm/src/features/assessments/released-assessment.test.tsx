@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/app/assessments', useRouter: vi.fn(() => ({ replace: vi.fn() })) }));
@@ -178,6 +178,13 @@ describe('owner-released assessment inventory', () => {
     expect(options('Waiting for you')).toEqual([['', 'All'], ['response', 'Awaiting your response'], ['decision', 'Awaiting your decision']]);
     // The stage's Released replaces the status select, whose one option read Released too.
     expect(screen.queryByRole('combobox', { name: 'Filter by status' })).not.toBeInTheDocument();
+  });
+
+  /* 20-21 (D-22; 20-UI-SPEC §10 and pilot amendment 14): the type filters and the three controls are the analyst list's only. */
+  it('offers the Requestor no Assessment type, Division or Business unit filter and none of the analyst list’s three controls', () => {
+    render(<ReleasedAssessmentList assessments={[releasedSummary]} />);
+    for (const name of ['Assessment type', 'Assigned to', 'Contest points', 'Peer approval']) expect(screen.queryByRole('combobox', { name })).not.toBeInTheDocument();
+    for (const name of ['Division', 'Business unit']) expect(screen.queryByRole('textbox', { name })).not.toBeInTheDocument();
   });
 
   /* UL-08 (design direction §4 sizing): each select is a 44px touch target below 768px and 36px from 768px. */
@@ -641,6 +648,28 @@ describe('immutable released assessment detail', () => {
     expect(view.textContent).not.toMatch(/authoritative/i);
   });
 
+  /*
+   * Phase 20 (20-22; D-06; 20-UI-SPEC §8): the analyst's released record reads as released, says so once under
+   * Identified risks, and links each risk number to its living state in the Risk register. Its values stay the
+   * released read's. A participant's page keeps its own caption (20-18) and no register link.
+   */
+  it('captions the analyst’s released record and links each risk number to the register risk detail (D-06; §8)', () => {
+    render(<ReleasedAssessmentDetailView assessment={{ ...releasedDetail, actor: 'analyst' }} controlsByRisk={{ [risk.documentId]: [implementation] }} risks={[risk]} state="populated" />);
+    const view = screen.getByRole('article', { name: 'Released risk assessment ASM-0042' });
+    expect(within(view).getByText('Risks as they stood at release. The Risk register shows each risk now.')).toBeInTheDocument();
+    const heading = within(view).getByRole('heading', { level: 3, name: 'RSK-0042' });
+    expect(within(heading).getByRole('link', { name: 'RSK-0042' })).toHaveAttribute('href', `/app/risks/${encodeURIComponent(risk.documentId)}`);
+    // The released read's values, unchanged.
+    expect(within(view).getAllByText('Implementation plan approved.').length).toBeGreaterThan(0);
+  });
+
+  it('gives a Requestor reading the same view neither the analyst’s caption nor a register link', () => {
+    render(<ReleasedAssessmentDetailView assessment={releasedDetail} controlsByRisk={{ [risk.documentId]: [implementation] }} risks={[risk]} state="populated" />);
+    const view = screen.getByRole('article', { name: 'Released risk assessment ASM-0042' });
+    expect(within(view).queryByText(/The Risk register shows each risk now\./)).toBeNull();
+    expect(within(within(view).getByRole('heading', { level: 3, name: 'RSK-0042' })).queryByRole('link')).toBeNull();
+  });
+
   /* UAT-032 (12-UI-SPEC §10, D-23): the Requestor learns that AI assisted and an analyst reviewed, and nothing more. */
   it('tells the Requestor that AI assisted and a Security Analyst reviewed, with no generator row', () => {
     const { container } = render(<ReleasedAssessmentDetailView assessment={releasedDetail} risks={[risk]} controlsByRisk={{ [risk.documentId]: [implementation] }} state="populated" />);
@@ -764,7 +793,7 @@ describe('immutable released assessment detail', () => {
     expect(definition(view, 'Risk owner')).toHaveTextContent(/^Priya Nair$/);
     expect(definition(view, 'Treatment owner')).toHaveTextContent(/^Sam Lee$/);
     expect(definition(view, 'Treatment action')).toHaveTextContent(/^Treat$/);
-    expect(definition(view, 'Treatment status').querySelector('[data-slot="badge"]')).toHaveTextContent('In Progress');
+    expect(definition(view, 'Treatment status').querySelector('[data-slot="badge"]')).toHaveTextContent('In progress');
     // A calendar date stays a calendar date (D-19).
     expect(definition(view, 'Target date')).toHaveTextContent(/^31 March 2027$/);
     expect(definition(view, 'Treatment plan')).toHaveTextContent(/^Enforce phishing-resistant MFA for administrators\.$/);
@@ -1080,6 +1109,29 @@ describe('the participant page in every stage (17-17 Task 3; §6.1, §6.2)', () 
     render(<ReleasedAssessmentDetailView assessment={viewOf('with-security-analyst')} controlsByRisk={{}} risks={[risk]} state="populated" />);
     expect(screen.getByRole('heading', { level: 2, name: 'Identified risks' })).toHaveAttribute('tabindex', '-1');
     expect(screen.getByRole('heading', { level: 2, name: 'Identified risks' })).toHaveAttribute('id', 'released-risks');
+  });
+
+  /* Phase 20 (20-18; D-21; 20-UI-SPEC §8): once released, `Track this risk` on exactly the viewer's own risks. */
+  it('links Track this risk on the viewer’s trackable released risks only, with the caption', () => {
+    const second = { ...risk, documentId: 'risk-2', riskNumber: 'RSK-0002' };
+    const third = { ...risk, documentId: 'risk-3', riskNumber: 'RSK-0003' };
+    render(<ReleasedAssessmentDetailView assessment={viewOf('released', { parts: ['risk-owner'], ownRiskIds: ['risk-2'] })} controlsByRisk={{}} risks={[risk, second, third]} state="populated" trackableRiskIds={['risk-2']} />);
+    expect(screen.getByText('Risks as they stood at release. Open Track this risk on yours to see its treatment now.')).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: 'Track this risk' });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', '/app/my-risks/risk-2');
+    expect(links[0]!.closest('[role="listitem"]')).toHaveAttribute('id', riskCardId('risk-2'));
+    expect(screen.getByRole('heading', { level: 2, name: 'Identified risks' })).toHaveAttribute('id', 'released-risks');
+  });
+
+  it('shows no caption and no link with no trackable risk, or before release', () => {
+    render(<ReleasedAssessmentDetailView assessment={viewOf('released')} controlsByRisk={{}} risks={[risk]} state="populated" trackableRiskIds={[]} />);
+    expect(screen.queryByText(/Risks as they stood at release\./)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Track this risk' })).not.toBeInTheDocument();
+    cleanup();
+    render(<ReleasedAssessmentDetailView assessment={viewOf('with-security-analyst', { parts: ['risk-owner'], ownRiskIds: [risk.documentId] })} controlsByRisk={{}} risks={[risk]} state="populated" trackableRiskIds={[risk.documentId]} />);
+    expect(screen.queryByText(/Risks as they stood at release\./)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Track this risk' })).not.toBeInTheDocument();
   });
 
   it('imports nothing of the grid statically: it loads only through next/dynamic (ruling 16)', () => {

@@ -275,7 +275,8 @@ test("a definition is parsed strictly on write: an unknown column, sort key, fil
     ["OVER_16384_BYTES", withDefinition({ filters: ["riskStatement", "riskCause"].map((key) => ({ key, kind: "oneOf", value: Array.from({ length: 50 }, (_, n) => `${n}-${"x".repeat(190)}`) })) })],
     ["NO_DEFINITION", { ...base, definition: undefined }],
     ["UNKNOWN_BODY_KEY", { ...base, owner: h.users.secondAnalyst }],
-    ["UNKNOWN_TABLE", { ...base, viewKey: "risk-register" }],
+    // Phase 20 (20-10) made risk-register a key, so an unknown table is one no phase serves.
+    ["UNKNOWN_TABLE", { ...base, viewKey: "my-risks" }],
     ["NAME_EMPTY", { ...base, name: "   " }],
     ["NAME_TOO_LONG", { ...base, name: "n".repeat(81) }],
     ["UNKNOWN_VISIBILITY", { ...base, visibility: "everyone" }],
@@ -295,7 +296,7 @@ test("a definition is parsed strictly on write: an unknown column, sort key, fil
   ] as Array<[string, unknown]>) {
     await refused(h, `UPDATE_${label}`, () => updateView(h, h.identities.analyst, String(own.id), body), 400, "SAVED_VIEW_INVALID");
   }
-  for (const query of ["", "?viewKey=risk-register", "?viewKey=assessment-risks&owner=x", "?viewKey=assessment-risks&viewKey=assessment-risks"]) {
+  for (const query of ["", "?viewKey=my-risks", "?viewKey=assessment-risks&owner=x", "?viewKey=assessment-risks&viewKey=assessment-risks"]) {
     const result = await read(await h.request({ path: `${VIEWS_PATH}${query}`, identity: h.identities.analyst }));
     assert.equal(result.status, 400, `LIST_QUERY_${query}_STATUS ${JSON.stringify(result.body).slice(0, 300)}`);
     assert.equal(JSON.stringify(result.body).includes(String(own.id)), false, `LIST_QUERY_${query}_LISTED`);
@@ -511,4 +512,81 @@ test("18-REVIEW TS-03: two creates at 49 views at once: the first is the 50th, t
   assert.equal(taken.status, 409, `THE_SECOND_NAME ${JSON.stringify(taken.body).slice(0, 300)}`);
   assert.equal(((taken.body.error as Json).details as Json).reason, "SAVED_VIEW_NAME_TAKEN", "THE_SECOND_NAME_REASON");
   assert.deepEqual((await storedViews(h)).filter((row) => row.owner === other.id).map((row) => row.name), ["Treatment focus"], "ONE_NAME_TWICE");
+});
+
+/*
+ * Phase 20 (20-10; D-23; F-W9): a risk-register view keeps Phase 18's envelope. Its columns are the register view's
+ * vocabulary columns, its one sort key a register sort field, and each filter a register query parameter whose value
+ * the register's own closed parser accepts. Strict on write, fail safe on read; a view never grants rows.
+ */
+test("a risk-register view saves the register's own filters and sort, refuses what the register's parser refuses, and reads fail safe (Phase 20 D-23)", async () => {
+  const h = await harnessPromise;
+  const definition: Json = {
+    schemaVersion: 1,
+    columns: [{ key: "riskNumber" }, { key: "assessmentType" }, { key: "division" }],
+    sort: [{ key: "assessmentType", direction: "asc" }],
+    filters: [{ key: "assessmentType", kind: "contains", value: "Project" }, { key: "stage", kind: "contains", value: "released" }],
+  };
+  const created = await createView(h, h.identities.analyst, { viewKey: "risk-register", name: uniqueName("Project risks"), visibility: "personal", definition });
+  const view = dataOf(created, "REGISTER_VIEW_CREATE");
+  assert.equal(view.viewKey, "risk-register", "REGISTER_VIEW_KEY");
+  assert.deepEqual(view.definition, definition, "REGISTER_VIEW_DEFINITION");
+  const listed = await listViews(h, h.identities.analyst, "risk-register");
+  assert.equal(listed.status, 200, "REGISTER_VIEW_LIST");
+  assert.ok((listed.body.data as Json[]).some((entry) => entry.id === view.id), "REGISTER_VIEW_NOT_LISTED");
+  assert.ok(!(listed.body.data as Json[]).some((entry) => "data" in entry || "rows" in entry), "REGISTER_VIEW_GRANTS_ROWS");
+  for (const [label, bad] of [
+    ["VALUE", { ...definition, filters: [{ key: "assessmentType", kind: "contains", value: "project" }] }],
+    ["KEY", { ...definition, filters: [{ key: "page", kind: "contains", value: "2" }] }],
+    ["SORT", { ...definition, sort: [{ key: "riskType", direction: "asc" }] }],
+    ["COLUMN", { ...definition, columns: [{ key: "notAColumn" }] }],
+  ] as const) {
+    const refusedView = await createView(h, h.identities.analyst, { viewKey: "risk-register", name: uniqueName(`Bad ${label}`), definition: bad });
+    assert.equal(refusedView.status, 400, `REGISTER_VIEW_ACCEPTED_${label}`);
+  }
+  await h.withBackendFixture(async (backend: Core.Strapi) => {
+    await (backend.documents(SAVED_VIEW_UID as never) as unknown as { update: (q: Json) => Promise<unknown> }).update({
+      documentId: view.id,
+      data: { definition: { ...definition, filters: [...(definition.filters as Json[]), { key: "division", kind: "contains", value: "" }, { key: "unknown", kind: "contains", value: "x" }] } },
+    });
+  });
+  const reread = (await listViews(h, h.identities.analyst, "risk-register")).body.data as Json[];
+  assert.deepEqual(reread.find((entry) => entry.id === view.id)?.definition, definition, "REGISTER_VIEW_READ_NOT_FAIL_SAFE");
+});
+
+test("a risk-register view holds the position and exception filters, refuses what the register refuses and drops a display entry on read (21-12; ruling 12)", async () => {
+  const h = await harnessPromise;
+  const definition: Json = {
+    schemaVersion: 1,
+    columns: [{ key: "riskNumber" }, { key: "residualRating" }],
+    sort: [{ key: "residualRating", direction: "desc" }],
+    filters: [
+      { key: "residualLikelihood", kind: "contains", value: "not-on-scale" },
+      { key: "inherentConsequence", kind: "contains", value: "Major" },
+      { key: "exception", kind: "contains", value: "yes" },
+      // 21-12 Task 3 (ruling 17): the confirmed acceptances, as the Accepted risks view holds them.
+      { key: "decisionReview", kind: "contains", value: "confirmed" },
+    ],
+  };
+  const created = await createView(h, h.identities.analyst, { viewKey: "risk-register", name: uniqueName("Off the scale"), visibility: "personal", definition });
+  const view = dataOf(created, "REGISTER_POSITION_VIEW_CREATE");
+  assert.deepEqual(view.definition, definition, "REGISTER_POSITION_VIEW_DEFINITION");
+  for (const [label, filter] of [
+    ["POSITION_VALUE", { key: "residualLikelihood", kind: "contains", value: "Somewhat" }],
+    ["POSITION_AXIS", { key: "inherentConsequence", kind: "contains", value: "Likely" }],
+    ["EXCEPTION_VALUE", { key: "exception", kind: "contains", value: "no" }],
+    // D-08's deferral (UI-D17): the display is an address value, never a register filter, so a view never holds it.
+    ["DISPLAY", { key: "display", kind: "contains", value: "heat-map" }],
+  ] as const) {
+    const refusedView = await createView(h, h.identities.analyst, { viewKey: "risk-register", name: uniqueName(`Bad ${label}`), definition: { ...definition, filters: [filter] } });
+    assert.equal(refusedView.status, 400, `REGISTER_POSITION_VIEW_ACCEPTED_${label}`);
+  }
+  await h.withBackendFixture(async (backend: Core.Strapi) => {
+    await (backend.documents(SAVED_VIEW_UID as never) as unknown as { update: (q: Json) => Promise<unknown> }).update({
+      documentId: view.id,
+      data: { definition: { ...definition, filters: [...(definition.filters as Json[]), { key: "display", kind: "contains", value: "heat-map" }] } },
+    });
+  });
+  const reread = (await listViews(h, h.identities.analyst, "risk-register")).body.data as Json[];
+  assert.deepEqual(reread.find((entry) => entry.id === view.id)?.definition, definition, "REGISTER_POSITION_VIEW_KEPT_DISPLAY");
 });

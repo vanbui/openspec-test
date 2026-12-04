@@ -1,9 +1,13 @@
+import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { isReleased } from "../../csrm-assessment/services/assessment-workflow";
 import { questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { daysBetween, isUtcDate, normalizeDateTime, utcToday } from "../../../csrm/insights/utc-date";
 import { pickUpState, type AssignmentAssessmentFacts } from "./request-assignment-policy";
 import { deriveRequestLifecycle, holderFor, NO_RESPONSE_ROUNDS, reviewIsCurrent, type LifecycleRoundFacts } from "./request-lifecycle";
 import { projectPerson } from "./request-people";
+import { AGEING_BANDS } from "../../../csrm/insights/insight-constants";
+import type { AgeBand } from "../../../csrm/insights/working-days";
+import { OPEN_REQUEST_STAGES, REQUEST_STAGES, type OpenRequestStage, type RequestStage } from "../../../csrm/stage-history/stage-derivation";
 
 type CollectionScope = "own" | "all";
 
@@ -29,8 +33,13 @@ export type AssessmentRequestPagination = {
   pageSize: number;
 };
 
+/**
+ * A request collection query the list refuses. Phase 21 (D-03 item 7; ruling 13; F-B13): every refusal it carries names
+ * one closed reason, LIST_FILTER_INVALID, an unknown key as well as an unknown value, so the review queue refuses in one
+ * shape. The export converts it to its own reasonless refusal (export-views.ts), as its published 400 says.
+ */
 export class AssessmentRequestQueryError extends Error {
-  constructor() {
+  constructor(readonly reason: ConflictReason = "LIST_FILTER_INVALID") {
     super("CSRM assessment request query is invalid.");
     this.name = "AssessmentRequestQueryError";
   }
@@ -86,6 +95,8 @@ export const REVIEW_QUEUE_SORT_FIELDS = Object.freeze([
   "title",
   "requestStatus",
   "updatedAt",
+  // Phase 21 (21-07; D-12): time in the current recorded stage; inStage:desc lists the longest first, the unrecorded last.
+  "inStage",
 ] as const);
 export type ReviewQueueSortField = typeof REVIEW_QUEUE_SORT_FIELDS[number];
 export type ReviewQueueSort = { field: ReviewQueueSortField; direction: "asc" | "desc" };
@@ -245,6 +256,24 @@ function safeReviewAssignee(value: unknown): ReviewAssigneeFilter | undefined {
   return value as ReviewAssigneeFilter;
 }
 
+/*
+ * Phase 21 (21-07; D-03 items 5 and 7, D-12; ruling 13): the request's current recorded stage, one of the six open stages
+ * (a released or returned request is in no queue that reads it), and its working-day band. Each is one exact value from
+ * its closed list; a list, an operator object or any other value is refused, LIST_FILTER_INVALID like every refusal here.
+ * The lists are read at call time, so the module graph's load order cannot leave them unread.
+ */
+function safeReviewStage(value: unknown): OpenRequestStage | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !(OPEN_REQUEST_STAGES as readonly string[]).includes(value)) throw new AssessmentRequestQueryError();
+  return value as OpenRequestStage;
+}
+
+function safeReviewAgeBand(value: unknown): AgeBand | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !(AGEING_BANDS as readonly string[]).includes(value)) throw new AssessmentRequestQueryError();
+  return value as AgeBand;
+}
+
 /** Notes new to the viewer (D-24): the one value is unread. */
 function safeReviewNotes(value: unknown): true | undefined {
   if (value === undefined) return undefined;
@@ -262,10 +291,60 @@ type ReviewFilters = {
   dueDate?: string;
   assignee?: ReviewAssigneeFilter;
   notesUnread?: true;
+  /** Phase 21 (21-07; D-12): the current recorded stage and the working days in it. */
+  stage?: OpenRequestStage;
+  ageBand?: AgeBand;
+} & RequestScopeFilters;
+
+/** Phase 20 (D-22, D-24): the request's type, division and business unit, and a system or asset it names. */
+export const REQUEST_ASSESSMENT_TYPE_FILTERS = Object.freeze(["Project", "BAU", "Other", "none"] as const);
+export type RequestScopeFilters = {
+  assessmentType?: typeof REQUEST_ASSESSMENT_TYPE_FILTERS[number];
+  division?: string;
+  businessUnit?: string;
+  informationSystem?: string;
+  informationAsset?: string;
 };
 
 /** The closed set of review filter keys; a later filter is one more key here. */
-const REVIEW_FILTER_KEYS = Object.freeze(["requestStatus", "q", "title", "requestNumber", "dueDate", "queue", "assignee", "notes"] as const);
+const REVIEW_FILTER_KEYS = Object.freeze([
+  "requestStatus", "q", "title", "requestNumber", "dueDate", "queue", "assignee", "notes",
+  "assessmentType", "division", "businessUnit", "informationSystem", "informationAsset",
+  // Phase 21 (21-07; D-12).
+  "stage", "ageBand",
+] as const);
+
+/** A division or business unit: 1 to 200 characters after trim, matched exactly after trim and case-fold. */
+function safeScopeText(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new AssessmentRequestQueryError();
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > 200) throw new AssessmentRequestQueryError();
+  return trimmed;
+}
+
+/** An opaque document id: 1 to 64 letters, digits, `-` or `_`. */
+function safeScopeId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) throw new AssessmentRequestQueryError();
+  return value;
+}
+
+/** Phase 20 (D-22, D-24): the request scope filters of a closed filter record, each refused when malformed. */
+export function parseRequestScopeFilters(value: Record<string, unknown>): RequestScopeFilters {
+  const type = value.assessmentType;
+  if (type !== undefined && (typeof type !== "string" || !(REQUEST_ASSESSMENT_TYPE_FILTERS as readonly string[]).includes(type))) {
+    throw new AssessmentRequestQueryError();
+  }
+  const parsed: RequestScopeFilters = {
+    assessmentType: type as RequestScopeFilters["assessmentType"],
+    division: safeScopeText(value.division),
+    businessUnit: safeScopeText(value.businessUnit),
+    informationSystem: safeScopeId(value.informationSystem),
+    informationAsset: safeScopeId(value.informationAsset),
+  };
+  return Object.fromEntries(Object.entries(parsed).filter(([, entry]) => entry !== undefined)) as RequestScopeFilters;
+}
 
 function safeReviewFilters(value: unknown): ReviewFilters {
   if (value === undefined) return { bucket: "requires-attention" };
@@ -279,7 +358,9 @@ function safeReviewFilters(value: unknown): ReviewFilters {
   const dueDate = safeReviewDate(value.dueDate);
   const assignee = safeReviewAssignee(value.assignee);
   const notesUnread = safeReviewNotes(value.notes);
-  return { bucket, requestStatus, q, title, requestNumber, dueDate, assignee, notesUnread };
+  const stage = safeReviewStage(value.stage);
+  const ageBand = safeReviewAgeBand(value.ageBand);
+  return { bucket, requestStatus, q, title, requestNumber, dueDate, assignee, notesUnread, stage, ageBand, ...parseRequestScopeFilters(value) };
 }
 
 /*
@@ -330,8 +411,12 @@ export type AnalystReviewRead = {
   viewerId?: number;
   /** Whether that viewer holds the read as a human Security Analyst, present with notesUnread (canUseRequestNotes). */
   humanAnalyst?: boolean;
+  /** Phase 21 (21-07; D-12): the request's current recorded stage, one of the six open stages. */
+  stage?: OpenRequestStage;
+  /** Phase 21 (21-07; D-12): the working-day band of the time in that stage; not-recorded is a request with no stage row. */
+  ageBand?: AgeBand;
   sort: readonly ReviewQueueSort[];
-};
+} & RequestScopeFilters;
 
 /** A request status the selected queue does not read: nothing can match, so there is nothing to query. */
 export type AnalystReviewOutsideQueue = {
@@ -351,7 +436,7 @@ export function parseAnalystReviewQuery(query: unknown, state: unknown): Analyst
   if (paginationInput) assertOnlyKeys(paginationInput, ["page", "pageSize"]);
   const page = positiveInteger(paginationInput?.page, 1, 1_000_000);
   const pageSize = positiveInteger(paginationInput?.pageSize, 25, 100);
-  const { bucket, requestStatus, q, title, requestNumber, dueDate, assignee, notesUnread } = safeReviewFilters(query.filters);
+  const { bucket, requestStatus, q, title, requestNumber, dueDate, assignee, notesUnread, stage, ageBand, ...scope } = safeReviewFilters(query.filters);
   const viewer = assignee !== undefined || notesUnread ? filterViewer(state) : null;
   const sort = safeReviewSort(query.sort);
   const pagination = { page, pageSize };
@@ -374,6 +459,9 @@ export function parseAnalystReviewQuery(query: unknown, state: unknown): Analyst
     ...(notesUnread ? { notesUnread } : {}),
     ...(viewer ? { viewerId: viewer.viewerId } : {}),
     ...(viewer && notesUnread ? { humanAnalyst: viewer.humanAnalyst } : {}),
+    ...(stage !== undefined ? { stage } : {}),
+    ...(ageBand !== undefined ? { ageBand } : {}),
+    ...scope,
     sort,
   };
 }
@@ -495,6 +583,26 @@ export function reviewQueueViewer(state: unknown): ReviewQueueViewer & { id: num
   };
 }
 
+/** A whole, non-negative day count. */
+function wholeDays(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * Phase 21 (21-07; D-12): the hydrated time in the current stage (RequestInStage), which the queue's hydration projected
+ * from the request's latest stage row (review-queue-repository.ts, through stage-history-read.ts's projectInStage), or
+ * null when the request has none (`Not recorded`). A value of any other shape is not served.
+ */
+function hydratedInStage(value: unknown): { stage: RequestStage; enteredAt: string; workingDays: number; calendarDays: number } | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value).sort();
+  if (keys.join(",") !== "calendarDays,enteredAt,stage,workingDays") return null;
+  if (typeof value.stage !== "string" || !(REQUEST_STAGES as readonly string[]).includes(value.stage)) return null;
+  if (typeof value.enteredAt !== "string" || normalizeDateTime(value.enteredAt) === null) return null;
+  if (!wholeDays(value.workingDays) || !wholeDays(value.calendarDays)) return null;
+  return { stage: value.stage as RequestStage, enteredAt: value.enteredAt, workingDays: value.workingDays, calendarDays: value.calendarDays };
+}
+
 function relationDocumentId(value: unknown): string | null {
   return isRecord(value) && typeof value.documentId === "string" && value.documentId.length > 0 ? value.documentId : null;
 }
@@ -538,6 +646,8 @@ export function projectAnalystReviewRequest(
       assessment: ownershipByRequestId.get(documentId) ?? null,
     }, { documentId: viewer.documentId, humanAnalyst: viewer.eligibleHumanAnalyst }),
     unreadNotes: unreadByRequestId.get(documentId) ?? 0,
+    // Phase 21 (21-07; D-12): the time in the current recorded stage, from the queue's hydration.
+    inStage: hydratedInStage(document.inStage),
   };
 }
 

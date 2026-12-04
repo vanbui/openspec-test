@@ -52,12 +52,18 @@ export const ATTACHMENT_LIMITS = Object.freeze({
   maxBytes: 26_214_400,
   maxActivePerRequest: 20,
   maxStoredPerRequest: 60,
+  /** Phase 20 (D-18): treatment evidence, the pipeline's second holder, keeps the same bounds per risk. */
+  maxActivePerRisk: 20,
+  maxStoredPerRisk: 60,
   noteWindowMinutes: 60,
   textCapCharacters: 20_000,
   eventLogMaxEvents: 200,
 });
 
-/** D-22: how long attachments are kept after the request closes. Phase 22's Admin setting takes this over. */
+/**
+ * D-22: how long attachments are kept after the request closes, and (Phase 20 D-18) treatment evidence after its risk's
+ * closureDate: one configuration point for both holders. Phase 22's Admin setting takes this over.
+ */
 export const ATTACHMENT_RETENTION_YEARS_AFTER_CLOSURE = 7;
 
 /** The longest display name kept, in UTF-16 code units. */

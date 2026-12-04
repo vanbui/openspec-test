@@ -12,13 +12,13 @@ vi.mock('next/navigation', () => ({
 import { OwnRequestsPanel } from './own-requests-panel';
 
 /*
- * The analyst Home's Your own requests (D-18 item 7, UI-SPEC §5.3): the requests an analyst raised as a Requestor,
+ * The analyst Home's Your own work (D-18 item 7, UI-SPEC §5.3): the requests an analyst raised as a Requestor,
  * counted by who holds them from the status summary's byHolder, each count a whole-row link to My requests filtered
  * by that holder, so the list's total equals the figure (D-35).
  */
 
 function panel(): HTMLElement {
-  return screen.getByRole('region', { name: 'Your own requests' });
+  return screen.getByRole('region', { name: 'Your own work' });
 }
 
 describe('OwnRequestsPanel', () => {
@@ -70,5 +70,31 @@ describe('OwnRequestsPanel', () => {
     expect(within(panel()).getByRole('alert')).toHaveTextContent('We couldn’t load your own requests');
     expect(within(panel()).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(within(panel()).queryByRole('link')).toBeNull();
+  });
+});
+
+/* Phase 20 (20-19; 20-UI-SPEC §9.3): Your own work adds the treatments and reviews that need the analyst. */
+describe('OwnRequestsPanel: My risks and treatments', () => {
+  const ready = { status: 'ready' as const, data: { requestor: 1, participants: 0, analyst: 2, none: 0 } };
+  it('adds the row with its count, opening the needs-you list, named for what it counts', () => {
+    render(<OwnRequestsPanel myRisksNeedingYou={1} state={ready} />);
+    expect(screen.getByRole('link', { name: 'My risks and treatments: 1 risk needs you' })).toHaveAttribute('href', '/app/my-risks?show=needs-you');
+  });
+  it('leaves the row out when the count did not load', () => {
+    render(<OwnRequestsPanel myRisksNeedingYou={null} state={ready} />);
+    expect(screen.queryByRole('link', { name: /My risks and treatments/ })).toBeNull();
+  });
+});
+
+/* Phase 20 review WA-16: the requests read fails on its own, so the risks row, read apart, still shows under the error. */
+describe('OwnRequestsPanel: a failed requests read (WA-16)', () => {
+  it('keeps My risks and treatments under the requests’ error', () => {
+    render(<OwnRequestsPanel myRisksNeedingYou={2} state={{ status: 'unavailable' }} />);
+
+    expect(within(panel()).getByRole('alert')).toHaveTextContent('We couldn’t load your own requests');
+    const links = within(panel()).getAllByRole('link');
+    expect(links.map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual([
+      ['My risks and treatments: 2 risks need you', '/app/my-risks?show=needs-you'],
+    ]);
   });
 });

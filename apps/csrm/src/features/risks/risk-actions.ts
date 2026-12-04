@@ -20,7 +20,9 @@ import {
   type Risk,
 } from '../assessments/assessment-schema';
 import { basesNameSentFields, riskFieldBasesSchema } from '../assessments/risk-field-bases';
-import { getRiskDetail, listRiskRegisterAssessments, searchRiskRegisterAssets, searchRiskRegisterOwners, searchRiskRegisterSystems } from './risk-service';
+import type { ConflictReason } from '../../lib/api/conflict-reasons';
+import { revalidateTreatmentSurfaces } from '../treatment/treatment-revalidation';
+import { closeRisk, getRiskDetail, listRiskRegisterAssessments, recordControlDelivery, recordResidualReview, reopenRisk, listRiskRegisterControls, listRiskRegisterRiskTypes, searchRiskRegisterAssets, searchRiskRegisterOwners, searchRiskRegisterSystems } from './risk-service';
 import type { RiskDetail, RiskPickerOption } from './risk-schema';
 
 type RiskConflictResult =
@@ -68,10 +70,11 @@ const deleteMitigationControlInputSchema = z.object({
 }).strict();
 /*
  * Phase 17 (D-52, D-55): the owners kind searches people, which needs two letters, as Strapi does; the assessment,
- * system and asset searches keep their one-letter minimum.
+ * system and asset searches keep their one-letter minimum. 20-21 (20-UI-SPEC §6.2): the register's Control and Risk Type
+ * pickers read the served lists and match the term here, as the system and asset searches do.
  */
 const relationSearchSchema = z.object({
-  kind: z.enum(['owners', 'assessments', 'systems', 'assets']),
+  kind: z.enum(['owners', 'assessments', 'systems', 'assets', 'controls', 'riskTypes']),
   search: z.string().trim().min(1).max(100),
 }).strict().refine((value) => value.kind !== 'owners' || value.search.length >= 2, { path: ['search'] });
 
@@ -84,11 +87,14 @@ export async function searchRiskRegisterRelationsAction(input: unknown): Promise
   const result = kind === 'owners' ? await searchRiskRegisterOwners(search)
     : kind === 'assessments' ? await listRiskRegisterAssessments(search)
       : kind === 'systems' ? await searchRiskRegisterSystems(search)
-        : await searchRiskRegisterAssets(search);
+        : kind === 'assets' ? await searchRiskRegisterAssets(search)
+          : kind === 'controls' ? await listRiskRegisterControls(search)
+            : await listRiskRegisterRiskTypes(search);
   if (result.error) return { ok: false, formError: 'Relation search is unavailable. Try again.' };
   // D-32: the server matched the assessment by number, summary or request title, so its order stands; a label holds
   // only the number and the title, and filtering on it would drop an assessment the server found by its summary.
-  if (kind === 'assessments') return { ok: true, data: result.data.slice(0, 20) };
+  // WT-09 / WC-02: the same holds for a control or Risk Type the server matched through `q`.
+  if (kind === 'assessments' || kind === 'controls' || kind === 'riskTypes') return { ok: true, data: result.data.slice(0, 20) };
   const needle = search.toLocaleLowerCase('en-AU');
   return { ok: true, data: result.data.filter((option) => option.label.toLocaleLowerCase('en-AU').includes(needle)).slice(0, 20) };
 }
@@ -218,4 +224,102 @@ export async function deleteMitigationControlAction(input: unknown): Promise<Ris
   if (result.error) return serviceFailure(result.error.status);
   revalidateRiskPages(parsed.data.riskId);
   return { ok: true, data: undefined };
+}
+
+/* ---- Phase 20 (20-22; D-13, D-15; 20-UI-SPEC §7.2, §15 Y2): the analyst's governance acts on a released risk ---- */
+
+/**
+ * An act's answer: done, or Strapi's refusal (status and reason) for the dialog to word with family Y2. Every refusal keeps
+ * the person's typed input; nothing here clears it. The route is revalidated after a change, so the page re-reads the
+ * risk's acts and state from the server in the same round trip.
+ */
+export type RiskReviewActionResult = { ok: true } | { ok: false; status?: number; reason?: ConflictReason };
+
+const closureReasonSchema = z.string().trim().min(1).max(500);
+const closeRiskInputSchema = z.object({
+  riskId: documentIdSchema,
+  reason: closureReasonSchema,
+  base: z.object({ closureDate: z.null() }).strict(),
+}).strict();
+const reopenRiskInputSchema = z.object({
+  riskId: documentIdSchema,
+  reason: closureReasonSchema,
+  base: z.object({ closureDate: z.iso.date() }).strict(),
+}).strict();
+
+function reviewActResult(riskId: string, result: { error: null } | { error: { status?: number; reason?: ConflictReason } }): RiskReviewActionResult {
+  if (result.error === null) {
+    // WT-19: a post-release act changes what the owner page and My risks show too.
+    revalidateTreatmentSurfaces(riskId);
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    ...(result.error.status === undefined ? {} : { status: result.error.status }),
+    ...(result.error.reason === undefined ? {} : { reason: result.error.reason }),
+  };
+}
+
+/** D-15: closes a released, open risk with a reason of 1 to 500 characters. */
+export async function closeRiskAction(input: unknown): Promise<RiskReviewActionResult> {
+  const parsed = closeRiskInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, status: 400 };
+  const { riskId, ...body } = parsed.data;
+  return reviewActResult(riskId, await closeRisk(riskId, body));
+}
+
+/** D-15: reopens a closed risk with a reason of 1 to 500 characters. */
+export async function reopenRiskAction(input: unknown): Promise<RiskReviewActionResult> {
+  const parsed = reopenRiskInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, status: 400 };
+  const { riskId, ...body } = parsed.data;
+  return reviewActResult(riskId, await reopenRisk(riskId, body));
+}
+
+const effectivenessSchema = z.enum(['Effective', 'Partially Effective', 'Ineffective', 'Not Assessed']);
+const scaleValueSchema = z.string().trim().min(1).max(255);
+const residualReviewInputSchema = z.object({
+  riskId: documentIdSchema,
+  residualLikelihood: scaleValueSchema,
+  highestResidualConsequence: scaleValueSchema,
+  residualRating: scaleValueSchema.optional(),
+  residualRatingOverrideReason: z.string().trim().min(1).max(500).nullable().optional(),
+  residualRatingRationale: z.string().trim().min(1).max(2000),
+  controlEffectiveness: effectivenessSchema.optional(),
+  base: z.object({ residualLikelihood: z.string().nullable(), highestResidualConsequence: z.string().nullable(), residualRating: z.string().nullable() }).strict(),
+}).strict();
+
+/** D-14: the analyst's residual review: the matrix's values, an override with its reason, and a rationale of 1 to 2,000 characters. */
+export async function recordResidualReviewAction(input: unknown): Promise<RiskReviewActionResult> {
+  const parsed = residualReviewInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, status: 400 };
+  const { riskId, ...body } = parsed.data;
+  return reviewActResult(riskId, await recordResidualReview(riskId, body));
+}
+
+const controlStatusSchema = z.enum(['Existing', 'Planned', 'Implemented', 'Retired']);
+const isoDateOrNull = z.iso.date().nullable();
+const deliveryInputSchema = z.object({
+  riskId: documentIdSchema,
+  implementationId: documentIdSchema,
+  controlStatus: controlStatusSchema.optional(),
+  implementedDate: isoDateOrNull.optional(),
+  effectivenessRating: effectivenessSchema.nullable().optional(),
+  evidence: z.string().trim().max(2000).nullable().optional(),
+  reviewDate: isoDateOrNull.optional(),
+  base: z.object({
+    controlStatus: controlStatusSchema.nullable(),
+    implementedDate: isoDateOrNull,
+    effectivenessRating: effectivenessSchema.nullable(),
+    evidence: z.string().nullable(),
+    reviewDate: isoDateOrNull,
+  }).strict(),
+}).strict();
+
+/** D-16: a mitigation control's delivery after release; Strapi allows only Implemented or Retired from Planned, Retired from Existing. */
+export async function recordControlDeliveryAction(input: unknown): Promise<RiskReviewActionResult> {
+  const parsed = deliveryInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, status: 400 };
+  const { riskId, implementationId, ...body } = parsed.data;
+  return reviewActResult(riskId, await recordControlDelivery(riskId, implementationId, body));
 }

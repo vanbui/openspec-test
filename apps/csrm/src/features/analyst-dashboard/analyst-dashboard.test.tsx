@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,6 +12,7 @@ import type { AnalystDashboard as AnalystDashboardData, AnalystDashboardUnits } 
 
 const calls = vi.hoisted(() => [] as string[]);
 const mocks = vi.hoisted(() => ({
+  myRisksSummary: vi.fn(),
   can: vi.fn(),
   current: vi.fn(),
   getAnalystDashboard: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@/lib/auth/development-session-adapter', () => ({
 }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
 vi.mock('@/features/requests/request-service', () => ({ getMyRequestStatusSummary: mocks.getMyRequestStatusSummary }));
+vi.mock('@/features/my-risks/my-risks-service', () => ({ myRisksSummary: mocks.myRisksSummary }));
 vi.mock('@/lib/testing/e2e-ui-state', () => ({
   E2eUiStateBoundary: ({ children, state }: { children: ReactNode; state: string }) => <section data-ui-state={state}>{children}</section>,
   resolveE2eAnalystDashboardPartial: mocks.resolveE2eAnalystDashboardPartial,
@@ -408,7 +410,9 @@ describe('AnalystDashboard, populated', () => {
     expect(overdue).not.toBeNull();
     expect(overdue).toHaveAttribute('data-urgency', 'overdue');
     expect(overdue).toHaveTextContent('Urgency: Overdue');
+    // 20-review WA-07 (the pilot's ruling, option b): the widget serves the target date only, so an undated row says so.
     expect(items[2]).toHaveTextContent('No target date');
+    expect(items[2]).not.toHaveTextContent('No resolve date');
     expect(items[2].querySelector('[data-slot="alert-urgency"]')).toBeNull();
     expect(within(widget).getByText('Released open Risks rated High or Critical after treatment, highest first.')).toBeInTheDocument();
     // Truncated by the server: the note, then one link per rating to its released open list (D-37, UI-SPEC §8.2).
@@ -453,7 +457,7 @@ describe('AnalystDashboard, populated', () => {
     expect(within(treatments).getByRole('link', { name: 'View overdue treatments' })).toHaveAttribute('href', '/app/alerts?kind=risk-treatment-overdue');
     expect(within(treatments).getByRole('link', { name: 'View treatments due soon' })).toHaveAttribute('href', '/app/alerts?kind=risk-treatment-due-soon');
     // D-43: these figures keep both stages and say so.
-    expect(within(treatments).getByText('Risk treatments past their target date or due within 14 days, most overdue first. Includes Risks under assessment.')).toBeInTheDocument();
+    expect(within(treatments).getByText('Tracked treatments past their resolve date or due within 14 days, most overdue first. Released Risks only.')).toBeInTheDocument();
     expect(within(region('Upcoming due dates')).getByText('Due, target and review dates in the next 14 days, soonest first. Includes Risks under assessment.')).toBeInTheDocument();
     expect(within(region('Top alerts')).getByText('The most urgent alerts across your scope, including Risks under assessment.')).toBeInTheDocument();
 
@@ -526,7 +530,7 @@ describe('AnalystDashboard, empty', () => {
 
     const cleared: Array<[string, string, string]> = [
       ['High and Critical residual Risks', 'No released High or Critical residual Risks', 'Released open Risks rated High or Critical after treatment appear here.'],
-      ['Treatments due', 'No treatments due', 'Treatments past their target date, or due within 14 days, appear here.'],
+      ['Treatments due', 'No treatments due', 'Treatments past their resolve date, or due within 14 days, appear here.'],
       ['Upcoming due dates', 'No upcoming due dates', 'Due, target and review dates in the next 14 days appear here.'],
       ['Top alerts', 'No alerts', 'Nothing is overdue, due within 14 days, or flagged for attention.'],
       ['Recent activity', 'No recent activity', 'Submissions, generated drafts, releases and returns to draft appear here.'],
@@ -689,6 +693,8 @@ describe('Analyst Home content', () => {
     expect(calls).toEqual([
       'capability:assessment:review',
       'dashboard',
+      // Phase 20 (20-19): whether to read the My risks and treatments summary for Your own work.
+      'capability:my-risks:read',
       'fixture',
       'partial',
       'capability:assessment-request:create',
@@ -696,21 +702,33 @@ describe('Analyst Home content', () => {
     expect(mocks.getAnalystDashboard).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-ui-state]')).toBeNull();
     expect(within(region('Needs action')).getAllByRole('link')).toHaveLength(4);
-    expect(within(region('Your own requests')).queryByRole('link', { name: 'New request' })).not.toBeInTheDocument();
+    expect(within(region('Your own work')).queryByRole('link', { name: 'New request' })).not.toBeInTheDocument();
   });
 
-  it('offers New request in Your own requests when the resolved analyst session grants creation', async () => {
+  /* Phase 20 (20-19; 20-UI-SPEC §9.3): the treatments and reviews that need the analyst, opening the needs-you list. */
+  it('adds My risks and treatments to Your own work with the summary’s needsYou, and leaves it out when the read fails', async () => {
+    mocks.granted.mockResolvedValue(new Set(['assessment:review', 'risk:manage', 'my-risks:read']));
+    mocks.myRisksSummary.mockResolvedValue({ data: { needsYou: 2, overdueTreatments: 1, dueSoonTreatments: 1, reviewsDue: 0 }, error: null });
+    render(await AnalystHomeContent({ searchParams: Promise.resolve({}) }));
+    expect(within(region('Your own work')).getByRole('link', { name: 'My risks and treatments: 2 risks need you' })).toHaveAttribute('href', '/app/my-risks?show=needs-you');
+    cleanup();
+    mocks.myRisksSummary.mockResolvedValue({ data: null, error: { message: 'down', status: 503 } });
+    render(await AnalystHomeContent({ searchParams: Promise.resolve({}) }));
+    expect(within(region('Your own work')).queryByRole('link', { name: /My risks and treatments/ })).toBeNull();
+  });
+
+  it('offers New request in Your own work when the resolved analyst session grants creation', async () => {
     mocks.granted.mockResolvedValue(new Set(['assessment:review', 'risk:manage', 'assessment-request:create']));
     render(await AnalystHomeContent({ searchParams: Promise.resolve({}) }));
-    expect(within(region('Your own requests')).getByRole('link', { name: 'New request' })).toHaveAttribute('href', '/app/requests/new');
+    expect(within(region('Your own work')).getByRole('link', { name: 'New request' })).toHaveAttribute('href', '/app/requests/new');
   });
 
-  it('ends with Your own requests, read from the status summary beside the review summary, in the left column from lg', async () => {
+  it('ends with Your own work, read from the status summary beside the review summary, in the left column from lg', async () => {
     render(await AnalystHomeContent({ searchParams: Promise.resolve({}) }));
 
     expect(mocks.getMyRequestStatusSummary).toHaveBeenCalledTimes(1);
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Needs action', ...widgetHeadings, 'Your own requests']);
-    const own = region('Your own requests');
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Needs action', ...widgetHeadings, 'Your own work']);
+    const own = region('Your own work');
     expect(own.closest('[data-slot="analyst-dashboard-widgets"]')).not.toBeNull();
     expect(own.closest('[data-slot="card"]')).toHaveClass('lg:col-start-1');
     expect(own.closest('[data-slot="card"]')).not.toHaveClass('lg:col-span-2');
@@ -719,12 +737,12 @@ describe('Analyst Home content', () => {
     expect(within(own).getByRole('link', { name: 'With other participants: 4 requests' })).toHaveAttribute('href', '/app/requests?holder=participants');
   });
 
-  it('fails Your own requests on its own when the status summary fails, and keeps the review summary', async () => {
+  it('fails Your own work on its own when the status summary fails, and keeps the review summary', async () => {
     mocks.getMyRequestStatusSummary.mockResolvedValue({ data: null, error: { message: 'The CSRM service is unavailable. Please try again later.', status: 503 } });
 
     render(await AnalystHomeContent({ searchParams: Promise.resolve({}) }));
 
-    expect(within(region('Your own requests')).getByRole('alert')).toHaveTextContent('We couldn’t load your own requests');
+    expect(within(region('Your own work')).getByRole('alert')).toHaveTextContent('We couldn’t load your own requests');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(11);
   });
@@ -734,7 +752,7 @@ describe('Analyst Home content', () => {
 
     render(await AnalystHomeContent({ searchParams: Promise.resolve({ __e2eState: 'empty' }) }));
 
-    const own = region('Your own requests');
+    const own = region('Your own work');
     expect(within(own).getAllByRole('link').map((link) => link.getAttribute('aria-label')).filter(Boolean)).toEqual([
       'Needs your action: 0 requests',
       'With other participants: 0 requests',
@@ -873,5 +891,37 @@ describe('Analyst Home route files', () => {
       expect(existsSync(resolve(process.cwd(), `app/(app)/app/review/(analyst-dashboard)/${file}`)), `(analyst-dashboard)/${file}`).toBe(false);
       expect(existsSync(resolve(process.cwd(), `app/(app)/app/review/${file}`)), `review/${file}`).toBe(false);
     }
+  });
+});
+
+/* Phase 20 (20-19; D-22; 20-UI-SPEC §9.3): released open Risks by assessment type inside Risk exposure. */
+describe('Risk exposure by assessment type', () => {
+  const byType: AnalystDashboardUnits['exposureByType'] = {
+    status: 'ready',
+    data: [
+      { assessmentType: 'Project', critical: 3, high: 1, all: 6 },
+      { assessmentType: 'BAU', critical: 0, high: 2, all: 2 },
+      { assessmentType: null, critical: 0, high: 0, all: 1 },
+    ],
+  };
+
+  it('renders By assessment type after the rating rows and before Under assessment, each non-zero cell one link', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: { ...dashboard, units: { ...readyUnits, exposureByType: byType } } }} />);
+    const exposure = region('Risk exposure');
+    const table = within(exposure).getByRole('table', { name: 'Released open Risks by assessment type' });
+    expect(within(exposure).getByRole('heading', { level: 3, name: 'By assessment type' })).toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Assessment type', 'Critical', 'High', 'All ratings']);
+    expect(within(table).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['Project', 'BAU', 'Other', 'Not set']);
+    expect(within(table).getByRole('link', { name: '3 Risks: Project, Critical' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&assessmentType=Project&residualRating=Critical');
+    expect(within(table).getByRole('link', { name: '1 Risk: Not set, All ratings' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&assessmentType=none');
+    expect(within(table).queryByRole('link', { name: /0 Risks: BAU, Critical/ })).toBeNull();
+    const under = within(exposure).getByRole('link', { name: /Under assessment/ });
+    expect(table.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(table).toHaveClass('table-fixed', 'w-full');
+  });
+
+  it('leaves the table out when the units carry none', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard }} />);
+    expect(within(region('Risk exposure')).queryByRole('table', { name: 'Released open Risks by assessment type' })).toBeNull();
   });
 });

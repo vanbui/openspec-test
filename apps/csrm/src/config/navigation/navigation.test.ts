@@ -65,6 +65,8 @@ const contractHeadings = new Map<string, string>([
   ['/app/admin/controls', 'Controls'],
   ['/app/admin/information-systems', 'Information Systems'],
   ['/app/admin/information-assets', 'Information Assets'],
+  // Phase 20 (20-UI-SPEC §2.1, §9.1).
+  ['/app/my-risks', 'My risks and treatments'],
 ]);
 
 /** A profile as [section label, [item label, href, capability, icon][]] rows, for comparing with the contract. */
@@ -94,6 +96,8 @@ describe('page headings (D-09, UI-SPEC §2.1)', () => {
       reports: 'Reports',
       // Phase 19.1 (D-27): the Notifications page's heading; the page is not a sidebar item.
       notifications: 'Notifications',
+      // Phase 20 (20-18; D-20): My risks and treatments; 20-19 adds its sidebar item.
+      myRisks: 'My risks and treatments',
     });
   });
 
@@ -131,12 +135,14 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
           ['My requests', '/app/requests', 'assessment-request:read', FileTextIcon],
           ['My questionnaires', '/app/questionnaires', 'assessment-request:read', ClipboardListIcon],
           ['My risk assessments', '/app/assessments', 'assessment-request:read', ShieldCheckIcon],
+          // Phase 20 (20-18, 20-19; D-20; pilot amendment 13): the viewer's risks and treatments, an icon the shell already loads.
+          ['My risks and treatments', '/app/my-risks', 'my-risks:read', ClipboardCheckIcon],
         ],
       },
     ]);
   });
 
-  it('gives the Security Analyst Home, Assessment work, Oversight, Reference data, then a collapsed My own requests', () => {
+  it('gives the Security Analyst Home, Assessment work, Oversight, Reference data, then a collapsed My own work', () => {
     const profile = navigationProfileFor(analystGranted);
 
     expect(profile.primaryAction).toBeUndefined();
@@ -177,11 +183,13 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
       },
       {
         id: 'own-requests',
-        label: 'My own requests',
+        // Phase 20 (20-19; UI-D10): `My own requests` became `My own work`, holding the analyst's risks and treatments too.
+        label: 'My own work',
         collapsible: { defaultCollapsed: true },
         items: [
           ['My requests', '/app/requests', 'assessment-request:read', FileTextIcon],
           ['New request', '/app/requests/new', 'assessment-request:create', FilePlus2Icon],
+          ['My risks and treatments', '/app/my-risks', 'my-risks:read', ClipboardCheckIcon],
         ],
       },
     ]);
@@ -189,7 +197,7 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
 
   it('puts no personal item above the analyst’s review work (ROADMAP success criterion 1)', () => {
     const labels = analystNavigationProfile.sections.map((section) => section.label);
-    const ownIndex = labels.indexOf('My own requests');
+    const ownIndex = labels.indexOf('My own work');
     expect(ownIndex).toBe(labels.length - 1);
     expect(labels.indexOf('Assessment work')).toBeLessThan(ownIndex);
     const beforeReview = analystNavigationProfile.sections.slice(0, labels.indexOf('Assessment work')).flatMap((section) => section.items);
@@ -211,7 +219,8 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
 
   it('holds no analyst item in the Requestor profile (T-11-18)', () => {
     const capabilities = new Set(profileItems(requestorNavigationProfile).map((item) => item.capability));
-    expect([...capabilities].sort()).toEqual(['assessment-request:read']);
+    // Phase 20 (20-19; D-20): my-risks:read is the Requestor birthright's, not an analyst capability.
+    expect([...capabilities].sort()).toEqual(['assessment-request:read', 'my-risks:read']);
     expect(requestorNavigationProfile.primaryAction?.capability).toBe('assessment-request:create');
   });
 
@@ -238,6 +247,7 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
       '/app/admin/information-assets',
       '/app/requests',
       '/app/requests/new',
+      '/app/my-risks',
     ]);
     // The primary action is not a navigation item, so it never competes for the current item (UI-D43).
     expect(profileItems(requestorNavigationProfile).map((item) => item.href)).toEqual([
@@ -245,6 +255,7 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
       '/app/requests',
       '/app/questionnaires',
       '/app/assessments',
+      '/app/my-risks',
     ]);
   });
 });
@@ -322,6 +333,8 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
       ['my-work', '/app/questionnaires', 'questionnairesToAnswer'],
       // Plan 17.1-16 (UI-D13; 17.1-UI-SPEC §11.2): the assessments waiting for the viewer, a response or a decision.
       ['my-work', '/app/assessments', 'myRiskAssessmentsAwaitingYou'],
+      // Phase 20 (20-19; D-20): the treatments and reviews that need the viewer.
+      ['my-work', '/app/my-risks', 'myRisksNeedingYou'],
     ]);
     expect(requestorNavigationProfile.primaryAction?.count).toBeUndefined();
   });
@@ -331,8 +344,12 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
     const counted = profileItems(requestorNavigationProfile).filter((item) => item.countHref !== undefined);
     expect(counted.map((item) => [item.href, item.count, item.countHref])).toEqual([
       ['/app/assessments', 'myRiskAssessmentsAwaitingYou', '/app/assessments?awaiting=me'],
+      // Phase 20 (20-19; X-10): the count opens the needs-you list it equals.
+      ['/app/my-risks', 'myRisksNeedingYou', '/app/my-risks?show=needs-you'],
     ]);
-    expect(profileItems(analystNavigationProfile).filter((item) => item.countHref !== undefined)).toEqual([]);
+    expect(profileItems(analystNavigationProfile).filter((item) => item.countHref !== undefined).map((item) => [item.href, item.countHref])).toEqual([
+      ['/app/my-risks', '/app/my-risks?show=needs-you'],
+    ]);
   });
 
   it('counts the analyst’s Assigned to me (need your action), Requests (waiting for pick-up), Alerts (overdue) and own My requests (needs your action) only', () => {
@@ -342,13 +359,22 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
       ['assessment-work', '/app/review/requests', 'requestsWaitingForPickUp'],
       ['oversight', '/app/alerts', 'overdueAlerts'],
       ['own-requests', '/app/requests', 'myRequestsNeedingAction'],
+      ['own-requests', '/app/my-risks', 'myRisksNeedingYou'],
     ]);
   });
 
+  /*
+   * A collapsed section's button shows the sum of its items' figures, named by its first counted item's meaning. Phase 20
+   * (20-19; UI-D10): `My own work` sums the analyst's requests needing action and the treatments and reviews needing
+   * them, and `need your action` is true of both; every other collapsible section counts one meaning.
+   */
   it('gives each collapsible section’s counted items one meaning, so its collapsed button can show their sum', () => {
+    const allowed: Readonly<Record<string, readonly string[]>> = { 'own-requests': ['myRequestsNeedingAction', 'myRisksNeedingYou'] };
     for (const profile of [requestorNavigationProfile, analystNavigationProfile]) {
       for (const section of profile.sections.filter((entry) => entry.collapsible)) {
-        expect(new Set(section.items.flatMap((item) => (item.count ? [item.count] : []))).size, section.id).toBeLessThanOrEqual(1);
+        const keys = [...new Set(section.items.flatMap((item) => (item.count ? [item.count] : [])))];
+        if (allowed[section.id]) expect(keys, section.id).toEqual(allowed[section.id]);
+        else expect(keys.length, section.id).toBeLessThanOrEqual(1);
       }
     }
   });
@@ -375,6 +401,8 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
     ['overdueAlerts', 6, 'overdue'],
     ['myRiskAssessmentsAwaitingYou', 1, 'needs you'],
     ['myRiskAssessmentsAwaitingYou', 2, 'need you'],
+    ['myRisksNeedingYou', 1, 'needs you'],
+    ['myRisksNeedingYou', 2, 'need you'],
   ] as const)('says what %s counts at %i: "%s"', (key, count, meaning) => {
     expect(navigationCountMeaning(key, count)).toBe(meaning);
   });

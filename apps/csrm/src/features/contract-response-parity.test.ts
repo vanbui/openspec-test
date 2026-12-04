@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
@@ -36,6 +36,9 @@ import { responseParserModule as contestResponseParserModule } from './contest-p
 import { responseParserModule as historyResponseParserModule } from './assessment-history/history-service';
 import { responseParserModule as riskTableResponseParserModule } from './risk-table/risk-table-service';
 import { responseParserModule as savedViewsResponseParserModule } from './saved-views/saved-views-service';
+import { responseParserModule as treatmentResponseParserModule } from './treatment/treatment-service';
+import { responseParserModule as evidenceResponseParserModule } from './treatment/evidence-service';
+import { responseParserModule as myRisksResponseParserModule } from './my-risks/my-risks-service';
 import { ATTACHMENT_RESPONSE_CONTENT_TYPES, EXPORT_RESPONSE_CONTENT_TYPES } from '../lib/files/file-response';
 
 /**
@@ -87,6 +90,10 @@ const responseParserModuleInventory: readonly ResponseParserModule[] = [
   riskSchemaResponseParserModule,
   riskTableResponseParserModule,
   savedViewsResponseParserModule,
+  treatmentResponseParserModule,
+  evidenceResponseParserModule,
+  // Phase 20 review WA-09: the owner's My risks reads (20-16), a Requestor-facing boundary.
+  myRisksResponseParserModule,
   ...parserFreeModules,
 ];
 
@@ -216,6 +223,16 @@ const phase7Labels = [
   'reports.getReport.treatmentPerformance',
   'reports.getReport.assessmentThroughput',
   'reports.getReport.controlEffectiveness',
+  // Phase 21 (21-08; D-03): the cycle-times report, held to the same rule.
+  'reports.getReport.cycleTimes',
+  // Phase 21 (21-11; D-03, D-13): the risk-trend report, held to the same rule.
+  'reports.getReport.riskTrend',
+  // Phase 21 (21-14; D-03, D-21 to D-23): the AI assistance report, held to the same rule.
+  'reports.getReport.aiAssistance',
+  // Phase 21 (21-09; D-02; F-I7): the records behind a report figure, held to the same rule.
+  'reports.getReportRecords',
+  // Phase 21 (21-12; D-03 item 4, D-15): the register's heat map, held to the same rule.
+  'risks.getRiskHeatMap',
 ] as const;
 
 /**
@@ -570,6 +587,7 @@ describe('contract-to-client-schema parity', () => {
       'features/contest-points/contest-actions.ts',
       'features/contest-points/contest-service.ts',
       'features/home/requestor-home-service.ts',
+      'features/my-risks/my-risks-service.ts',
       'features/notifications/notifications-actions.ts',
       'features/notifications/notifications-service.ts',
       'features/questionnaire-ai/questionnaire-ai-actions.ts',
@@ -594,6 +612,10 @@ describe('contract-to-client-schema parity', () => {
       'features/risk-table/risk-table-service.ts',
       'features/saved-views/saved-views-actions.ts',
       'features/saved-views/saved-views-service.ts',
+      'features/treatment/evidence-actions.ts',
+      'features/treatment/evidence-service.ts',
+      'features/treatment/treatment-actions.ts',
+      'features/treatment/treatment-service.ts',
     ].sort());
     for (const module of responseParserModuleInventory) {
       const declared = module.mode === 'parsers'
@@ -601,6 +623,32 @@ describe('contract-to-client-schema parity', () => {
         : module.mode === 'file-response' ? (module.fileResponses ?? []).length > 0 : Boolean(module.reason);
       expect(declared).toBe(true);
     }
+  });
+
+  /*
+   * Phase 20 review WA-09 (R-08 contract chain): the inventory is a hand-kept list, so a module that declares its parsers
+   * but is never imported here escapes the guard. Every feature module that exports a responseParserModule is registered.
+   */
+  it('registers every feature module that exports a responseParserModule (WA-09)', () => {
+    const featuresRoot = resolve(process.cwd(), 'src/features');
+    const declaring = (readdirSync(featuresRoot, { recursive: true }) as string[])
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /export const responseParserModule\b/.test(readFileSync(resolve(featuresRoot, file), 'utf8')))
+      .map((file) => `features/${file.split('\\').join('/')}`);
+    expect(declaring.length).toBeGreaterThan(20);
+    const registered = new Set(responseParserModuleInventory.map((module) => module.modulePath));
+    expect(declaring.filter((modulePath) => !registered.has(modulePath))).toEqual([]);
+  });
+
+  /* Phase 20 review WA-09 (20-12; D-24): the four Used in reads are parsed against their contract components. */
+  it('registers the four reference usage parsers with their components (WA-09)', () => {
+    const components = administrationResponseParserModule.parsers.map((entry) => [entry.label, entry.component]);
+    expect(components).toEqual(expect.arrayContaining([
+      ['administration.getRiskTypeUsage', 'RiskTypeUsageResponse'],
+      ['administration.getControlUsage', 'ControlUsageResponse'],
+      ['administration.getInformationSystemUsage', 'InformationSystemUsageResponse'],
+      ['administration.getInformationAssetUsage', 'InformationAssetUsageResponse'],
+    ]));
   });
 
   it('registers the request attachment download in the file-response mode against the contract’s eight media types (14-07, D-23, D-24)', () => {
@@ -690,7 +738,8 @@ describe('contract-to-client-schema parity', () => {
     expect(() => validateInventory([riskTableResponseParserModule])).not.toThrow();
   });
 
-  it('registers all eleven export operations in the file-response mode against the two export media types (19-11, D-19; 18-19, D-24)', () => {
+  /* Phase 20 review WA-09: the twelfth is My risks' export (20-16), reached once its module joined the inventory. */
+  it('registers all twelve export operations in the file-response mode against the two export media types (19-11, D-19; 18-19, D-24)', () => {
     const exports = responseParserModuleInventory
       .flatMap((module) => module.fileResponses ?? [])
       .filter((entry) => !entry.path.includes('/import/') && !entry.path.includes('/risk_imports/') && !['/v1/risk_types/export', '/v1/controls/export', '/v1/information_systems/export', '/v1/information_assets/export'].includes(entry.path))
@@ -701,6 +750,7 @@ describe('contract-to-client-schema parity', () => {
       'GET /v1/my_questionnaires/export',
       'GET /v1/my_requests/export',
       'GET /v1/my_risk_assessments/export',
+      'GET /v1/my_risks/export',
       'GET /v1/questionnaires/export',
       'GET /v1/risk_assessments/export',
       'GET /v1/risk_assessments/{assessmentId}/export',

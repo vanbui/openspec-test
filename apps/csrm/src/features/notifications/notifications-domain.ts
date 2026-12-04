@@ -24,6 +24,15 @@ export const NOTIFICATION_KINDS = [
   'contest-point-answered',
   'contest-point-replied',
   'assessment-returned',
+  // Phase 20 (D-25; 20-UI-SPEC §13): the reminders and the two acts' notifications.
+  'treatment-due-soon',
+  'treatment-overdue',
+  'treatment-overdue-escalated',
+  'decision-waiting',
+  'decision-review-due',
+  'assessment-review-due',
+  'treatment-assigned',
+  'decision-review-not-confirmed',
 ] as const;
 
 /** The list's two views (D-03). */
@@ -79,6 +88,8 @@ export type NotificationMarkResult = { changed: number; markedAt: string | null;
 const ID = '[A-Za-z0-9]{1,255}';
 const REQUEST_PAGE = new RegExp(`^/app/(?:review/)?requests/${ID}(?:#note-${ID})?$`);
 const QUESTIONNAIRE_PAGE = new RegExp(`^/app/(?:review/)?questionnaires/${ID}$`);
+/* Phase 20 (D-25; 20-UI-SPEC §13): a risk's owner page or the register's risk detail, at its treatment or review section. */
+const RISK_PAGE = new RegExp(`^/app/(?:my-risks|risks)/${ID}#(?:treatment|decision-review)$`);
 /*
  * Phase 17 (17-UI-SPEC §12; decision 10), Phase 17.1 (17.1-UI-SPEC §10; decision 11; B2) and Phase 17.2 (17.2-UI-SPEC
  * §10; D-18): an assessment page of either part, at one closed anchor at most: the response, the participants, the
@@ -92,12 +103,13 @@ const ASSESSMENT_PAGE = new RegExp(
 /**
  * Whether `value` is an in-app page a notification may open (D-17): a request, questionnaire or assessment page of
  * either part, a note anchor on a request page, and on an assessment page exactly one of `#your-response`,
- * `#participants`, `#your-decisions`, `#acceptance-round`, `#peer-approval`, `#review-and-submit` or `#point-{k}`.
+ * `#participants`, `#your-decisions`, `#acceptance-round`, `#peer-approval`, `#review-and-submit` or `#point-{k}`; and
+ * (Phase 20, D-25) a risk's owner page or the register's risk detail at exactly `#treatment` or `#decision-review`.
  * Anything else (an outside, protocol-relative or script link, an unknown path, any other anchor on an assessment page,
  * an empty anchor, two anchors, an anchor elsewhere) is refused, so a server fault can never produce an outside link
  * (T-19.1-15; T-17-33).
  */
 export function isInAppNotificationDestination(value: unknown): value is string {
   return typeof value === 'string'
-    && (REQUEST_PAGE.test(value) || QUESTIONNAIRE_PAGE.test(value) || ASSESSMENT_PAGE.test(value));
+    && (REQUEST_PAGE.test(value) || QUESTIONNAIRE_PAGE.test(value) || ASSESSMENT_PAGE.test(value) || RISK_PAGE.test(value));
 }

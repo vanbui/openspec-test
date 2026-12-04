@@ -1,7 +1,15 @@
 'use client';
 
 import {
+  BadgeX,
+  BellRing,
+  CalendarCheck2,
+  CalendarClock,
+  CalendarSync,
+  CalendarX2,
   ChevronRight,
+  Hourglass,
+  UserRoundPen,
   ClipboardCheck,
   ClipboardList,
   CornerDownLeft,
@@ -79,6 +87,15 @@ export const NOTIFICATION_KIND_ICONS: Readonly<Record<NotificationKind, LucideIc
   'contest-point-answered': MessageSquareQuote,
   'contest-point-replied': MessagesSquare,
   'assessment-returned': CornerDownLeft,
+  // Phase 20 (20-UI-SPEC §13).
+  'treatment-due-soon': CalendarClock,
+  'treatment-overdue': CalendarX2,
+  'treatment-overdue-escalated': BellRing,
+  'decision-waiting': Hourglass,
+  'decision-review-due': CalendarSync,
+  'assessment-review-due': CalendarCheck2,
+  'treatment-assigned': UserRoundPen,
+  'decision-review-not-confirmed': BadgeX,
 };
 
 export type NotificationItemProps = {

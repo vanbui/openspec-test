@@ -304,6 +304,26 @@ describe('the full keymap, ranges, fill, clear, undo and redo (D-12, D-16, D-17;
     expect(tabStops()).toHaveLength(1);
   });
 
+  it('drops a range announcement still waiting when a later act speaks: Ctrl+Z inside the 250 ms keeps its Undid sentence', async () => {
+    const user = userEvent.setup();
+    renderWithAfter(rows);
+
+    await enterGrid(user);
+    await user.keyboard('{ArrowRight}{Enter}');
+    const editor = await screen.findByRole('textbox');
+    await user.clear(editor);
+    await user.type(editor, 'Edited statement');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(cellOf('RSK-0002', 'Risk statement')).toHaveFocus());
+
+    // The range and the undo in one burst, as a fast keyboard sends them (2026-12-04: the risk-table-performance spec's
+    // Ctrl+Z and Ctrl+Y were overwritten by the count debounced from the Shift+ArrowDown before them).
+    await user.keyboard('{Shift>}{ArrowUp}{/Shift}{Control>}z{/Control}');
+    expect(announcer()).toHaveTextContent(/^Undid the edit of Risk statement for RSK-0001/);
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 400); }));
+    expect(announcer()).toHaveTextContent(/^Undid the edit of Risk statement for RSK-0001/);
+  });
+
   it('fills every selected editable cell of Treatment status on Ctrl+Enter, skipping the read-only one, then undoes and redoes the fill', async () => {
     const user = userEvent.setup();
     renderWithAfter();

@@ -66,7 +66,9 @@ function fakeStrapi(risks: readonly Doc[], implementations: ReadonlyMap<string, 
       return [];
     },
   });
-  return { documents, log: { info: () => undefined, warn: () => undefined } };
+  // Phase 20 (20-05): the release-baseline overlay reads the history table; no baseline here, so risks read as stored.
+  const db = { query: () => ({ findMany: async () => [] }) };
+  return { documents, db, log: { info: () => undefined, warn: () => undefined } };
 }
 
 async function exportReleased(risks: readonly Doc[], implementations: ReadonlyMap<string, readonly Doc[]>) {

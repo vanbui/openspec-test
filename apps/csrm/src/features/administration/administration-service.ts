@@ -1,4 +1,5 @@
 import 'server-only';
+import type { z } from 'zod';
 
 import {
   createStrapiClient,
@@ -19,6 +20,7 @@ import {
   informationSystemUpdateInputSchema,
   parseAdministrationDetailPayload,
   parseAdministrationListPayload,
+  referenceUsagePayloadSchemas,
   riskTypeCreateInputSchema,
   riskTypeUpdateInputSchema,
   serializeAdministrationQuery,
@@ -102,6 +104,11 @@ export const responseParserModule = {
     { label: 'administration.getInformationSystem', component: 'InformationSystemsAdministrationResponse', parser: administrationDetailPayloadSchema('information-systems'), narrowedPaths: detailNarrowings('information-systems') },
     { label: 'administration.listInformationAssets', component: 'InformationAssetsAdministrationListResponse', parser: administrationListPayloadSchema('information-assets'), narrowedPaths: listNarrowings('information-assets') },
     { label: 'administration.getInformationAsset', component: 'InformationAssetsAdministrationResponse', parser: administrationDetailPayloadSchema('information-assets'), narrowedPaths: detailNarrowings('information-assets') },
+    // Phase 20 review WA-09 (20-12; D-24): each reference record's Used in read, closed as the contract declares it.
+    { label: 'administration.getRiskTypeUsage', component: 'RiskTypeUsageResponse', parser: referenceUsagePayloadSchemas['risk-types'] },
+    { label: 'administration.getControlUsage', component: 'ControlUsageResponse', parser: referenceUsagePayloadSchemas.controls },
+    { label: 'administration.getInformationSystemUsage', component: 'InformationSystemUsageResponse', parser: referenceUsagePayloadSchemas['information-systems'] },
+    { label: 'administration.getInformationAssetUsage', component: 'InformationAssetUsageResponse', parser: referenceUsagePayloadSchemas['information-assets'] },
   ] as const satisfies readonly ContractResponseParser[],
   /*
    * Phase 19 (19-15, D-31 to D-33): the Administration files, each checked by the shared validator's export rule rather
@@ -373,4 +380,19 @@ export async function updateAdministrationControl(
     (client) => client.PATCH('/v1/controls/{controlId}', { params: { path: { controlId } }, body }),
     (payload) => parseAdministrationDetailPayload('controls', payload).data as ControlAdministrationRecord,
   );
+}
+
+/*
+ * Phase 20 (20-21; D-24; 20-UI-SPEC §11.1): a reference record's Used in, read through its usage operation and parsed
+ * closed. Strapi counts every figure for the viewer; the page renders them as the panel's link rows.
+ */
+export type ReferenceUsage<K extends AdministrationKind> = z.infer<(typeof referenceUsagePayloadSchemas)[K]>['data'];
+
+export async function getReferenceUsage<K extends AdministrationKind>(kind: K, documentId: string): Promise<TransportResult<ReferenceUsage<K>>> {
+  const id = administrationDocumentIdSchema.parse(documentId);
+  const parse = (payload: unknown) => referenceUsagePayloadSchemas[kind].parse(payload).data as ReferenceUsage<K>;
+  if (kind === 'information-systems') return request((client) => client.GET('/v1/information_systems/{informationSystemId}/usage', { params: { path: { informationSystemId: id } } }), parse);
+  if (kind === 'information-assets') return request((client) => client.GET('/v1/information_assets/{informationAssetId}/usage', { params: { path: { informationAssetId: id } } }), parse);
+  if (kind === 'controls') return request((client) => client.GET('/v1/controls/{controlId}/usage', { params: { path: { controlId: id } } }), parse);
+  return request((client) => client.GET('/v1/risk_types/{riskTypeId}/usage', { params: { path: { riskTypeId: id } } }), parse);
 }

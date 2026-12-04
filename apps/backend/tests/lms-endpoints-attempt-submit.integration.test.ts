@@ -13,6 +13,8 @@ const QUESTION = "api::lms-online-test-question.lms-online-test-question";
 const ATTEMPT = "api::lms-online-test-attempt.lms-online-test-attempt";
 const ANSWER = "api::lms-online-test-answer.lms-online-test-answer";
 const EVENT = "api::lms-event-log.lms-event-log";
+const SET = "api::lms-question-set.lms-question-set";
+const ITEM = "api::lms-question-set-item.lms-question-set-item";
 type Row = { id: number; documentId: string; [key: string]: unknown };
 
 test("owned submit grades persisted answers atomically and retries the stored outcome over HTTP", { timeout: 600_000 }, async (t) => {
@@ -248,6 +250,94 @@ test("owned submit grades persisted answers atomically and retries the stored ou
       } finally { for (const fault of faults) fault.mock.restore(); }
       await refused(() => request("PUT", path, { answers: [] }), [403, 409]);
       await refused(() => request("POST", `${path}/submit`, {}, other));
+      // lms-phase-16-student-clarity items 5 and 6 on this submission.
+      assert.equal(result.data.submissionOrigin, "EXPLICIT");
+      assert.deepEqual((events[0].payload as Row).submissionOrigin, "EXPLICIT");
+      const definition = result.data.definition as Row;
+      assert.equal(definition.documentId, target.documentId);
+      assert.equal(definition.title, "Submit grading");
+      assert.deepEqual((definition.questions as Row[]).map(row => [row.documentId, row.points]), questions.map((row, index) => [row.documentId, index === 0 ? 2 : 1]));
+      assert.equal(JSON.stringify(definition).includes("isCorrect") || JSON.stringify(definition).includes("Private explanation"), false, "the definition is pre-answer safe");
+      assert.equal((result.data.subjectLevel as Row).documentId, (lmsClass.subjectLevel as Row).documentId);
+      const set = await query(SET).findOne({ where: { owner: { documentId: owner.documentId }, subjectLevel: { documentId: (lmsClass.subjectLevel as Row).documentId } },
+        populate: { items: { populate: { question: true, sourceAnswer: true } } } }) as Row;
+      assert.ok(set, "submit created the practice set without a result visit");
+      const missed = (set.items as Row[]).filter(item => questions.slice(1).some(question => question.documentId === (item.question as Row).documentId));
+      assert.equal(missed.length, 2, "both stored wrong answers joined practice");
+      assert.ok(missed.every(item => item.sourceAnswer), "each item keeps its source answer");
+      assert.equal((set.items as Row[]).some(item => (item.question as Row).documentId === questions[0].documentId), false, "a right answer is not practice");
+    });
+    await t.test("timer origin is accepted only at the server deadline; a replay keeps the first origin; legacy events read UNKNOWN", async () => {
+      const make = async (title: string, durationSeconds: number | null) => {
+        const onlineTest = await strapi.documents(TEST).create({ data: { title, testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId, ...(durationSeconds === null ? {} : { durationSeconds }) } });
+        await strapi.documents(QUESTION).create({ data: { onlineTest: onlineTest.documentId, body: title, order: 1, points: 1, answerMode: "SINGLE",
+          options: [{ text: "right", isCorrect: true }, { text: "wrong", isCorrect: false }] } });
+        const begun = await request("POST", `${onlineTest.documentId}/attempts`, {});
+        assert.equal(begun.status, 200, await begun.clone().text());
+        return { testId: onlineTest.documentId, attemptId: (await begun.json() as { data: Row }).data.documentId };
+      };
+      const origin = async (testId: string) => ((await (await get(`${testId}/result`)).json()) as { data: Row }).data.submissionOrigin;
+      const early = await make("Timer early", 60);
+      await refused(() => request("POST", `${early.testId}/attempts/${early.attemptId}/submit`, { submissionOrigin: "TIMER_EXPIRED" }), [400]);
+      await refused(() => request("POST", `${early.testId}/attempts/${early.attemptId}/submit`, { submissionOrigin: "UNKNOWN" }), [400]);
+      assert.equal((await request("POST", `${early.testId}/attempts/${early.attemptId}/submit`, { submissionOrigin: "EXPLICIT" })).status, 200);
+      assert.equal(await origin(early.testId), "EXPLICIT");
+      const untimed = await make("Timer untimed", null);
+      await refused(() => request("POST", `${untimed.testId}/attempts/${untimed.attemptId}/submit`, { submissionOrigin: "TIMER_EXPIRED" }), [400]);
+      const timed = await make("Timer reached", 60);
+      await strapi.documents(ATTEMPT).update({ documentId: timed.attemptId, data: { startedAt: new Date(Date.now() - 58_000).toISOString() } });
+      const first = await request("POST", `${timed.testId}/attempts/${timed.attemptId}/submit`, { submissionOrigin: "TIMER_EXPIRED" });
+      assert.equal(first.status, 200, await first.clone().text());
+      assert.equal(await origin(timed.testId), "TIMER_EXPIRED", "within the grace before the deadline");
+      const replay = await request("POST", `${timed.testId}/attempts/${timed.attemptId}/submit`, {});
+      assert.equal(replay.status, 200);
+      assert.equal(await origin(timed.testId), "TIMER_EXPIRED", "a replay never reclassifies the first origin");
+      assert.equal(await query(EVENT).count({ where: { sourceDocumentId: timed.attemptId, eventType: "SUBMITTED" } }), 1);
+      const legacyTest = await strapi.documents(TEST).create({ data: { title: "Legacy", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId } });
+      await strapi.documents(ATTEMPT).create({ data: { student: owner.documentId, onlineTest: legacyTest.documentId, attemptSource: "ONLINE",
+        attemptStatus: "SUBMITTED", score: 0, startedAt: new Date().toISOString(), submittedAt: new Date().toISOString() } });
+      assert.equal(await origin(legacyTest.documentId), "UNKNOWN", "no event evidence is never guessed");
+    });
+    await t.test("the result stays readable after the test closes, while the player read refuses; removed enrolment refuses both", async () => {
+      const closedTest = await strapi.documents(TEST).create({ data: { title: "Closed result", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId,
+        startDate: "2026-01-01T00:00:00.000Z", endDate: "2026-01-02T00:00:00.000Z" } });
+      const question = await strapi.documents(QUESTION).create({ data: { onlineTest: closedTest.documentId, body: "Closed", order: 1, points: 5, answerMode: "SINGLE",
+        options: [{ text: "right", isCorrect: true }, { text: "wrong", isCorrect: false }] } });
+      const attempt = await strapi.documents(ATTEMPT).create({ data: { student: owner.documentId, onlineTest: closedTest.documentId, attemptSource: "ONLINE",
+        attemptStatus: "SUBMITTED", score: 60, startedAt: "2026-01-01T01:00:00.000Z", submittedAt: "2026-01-01T01:10:00.000Z" } });
+      await strapi.documents(ANSWER).create({ data: { attempt: attempt.documentId, question: question.documentId, selectedOptionIndices: [0], isCorrect: true, pointsAwarded: 3 } });
+      const response = await get(`${closedTest.documentId}/result`);
+      assert.equal(response.status, 200, await response.clone().text());
+      const late = await response.json() as { data: Row };
+      validateLmsValue({ $ref: "#/components/schemas/LmsGetOnlineTestResultResponse" }, late);
+      assert.equal((late.data.definition as Row).title, "Closed result");
+      assert.equal(((late.data.definition as Row).questions as Row[])[0].points, 5);
+      assert.equal((late.data.analysis as Row[])[0].pointsAwarded, 3);
+      assert.equal(late.data.score, 60, "the stored percentage, never earned points");
+      await refused(() => get(closedTest.documentId));
+      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } });
+      try { await refused(() => get(`${closedTest.documentId}/result`)); }
+      finally { await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } }); }
+    });
+    await t.test("a failed mistake postcondition rolls the whole submit back; the retry succeeds once", async () => {
+      const onlineTest = await strapi.documents(TEST).create({ data: { title: "Mistake rollback", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId } });
+      const question = await strapi.documents(QUESTION).create({ data: { onlineTest: onlineTest.documentId, body: "Rollback", order: 1, points: 1, answerMode: "SINGLE",
+        options: [{ text: "right", isCorrect: true }, { text: "wrong", isCorrect: false }] } });
+      const begun = await request("POST", `${onlineTest.documentId}/attempts`, {});
+      const attemptId = (await begun.json() as { data: Row }).data.documentId;
+      const attemptPath = `${onlineTest.documentId}/attempts/${attemptId}`;
+      assert.equal((await request("PUT", attemptPath, { answers: [{ questionId: question.documentId, selectedOptionIndices: [1] }] })).status, 200);
+      const items = strapi.documents(ITEM);
+      const fault = t.mock.method(items, "create", async () => { throw new Error("Injected mistake failure"); });
+      try { await refused(() => request("POST", `${attemptPath}/submit`, {}), [500]); }
+      finally { fault.mock.restore(); }
+      assert.equal(((await query(ATTEMPT).findOne({ where: { documentId: attemptId } })) as Row).attemptStatus, "IN_PROGRESS");
+      const done = await request("POST", `${attemptPath}/submit`, {});
+      assert.equal(done.status, 200, await done.clone().text());
+      const count = () => query(ITEM).count({ where: { question: { documentId: question.documentId } } });
+      assert.equal(await count(), 1);
+      assert.equal((await request("POST", `${attemptPath}/submit`, {})).status, 200);
+      assert.equal(await count(), 1, "a replay adds no second item");
     });
     await t.test("concurrent save and submit commit one coherent result and concurrent retries do not grade twice", async () => {
       const raceTest = await strapi.documents(TEST).create({ data: {

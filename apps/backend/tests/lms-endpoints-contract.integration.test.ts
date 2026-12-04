@@ -54,12 +54,15 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
       const operations = (layers: typeof content) => layers.filter(layer => isLms(layer.path)).flatMap(layer => layer.methods
         .filter(method => ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)).map(method => `${method}:${normalize(layer.path)}`)).sort();
       const expectedContent = lmsLedger.filter(operation => operation.row !== "47").map(operation => `${operation.method}:${operation.path}`).sort();
-      assert.equal(expectedContent.length, 47);
+      // 46 reviewed content operations, the Phase 6 test detail, the Phase 16 practice topics and the four Phase 17
+      // operations (gradebook, Student page, insights, amend), the four Phase 19 timetable operations and the nine Phase 20
+      // family operations (lms-phase-20-families-consent items 4 and 7 to 9).
+      assert.equal(expectedContent.length, 65);
       // Phase 8 adds the four public exam operations of the approved lms-exam-link-contract.md record.
       const exams = approvedExamOperations.map(operation => `${operation.method}:${operation.path}`);
       assert.equal(exams.length, 4);
       const expectedWithMembership = [...expectedContent, approvedMembership.operationKey, ...exams].sort();
-      assert.equal(expectedWithMembership.length, 52);
+      assert.equal(expectedWithMembership.length, 70);
       assert.deepEqual(operations(content), expectedWithMembership, "content route table must contain exactly the historical operations plus approved membership, test detail and the exam operations");
       const admin = operations(root).filter(route => !expectedWithMembership.includes(route));
       // Admin routes only: enrolment approval plus the Phase 8 admin extensions of lms-admin-authoring-extensions.md
@@ -86,6 +89,18 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
         "POST:/lms/test-assignments/{assignmentId}/exam-link",
         "POST:/lms/test-assignments/{assignmentId}/revoke",
         "PUT:/lms/online-tests/{testId}",
+        // lms-phase-19-timetable-attendance item 8 (decision 2 option A): generate and change sessions (src/lms/timetable/admin.ts).
+        "POST:/lms/classes/{classId}/sessions/generate",
+        "POST:/lms/sessions/{sessionId}/cancel",
+        "POST:/lms/sessions/{sessionId}/make-up",
+        "POST:/lms/sessions/{sessionId}/move",
+        // lms-phase-20-families-consent items 11 and 12: families, paper consents and learner history (src/lms/family/admin.ts).
+        "GET:/lms/learners",
+        "GET:/lms/learners/{studentId}/family",
+        "GET:/lms/learners/{studentId}/history",
+        "POST:/lms/guardian-links/{linkId}/revoke",
+        "POST:/lms/learners/{studentId}/consents",
+        "POST:/lms/learners/{studentId}/guardians",
       ].sort(), "separate admin routes, with no aliases or generated CRUD");
       await t.test("deep private upload chains, nested marks/answers, forged parents and scoped pagination", async () => {
         const host = runtime!.strapi;

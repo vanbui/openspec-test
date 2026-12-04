@@ -4,6 +4,7 @@ import type { UID } from "@strapi/strapi";
 import { bootLmsEndpointRuntime } from "./helpers/lms-endpoint-runtime";
 import { projectForCaller } from "../src/lms/scope/projection";
 import { validateLmsValue } from "../src/lms/http/schemas";
+import { ownTestState } from "../src/lms/attempts/start-save";
 
 const USER = "api::idambox-user.idambox-user";
 const CLASS = "api::lms-class.lms-class";
@@ -35,6 +36,35 @@ test("start and list constructors never inherit submitted or Tutor privileges", 
     answers: [{ ...question, correctOptionIndices: [0], correctOptionTexts: ["one"], isCorrect: true }] }, decision);
   safe(started);
   validateLmsValue({ $ref: "#/components/schemas/LmsStartOnlineTestAttemptResponse" }, { data: started });
+});
+
+test("own test state: SUBMITTED, then IN_PROGRESS, then MISSED only after a known endDate", () => {
+  const cutoff = new Date("2026-11-27T00:00:00.000Z");
+  const id = (c: string) => c.repeat(24);
+  const test = (extra: Record<string, unknown> = {}) => ({ id: 1, documentId: id("t"), ...extra });
+  const attempt = (extra: Record<string, unknown>) => ({ id: 2, documentId: id("a"), ...extra });
+  assert.deepEqual(ownTestState(test(), [], cutoff), { state: "NOT_STARTED" });
+  assert.deepEqual(ownTestState(test({ endDate: "2026-11-26T23:59:59.999Z" }), [], cutoff), { state: "MISSED" });
+  assert.deepEqual(ownTestState(test({ endDate: cutoff.toISOString() }), [], cutoff), { state: "NOT_STARTED" }, "equality is not missed");
+  assert.deepEqual(ownTestState(test({ endDate: "garbage" }), [], cutoff), { state: "NOT_STARTED" }, "unknown end is never missed");
+  assert.deepEqual(ownTestState(test({ dueDate: "2020-01-01T00:00:00.000Z" }), [], cutoff), { state: "NOT_STARTED" }, "dueDate is not the window");
+  const closed = test({ endDate: "2020-01-01T00:00:00.000Z" });
+  assert.deepEqual(ownTestState(closed, [attempt({ attemptStatus: "IN_PROGRESS" })], cutoff), { state: "IN_PROGRESS", attemptId: id("a") }, "expired stays in progress");
+  assert.deepEqual(ownTestState(closed, [attempt({ attemptStatus: "SUBMITTED", score: 60, submittedAt: new Date("2026-01-01T00:00:00Z") })], cutoff),
+    { state: "SUBMITTED", attemptId: id("a"), score: 60, submittedAt: "2026-01-01T00:00:00.000Z" });
+  assert.deepEqual(ownTestState(closed, [attempt({ attemptStatus: "SUBMITTED", score: null, submittedAt: null })], cutoff),
+    { state: "SUBMITTED", attemptId: id("a"), score: null, submittedAt: null }, "missing score stays null");
+  assert.deepEqual(ownTestState(closed, [attempt({ attemptStatus: "SUBMITTED", score: 140, submittedAt: "x" })], cutoff),
+    { state: "SUBMITTED", attemptId: id("a"), score: null, submittedAt: null });
+  for (const attempts of [[attempt({ attemptStatus: "SUBMITTED" }), attempt({ attemptStatus: "IN_PROGRESS" })], [attempt({ attemptStatus: "ABANDONED" })],
+    [{ id: 3, documentId: "bad", attemptStatus: "SUBMITTED" }]]) {
+    assert.throws(() => ownTestState(closed, attempts, cutoff), (error: { status?: number }) => error.status === 503, "corrupt rows fail closed");
+  }
+  for (const state of [{ state: "NOT_STARTED" }, { state: "MISSED" }, { state: "IN_PROGRESS", attemptId: id("a") },
+    { state: "SUBMITTED", attemptId: id("a"), score: null, submittedAt: null }]) validateLmsValue({ $ref: "#/components/schemas/LmsOwnTestState" }, state);
+  for (const state of [{ state: "SUBMITTED", attemptId: id("a") }, { state: "IN_PROGRESS" }, { state: "MISSED", attemptId: id("a") }, { state: "DONE" }]) {
+    assert.throws(() => validateLmsValue({ $ref: "#/components/schemas/LmsOwnTestState" }, state));
+  }
 });
 
 test("Student test listing and unique owned start/resume over HTTP", { timeout: 600_000 }, async (t) => {
@@ -76,7 +106,9 @@ test("Student test listing and unique owned start/resume over HTTP", { timeout: 
       const response = await request("GET", path, undefined, bearer);
       assert.equal(response.status, 200, await response.clone().text());
       const result = await response.json() as { data: Row[]; meta: { pagination: { total: number; pageCount: number } } };
-      safe(result);
+      // Own state carries the caller's own released score; every other part of the row stays answer-free.
+      safe(result.data.map(({ ownAttempt: _own, ...row }) => row));
+      for (const row of result.data) assert.deepEqual(Object.keys(row.ownAttempt as object).filter(key => !["state", "attemptId", "score", "submittedAt"].includes(key)), []);
       validateLmsValue({ $ref: "#/components/schemas/LmsListOnlineTestsResponse" }, result);
       return result;
     };
@@ -121,6 +153,42 @@ test("Student test listing and unique owned start/resume over HTTP", { timeout: 
       assert.equal((await read("", tutor)).data.length, 0);
     });
 
+    await t.test("own state per row: not started, missed after a known end, in progress, submitted; reads never write", async () => {
+      const past = new Date(Date.now() - 86_400_000).toISOString(), future = new Date(Date.now() + 86_400_000).toISOString();
+      const missed = await make("Closed unsat", { endDate: past, startDate: new Date(Date.now() - 172_800_000).toISOString() });
+      const overdueOpen = await make("Overdue open", { dueDate: past, endDate: future });
+      const closedOffline = await make("Closed offline", { deliveryMode: "OFFLINE", endDate: past });
+      const sat = await make("Sat", { durationSeconds: null });
+      const submittedAt = new Date().toISOString();
+      const own = await strapi.documents(ATTEMPT).create({ data: { student: one.documentId, onlineTest: sat.documentId,
+        attemptStatus: "SUBMITTED", attemptSource: "ONLINE", startedAt: submittedAt, submittedAt, score: 60 } });
+      await strapi.documents(ATTEMPT).create({ data: { student: two.documentId, onlineTest: missed.documentId,
+        attemptStatus: "SUBMITTED", attemptSource: "ONLINE", startedAt: submittedAt, submittedAt, score: 100 } });
+      const before = await snapshot();
+      const all = async (bearer = token) => {
+        const rows: Row[] = [];
+        for (let page = 1; ; page++) {
+          const part = await read(`?pageSize=2&page=${page}`, bearer);
+          rows.push(...part.data);
+          if (page >= part.meta.pagination.pageCount) return rows;
+        }
+      };
+      const rows = await all();
+      const state = (id: string) => rows.find(row => row.documentId === id)?.ownAttempt;
+      assert.deepEqual(state(missed.documentId), { state: "MISSED" }, "another Student's attempt is not mine");
+      assert.deepEqual(state(overdueOpen.documentId), { state: "NOT_STARTED" }, "a passed due date with an open window is not missed");
+      assert.deepEqual(state(closedOffline.documentId), { state: "MISSED" });
+      assert.deepEqual(state(timed.documentId), { state: "NOT_STARTED" });
+      assert.deepEqual(state(sat.documentId), { state: "SUBMITTED", attemptId: own.documentId, score: 60, submittedAt });
+      assert.equal(rows.some(row => row.documentId === foreign.documentId), false);
+      assert.deepEqual(await snapshot(), before, "listing writes nothing");
+      const theirs = await all(other);
+      const mine = theirs.find(row => row.documentId === sat.documentId)?.ownAttempt as Row | undefined;
+      assert.notEqual(mine?.state, "SUBMITTED", "my submitted attempt is not theirs");
+      const their = theirs.find(row => row.documentId === missed.documentId)?.ownAttempt as Row | undefined;
+      if (their) assert.equal(their.score, 100);
+    });
+
     let attemptId: string;
     await t.test("concurrent starts return one row; resume preserves server deadline and ordered safe definition", async () => {
       const responses = await Promise.all([start(timed.documentId), start(timed.documentId)]);
@@ -134,6 +202,7 @@ test("Student test listing and unique owned start/resume over HTTP", { timeout: 
       }
       assert.deepEqual(rows[0], rows[1]);
       attemptId = rows[0].documentId;
+      assert.deepEqual((await read()).data.find(row => row.documentId === timed.documentId)?.ownAttempt, { state: "IN_PROGRESS", attemptId });
       assert.equal(await query(ATTEMPT).count({ where: { student: { documentId: one.documentId }, onlineTest: { documentId: timed.documentId } } }), 1);
       const stored = await query(ATTEMPT).findOne({ where: { documentId: attemptId }, populate: { student: true, onlineTest: true } }) as Row;
       assert.equal((stored.student as Row).documentId, one.documentId);
@@ -316,6 +385,9 @@ test("Student test listing and unique owned start/resume over HTTP", { timeout: 
     await t.test("submitted attempts never retake; membership and assignment revocation apply on resume", async () => {
       await strapi.documents(ATTEMPT).update({ documentId: attemptId!, data: { attemptStatus: "SUBMITTED", submittedAt: new Date().toISOString() } });
       await refused(() => start(timed.documentId), [409]);
+      const listed = (await read()).data.find(row => row.documentId === timed.documentId)?.ownAttempt as Row;
+      assert.equal(listed.state, "SUBMITTED");
+      assert.equal(listed.attemptId, attemptId!);
       const first = await start(entrance.documentId);
       assert.equal(first.status, 200);
       const entranceAttempt = (await first.json() as { data: Row }).data.documentId;

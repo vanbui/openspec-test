@@ -15,6 +15,7 @@ import {
   toAssessmentReportModel,
 } from '@/features/assessments/released-assessment-report';
 import { contestTargetLabels } from '@/features/contest-points/contest-marker-text';
+import { trackableRiskIds } from '@/features/my-risks/my-risks-service';
 import { participantContestPoints } from '@/features/contest-points/participant-contest-points';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can } from '@/lib/capabilities/capability-adapter';
@@ -68,7 +69,15 @@ export default async function ReleasedAssessmentPage({ params, searchParams }: R
    * API is the control (D-16).
    */
   const released = result.assessment.stage === 'released';
-  const canExport = released && can('released-assessment:export', await viewerCapabilities());
+  const capabilities = await viewerCapabilities();
+  const canExport = released && can('released-assessment:export', capabilities);
+  /*
+   * Phase 20 (20-18; D-21; 20-UI-SPEC §8): once released, the viewer's own risks link to their tracking, read through
+   * Strapi's scoped my_risks?assessment= read; navigation only, the owner page is refused to anyone without a part.
+   */
+  const trackable = released && result.assessment.actor === 'participant' && can('my-risks:read', capabilities)
+    ? [...await trackableRiskIds(documentId)]
+    : [];
   const model = released ? toAssessmentReportModel({ actor: 'requestor', assessment: result.assessment, risks: result.risks, controlsByRisk: result.controlsByRisk }) : null;
   const actions = model ? releasedAssessmentActions({ canExport, documentId, model, reportHref: requestorReportHref(documentId) }) : null;
   /* Phase 17.2 (17.2-14; D-23; 17.2-UI-SPEC §9): `History`, rendered here on the server, for every participant from the gate on. */
@@ -115,6 +124,7 @@ export default async function ReleasedAssessmentPage({ params, searchParams }: R
       riskTable={{ documentId, memoryKey: tableSession ? `csrm:participant-risk-table:${draftOwnerKey(tableSession)}` : null }}
       show={show === 'mine' || show === 'awaiting' ? show : undefined}
       state="populated"
+      trackableRiskIds={trackable}
     />
   );
 }

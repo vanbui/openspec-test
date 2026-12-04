@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { requestStatuses } from '@/features/requests/request-domain';
+import { requestStages } from '@/features/reports/metrics-format';
 import { aiGenerationFactsSchema } from '@/features/ai-assistance/ai-generation-facts-schema';
 import { requestSummaryAssignmentSchema, requestSummaryFilesSchema, requestSummaryNotesSchema } from '@/features/requests/request-summary-schema';
 import { chooseRelationMessage, enterFieldMessage, maxCharactersMessage } from '@/lib/schemas/validation-messages';
@@ -44,6 +45,18 @@ export type ActiveUser = z.infer<typeof activeUserSchema>;
 export const queuePersonSchema = z.object({ documentId: z.string(), displayName: z.string() }).strict();
 export type QueuePerson = z.infer<typeof queuePersonSchema>;
 
+/**
+ * Phase 21 (21-07; D-12, D-17): a request's current recorded stage (RequestInStage), when it entered it, and the server's
+ * whole working and calendar days since, so no browser clock is read. Closed: any other key or stage is refused.
+ */
+export const requestInStageSchema = z.object({
+  stage: z.enum(requestStages),
+  enteredAt: timestampSchema,
+  workingDays: z.number().int().nonnegative(),
+  calendarDays: z.number().int().nonnegative(),
+}).strict();
+export type RequestInStage = z.infer<typeof requestInStageSchema>;
+
 export const assessmentRequestQueueItemSchema = z.object({
   documentId: documentIdSchema,
   requestNumber: z.string().trim().min(1).max(255),
@@ -72,6 +85,9 @@ export const assessmentRequestQueueItemSchema = z.object({
   assignee: queuePersonSchema.nullable(),
   pickUp: z.enum(['allowed', 'own-request', 'not-offered']),
   unreadNotes: z.number().int().nonnegative(),
+  // Phase 21 (21-07; D-12): the request's time in its current recorded stage, null (`Not recorded`) when its stage began
+  // before the stage history.
+  inStage: requestInStageSchema.nullable(),
 }).strict();
 export type AssessmentRequestQueueItem = z.infer<typeof assessmentRequestQueueItemSchema>;
 export type QueuePickUp = AssessmentRequestQueueItem['pickUp'];
@@ -245,6 +261,10 @@ export const assessmentSummarySchema = z.object({
   readyToReleaseAndClose: z.boolean(),
   // Phase 17.2 (17.2-07; D-16): the assessment's open contest points, the analyst list's Contest points column.
   openContestPointCount: z.number().int().nonnegative(),
+  // Phase 20 (D-22): the request's type, division and business unit, on the analyst list only.
+  assessmentType: z.enum(['Project', 'BAU', 'Other']).nullable().optional(),
+  division: z.string().nullable().optional(),
+  businessUnit: z.string().nullable().optional(),
 }).strict();
 export type AssessmentSummary = z.infer<typeof assessmentSummarySchema>;
 

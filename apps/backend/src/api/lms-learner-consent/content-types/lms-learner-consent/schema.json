@@ -1,0 +1,15 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_learner_consents",
+  "info": { "singularName": "lms-learner-consent", "pluralName": "lms-learner-consents", "displayName": "LMS Learner Consent", "description": "The current guardian consent of one learner for one kind; history is in the event log" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "student": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true, "private": true },
+    "kind": { "type": "enumeration", "enum": ["AI_MARKING", "MEDIA", "COMMUNICATION"], "required": true },
+    "status": { "type": "enumeration", "enum": ["GIVEN", "WITHDRAWN"], "required": true },
+    "recordedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "private": true },
+    "recordedVia": { "type": "enumeration", "enum": ["PARENT", "ENROLMENT", "CENTRE"], "required": true },
+    "recordedAt": { "type": "datetime", "required": true }
+  }
+}

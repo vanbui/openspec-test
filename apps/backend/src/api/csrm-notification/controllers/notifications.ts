@@ -150,7 +150,9 @@ async function actorsOf(rows: ReadonlyArray<{ kind: string; facts: unknown }>) {
   for (const row of rows) {
     if (!isNotificationKind(row.kind)) continue;
     const facts = parseNotificationFacts(row.kind, row.facts);
-    if (facts !== null) ids.add(facts.actorDocumentId);
+    // Phase 20 (D-25): a system kind names no actor; the escalation names the treatment owner from its facts.
+    if (facts !== null && typeof facts.actorDocumentId === "string") ids.add(facts.actorDocumentId);
+    if (facts !== null && "treatmentOwnerDocumentId" in facts && typeof facts.treatmentOwnerDocumentId === "string") ids.add(facts.treatmentOwnerDocumentId);
   }
   return resolvePeople(strapiInstance(), ids);
 }

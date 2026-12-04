@@ -33,6 +33,7 @@ import {
   withdrawRisks,
   type RiskCurationBody,
 } from './risk-curation-service';
+import { getMyRiskHistory } from '../treatment/treatment-service';
 
 /*
  * The Server Actions for Phase 16's acts (D-02, D-11, D-39): one per user act. Each validates its input with a closed
@@ -168,6 +169,19 @@ export async function readRiskHistoryAction(input: unknown): Promise<RiskCuratio
   if (!parsed.success) return failure({ status: 400 }, riskCurationRefusal({ status: 400 }, 'history'));
   const { riskId, page, pageSize } = parsed.data;
   const result = await getRiskHistory(riskId, { ...(page === undefined ? {} : { page }), ...(pageSize === undefined ? {} : { pageSize }) });
+  if (result.error) return failure(result.error, riskCurationRefusal(result.error, 'history'));
+  return { ok: true, data: result.data };
+}
+
+/**
+ * Phase 20 (20-17; D-19): the risk's people's post-release history (`GET /v1/my_risks/{riskId}/history`), one page at a
+ * time, for the history sheet's owner source. Its refusals read the history's own copy (§8.5), as the analyst's do.
+ */
+export async function readMyRiskHistoryAction(input: unknown): Promise<RiskCurationActionResult<RiskHistoryPage>> {
+  const parsed = historyInputSchema.safeParse(input);
+  if (!parsed.success) return failure({ status: 400 }, riskCurationRefusal({ status: 400 }, 'history'));
+  const { riskId, page, pageSize } = parsed.data;
+  const result = await getMyRiskHistory(riskId, { ...(page === undefined ? {} : { page }), ...(pageSize === undefined ? {} : { pageSize }) });
   if (result.error) return failure(result.error, riskCurationRefusal(result.error, 'history'));
   return { ok: true, data: result.data };
 }

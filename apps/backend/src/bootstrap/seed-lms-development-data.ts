@@ -1,6 +1,9 @@
 import type { Core } from "@strapi/strapi";
 import { DEVELOPMENT_FIXTURE_SUBJECTS, developmentFixtureSubject } from "../keycloak/development-fixture-subjects";
 import { subjectLevelKey } from "../lms/model/reference";
+import { recordConsent } from "../lms/family/consents";
+import { LMS_LEARNER_CONSENT_UID } from "../lms/model/family";
+import { linkGuardian } from "../lms/family/links";
 
 const USER = "api::idambox-user.idambox-user";
 const ROLE = "api::role.role";
@@ -9,6 +12,7 @@ const SUBJECT = "api::lms-subject.lms-subject";
 const SUBJECT_LEVEL = "api::lms-subject-level.lms-subject-level";
 const PERIOD = "api::lms-academic-period.lms-academic-period";
 const CLASS = "api::lms-class.lms-class";
+const PROFILE = "api::lms-learner-profile.lms-learner-profile";
 
 type FixtureEmail = keyof typeof DEVELOPMENT_FIXTURE_SUBJECTS;
 type Person = { key: "studentOne" | "studentTwo" | "tutor" | "tutorAnalyst"; email: FixtureEmail; username: string; firstName: string; lastName: string };
@@ -28,6 +32,20 @@ export const LMS_DEVELOPMENT_CLASSES = Object.freeze([
 ] as const);
 
 export const LMS_DEVELOPMENT_PERIOD = Object.freeze({ year: 2026, periodType: "TERM", sequence: 1 } as const);
+
+/**
+ * lms-phase-20-personas (decision 8, option A): five more sign-in people. Their classes are the UAT2 term's
+ * (seed-lms-uat2-term.ts, with IDAMBOX_SEED_LMS_UAT); the development classes above stay as they are.
+ */
+export const LMS_PHASE20_PERSONAS = Object.freeze([
+  { key: "pip", email: "lms.student.year2@idambox.com", username: "lms.student.year2", firstName: "Pip", lastName: "Ngata", yearLevel: "Y2", role: null, aiConsent: true },
+  { key: "year11", email: "lms.student.year11@idambox.com", username: "lms.student.year11", firstName: "Mia", lastName: "Chen", yearLevel: "Y11", role: null, aiConsent: true },
+  { key: "tutorTwo", email: "lms.tutor.two@idambox.com", username: "lms.tutor.two", firstName: "Tutor", lastName: "Two", yearLevel: null, role: "Tutor", aiConsent: false },
+  { key: "parent", email: "lms.parent@idambox.com", username: "lms.parent", firstName: "Parent", lastName: "One", yearLevel: null, role: "Parent", aiConsent: false },
+  { key: "newStudent", email: "lms.student.new@idambox.com", username: "lms.student.new", firstName: "New", lastName: "Student", yearLevel: null, role: null, aiConsent: false },
+] as const);
+/** Parent One's children (decision 8): Student One and Pip, in different classes. */
+export const LMS_PHASE20_PARENT_CHILDREN = Object.freeze(["lms.student.one@idambox.com", "lms.student.year2@idambox.com"] as const);
 
 export const SECURITY_ANALYST_SKIPPED = "lms.dev_fixture: the CSRM Security Analyst Role is absent; the dual person's CSRM grant was skipped.";
 
@@ -115,6 +133,45 @@ export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void>
     if (!same(ids(current.students), members.students) || !same(ids(current.tutors), members.tutors)) {
       await docs(CLASS).update({ documentId: current.documentId, data: members });
     }
+  }
+  // lms-phase-20-personas: the five personas, their Roles and year levels, and Parent One's links.
+  const parentRole = await query(ROLE).findOne({ where: { name: "Parent", application: { slug: "lms" } } });
+  const personaIds = new Map<string, string>();
+  for (const persona of LMS_PHASE20_PERSONAS) {
+    const matches = await query(USER).findMany({ where: { $or: [{ email: persona.email }, { username: persona.username },
+      { externalSubject: DEVELOPMENT_FIXTURE_SUBJECTS[persona.email] }] }, populate: { roles: true } });
+    if (new Set(matches.map((row) => row.documentId)).size > 1) fail("LMS_DEV_FIXTURE_IDENTITY_CONFLICT");
+    const role = persona.role === "Tutor" ? tutorRole : persona.role === "Parent" ? parentRole : null;
+    if (persona.role && !role) fail("LMS_DEV_FIXTURE_PREREQUISITE_MISSING");
+    const wanted = role ? [role.documentId] : [];
+    let documentId = matches[0]?.documentId;
+    if (!documentId) {
+      documentId = (await docs(USER).create({ data: { email: persona.email, username: persona.username, firstName: persona.firstName, lastName: persona.lastName,
+        displayName: `${persona.firstName} ${persona.lastName}`, accountStatus: "active", protected: false,
+        ...developmentFixtureSubject(persona.email), ...(wanted.length ? { roles: wanted } : {}) } })).documentId;
+    } else {
+      const missing = wanted.filter((id) => !ids(matches[0].roles).includes(id));
+      if (missing.length) await docs(USER).update({ documentId, data: { roles: { connect: missing } } });
+    }
+    personaIds.set(persona.email, documentId);
+    if (persona.yearLevel && !await query(PROFILE).findOne({ where: { idamboxUser: { documentId } } })) {
+      await docs(PROFILE).create({ data: { idamboxUser: documentId, enrolmentSource: "MANUAL", daySchoolLevel: persona.yearLevel } });
+    }
+    if (persona.aiConsent && !await query(LMS_LEARNER_CONSENT_UID).findOne({ where: { student: { documentId }, kind: "AI_MARKING" } })) {
+      await recordConsent(strapi, { student: documentId, kind: "AI_MARKING", status: "GIVEN", via: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
+    }
+  }
+  const parent = personaIds.get("lms.parent@idambox.com")!;
+  for (const email of LMS_PHASE20_PARENT_CHILDREN) {
+    const child = email === "lms.student.one@idambox.com" ? people.get("studentOne")! : personaIds.get(email)!;
+    await linkGuardian(strapi, { guardian: parent, student: child, relationship: "PARENT", source: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
+  }
+  // lms-phase-20-ai-consent item 2: existing learners default to "not given"; the seeded Students the AI journeys use
+  // have recorded consent, written once (a later withdrawal is never overwritten by a reboot).
+  for (const key of ["studentOne", "studentTwo"] as const) {
+    const student = people.get(key)!;
+    if (await query(LMS_LEARNER_CONSENT_UID).findOne({ where: { student: { documentId: student }, kind: "AI_MARKING" } })) continue;
+    await recordConsent(strapi, { student, kind: "AI_MARKING", status: "GIVEN", via: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
   }
   strapi.log.info(`IdamBox LMS development data seed complete: people ${LMS_DEVELOPMENT_PEOPLE.map((person) => person.username).join(", ")} and classes `
     + `${LMS_DEVELOPMENT_CLASSES.map((entry) => `${entry.className} (${entry.subject} Grade ${entry.grade})`).join(", ")} `

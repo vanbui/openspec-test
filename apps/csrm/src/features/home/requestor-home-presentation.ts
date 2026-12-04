@@ -1,10 +1,12 @@
 import { FileTextIcon, HourglassIcon, ListChecksIcon, ShieldCheckIcon } from 'lucide-react';
 
-
 import { decisionActsPhrase } from '../acceptance/participant-acceptance-lines';
 import { assessmentRatings } from '../assessments/assessment-domain';
 import type { AssessmentRating, ReleasedAssessmentSummary } from '../assessments/assessment-schema';
+import type { MyRiskItem } from '../my-risks/my-risks-domain';
 import { formatRequestDate, myRequestNextStep, requestHolderPresentation, type MyRequestItem, type MyRequestList, type NextActionPresentation, type RequestHolder } from '../requests/request-domain';
+import { formatTreatmentDate } from '../treatment/treatment-domain';
+import { formatCalendarDays } from '../reports/metrics-format';
 import type { HomeSectionCopy, HomeSectionLink } from './home-section';
 
 /*
@@ -63,7 +65,80 @@ export type RequestorHomeData = {
    * refused: the new-notes row is then absent and nothing else changes (13-UI-SPEC §12.3).
    */
   withUnreadNotes: number;
+  /**
+   * Phase 20 (20-19; D-20): the treatments and reviews that need the viewer, from My risks and treatments' needs-you
+   * view, or null when that read failed: an enhancement like the summary, so the items are then absent and nothing
+   * else changes. `listTotal` is the needs-you list's total, which the footer's link states (X-10).
+   */
+  treatments?: TreatmentWorkList | null;
 };
+
+/* ---- Phase 20 (20-19; 20-UI-SPEC §9.2): treatments and reviews in Needs your action ---- */
+
+export type TreatmentWorkItem = Pick<MyRiskItem, 'id' | 'riskNumber' | 'tracking' | 'decisionReview' | 'nextStep' | 'assessment'>;
+export type TreatmentWorkList = { readonly items: readonly TreatmentWorkItem[]; readonly listTotal: number };
+
+/** The next steps the Home lists as treatment or review work; the decisions stay 17.1's items (nothing counts twice). */
+const TREATMENT_STEPS: ReadonlySet<string> = new Set(['update-treatment', 'review-acceptance', 'renew-exception']);
+
+export type TreatmentItemView = {
+  key: string;
+  /** `{risk number} · {assessment number}`, linking to the owner page's Treatment or Decision review. */
+  title: string;
+  href: string;
+  /** `Treatment · Resolve by {date}` or `Acceptance review · Review by {date}`. */
+  caption: string;
+  /** The status (Overdue) or urgency badge, when the work is overdue or due soon. */
+  badge: { kind: 'status'; value: 'Overdue' } | { kind: 'urgency'; value: 'overdue' | 'due-soon' } | null;
+  nextStep: string;
+};
+
+const isTreatment = (item: TreatmentWorkItem) => item.nextStep === 'update-treatment';
+const isOverdueTreatment = (item: TreatmentWorkItem) => isTreatment(item) && (item.tracking?.status === 'Overdue' || item.tracking?.dueState === 'overdue');
+const groupOf = (item: TreatmentWorkItem): number => (isOverdueTreatment(item) ? 0 : isTreatment(item) ? 1 : 2);
+const dateOf = (item: TreatmentWorkItem): string | null => (isTreatment(item) ? item.tracking?.resolveDate ?? null : item.decisionReview?.date ?? null);
+
+/** The Home's treatment and review work: overdue treatments, then due-soon treatments, then reviews, each by date. */
+export function treatmentWork(items: readonly TreatmentWorkItem[]): TreatmentWorkItem[] {
+  return items
+    .filter((item) => item.nextStep !== null && TREATMENT_STEPS.has(item.nextStep))
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const group = groupOf(a.item) - groupOf(b.item);
+      if (group !== 0) return group;
+      const [left, right] = [dateOf(a.item), dateOf(b.item)];
+      if (left !== right) return left === null ? 1 : right === null ? -1 : left.localeCompare(right);
+      return a.index - b.index;
+    })
+    .map(({ item }) => item);
+}
+
+/** One treatment or review item as §9.2 lines it. */
+export function treatmentItemView(item: TreatmentWorkItem): TreatmentItemView {
+  const page = `/app/my-risks/${encodeURIComponent(item.id)}`;
+  const title = [item.riskNumber ?? 'Risk', item.assessment.assessmentNumber].filter(Boolean).join(' · ');
+  const date = dateOf(item);
+  if (isTreatment(item)) {
+    const overdue = isOverdueTreatment(item);
+    return {
+      key: `treatment-${item.id}`,
+      title,
+      href: `${page}#treatment`,
+      caption: date ? `Treatment · Resolve by ${formatTreatmentDate(date)}` : 'Treatment · No resolve date',
+      badge: overdue ? { kind: 'status', value: 'Overdue' } : item.tracking?.dueState === 'due-soon' ? { kind: 'urgency', value: 'due-soon' } : null,
+      nextStep: 'Update the treatment or mark it complete.',
+    };
+  }
+  const state = item.decisionReview?.state;
+  return {
+    key: `review-${item.id}`,
+    title,
+    href: `${page}#decision-review`,
+    caption: date ? `Acceptance review · Review by ${formatTreatmentDate(date)}` : 'Acceptance review',
+    badge: state === 'overdue' ? { kind: 'urgency', value: 'overdue' } : state === 'due' || state === 'due-soon' ? { kind: 'urgency', value: 'due-soon' } : null,
+    nextStep: 'Review the acceptance.',
+  };
+}
 
 export type RequestorHomeState =
   | { kind: 'ready'; home: RequestorHomeData }
@@ -108,7 +183,8 @@ export const requestorHomeCopy = {
     heading: 'Needs your action',
     headingId: 'requestor-home-needs-action-heading',
     icon: ListChecksIcon,
-    description: 'Requests, questionnaires and risk assessments waiting for you.',
+    // Phase 20 (20-UI-SPEC §9.2): treatments and reviews join the work waiting for the viewer.
+    description: 'Requests, questionnaires, risk assessments, treatments and reviews waiting for you.',
     errorNoun: 'requests waiting for you',
     list: { name: 'My requests', href: '/app/requests?holder=requestor' },
     bound: 10,
@@ -117,10 +193,12 @@ export const requestorHomeCopy = {
       description: 'Start a request when you plan a change that needs a cyber risk assessment.',
       action: { label: 'New request', href: '/app/requests/new' },
     },
-    cleared: { noun: 'work waiting for you', description: 'When a request, questionnaire or risk assessment needs you, it appears here.' },
+    cleared: { noun: 'work waiting for you', description: 'When a request, questionnaire, risk assessment, treatment or review needs you, it appears here.' },
     /* 17-UI-SPEC §14.2: the awaited responses' list, which the footer opens; its total equals the figure (X-10). */
     awaitedList: { name: 'My risk assessments', href: '/app/assessments?awaiting=me' },
-  } satisfies RequestorHomeSectionCopy & { awaitedList: { name: string; href: string } },
+    /* Phase 20 (20-UI-SPEC §9.2): the treatments and reviews' list, the needs-you view of My risks and treatments. */
+    risksList: { name: 'My risks and treatments', href: '/app/my-risks?show=needs-you' },
+  } satisfies RequestorHomeSectionCopy & { awaitedList: { name: string; href: string }; risksList: { name: string; href: string } },
   /* Phase 17 D-08 (17-UI-SPEC §14.2): With the Security Analyst becomes With others; its footer links each holder's list. */
   withAnalyst: {
     heading: 'With others',
@@ -169,14 +247,16 @@ export function sectionFooter(copy: RequestorHomeSectionCopy, shown: number, tot
  * "View all {r} in My requests" and "View all {a} in My risk assessments", each only above zero, each opening the list
  * whose total equals it.
  */
-export function needsActionFooter(shown: number, counts: { requests: number; responses: number; repeated?: number }): { note: string | null; links: HomeSectionLink[] } {
+export function needsActionFooter(shown: number, counts: { requests: number; responses: number; repeated?: number; risks?: number; risksList?: number }): { note: string | null; links: HomeSectionLink[] } {
   const copy = requestorHomeCopy.needsAction;
   /* UL-02: a request that is the Requestor's own awaited response is one piece of work, so the note counts it once. */
-  const total = counts.requests + counts.responses - (counts.repeated ?? 0);
+  const total = counts.requests + counts.responses - (counts.repeated ?? 0) + (counts.risks ?? 0);
   if (total === 0) return { note: null, links: [] };
   const links: HomeSectionLink[] = [];
   if (counts.requests > 0) links.push({ label: `View all ${formatCount(counts.requests)} in ${copy.list.name}`, href: copy.list.href });
   if (counts.responses > 0) links.push({ label: `View all ${formatCount(counts.responses)} in ${copy.awaitedList.name}`, href: copy.awaitedList.href });
+  /* Phase 20 (§9.2; X-10): `View all {t} in My risks and treatments`, the needs-you list's own total. */
+  if ((counts.risksList ?? 0) > 0) links.push({ label: `View all ${formatCount(counts.risksList ?? 0)} in ${copy.risksList.name}`, href: copy.risksList.href });
   return { note: shown < total ? `Showing ${formatCount(shown)} of ${formatCount(total)}` : null, links };
 }
 
@@ -385,7 +465,10 @@ export type WithAnalystItemView = {
   key: string;
   title: string;
   href: string;
-  /** `{request number} · Submitted …`, or the number alone when the server has no submission date. */
+  /**
+   * `{request number} · With the Security Analyst for {n} days` from the stage history (21-07), else `{request number} ·
+   * Submitted …`, or the number alone when the server has no submission date.
+   */
   caption: string;
   /** The server's sentence naming the Security Analyst; never a link, because the Requestor does not hold the step. */
   sentence: string | null;
@@ -393,13 +476,25 @@ export type WithAnalystItemView = {
   unread: UnreadMarker | null;
 };
 
+/**
+ * Phase 21 (21-07; D-17; 21-UI-SPEC §9; UI-D13): how long a request the Security Analyst holds has been with them, from its
+ * stage history's whole calendar days: `With the Security Analyst for {n} {day|days}`, or `since today` at 0. Without a
+ * history, or for a request other participants hold, null, so the line keeps 11 §5.2's submitted age.
+ */
+export function withSecurityAnalystFor(item: Pick<MyRequestItem, 'holder' | 'inStage'>): string | null {
+  if (item.holder !== 'analyst' || !item.inStage) return null;
+  return item.inStage.calendarDays === 0 ? 'With the Security Analyst since today' : `With the Security Analyst for ${formatCalendarDays(item.inStage.calendarDays)}`;
+}
+
 /** A request a Security Analyst or another participant is working on (UI-SPEC §5.2, With others; D-21; Phase 17 D-08). */
 export function withAnalystItemView(item: MyRequestItem): WithAnalystItemView {
+  const withAnalystFor = withSecurityAnalystFor(item);
+  const age = withAnalystFor ?? (item.daysSinceSubmission === null ? null : submittedAgo(item.daysSinceSubmission));
   return {
     key: item.documentId,
     title: item.title,
     href: requestHref(item),
-    caption: withAssignee(item.daysSinceSubmission === null ? item.requestNumber : `${item.requestNumber} · ${submittedAgo(item.daysSinceSubmission)}`, item),
+    caption: withAssignee(age === null ? item.requestNumber : `${item.requestNumber} · ${age}`, item),
     sentence: myRequestNextStep(item)?.summary ?? null,
     unread: unreadMarker(item),
   };
@@ -458,7 +553,8 @@ export function ratingChipLinks(ratings: Record<AssessmentRating, number>): Rati
 
 /** Your own requests on the analyst Home (D-18 item 7, UI-SPEC §5.3). */
 export const ownRequestsCopy = {
-  heading: 'Your own requests',
+  // Phase 20 (20-19; UI-D10; 20-UI-SPEC §9.3): the analyst's own work, their risks and treatments with their requests.
+  heading: 'Your own work',
   headingId: 'analyst-home-own-requests-heading',
   icon: FileTextIcon,
   description: 'Requests you raised yourself, as a Requestor.',
@@ -487,6 +583,21 @@ export type OwnRequestsRow = {
  * zero row still renders, because a zero is data. The labels are My requests' holder words, so one vocabulary runs
  * from Home to My requests.
  */
+/**
+ * Phase 20 (20-19; 20-UI-SPEC §9.3): `My risks and treatments` {n}, opening the needs-you list whose total equals it,
+ * named `My risks and treatments: {n} {risk|risks} need you`; null when the count did not load (absent, never wrong).
+ */
+export function myRisksOwnRow(needsYou: number | null): { label: string; countText: string; href: string; accessibleName: string } | null {
+  if (needsYou === null) return null;
+  const countText = formatCount(needsYou);
+  return {
+    label: 'My risks and treatments',
+    countText,
+    href: '/app/my-risks?show=needs-you',
+    accessibleName: `My risks and treatments: ${countText} ${needsYou === 1 ? 'risk needs you' : 'risks need you'}`,
+  };
+}
+
 export function ownRequestsRows(byHolder: Record<RequestHolder, number>): OwnRequestsRow[] {
   return (['requestor', 'participants', 'analyst'] as const).map((holder) => {
     const label = requestHolderPresentation[holder].label;

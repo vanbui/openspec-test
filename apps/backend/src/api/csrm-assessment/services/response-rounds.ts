@@ -32,6 +32,7 @@ import type { Knex } from "knex";
 
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
+import type { StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotificationEvent, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { assertAssignedAnalyst, AssignedAnalystRefusal, type EligibilityUser } from "../../csrm-assessment-request/services/request-assignment-policy";
@@ -507,6 +508,8 @@ export async function openResponseRound(input: {
   const { strapi, assessmentDocumentId, actor } = input;
   const { message } = parseResponseRoundOpen(input.body);
   if (!isId(actor.documentId)) invalid();
+  // Phase 21 (D-07): read at call time, because the stage history's fact reader imports this module.
+  const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
   const requestDocumentId = await assessmentRequestId(strapi, assessmentDocumentId);
   return withRequestLock(strapi, requestDocumentId, () => withAssessmentLock(strapi, assessmentDocumentId, async ({ assessment, trx }) => {
     // Phase 17.1 (decision 17): the assessment moved to another request between the read before the locks and this one.
@@ -536,65 +539,76 @@ export async function openResponseRound(input: {
     const facts = participationFactsFrom(assessment, isReleasedAssessment);
     if (!facts) throw new Error("CSRM assessment participation facts are malformed.");
     const openedAt = (input.now ?? (() => new Date()))().toISOString();
-    // D-34: read before this round exists, the previous round's not-submitted drafts, which seed each person's response.
-    const carried = await previousRoundDrafts(strapi, assessmentDocumentId, highest);
-    const round = await rounds.create({ data: {
-      assessment: assessmentDocumentId, kind: ROUND_KIND, number: highest + 1, openedAt, openedBy: actor.documentId, message,
-    } });
-    const roundDocumentId = relationId(round.documentId);
-    if (!roundDocumentId) throw new Error("CSRM response round was not created.");
-    // This round opens the gate (on round 1, below), so who may respond on what is asked of the facts with it set.
-    const gated = { ...facts, sharedWithParticipantsAt: facts.sharedWithParticipantsAt ?? openedAt };
-    const activeRiskIds = facts.risks.filter((risk) => risk.active).map((risk) => risk.documentId);
-    const eligibleOwnerIds = await eligibleOwnerIdsOf(strapi, carriedOwnerIds(carried.values()));
-    const asked: NonNullable<NotificationEvent["participants"]>[number][] = [];
-    // D-09: one requested response per participant, with the parts and the active Risks they hold at opening; D-34: a
-    // person's not-submitted draft of the previous round seeds it, kept to the Risks they may still respond on
-    // (mayRespondOn) and to eligible owners, and the response records the round it came from.
-    // Phase 17.1 (D-18): a response round asks the Requestor and the risk owners; an executive approver responds on
-    // nothing, so a person who is only that is not asked, and the parts at opening are the respondents' two.
-    for (const participant of participantsOf(facts).filter((person) => person.parts.includes("requestor") || person.parts.includes("risk-owner"))) {
-      const respondentParts = participant.parts.filter((part) => part !== "executive-approver");
-      // D-57: told once, in the requestor part when they are the Requestor (whatever Risks they also own).
-      asked.push({ documentId: participant.personId, part: participant.parts.includes("requestor") ? "requestor" : "risk-owner" });
-      const participation = participationOf(participant.personId, gated);
-      const permittedRiskIds = activeRiskIds.filter((riskId) => mayRespondOn(participation, riskId, activeRiskIds));
-      const previous = carried.get(participant.personId);
-      const seed = previous === undefined
-        ? null
-        : carryForwardDraft(previous, { permittedRiskIds, eligibleOwnerIds, assignedAnalystId: request.assigneeId });
-      await documents(strapi, RESPONSE_UID).create({ data: {
-        round: roundDocumentId,
-        assessment: assessmentDocumentId,
-        responder: participant.personId,
-        partsAtOpening: { schemaVersion: 1, parts: respondentParts, ownedRiskIds: [...participant.ownRiskIds] },
-        status: "requested",
-        draft: seed,
-        nothingToAdd: false,
-        ...(seed === null ? {} : { carriedFromRound: highest }),
+    /*
+     * Phase 21 (D-05, D-07, D-10): the round's opening is the request's entry to the response stage, recorded at the
+     * round's openedAt with the round, in this transaction after the request lock (the recorder re-takes the held row).
+     */
+    let openedRoundId: string | null = null;
+    return withStageRecording(strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "response-round-opened", actorDocumentId: actor.documentId, at: new Date(openedAt),
+      roundDocumentId: () => openedRoundId,
+    }, async () => {
+      // D-34: read before this round exists, the previous round's not-submitted drafts, which seed each person's response.
+      const carried = await previousRoundDrafts(strapi, assessmentDocumentId, highest);
+      const round = await rounds.create({ data: {
+        assessment: assessmentDocumentId, kind: ROUND_KIND, number: highest + 1, openedAt, openedBy: actor.documentId, message,
       } });
-    }
-    const at = new Date(openedAt);
-    // W17: every earlier round's unread request is read first, so this read never reaches the round's own (below).
-    await readNotificationsOnReversal(trx as Knex.Transaction, { reversal: "open-response-round", subjectDocumentId: assessmentDocumentId, now: at });
-    // D-57: each participant asked is told in the round's transaction; notify drops the actor and anyone ineligible.
-    await notify(strapi as unknown as NotifyStrapi, {
-      kind: "response-requested",
-      actorDocumentId: actor.documentId,
-      requestDocumentId,
-      assessmentDocumentId,
-      roundNumber: highest + 1,
-      participants: asked,
-      at,
-    });
-    // D-11 (RB-W3): the gate pair, on the first release for response only, the one place it is ever written; never cleared.
-    if (facts.sharedWithParticipantsAt === null) {
-      await documents(strapi, ASSESSMENT_UID).update({
-        documentId: assessmentDocumentId,
-        data: { sharedWithParticipantsAt: openedAt, sharedWithParticipantsBy: actor.documentId },
+      const roundDocumentId = relationId(round.documentId);
+      if (!roundDocumentId) throw new Error("CSRM response round was not created.");
+      openedRoundId = roundDocumentId;
+      // This round opens the gate (on round 1, below), so who may respond on what is asked of the facts with it set.
+      const gated = { ...facts, sharedWithParticipantsAt: facts.sharedWithParticipantsAt ?? openedAt };
+      const activeRiskIds = facts.risks.filter((risk) => risk.active).map((risk) => risk.documentId);
+      const eligibleOwnerIds = await eligibleOwnerIdsOf(strapi, carriedOwnerIds(carried.values()));
+      const asked: NonNullable<NotificationEvent["participants"]>[number][] = [];
+      // D-09: one requested response per participant, with the parts and the active Risks they hold at opening; D-34: a
+      // person's not-submitted draft of the previous round seeds it, kept to the Risks they may still respond on
+      // (mayRespondOn) and to eligible owners, and the response records the round it came from.
+      // Phase 17.1 (D-18): a response round asks the Requestor and the risk owners; an executive approver responds on
+      // nothing, so a person who is only that is not asked, and the parts at opening are the respondents' two.
+      for (const participant of participantsOf(facts).filter((person) => person.parts.includes("requestor") || person.parts.includes("risk-owner"))) {
+        const respondentParts = participant.parts.filter((part) => part !== "executive-approver");
+        // D-57: told once, in the requestor part when they are the Requestor (whatever Risks they also own).
+        asked.push({ documentId: participant.personId, part: participant.parts.includes("requestor") ? "requestor" : "risk-owner" });
+        const participation = participationOf(participant.personId, gated);
+        const permittedRiskIds = activeRiskIds.filter((riskId) => mayRespondOn(participation, riskId, activeRiskIds));
+        const previous = carried.get(participant.personId);
+        const seed = previous === undefined
+          ? null
+          : carryForwardDraft(previous, { permittedRiskIds, eligibleOwnerIds, assignedAnalystId: request.assigneeId });
+        await documents(strapi, RESPONSE_UID).create({ data: {
+          round: roundDocumentId,
+          assessment: assessmentDocumentId,
+          responder: participant.personId,
+          partsAtOpening: { schemaVersion: 1, parts: respondentParts, ownedRiskIds: [...participant.ownRiskIds] },
+          status: "requested",
+          draft: seed,
+          nothingToAdd: false,
+          ...(seed === null ? {} : { carriedFromRound: highest }),
+        } });
+      }
+      const at = new Date(openedAt);
+      // W17: every earlier round's unread request is read first, so this read never reaches the round's own (below).
+      await readNotificationsOnReversal(trx as Knex.Transaction, { reversal: "open-response-round", subjectDocumentId: assessmentDocumentId, now: at });
+      // D-57: each participant asked is told in the round's transaction; notify drops the actor and anyone ineligible.
+      await notify(strapi as unknown as NotifyStrapi, {
+        kind: "response-requested",
+        actorDocumentId: actor.documentId,
+        requestDocumentId,
+        assessmentDocumentId,
+        roundNumber: highest + 1,
+        participants: asked,
+        at,
       });
-    }
-    return projectedRound(strapi, roundDocumentId);
+      // D-11 (RB-W3): the gate pair, on the first release for response only, the one place it is ever written; never cleared.
+      if (facts.sharedWithParticipantsAt === null) {
+        await documents(strapi, ASSESSMENT_UID).update({
+          documentId: assessmentDocumentId,
+          data: { sharedWithParticipantsAt: openedAt, sharedWithParticipantsBy: actor.documentId },
+        });
+      }
+      return projectedRound(strapi, roundDocumentId);
+    });
   }));
 }
 
@@ -627,6 +641,8 @@ export async function closeResponseRound(input: {
   const { strapi, assessmentDocumentId, actor } = input;
   const roundNumber = parseResponseRoundClose(input.roundNumber, input.body);
   if (!isId(actor.documentId)) invalid();
+  // Phase 21 (D-07): read at call time, because the stage history's fact reader imports this module.
+  const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
   const requestDocumentId = await assessmentRequestId(strapi, assessmentDocumentId);
   return withRequestLock(strapi, requestDocumentId, () => withAssessmentLock(strapi, assessmentDocumentId, async ({ assessment, trx }) => {
     // Phase 17.1 (decision 17): the assessment moved to another request between the read before the locks and this one.
@@ -639,18 +655,24 @@ export async function closeResponseRound(input: {
       throw new AssessmentWorkflowError(409, "CSRM response round is not the open round.", "RESPONSE_ROUND_NOT_OPEN");
     }
     const closedAt = (input.now ?? (() => new Date()))().toISOString();
-    await documents(strapi, ROUND_UID).update({ documentId: open.documentId, data: { closedAt, closedBy: actor.documentId, outcome: "closed" } });
-    // Every response still awaited ends this round as not submitted; its draft is kept for the next round (D-12, D-34).
-    const awaited = await documents(strapi, RESPONSE_UID).findMany({
-      filters: { round: { documentId: { $eq: open.documentId } }, status: { $in: ["requested", "draft"] } },
-      fields: ["documentId"],
+    // Phase 21 (D-05, D-07, D-10): the close is the request's entry to rework, at the round's closedAt, with the round.
+    return withStageRecording(strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "response-round-closed", actorDocumentId: actor.documentId, at: new Date(closedAt),
+      roundDocumentId: open.documentId,
+    }, async () => {
+      await documents(strapi, ROUND_UID).update({ documentId: open.documentId, data: { closedAt, closedBy: actor.documentId, outcome: "closed" } });
+      // Every response still awaited ends this round as not submitted; its draft is kept for the next round (D-12, D-34).
+      const awaited = await documents(strapi, RESPONSE_UID).findMany({
+        filters: { round: { documentId: { $eq: open.documentId } }, status: { $in: ["requested", "draft"] } },
+        fields: ["documentId"],
+      });
+      for (const response of awaited) {
+        if (isId(response.documentId)) await documents(strapi, RESPONSE_UID).update({ documentId: response.documentId, data: { status: "not-submitted" } });
+      }
+      // W17 (D-21): no response waits now. Every unread request and submission on the assessment is this round's.
+      await readNotificationsOnReversal(trx as Knex.Transaction, { reversal: "close-response-round", subjectDocumentId: assessmentDocumentId, now: new Date(closedAt) });
+      return projectedRound(strapi, open.documentId);
     });
-    for (const response of awaited) {
-      if (isId(response.documentId)) await documents(strapi, RESPONSE_UID).update({ documentId: response.documentId, data: { status: "not-submitted" } });
-    }
-    // W17 (D-21): no response waits now. Every unread request and submission on the assessment is this round's.
-    await readNotificationsOnReversal(trx as Knex.Transaction, { reversal: "close-response-round", subjectDocumentId: assessmentDocumentId, now: new Date(closedAt) });
-    return projectedRound(strapi, open.documentId);
   }));
 }
 

@@ -6,11 +6,13 @@ import { readOnlineTestOutcome, submitOnlineTestAttempt } from "../../../lms/att
 import { serveTestCohort } from "../../../lms/progress/aggregates";
 
 import { serveStudentTestDetail } from "../../../lms/attempts/student-detail";
+import { serveTestInsights } from "../../../lms/tutor/insights";
 
 export default {
   getOnlineTest: (ctx: AcademicContext) => serveStudentTestDetail(strapi, ctx),
   getTestScoreStats: (ctx: AcademicContext) => serveTestCohort(strapi, ctx, "get-test-score-stats"),
   getTestKpCohort: (ctx: AcademicContext) => serveTestCohort(strapi, ctx, "get-test-kp-cohort"),
+  getTestInsights: (ctx: AcademicContext) => serveTestInsights(strapi, ctx),
   getOnlineTestResult: (ctx: AcademicContext) => readOnlineTestOutcome(strapi, ctx, "get-online-test-result"),
   previewOnlineTest: (ctx: AcademicContext) => readOnlineTestOutcome(strapi, ctx, "preview-online-test"),
   submitOnlineTestAttempt: (ctx: AcademicContext) => submitOnlineTestAttempt(strapi, ctx),

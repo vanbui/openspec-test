@@ -16,8 +16,9 @@ const myRequestsLabel = 'My assessment requests';
 const analystHeldSentence = 'Your request is waiting for a Security Analyst to pick it up. They’ll then send you a questionnaire to answer.';
 const assessmentListLabel = 'Risk assessments for review';
 /*
- * The seeded released analyst-insights assessment (seed-analyst-insights.ts): its request's title, its two Risks (one
- * rated Critical, and the accepted Moderate Risk plan 11-16 added, D-45), drafted by Bob Doe. It is released, so no
+ * The seeded released analyst-insights assessment (seed-analyst-insights.ts): its request's title, its four Risks (one
+ * rated Critical, the accepted Moderate Risk plan 11-16 added, D-45, and Phase 20's tracked High and Moderate pair,
+ * P20-E2), drafted by Bob Doe. It is released, so no
  * journey adds a Risk to it and both projects read the same facts.
  */
 const seededAssessment = {
@@ -128,6 +129,8 @@ test.describe('Review lists @journey', () => {
         'Pick up',
         dueLabel,
         /^(0 days|1 day)$/,
+        // Phase 21 (21-07; 21-UI-SPEC §7): In stage after Age, the new request's time in intake.
+        /^(0 working days|1 working day)Intake$/,
         /\S/,
       ]);
       // Business criticality is a business attribute in plain text, never the risk severity badge (UI-D27).
@@ -135,7 +138,7 @@ test.describe('Review lists @journey', () => {
 
       // D-55: the submission instant reads in the browser's own zone. The page may first render in UTC until the
       // shell sends the zone, then re-renders in place; the poll absorbs that one re-render.
-      const submitted = cells.nth(9).locator('time');
+      const submitted = cells.nth(10).locator('time');
       const instant = await submitted.getAttribute('datetime');
       expect(instant, 'UX09_QUEUE_SUBMITTED_HAS_INSTANT').toBeTruthy();
       await expect.poll(async () => (await page.context().cookies()).find((cookie) => cookie.name === 'csrm-time-zone')?.value,
@@ -174,7 +177,7 @@ test.describe('Review lists @journey', () => {
     if (primary.width >= 768) {
       const table = page.getByRole('table', { name: assessmentListLabel });
       await expect(table.getByRole('columnheader'), 'UX09_ASSESSMENT_COLUMN_HEADERS').toHaveText([
-        'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released', 'Contest points',
+        'Assessment', 'Request title', 'Status', 'Risks', 'Highest residual rating', 'Draft initiated by', 'Released', 'Assessment type', 'Contest points',
       ]);
       const row = table.locator('tbody').getByRole('row').filter({ hasText: seededAssessment.number });
       await expect(row, 'UX09_ASSESSMENT_SEARCH_BY_REQUEST_TITLE').toHaveCount(1);
@@ -182,10 +185,13 @@ test.describe('Review lists @journey', () => {
         seededAssessment.number,
         seededAssessment.requestTitle,
         'Released',
-        '2',
+        // Phase 20 (P20-E2): with the tracked High and Moderate pair, four Risks.
+        '4',
         'Critical',
         seededAssessment.draftedBy,
         /\S/,
+        // Phase 20 (20-21; D-22): the request's assessment type.
+        'Project',
         '',
       ]);
       await expect(row.getByRole('cell').nth(4).getByLabel('Severity: critical (4 of 4)'), 'UX09_ASSESSMENT_RATING_BADGE').toBeVisible();
@@ -195,7 +201,7 @@ test.describe('Review lists @journey', () => {
       const card = page.getByRole('list', { name: assessmentListLabel }).getByRole('listitem').filter({ hasText: seededAssessment.number });
       await expect(card, 'UX09_ASSESSMENT_SEARCH_BY_REQUEST_TITLE').toHaveCount(1);
       await expect(card.getByText(seededAssessment.requestTitle, { exact: true }), 'UX09_ASSESSMENT_CARD_REQUEST_TITLE').toBeVisible();
-      await expect(card.getByText(/^2 Risks · Highest residual$/), 'UX09_ASSESSMENT_CARD_RISKS').toBeVisible();
+      await expect(card.getByText(/^4 Risks · Highest residual$/), 'UX09_ASSESSMENT_CARD_RISKS').toBeVisible();
       await expect(card.getByLabel('Severity: critical (4 of 4)'), 'UX09_ASSESSMENT_CARD_RATING').toBeVisible();
     }
   });
@@ -259,8 +265,8 @@ test.describe('Deterministic viewer date', () => {
   test('UX09_ZONE_CROSSES_MIDNIGHT: a seeded UTC-midnight submission displays the previous local day', async ({ page }) => {
     await openAllRequests(page);
     await searchQueue(page, 'RAR-E2E-P7-MUTABLE-001');
-    // The Submitted column follows Phase 13's Assigned to (13-12).
-    const submitted = foundRecords(page, 1440).first().getByRole('cell').nth(9).locator('time');
+    // The Submitted column follows Phase 13's Assigned to (13-12) and Phase 21's In stage (21-07).
+    const submitted = foundRecords(page, 1440).first().getByRole('cell').nth(10).locator('time');
     await expect(submitted).toBeVisible();
     const instant = await submitted.getAttribute('datetime');
     expect(instant, 'seeded submission is a controlled UTC-midnight instant').toMatch(/T00:00:00(?:\.000)?Z$/);

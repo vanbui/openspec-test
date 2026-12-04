@@ -1,0 +1,18 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_family_enrolments",
+  "info": { "singularName": "lms-family-enrolment", "pluralName": "lms-family-enrolments", "displayName": "LMS Family Enrolment", "description": "One family's enrolment application for one or more children; administrator only" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "guardianFirstName": { "type": "string", "required": true, "maxLength": 120, "private": true },
+    "guardianLastName": { "type": "string", "required": true, "maxLength": 120, "private": true },
+    "guardianEmail": { "type": "email", "required": true, "maxLength": 254, "private": true },
+    "guardianPhone": { "type": "string", "maxLength": 40, "private": true },
+    "relationship": { "type": "enumeration", "enum": ["PARENT", "GUARDIAN", "CARER"], "required": true },
+    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus", "required": true },
+    "privacyNoticeVersion": { "type": "string", "required": true, "maxLength": 40 },
+    "submittedAt": { "type": "datetime", "required": true },
+    "enrolments": { "type": "relation", "relation": "oneToMany", "target": "api::lms-enrolment.lms-enrolment", "mappedBy": "familyEnrolment" }
+  }
+}

@@ -19,6 +19,8 @@ export const pageHeadings = {
   reports: 'Reports',
   /* Phase 19.1 (D-27): not a sidebar item; the header control and the panel's footer open it. */
   notifications: 'Notifications',
+  /* Phase 20 (20-18; D-20): every person's risks; 20-19 adds the sidebar item that reads it. */
+  myRisks: 'My risks and treatments',
 } as const;
 
 export type PageHeadingKey = keyof typeof pageHeadings;

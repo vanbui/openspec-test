@@ -132,7 +132,8 @@ async function editCell(user: ReturnType<typeof userEvent.setup>, riskNumber: st
   act(() => cellOf(riskNumber, header).focus());
   await user.click(cellOf(riskNumber, header));
   await user.keyboard('{Enter}');
-  const editor = await screen.findByRole('textbox');
+  // The cell editors load on demand; the file's first edit waits for their code, longer under a parallel run.
+  const editor = await screen.findByRole('textbox', {}, { timeout: 15_000 });
   await user.clear(editor);
   await user.type(editor, value);
   await user.keyboard('{Enter}');

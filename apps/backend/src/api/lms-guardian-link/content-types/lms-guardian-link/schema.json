@@ -1,0 +1,16 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_guardian_links",
+  "info": { "singularName": "lms-guardian-link", "pluralName": "lms-guardian-links", "displayName": "LMS Guardian Link", "description": "A guardian's link to one Student; admits the Parent's family reads while ACTIVE" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "guardian": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true, "private": true },
+    "student": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true, "private": true },
+    "relationship": { "type": "enumeration", "enum": ["PARENT", "GUARDIAN", "CARER"], "required": true },
+    "status": { "type": "enumeration", "enum": ["ACTIVE", "REVOKED"], "required": true, "default": "ACTIVE" },
+    "source": { "type": "enumeration", "enum": ["ENROLMENT", "CENTRE"], "required": true },
+    "linkedAt": { "type": "datetime", "required": true },
+    "revokedAt": { "type": "datetime" }
+  }
+}

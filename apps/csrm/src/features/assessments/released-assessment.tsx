@@ -151,6 +151,15 @@ function releasedResolveDate(risk: ViewRisk): string | null {
   return (risk.decision ? currentDecisionOf(risk.decision)?.decision.treatmentResolveDate : null) ?? null;
 }
 
+/* Phase 20 (20-18; 20-UI-SPEC §8): said once, under `Identified risks`, when the viewer holds a part on a released risk. */
+const TRACK_CAPTION = 'Risks as they stood at release. Open Track this risk on yours to see its treatment now.';
+
+/*
+ * Phase 20 (20-22; D-06; 20-UI-SPEC §8): the analyst's released record, said once under `Identified risks`. The record
+ * stays as released; each risk number links to the Risk register's risk detail, where the risk lives on.
+ */
+const REGISTER_CAPTION = 'Risks as they stood at release. The Risk register shows each risk now.';
+
 /* 17.1-UI-SPEC §9: said once, under `Identified risks`, of an assessment released before this flow. */
 const RELEASED_BEFORE_DECISIONS = 'Released before risk owners recorded decisions in CSRM. Each risk shows the treatment recorded at release.';
 
@@ -171,7 +180,7 @@ function PreparingRisk({ risk }: { risk: ViewRisk }) {
 }
 
 /* §6.1 item 6 (X-39): `Your risk` beside the viewer's own; its response area and `Responses` after its read-only content. */
-function ReleasedRisk({ approverRisk = false, children, contest, controls, markers = null, ownRisk = false, released, risk, served = null }: { approverRisk?: boolean; children?: ReactNode; contest?: ContestOpener | null; controls: readonly ControlImplementation[]; markers?: ContestMarkers | null; ownRisk?: boolean; released: boolean; risk: ViewRisk; served?: ServedRowLabel | null }) {
+function ReleasedRisk({ approverRisk = false, children, contest, controls, markers = null, ownRisk = false, registerHref = null, released, risk, served = null }: { approverRisk?: boolean; children?: ReactNode; contest?: ContestOpener | null; controls: readonly ControlImplementation[]; markers?: ContestMarkers | null; ownRisk?: boolean; /** 20-22 (§8): the analyst's link from the risk number to the register risk detail. */ registerHref?: string | null; released: boolean; risk: ViewRisk; served?: ServedRowLabel | null }) {
   if (risk.beingPrepared) return <PreparingRisk risk={risk} />;
   /* 17.2-UI-SPEC §2: a field's marker after its label, named from the served vocabulary; nothing for a field with no points. */
   const fieldMarker = markers ? (field: string, label: string): ReactNode => {
@@ -198,7 +207,7 @@ function ReleasedRisk({ approverRisk = false, children, contest, controls, marke
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* UI-SPEC §15.2: the Risk number is an h3, so a screen reader can move between Risks by heading. */}
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle><h3 className="text-heading-sm text-foreground outline-none" tabIndex={-1}>{risk.riskNumber}</h3></CardTitle>
+            <CardTitle><h3 className="text-heading-sm text-foreground outline-none" tabIndex={-1}>{registerHref ? <RecordLink className="text-text-link underline underline-offset-4" href={registerHref}>{risk.riskNumber}</RecordLink> : risk.riskNumber}</h3></CardTitle>
             {/* 17.2-UI-SPEC §2: the risk's roll-up after its h3; it lands on the panel. */}
             {markers ? <ParticipantContestMarker counts={contestRiskCounts(markers.facts, risk.documentId)} targetKey={null} targetLabel={risk.riskNumber} targetRisk={risk.documentId} /> : null}
             {ownRisk ? <Badge variant="outline">Your risk</Badge> : null}
@@ -307,7 +316,10 @@ export function ReleasedAssessmentDetailView({
   show,
   state,
   riskTable,
+  trackableRiskIds,
 }: {
+  /** Phase 20 (20-18; D-21; §8): the viewer's released risks whose tracking they may open, from Strapi's scoped read. */
+  trackableRiskIds?: readonly string[];
   /** 18-18: the record the participant grid reads, and where this browser keeps its columns and sort (`csrm:participant-risk-table:{owner key}`). */
   riskTable?: { documentId: string; memoryKey: string | null };
   assessment?: ReleasedAssessmentDetailForActor;
@@ -342,11 +354,14 @@ export function ReleasedAssessmentDetailView({
         response={response}
         risks={risks}
         show={show}
+        trackableRiskIds={trackableRiskIds}
       />
     );
   }
   // Phase 17 (17-UI-SPEC §6.1, §6.6): Print report and Export once released, never before.
   const released = assessment.stage === 'released';
+  // 20-22 (D-06; §8): the analyst reads the record as released and reaches each risk's living state in the register.
+  const analystRecord = released && assessment.actor === 'analyst';
 
   return (
     <article aria-label={`Released risk assessment ${assessment.assessmentNumber}`} className="space-y-8">
@@ -383,9 +398,10 @@ export function ReleasedAssessmentDetailView({
           <h2 className="text-heading-md text-foreground outline-none" id="released-risks" tabIndex={-1}>Identified risks</h2>
           <p className="mt-1 text-sm text-muted-foreground">Each Risk with its ratings, treatment and the controls that mitigate it.</p>
           <ReleasedBeforeDecisionsLine released={released} risks={risks} />
+          {analystRecord && risks.length > 0 ? <p className="mt-2 text-sm text-foreground">{REGISTER_CAPTION}</p> : null}
         </div>
         {risks.length > 0
-          ? <div className="space-y-4" role="list">{risks.map((risk) => <ReleasedRisk controls={controlsByRisk[risk.documentId] ?? []} key={risk.documentId} released={released} risk={risk} />)}</div>
+          ? <div className="space-y-4" role="list">{risks.map((risk) => <ReleasedRisk controls={controlsByRisk[risk.documentId] ?? []} key={risk.documentId} registerHref={analystRecord ? `/app/risks/${encodeURIComponent(risk.documentId)}` : null} released={released} risk={risk} />)}</div>
           : <p className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">{NO_RISKS}</p>}
       </section>
     </article>
@@ -647,8 +663,9 @@ function useParticipantContest({ assessment, contestPoints, controlsByRisk, part
   };
 }
 
-function ParticipantAssessmentView({ assessment, contestPoints, controlsByRisk, decisions, headerAction, historyLink, participation, response, risks, riskTable, show }: {
+function ParticipantAssessmentView({ assessment, contestPoints, controlsByRisk, decisions, headerAction, historyLink, participation, response, risks, riskTable, show, trackableRiskIds }: {
   assessment: ReleasedAssessmentDetailForActor;
+  trackableRiskIds?: readonly string[] | undefined;
   riskTable?: { documentId: string; memoryKey: string | null } | undefined;
   contestPoints?: ParticipantContestPointsProps | undefined;
   controlsByRisk: ControlsByRisk;
@@ -741,6 +758,7 @@ function ParticipantAssessmentView({ assessment, contestPoints, controlsByRisk, 
         risks={risks}
         show={show}
         table={riskTable ? { ...riskTable, assessmentNumber: assessment.assessmentNumber } : null}
+        trackableRiskIds={trackableRiskIds ?? []}
       />
     </>
   );
@@ -879,8 +897,10 @@ function ParticipantDecisionGroup({ contest, deciding, risk }: { contest: RaiseC
   );
 }
 
-function ParticipantRisks({ assessmentId, contest, contestContext, contestMarkers, contestTargets, controlsByRisk, deciding, entries, ownRiskIds, released, requestId, responding, risks, show, table }: {
+function ParticipantRisks({ assessmentId, contest, contestContext, contestMarkers, contestTargets, controlsByRisk, deciding, entries, ownRiskIds, released, requestId, responding, risks, show, table, trackableRiskIds = [] }: {
   assessmentId: string | null;
+  /** Phase 20 (20-18; D-21): the released risks whose owner page the viewer may open, from Strapi's scoped my_risks read. */
+  trackableRiskIds?: readonly string[];
   /** 18-18: the record the grid reads, and where this browser keeps its columns and sort. */
   table: { documentId: string; assessmentNumber: string; memoryKey: string | null } | null;
   contest: ContestOpener | null;
@@ -898,6 +918,8 @@ function ParticipantRisks({ assessmentId, contest, contestContext, contestMarker
   show: 'mine' | 'awaiting' | undefined;
 }) {
   const own = useMemo(() => new Set(ownRiskIds), [ownRiskIds]);
+  /* Phase 20 (20-UI-SPEC §8): once released, the viewer's own risks link to their tracking; no other risk does. */
+  const trackable = useMemo(() => new Set(released ? trackableRiskIds : []), [released, trackableRiskIds]);
   const ownCount = risks.filter((risk) => own.has(risk.documentId)).length;
   const offersFilter = ownCount > 0 && ownCount < risks.length;
   /* 17.1-UI-SPEC §6.4: `Awaiting your decision ({u})` while acts wait on the viewer in an open round. */
@@ -933,6 +955,7 @@ function ParticipantRisks({ assessmentId, contest, contestContext, contestMarker
           <h2 className="text-heading-md text-foreground outline-none" id="released-risks" tabIndex={-1}>Identified risks</h2>
           <p className="mt-1 text-sm text-muted-foreground">Each Risk with its ratings, treatment and the controls that mitigate it.</p>
           <ReleasedBeforeDecisionsLine released={released} risks={risks} />
+          {risks.some((risk) => trackable.has(risk.documentId)) ? <p className="mt-2 text-sm text-foreground">{TRACK_CAPTION}</p> : null}
         </div>
         {offersShow ? (
           <SegmentedControl<ShowFilter>
@@ -998,6 +1021,9 @@ function ParticipantRisks({ assessmentId, contest, contestContext, contestMarker
                     riskId={risk.documentId}
                     riskNumber={risk.riskNumber}
                   />
+                ) : null}
+                {trackable.has(risk.documentId) ? (
+                  <RecordLink className="inline-flex min-h-11 w-fit items-center text-sm font-medium md:min-h-6" href={`/app/my-risks/${encodeURIComponent(risk.documentId)}`}>Track this risk</RecordLink>
                 ) : null}
               </ReleasedRisk>
             );

@@ -260,3 +260,20 @@ Decided by the pilot's ruling 16 (20-PLAN-CHECK iteration 2, 2026-11-23), from 2
 - **This amendment's reach:** the review is one Phase 20 operation, record 1's (lms's served count to 185 at 20-08; the human-analyst-only count to 69). No rule, reason, scale or existing operation of this record changes.
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 21 amendment (2026-12-03): the heat map and the position filters read the scale
+
+Decided in Phase 21 (21-CONTEXT D-15 and D-16; 21-PLAN-CHECK iteration 2, F-B8, F-W2, F-W17 and ruling 14; 21-UI-SPEC X-69) and written on 2026-12-03 by plan 21-01, before any code reads a position for a count. The heat map and the filters are in `docs/contract-gaps/phase-21-stage-history.md` (record 1), "Trend and Heat Map".
+
+- **Through the one reader.** The heat map's cells and the register's four position filters (`inherentLikelihood`, `inherentConsequence`, `residualLikelihood`, `residualConsequence`) read stored values through this record's `readScaleValue`, and their axes, scores and bands from the published scale, so Phase 22's configuration reaches them (17.1 D-58). Source reads the scale; only tests name its labels.
+- **One rule for not on the scale.** A missing position and an off-scale position both count as not on the scale (X-69): one rule for the heat map's fold and for the filters' `not-on-scale` value, which in SQL is `col IS NULL OR col NOT IN (…)` over the bound scale labels.
+- **Exception means the exemption.** The register's `exception` filter means the JDL exemption `isExempted` (`r.is_exempted`), recorded by the acceptance decision, never appetite's `isException(rating)` (ruling 14).
+- **What does not change:** the scale, its bands, the rating rule, the override and its reason, and the off-scale note on records.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application reads the scale, the heat map or the register's filters.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** none on the scale's contract; the heat map's operation and the filters are record 1's (the heat map moves lms's non-SCIM served count to 197 and the human-analyst-only literal to 74 at 21-12).
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

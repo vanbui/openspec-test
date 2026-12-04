@@ -35,6 +35,7 @@ const WORK_ACTS: readonly RiskAct[] = ["set-progress", "add-note", "complete", "
 function state(overrides: Partial<RiskActState> = {}): RiskActState {
   return {
     released: true,
+    withdrawn: false,
     applicable: true,
     tracked: true,
     closed: false,
@@ -314,14 +315,42 @@ test("refusal: the decision review's own order for its reviewer", () => {
   assert.deepEqual(review(base, { factsMatch: false }), { ok: false, status: 409, reason: "TREATMENT_CHANGED" });
 });
 
-test("refusal: with the required reviewer missing, the risk owner or approver gets 409 REVIEW_AUTHORITY_MISSING", () => {
+test("refusal: with the required reviewer missing, the risk owner or approver gets 409 REVIEW_AUTHORITY_MISSING, after the body's 400 (record 1: 404, 403, 400, 409)", () => {
   const missing = state({ applicable: false, tracked: false, reviewApplicable: true, reviewable: true, reviewerMissing: true });
   for (const part of ["risk-owner", "executive-approver"] as const) {
+    assert.deepEqual(decideRiskAct(input({ act: "review-decision", parts: [part], state: missing })), { ok: false, status: 409, reason: "REVIEW_AUTHORITY_MISSING" }, part);
     assert.deepEqual(
       decideRiskAct(input({ act: "review-decision", parts: [part], state: missing, bodyRefusal: "REVIEW_RATIONALE_REQUIRED" })),
-      { ok: false, status: 409, reason: "REVIEW_AUTHORITY_MISSING" },
-      part,
+      { ok: false, status: 400, reason: "REVIEW_RATIONALE_REQUIRED" },
+      `${part} with an invalid body`,
     );
+    assert.deepEqual(decideRiskAct(input({ act: "review-decision", parts: [part], state: { ...missing, closed: true } })), { ok: false, status: 409, reason: "RISK_CLOSED" }, `${part} on a closed risk`);
   }
   assert.deepEqual(decideRiskAct(input({ act: "review-decision", parts: ["treatment-owner"], state: missing })), { ok: false, status: 403, reason: "DECISION_NOT_PERMITTED" });
+  assert.deepEqual(
+    decideRiskAct(input({ act: "review-decision", parts: ["treatment-owner"], state: missing, bodyRefusal: "REVIEW_RATIONALE_REQUIRED" })),
+    { ok: false, status: 403, reason: "DECISION_NOT_PERMITTED" },
+  );
+});
+
+test("refusal: an analyst who holds a part gets the body's 400 before G-11's 409 ACTOR_IS_* (record 1: 404, 403, 400, 409)", () => {
+  for (const [part, reason] of [["risk-owner", "ACTOR_IS_RISK_OWNER"], ["executive-approver", "ACTOR_IS_EXECUTIVE_APPROVER"], ["treatment-owner", "ACTOR_IS_TREATMENT_OWNER"]] as const) {
+    assert.deepEqual(decideRiskAct(input({ act: "close-risk", isHumanAnalyst: true, parts: [part], bodyRefusal: "BODY_INVALID" })), { ok: false, status: 400, reason: "BODY_INVALID" }, part);
+    assert.deepEqual(decideRiskAct(input({ act: "close-risk", isHumanAnalyst: true, parts: [part] })), { ok: false, status: 409, reason }, `${part} with a valid body`);
+  }
+  assert.deepEqual(
+    decideRiskAct(input({ act: "close-risk", isHumanAnalyst: true, raisedRequest: true, parts: ["risk-owner"], bodyRefusal: "BODY_INVALID" })),
+    { ok: false, status: 403, reason: "OWN_REQUEST" },
+  );
+});
+
+test("refusal: a risk withdrawn before release takes no analyst act (409 RISK_WITHDRAWN) and no decision review (409 REVIEW_NOT_APPLICABLE) (BT-05)", () => {
+  const withdrawn = state({ withdrawn: true, applicable: false, tracked: false });
+  for (const act of ["close-risk", "record-residual-review", "record-control-delivery"] as const) {
+    assert.deepEqual(decideRiskAct(input({ act, isHumanAnalyst: true, state: withdrawn })), { ok: false, status: 409, reason: "RISK_WITHDRAWN" }, act);
+  }
+  assert.deepEqual(decideRiskAct(input({ act: "reopen-risk", isHumanAnalyst: true, state: { ...withdrawn, closed: true } })), { ok: false, status: 409, reason: "RISK_WITHDRAWN" });
+  const reviewable = { ...withdrawn, reviewApplicable: true, reviewable: true, viewerIsReviewer: true };
+  assert.deepEqual(decideRiskAct(input({ act: "review-decision", parts: ["risk-owner"], isHumanAnalyst: true, state: reviewable })), { ok: false, status: 409, reason: "REVIEW_NOT_APPLICABLE" });
+  assert.deepEqual(allowedRiskActs({ parts: [], isHumanAnalyst: true, raisedRequest: false, state: withdrawn }), []);
 });

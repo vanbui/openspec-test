@@ -188,3 +188,20 @@ Decided in Phase 20 (20-CONTEXT D-03 item 9, D-04, D-14 and D-17) and written on
 - **This amendment's reach:** no operation, response shape, grant or content type of release and close changes; the new kind is record 2's.
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 21 amendment (2026-12-03): the released transition at approvalDate
+
+Decided in Phase 21 (21-CONTEXT D-07 and D-11, and its Orchestrator Confirmation "Time to release ends at `approvalDate`") and written on 2026-12-03 by plan 21-01, before any code calls the recorder. The stage history is in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **Release and close writes `released`.** `releaseAssessment` writes a `released` row (cause `released-and-closed`) at `approvalDate`, the instant the release triple records, with the releasing analyst and the completed acceptance round, inside `withAssignedAnalystAct` (the request lock, then the assessment lock).
+- **Time to release ends there.** Time to release runs from the request's first `intake` row, else its `submittedDate`, to `approvalDate` (D-11), for the throughput's overall and per-type medians alike; a test asserts the `released` row's `enteredAt` equals `approvalDate`.
+- **Released means `approved` or `closed`** (17.1 D-45; G-13): a closed request reads `released`, and every released population in Phase 21 uses that predicate.
+- **What does not change:** release and close, its readiness, its writes after release and its refusals.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application releases an assessment or reads the stage history.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** none on the contract; the rows are record 1's. lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

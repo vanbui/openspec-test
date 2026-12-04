@@ -61,6 +61,6 @@ No numeric coverage threshold is configured in the Vitest configuration. Materia
 
 ## CI integration
 
-`.github/workflows/ci.yml` runs on pull requests and pushes to main. The web-quality job installs with the frozen pnpm lockfile, installs Chromium with system dependencies, runs the web api:check command, then `pnpm turbo run lint typecheck test build test:e2e`. The job timeout is 15 minutes.
+CI is split in two to fit a monthly budget of CI minutes. `.github/workflows/ci.yml` runs by itself on every pull request (except one that changes only `.planning/` or Markdown): one job runs lint and typecheck (with each app's `api:check`), the repository, CSRM and LMS script tests, the build, the unit tests of every app except the backend, and the CSRM showcase logic tests, in about 15 minutes. `.github/workflows/ci-full.yml` runs only when started from the Actions tab, with a tick box for each group: the LMS end-to-end runs, the CSRM end-to-end suite and the Strapi backend suite, and optionally the quick suite too. The top of each file lists the test scripts it covers and what each group costs.
 
 This guide describes the configured harness. It does not claim that a fresh test run has been performed by generating documentation.

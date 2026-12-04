@@ -7,6 +7,7 @@ import type {
   AssessmentRating,
   AssessmentRiskListItem,
   ControlImplementation,
+  RatingOverrideReasons,
   ReleasedAssessmentDetailForActor,
 } from './assessment-schema';
 
@@ -19,8 +20,11 @@ import type {
 export type ControlsByRisk = Readonly<Record<string, readonly ControlImplementation[]>>;
 
 export type AssessmentReportRisk = {
-  /** The released risks read's Risk, Phase 10 §15.2's fields with each relation named. */
-  readonly risk: AssessmentRiskListItem;
+  /**
+   * The released risks read's Risk, Phase 10 §15.2's fields with each relation named, and (Phase 18 D-22) each rating's
+   * override reason, which both released reads serve (releasedRiskListItemSchema, participantRiskListItemSchema).
+   */
+  readonly risk: AssessmentRiskListItem & Partial<RatingOverrideReasons>;
   readonly controls: readonly ControlImplementation[];
   /** Phase 17.1 (D-51): the risk's decision block, or null when the read carries none. */
   readonly decision: DecisionBlock | null;

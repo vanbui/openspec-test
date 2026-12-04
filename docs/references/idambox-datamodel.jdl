@@ -546,7 +546,11 @@ entity LmsWritingSubmission {
   markedAt Instant,
   published Boolean required,
   /** Business release timestamp. Distinct from the framework publishedAt, which is never release state. */
-  releasedAt Instant
+  releasedAt Instant,
+  /** Released mark version: 1 at first publish, +1 per amendment (lms-phase-17-amend-published-mark, A1). */
+  markVersion Integer min(1),
+  amendedAt Instant,
+  amendmentNote TextBlob
 }
 
 /** Single type: writing feedback prompt templates. Model and temperature come from configuration. */
@@ -670,7 +674,13 @@ entity LmsEnrolment {
   guardianName String,
   guardianEmail String,
   guardianPhone String,
-  enrolmentStatus LmsEnrolmentStatus required
+  enrolmentStatus LmsEnrolmentStatus required,
+  /** lms-phase-20-families-consent item 3: optional family fields. */
+  dateOfBirth LocalDate,
+  yearLevel LmsDaySchoolLevel,
+  daySchool String maxlength(120),
+  requestedConsents TextBlob,
+  childHasOwnEmail Boolean
 }
 
 /** Append-only audit stream. */
@@ -764,6 +774,85 @@ relationship ManyToMany {
   LmsOnlineTestQuestion{knowledgePoints} to LmsKnowledgePoint{questions}
   LmsOnlineTestAnswer{knowledgePoints} to LmsKnowledgePoint{answers}
   LmsQuestionAttempt{knowledgePoints} to LmsKnowledgePoint
+}
+
+/* lms-phase-19-timetable-attendance items 1 and 2: sessions and attendance. */
+enum LmsSessionStatus { SCHEDULED, CANCELLED }
+enum LmsSessionKind { REGULAR, MAKE_UP }
+enum LmsAttendanceStatus { PRESENT, LATE, ABSENT, EXCUSED }
+enum LmsAbsenceReason { SICK, FAMILY, APPOINTMENT, TRAVEL, OTHER }
+
+entity LmsSession {
+  startsAt Instant required,
+  endsAt Instant required,
+  room String maxlength(100),
+  onlineLink String maxlength(500),
+  status LmsSessionStatus required,
+  kind LmsSessionKind required,
+  originalStartsAt Instant,
+  changeNote String maxlength(200)
+}
+
+entity LmsAttendance {
+  status LmsAttendanceStatus required,
+  absenceReason LmsAbsenceReason,
+  note String maxlength(200),
+  recordedAt Instant required
+}
+
+relationship ManyToOne {
+  LmsSession{lmsClass required} to LmsClass{sessions},
+  LmsSession{campus} to LmsCampus,
+  LmsSession{makeUpFor} to LmsSession,
+  LmsAttendance{session required} to LmsSession{attendances},
+  LmsAttendance{student required} to IdamBoxUser,
+  LmsAttendance{recordedBy} to IdamBoxUser
+}
+
+/* lms-phase-20-families-consent items 1 to 3: guardian links, consents and family enrolments. */
+enum LmsGuardianRelationship { PARENT, GUARDIAN, CARER }
+enum LmsGuardianLinkStatus { ACTIVE, REVOKED }
+enum LmsGuardianLinkSource { ENROLMENT, CENTRE }
+enum LmsConsentKind { AI_MARKING, MEDIA, COMMUNICATION }
+enum LmsConsentStatus { GIVEN, WITHDRAWN }
+enum LmsConsentRecordedVia { PARENT, ENROLMENT, CENTRE }
+
+entity LmsGuardianLink {
+  relationship LmsGuardianRelationship required,
+  status LmsGuardianLinkStatus required,
+  source LmsGuardianLinkSource required,
+  linkedAt Instant required,
+  revokedAt Instant
+}
+
+entity LmsLearnerConsent {
+  kind LmsConsentKind required,
+  status LmsConsentStatus required,
+  recordedVia LmsConsentRecordedVia required,
+  recordedAt Instant required
+}
+
+entity LmsFamilyEnrolment {
+  guardianFirstName String required maxlength(120),
+  guardianLastName String required maxlength(120),
+  guardianEmail String required maxlength(254),
+  guardianPhone String maxlength(40),
+  relationship LmsGuardianRelationship required,
+  privacyNoticeVersion String required maxlength(40),
+  submittedAt Instant required
+}
+
+relationship ManyToOne {
+  LmsGuardianLink{guardian required} to IdamBoxUser,
+  LmsGuardianLink{student required} to IdamBoxUser,
+  LmsLearnerConsent{student required} to IdamBoxUser,
+  LmsLearnerConsent{recordedBy} to IdamBoxUser,
+  LmsFamilyEnrolment{campus required} to LmsCampus,
+  LmsEnrolment{familyEnrolment} to LmsFamilyEnrolment{enrolments}
+}
+
+relationship ManyToMany {
+  LmsEnrolment{subjects} to LmsSubject
 }
 
 /* ===== END LMS SECTION ===== */

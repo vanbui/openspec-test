@@ -28,12 +28,15 @@ const requestorOperations = [
   'GET:/api/v1/notifications',
   'GET:/api/v1/notifications/summary',
   'POST:/api/v1/notifications/read',
+  // Phase 20 (20-09): My risks and treatments, through the Requestor birthright.
+  'GET:/api/v1/my_risks',
+  'GET:/api/v1/my_risks/summary',
 ];
 /*
  * The capabilities the Requestor birthright's operations grant: the request screens, the four birthright exports and the
  * header's notification control (Phase 19.1, D-37).
  */
-const requestorCapabilities = ['assessment-request:create', 'assessment-request:read', 'my-requests:export', 'my-questionnaires:export', 'my-risk-assessments:export', 'released-assessment:export', 'notification:read'];
+const requestorCapabilities = ['assessment-request:create', 'assessment-request:read', 'my-requests:export', 'my-questionnaires:export', 'my-risk-assessments:export', 'released-assessment:export', 'notification:read', 'my-risks:read'];
 const analystOperations = [
   ...requestorOperations,
   'GET:/api/v1/assessment_requests',
@@ -157,6 +160,18 @@ describe('capabilitiesFromOperations', () => {
     }
     const serviceIdentityOperations = analystOperations.filter((operation) => !operation.includes('/api/v1/notifications'));
     expect(capabilitiesFromOperations(serviceIdentityOperations).has('notification:read')).toBe(false);
+  });
+
+  /* Phase 20 (20-18; D-20; ADR 0004): My risks and treatments, anchored to the list and its summary, both held. */
+  it('grants my-risks:read only with both the list and the summary', () => {
+    const list = 'GET:/api/v1/my_risks';
+    const summary = 'GET:/api/v1/my_risks/summary';
+    expect(capabilityAnchors['my-risks:read']).toEqual([list, summary]);
+    for (const operations of [requestorOperations, analystOperations]) {
+      expect(capabilitiesFromOperations(operations).has('my-risks:read')).toBe(true);
+      expect(capabilitiesFromOperations(operations.filter((operation) => operation !== list)).has('my-risks:read')).toBe(false);
+      expect(capabilitiesFromOperations(operations.filter((operation) => operation !== summary)).has('my-risks:read')).toBe(false);
+    }
   });
 
   it('gives the Requestor birthright none of the analyst exports', () => {

@@ -1,6 +1,7 @@
 import type { AiInputsChanged } from '@/features/ai-assistance/ai-assistance-domain';
 import type { RequestAssignment } from '@/features/request-assignment/assignment-domain';
 import type { NotesClosedReason } from '@/features/request-notes/notes-domain';
+import type { RequestStage } from '@/features/reports/metrics-format';
 
 export const requestStatuses = [
   'draft',
@@ -98,7 +99,15 @@ export interface MyRequestItem {
   questionnaire: { documentId: string; answered: number; total: number } | null;
   assignee: { displayName: string } | null;
   unreadNotes: number;
+  /**
+   * Phase 21 (21-07; D-17): the time in the current recorded stage, the server's whole calendar days included; null before
+   * the stage history. Always served; optional here so a fixture written before Phase 21 still types.
+   */
+  inStage?: MyRequestInStage | null;
 }
+
+/** RequestInStage as My requests serves it (21-07; D-12, D-17). */
+export type MyRequestInStage = { stage: RequestStage; enteredAt: string; workingDays: number; calendarDays: number };
 
 export interface MyRequestList {
   items: readonly MyRequestItem[];

@@ -1,8 +1,11 @@
 import { statusLabel } from '@/components/csrm/status-badge';
 
 import {
+  riskRegisterAssessmentTypeLabels,
+  riskRegisterDecisionReviewLabels,
   riskRegisterEffectivenessLabels,
   riskRegisterMitigationStatusLabels,
+  riskRegisterProgressLabels,
   riskRegisterRatingFilterLabel,
   riskRegisterStageLabels,
   riskRegisterStateLabels,
@@ -20,7 +23,13 @@ import type { RiskRegisterQuery } from './risk-schema';
 export type RiskRegisterFilterChip = { readonly id: string; readonly label: string; readonly value: string };
 
 /** The relation filters a chip names by a record's label. */
-export type RiskRegisterRelationFilter = 'riskOwner' | 'treatmentOwner' | 'assessment' | 'system' | 'asset';
+export type RiskRegisterRelationFilter = 'riskOwner' | 'treatmentOwner' | 'assessment' | 'system' | 'asset' | 'control' | 'riskType';
+
+/* 20-UI-SPEC §6.2: a control's chip names it by its number, the part of its picker label before the name. */
+function controlNumber(label: string): string {
+  const [number] = label.split(' — ');
+  return number ?? label;
+}
 
 /** A treatment status filter's words: the shared status mapping, and Not provided for none (UI-SPEC §9.5). */
 export function treatmentStatusFilterLabel(value: NonNullable<RiskRegisterQuery['treatmentStatus']>): string {
@@ -46,9 +55,18 @@ export function riskRegisterFilterChips(
     ...(query.mitigationStatus ? [{ id: 'mitigationStatus', label: 'Mitigation-control status', value: riskRegisterMitigationStatusLabels[query.mitigationStatus] }] : []),
     ...(query.state ? [{ id: 'state', label: 'Risk state', value: riskRegisterStateLabels[query.state] }] : []),
     ...(query.stage ? [{ id: 'stage', label: 'Stage', value: riskRegisterStageLabels[query.stage] }] : []),
-    ...(query.treatmentAction ? [{ id: 'treatmentAction', label: 'Treatment action', value: query.treatmentAction }] : []),
+    // WT-21: a Risk with no treatment action reads the register's word for no value, as Treatment status does.
+    ...(query.treatmentAction ? [{ id: 'treatmentAction', label: 'Treatment action', value: query.treatmentAction === 'none' ? riskRegisterTreatmentStatusNoneLabel : query.treatmentAction }] : []),
     ...(query.dueState ? [{ id: 'dueState', label: 'Due state', value: riskTreatmentDueStateLabels[query.dueState] }] : []),
     ...(query.mitigationEffectiveness ? [{ id: 'mitigationEffectiveness', label: 'Mitigation-control effectiveness', value: riskRegisterEffectivenessLabels[query.mitigationEffectiveness] }] : []),
+    // 20-21 (20-UI-SPEC §6.2): the further filters' chips.
+    ...(query.assessmentType ? [{ id: 'assessmentType', label: 'Assessment type', value: riskRegisterAssessmentTypeLabels[query.assessmentType] }] : []),
+    ...(query.division ? [{ id: 'division', label: 'Division', value: query.division }] : []),
+    ...(query.businessUnit ? [{ id: 'businessUnit', label: 'Business unit', value: query.businessUnit }] : []),
+    ...(query.control ? [{ id: 'control', label: 'Control', value: controlNumber(labelFor('control')) }] : []),
+    ...(query.riskType ? [{ id: 'riskType', label: 'Risk Type', value: labelFor('riskType') }] : []),
+    ...(query.progress ? [{ id: 'progress', label: 'Progress', value: riskRegisterProgressLabels[query.progress] }] : []),
+    ...(query.decisionReview ? [{ id: 'decisionReview', label: 'Decision review', value: riskRegisterDecisionReviewLabels[query.decisionReview] }] : []),
     ...(query.targetDateFrom ? [{ id: 'targetDateFrom', label: 'Target date from', value: query.targetDateFrom }] : []),
     ...(query.targetDateTo ? [{ id: 'targetDateTo', label: 'Target date to', value: query.targetDateTo }] : []),
   ];

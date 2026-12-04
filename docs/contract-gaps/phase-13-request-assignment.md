@@ -227,3 +227,22 @@ Decided in Phase 17.1 (17.1-CONTEXT D-09, D-18 and D-24; G-11; G-13) and written
 - **Backward compatibility:** the operation's request, response and log are unchanged. The added refusals (`ASSIGNEE_NOT_ELIGIBLE` for a named executive approver, `ACTOR_IS_EXECUTIVE_APPROVER`) apply only once an executive approver is named, which no assessment has before this phase; iam's exclusion and its tests keep their outcomes.
 
 Phase 17.1 amendment status: **approved by the pilot on 2026-11-08** (G-6). The pilot's ruling (e): `isEligibleAssignee`'s sixth condition (not a named executive approver) and 409 `ACTOR_IS_EXECUTIVE_APPROVER` after `ACTOR_IS_RISK_OWNER` are approved; iam's registered-service exclusion and its five phase-02 files keep their outcomes.
+
+## Phase 21 amendment (2026-12-03): the review queue's stage filters, sort and projection
+
+Decided in Phase 21 (21-CONTEXT D-03 items 5 to 7, D-12 and D-17; 21-PLAN-CHECK iteration 2, rulings 12 and 13, F-B8 and F-W8) and written on 2026-12-03 by plan 21-01, before any code changes the queue. The stage history is in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **Two closed filters.** The review queue (`GET /api/v1/assessment_requests`) gains `stage` (the open stages `intake`, `questionnaire`, `drafting`, `response`, `rework` and `acceptance`; `released`, `returned-to-draft` and unknown values are refused) and `ageBand` (`0-2`, `3-5`, `6-10`, `over-10` working days since entering the current stage, or `not-recorded`). Working days are Monday to Friday over UTC dates; the bounds live in `insight-constants.ts`.
+- **A sort and a projection.** The sort key `inStage` orders by the time in the current stage, and each row projects `inStage: { stage, enteredAt, workingDays, calendarDays } | null` (null reads `Not recorded`). The same projection is served on `GET /api/v1/my_requests` rows, through the existing owner-scoped read (D-17).
+- **One refusal shape.** Every queue query 400 carries `LIST_FILTER_INVALID`, for the new values and the existing ones alike: `AssessmentRequestQueryError` gains the reason and its controller passes it (ruling 13).
+- **Export parity.** The queue's export carries the same `stage` and `ageBand` filters and the `inStage` sort, with their chips and the export's parameters (ruling 12): an export reads as its list.
+- **The viewer's own work.** Queue ageing on Home links with this record's `assignee=me` for the viewer's own bands, with an equal total.
+- **What does not change:** assignment, its acts, the buckets and their predicates, the queue's existing filters and sorts, and who may read the queue. Drafts, returned drafts included, never enter it.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application reads the review queue, its export or My requests.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** new parameters, the `RequestInStage` schema, the `inStage` field and one reason in the specification, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)); no operation is added, so lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

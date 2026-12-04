@@ -133,6 +133,13 @@ const dashboardSummarySchema = z.object({
     rows: z.array(activityItemSchema).max(8),
     truncated: z.boolean(),
   }).strict(),
+  // Phase 20 (20-11; D-22): released open Risks per request type, Project, BAU, Other, Not set (null).
+  exposureByAssessmentType: z.array(z.object({
+    assessmentType: z.enum(['Project', 'BAU', 'Other']).nullable(),
+    critical: countSchema,
+    high: countSchema,
+    all: countSchema,
+  }).strict()).max(4),
 }).strict();
 
 export const dashboardSummaryResponseSchema = z.object({ data: dashboardSummarySchema }).strict();

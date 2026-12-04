@@ -16,7 +16,8 @@ type RiskRatingPresentation = {
   position: number;
 };
 
-const riskRatingPresentations = {
+/* Exported for the risk matrix (21-04; X-69), whose cells carry each band's icon and word. */
+export const riskRatingPresentations = {
   Low: {
     className: 'border-risk-low bg-risk-low-subtle text-risk-low',
     icon: CircleCheckIcon,

@@ -12,7 +12,8 @@ import {
   type RequestMutationResult,
 } from './request-schema';
 import { createRequest, revertRequestToDraft, submitRequest, updateRequest, type RequestRevertResult } from './request-service';
-import { searchInformationAssets, searchInformationSystems } from './request-service';
+import { listRequestFieldSuggestions, searchInformationAssets, searchInformationSystems } from './request-service';
+import { z } from 'zod';
 
 export type RequestActionResult =
   | { ok: true; data: RequestMutationResult }
@@ -143,4 +144,17 @@ export async function submitRequestAction(input: unknown): Promise<RequestAction
 
   revalidateRequestPages(result.data.documentId);
   return { ok: true, data: result.data };
+}
+
+const suggestionInputSchema = z.object({ field: z.enum(['division', 'businessUnit']), q: z.string().trim().min(1).max(100) }).strict();
+
+/**
+ * Phase 20 (20-20; D-22; X-67): the values in use for the request form's suggestion fields. A bad input, a refusal or a
+ * failure is no suggestion: the field keeps what is typed and shows no list.
+ */
+export async function suggestRequestFieldValuesAction(input: unknown): Promise<readonly string[]> {
+  const parsed = suggestionInputSchema.safeParse(input);
+  if (!parsed.success) return [];
+  const result = await listRequestFieldSuggestions(parsed.data.field, parsed.data.q);
+  return result.error === null ? result.data : [];
 }

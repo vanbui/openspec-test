@@ -16,15 +16,26 @@ import { seedQuestionnaireWorkflow } from './bootstrap/seed-questionnaire-workfl
 import { seedAssessmentWorkflow } from './bootstrap/seed-assessment-workflow';
 import { seedAssessmentNavigationLifecycle } from './bootstrap/seed-assessment-navigation-lifecycle';
 import { seedRiskRegisterWorkflow } from './bootstrap/seed-risk-register-workflow';
+import { seedTreatmentReminders } from './bootstrap/seed-treatment-reminders';
 import { seedAnalystInsights } from './bootstrap/seed-analyst-insights';
 import { seedRequestAttachmentStates } from './bootstrap/seed-request-attachment-states';
 import { seedDevelopmentApiToken } from './bootstrap/seed-development-api-token';
+import { readCsrmReminderSettings, startCsrmReminders, type CsrmReminderSettings } from './csrm/reminders/reminder-schedule';
+import { csrmEmailBootWarning } from './csrm/email/email-config';
+import { emailSender } from './csrm/email/email-sender';
+import { isApplicationEnabled } from './platform/application-config';
+import { APPLICATION_SLUGS } from './platform/application-slugs';
+import { developmentIdentityEnabled } from './utils/development-identity-enabled';
+
+/* Phase 20 (20-14; D-26; F-B13): the reminder settings register() reads, kept for bootstrap(). */
+const reminderSettings = new WeakMap<object, CsrmReminderSettings>();
 import { assertCsrmAiConfiguration } from './csrm/ai-config-validation';
 import { assertAttachmentConfiguration } from './csrm/files/attachment-config';
 import { registerPrivateStorage } from './platform/files/register-storage';
 import { createPrivateLocalProvider } from './platform/files/private-local-provider';
 import { reconcileInterruptedAiRuns, scheduleDeferredAiRunReconciliation, type DeferredAiRunReconciliation } from './api/csrm-ai-run/services/ai-run-record';
 import { startAttachmentRescans, stopAttachmentRescans } from './api/csrm-request-attachment/services/request-attachments';
+import { startTreatmentEvidenceRescans, stopTreatmentEvidenceRescans } from './api/csrm-treatment-evidence/services/treatment-evidence';
 import { registerIdamboxUserProvisioning } from './keycloak/register-idambox-user-provisioning';
 import { readKeycloakTokenVerificationConfig } from './keycloak/token-verification-config';
 import { ensureIdentityDatabaseInvariants } from './iam/identity/database-invariants';
@@ -50,6 +61,9 @@ import { registerEnrolmentDatabaseGuard } from './lms/model/people';
 import { startLmsExamLinkActions, registerLmsExamLinkRoutes } from './lms/admin/exam-links';
 import { examPublicUrlWarning, readExamConfig } from './lms/exam/config';
 import { startLmsAdminExtensionActions, registerLmsAdminExtensionRoutes } from './lms/admin/extensions';
+import { startLmsTimetableActions, registerLmsTimetableRoutes } from './lms/timetable/admin';
+import { startLmsFamilyActions, registerLmsFamilyRoutes, registerLearnerRecordReadHook } from './lms/family/admin';
+import { startLmsRetention, stopLmsRetention } from './lms/family/retention';
 
 // The deferred AI run sweep each booted instance scheduled, stopped when that instance is destroyed (WR-01).
 const deferredAiRunReconciliations = new WeakMap<object, DeferredAiRunReconciliation>();
@@ -62,6 +76,16 @@ export default {
     for (const warning of readApplicationEnablement().warnings) strapi.log.warn(warning);
     assertApplicationRoutePolicies(collectApiRoutes((strapi as unknown as { apis?: Parameters<typeof collectApiRoutes>[0] }).apis));
     assertCsrmAiConfiguration(strapi);
+    // Phase 20 (D-26; F-B13): an invalid CSRM_REMINDER_SCHEDULE stops a CSRM boot early; lms or iam alone read none.
+    reminderSettings.set(strapi, readCsrmReminderSettings(process.env, {
+      developmentIdentity: developmentIdentityEnabled(),
+      csrmEnabled: isApplicationEnabled(APPLICATION_SLUGS.CSRM),
+      appRoot: strapi.dirs.app.root,
+    }));
+    // 20-15 (RC2-B1): a CSRM boot whose reminder email cannot leave says so once, naming settings and never a value.
+    const reminderEmail = reminderSettings.get(strapi)?.email;
+    const reminderEmailWarning = reminderEmail ? csrmEmailBootWarning(process.env, reminderEmail) : null;
+    if (reminderEmailWarning !== null) strapi.log.warn(reminderEmailWarning);
     // D-15: development defaults to local private storage and the development scanner; elsewhere unset settings turn
     // attachments off, and an invalid or incomplete setting, or the development scanner outside development, stops the boot.
     assertAttachmentConfiguration(strapi);
@@ -83,6 +107,9 @@ export default {
     }
     startLmsExamLinkActions(strapi);
     startLmsAdminExtensionActions(strapi);
+    startLmsTimetableActions(strapi);
+    // lms-phase-20-families-consent items 11 and 12.
+    startLmsFamilyActions(strapi);
     // Inert unless IDAMBOX_KEYCLOAK_PROVISIONING=true; incomplete Keycloak config stops the boot.
     registerIdamboxUserProvisioning(strapi);
     readKeycloakSyncConfig();
@@ -98,6 +125,9 @@ export default {
     await registerLmsEnrolmentApprovalRoute(strapi);
     await registerLmsExamLinkRoutes(strapi);
     await registerLmsAdminExtensionRoutes(strapi);
+    await registerLmsTimetableRoutes(strapi);
+    await registerLmsFamilyRoutes(strapi);
+    registerLearnerRecordReadHook(strapi);
     registerScimRoutes(strapi);
     await ensureJobDatabaseInvariants(strapi);
     await ensureIdentityDatabaseInvariants(strapi);
@@ -137,6 +167,8 @@ export default {
     await seedAssessmentWorkflow(strapi);
     await seedAssessmentNavigationLifecycle(strapi);
     await seedRiskRegisterWorkflow(strapi);
+    // Phase 20 (20-14; SC5): the time-relative reminder fixtures, reconciled to today before the start-up reminder run.
+    await seedTreatmentReminders(strapi);
     // LMS seeds run after every CSRM and IAM seed and fixture, so CSRM fixture ordering is unchanged (record 03-11).
     await seedLmsData(strapi);
     await seedLmsReferenceData(strapi);
@@ -146,6 +178,17 @@ export default {
     await seedLmsUatScenario(strapi);
     await reconcileDevelopmentPublicPermissions(strapi);
     await seedDevelopmentApiToken(strapi);
+    // Phase 20 (D-26; ruling 7): the start-up reminder run, then the daily job, only where CSRM is enabled; never fails boot.
+    // The run is loaded here, at its first use, so its imports never change the order the CSRM modules load in at start
+    // (a cycle through the notification service read a request-status constant before it was defined).
+    const reminders = await import('./csrm/reminders/reminder-run');
+    await startCsrmReminders(strapi, reminderSettings.get(strapi) ?? null, new Date(), {
+      startup: (current, now) => reminders.runStartupReminders(current, now),
+      // 20-review BT-15: the daily run settles as the start-up run does, with one error line on a failure.
+      daily: (current) => reminders.runDailyReminders(current, new Date()),
+    });
+    // lms-phase-20-families-consent item 11: record-opened events older than 24 months go, once now and then daily.
+    startLmsRetention(strapi);
     // Register IAM and LMS writing feedback even in off mode, but start one worker only when either is eligible.
     // Writing eligibility never depends on provisioning, and an ineligible writing handler never disables identity
     // work. With neither eligible there is no worker; with one, the runner defers the other's ineligible work without
@@ -159,6 +202,10 @@ export default {
     void startAttachmentRescans(strapi).catch(() => {
       strapi.log.error("csrm.attachment_rescan: the start of the attachment re-scans failed; each quarantined attachment is re-scanned at the next start.");
     });
+    // Phase 20 (D-18; F-W4): the evidence holder's own re-scans, beside the attachments', on the same generic scheduler.
+    void startTreatmentEvidenceRescans(strapi as never).catch(() => {
+      strapi.log.error("csrm.evidence_rescan: the start of the evidence re-scans failed; each quarantined evidence file is re-scanned at the next start.");
+    });
   },
 
   async destroy({ strapi }: { strapi: Core.Strapi }) {
@@ -168,5 +215,9 @@ export default {
     deferredAiRunReconciliations.delete(strapi);
     // D-13, Pitfall 11: no re-scan timer, and no re-scan in flight, outlives this instance.
     await stopAttachmentRescans(strapi);
+    await stopTreatmentEvidenceRescans(strapi as never);
+    stopLmsRetention(strapi);
+    // 20-15 (D-27; Pitfall 8): no reminder email send outlives this instance.
+    await emailSender(strapi)?.drain();
   },
 };

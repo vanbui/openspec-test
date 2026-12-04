@@ -191,12 +191,12 @@ test.describe('the list exports', () => {
       await page.goto('/app/reports/risk-exposure');
       await expect(page.getByRole('heading', { level: 1, name: 'Risk exposure' })).toBeVisible();
       const dialog = await openExport(page, 'Risk exposure');
-      await expect(dialog.getByText(/^The Risk exposure report as at .+, with its 4 tables\.$/)).toBeVisible();
+      await expect(dialog.getByText(/^The Risk exposure report as at .+, with its 5 tables\.$/)).toBeVisible();
       await expect(dialog.getByText('Every column of each table is included, as on the page.')).toBeVisible();
       await expect(dialog.getByRole('group', { name: /Columns/ })).toHaveCount(0);
       await dialog.getByRole('radio', { name: 'CSV (.csv)' }).click();
       const table = dialog.getByRole('radiogroup', { name: 'Table' });
-      await expect(table.getByRole('radio')).toHaveCount(4);
+      await expect(table.getByRole('radio')).toHaveCount(5);
       await table.getByRole('radio', { name: 'Residual rating by treatment status' }).click();
       await expect(table.getByRole('radio', { name: 'Residual rating by treatment status' })).toBeChecked();
       await expectNoOverflow(page, `the report export dialog has no horizontal overflow at ${page.viewportSize()?.width}px`);

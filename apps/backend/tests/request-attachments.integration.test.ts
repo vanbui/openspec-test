@@ -134,9 +134,11 @@ test("Jane adds the data-flow DOCX to her draft and it is stored byte for byte, 
   const bytes = await harness.attachmentStorage().read(stored.fileId as number);
   assert.equal(Buffer.compare(bytes, DATA_FLOW), 0, "UNEXPECTED_STORED_BYTES");
 
-  // D-05: nothing of the stored file leaves Strapi.
+  // D-05: nothing of the stored file leaves Strapi. The two document IDs are random lowercase letters and digits, so
+  // they are left out of the scan: otherwise one that happens to contain "url" or "hash" fails the check by chance.
+  const scanned = text.split(String(attachment.documentId)).join("").split(harness.users.owner).join("");
   for (const secret of [digest, "csrm_", "/uploads", "url", "hash", "provider"]) {
-    assert.ok(!text.includes(secret), `UNEXPECTED_STORAGE_FACT_DISCLOSED_${secret}`);
+    assert.ok(!scanned.includes(secret), `UNEXPECTED_STORAGE_FACT_DISCLOSED_${secret}`);
   }
   assert.equal(events.length, 1, `UNEXPECTED_SECURITY_EVENT_COUNT_${events.map((entry) => entry.line).join(" | ")}`);
   assert.equal(events[0]?.event.event, "attachment.uploaded", "UNEXPECTED_SECURITY_EVENT");

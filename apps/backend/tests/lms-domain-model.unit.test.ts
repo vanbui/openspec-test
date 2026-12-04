@@ -7,7 +7,7 @@ import type { Knex } from "knex";
 import { LMS_DATABASE_KEYS, preparePracticeRequestKeys } from "../src/lms/model/database-invariants";
 import { isPracticeRequestId, legacyPracticeRequestKey, practiceRequestKey, practiceRules } from "../src/lms/model/practice";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
-import { approvedExamOperations, assertReviewedLmsRoute, bootLmsEndpointRuntime, reviewedLmsOperations, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
+import { approvedExamOperations, assertReviewedLmsRoute, bootLmsEndpointRuntime, readApprovedPhase17Operations, readApprovedPhase19Operations, readApprovedPhase20Operations, reviewedLmsOperations, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
 
 import {
   LMS_COMPONENT_SCHEMA_PATHS,
@@ -21,6 +21,56 @@ import {
 const repositoryDir = path.resolve(__dirname, "..", "..", "..", "..", "..");
 const read = (relativePath: string) => fs.readFileSync(path.join(repositoryDir, relativePath), "utf8");
 const record = read("docs/contract-gaps/lms-domain-jdl.md").replace(/\r\n/g, "\n");
+const phase19Record = read("docs/contract-gaps/lms-phase-19-timetable-attendance.md").replace(/\r\n/g, "\n");
+const phase20Record = read("docs/contract-gaps/lms-phase-20-families-consent.md").replace(/\r\n/g, "\n");
+/* docs/contract-gaps/lms-phase-20-families-consent.md items 1 to 3, transcribed from the record's field tables (the record has no JDL block). */
+const PHASE20_JDL = `enum LmsGuardianRelationship { PARENT, GUARDIAN, CARER }
+enum LmsGuardianLinkStatus { ACTIVE, REVOKED }
+enum LmsGuardianLinkSource { ENROLMENT, CENTRE }
+enum LmsConsentKind { AI_MARKING, MEDIA, COMMUNICATION }
+enum LmsConsentStatus { GIVEN, WITHDRAWN }
+enum LmsConsentRecordedVia { PARENT, ENROLMENT, CENTRE }
+
+entity LmsGuardianLink {
+  relationship LmsGuardianRelationship required,
+  status LmsGuardianLinkStatus required,
+  source LmsGuardianLinkSource required,
+  linkedAt Instant required,
+  revokedAt Instant
+}
+
+entity LmsLearnerConsent {
+  kind LmsConsentKind required,
+  status LmsConsentStatus required,
+  recordedVia LmsConsentRecordedVia required,
+  recordedAt Instant required
+}
+
+entity LmsFamilyEnrolment {
+  guardianFirstName String required maxlength(120),
+  guardianLastName String required maxlength(120),
+  guardianEmail String required maxlength(254),
+  guardianPhone String maxlength(40),
+  relationship LmsGuardianRelationship required,
+  privacyNoticeVersion String required maxlength(40),
+  submittedAt Instant required
+}
+
+relationship ManyToOne {
+  LmsGuardianLink{guardian required} to IdamBoxUser,
+  LmsGuardianLink{student required} to IdamBoxUser,
+  LmsLearnerConsent{student required} to IdamBoxUser,
+  LmsLearnerConsent{recordedBy} to IdamBoxUser,
+  LmsFamilyEnrolment{campus required} to LmsCampus,
+  LmsEnrolment{familyEnrolment} to LmsFamilyEnrolment{enrolments}
+}
+
+relationship ManyToMany {
+  LmsEnrolment{subjects} to LmsSubject
+}`;
+const PHASE20_ENROLMENT_FIELDS = "  guardianPhone String,\n  enrolmentStatus LmsEnrolmentStatus required,\n"
+  + "  /** lms-phase-20-families-consent item 3: optional family fields. */\n"
+  + "  dateOfBirth LocalDate,\n  yearLevel LmsDaySchoolLevel,\n  daySchool String maxlength(120),\n  requestedConsents TextBlob,\n  childHasOwnEmail Boolean\n}";
 const approvedBlocks = [...record.matchAll(/```text\n([\s\S]*?)\n```/g)].map((match) => match[1]);
 const begin = "/* ===== BEGIN LMS SECTION (approved record docs/contract-gaps/lms-domain-jdl.md) ===== */";
 const end = "/* ===== END LMS SECTION ===== */";
@@ -45,12 +95,33 @@ test("the JDL contains the exact approved LMS section once, including every enti
   const section = amended.replace(campusAnchor, `${campusAnchor}${campusLine}`);
   assert.equal(section.replace(campusLine, ""), amended);
   assert.equal(section.split(campusLine).length - 1, 1);
+  // docs/contract-gaps/lms-phase-17-amend-published-mark.md (A1): exactly three released-version fields on LmsWritingSubmission.
+  const releaseLine = "  /** Business release timestamp. Distinct from the framework publishedAt, which is never release state. */\n  releasedAt Instant\n}";
+  const versioned = "  /** Business release timestamp. Distinct from the framework publishedAt, which is never release state. */\n  releasedAt Instant,\n"
+    + "  /** Released mark version: 1 at first publish, +1 per amendment (lms-phase-17-amend-published-mark, A1). */\n"
+    + "  markVersion Integer min(1),\n  amendedAt Instant,\n  amendmentNote TextBlob\n}";
+  assert.equal(section.split(releaseLine).length - 1, 1);
+  const phase17 = section.replace(releaseLine, versioned);
+  // docs/contract-gaps/lms-phase-19-timetable-attendance.md items 1 and 2: the record's JDL block, once, before the end marker.
+  const phase19Block = phase19Record.match(/## JDL \(`docs\/references\/idambox-datamodel\.jdl`\)\n\n```\n([\s\S]*?)\n```/)?.[1];
+  assert.ok(phase19Block);
+  const phase19 = phase17.replace(end, `/* lms-phase-19-timetable-attendance items 1 and 2: sessions and attendance. */\n${phase19Block}\n\n${end}`);
+  // docs/contract-gaps/lms-phase-20-families-consent.md items 1 to 3: five optional LmsEnrolment fields in the JDL and the new block.
+  assert.match(phase20Record, /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — as written$/m);
+  const enrolmentEnd = "  guardianPhone String,\n  enrolmentStatus LmsEnrolmentStatus required\n}";
+  assert.equal(phase19.split(enrolmentEnd).length - 1, 1);
+  const phase20 = phase19.replace(enrolmentEnd, PHASE20_ENROLMENT_FIELDS)
+    .replace(end, `/* lms-phase-20-families-consent items 1 to 3: guardian links, consents and family enrolments. */\n${PHASE20_JDL}\n\n${end}`);
   assert.equal(jdl.split(begin).length - 1, 1);
   assert.equal(jdl.split(end).length - 1, 1);
-  assert.equal(jdl.slice(jdl.indexOf(begin)), `${section}\n`);
+  assert.equal(jdl.slice(jdl.indexOf(begin)), `${phase20}\n`);
   assert.ok(jdl.slice(0, jdl.indexOf(begin)).endsWith(`${insertionLine}\n\n`));
   assert.equal([...section.matchAll(/^entity Lms\w+ \{/gm)].length, 30);
   assert.equal([...section.matchAll(/^enum Lms\w+ \{/gm)].length, 15);
+  assert.equal([...phase19.matchAll(/^entity Lms\w+ \{/gm)].length, 32);
+  assert.equal([...phase19.matchAll(/^enum Lms\w+ \{/gm)].length, 19);
+  assert.equal([...phase20.matchAll(/^entity Lms\w+ \{/gm)].length, 35);
+  assert.equal([...phase20.matchAll(/^enum Lms\w+ \{/gm)].length, 25);
   // Rate-limit buckets are private infrastructure, excluded from the business JDL.
   assert.doesNotMatch(jdl, /rate.?limit|bucket/i);
 });
@@ -216,6 +287,12 @@ test("the frozen UID registry and schema paths match all approved content types 
   assert.ok(uidParagraph);
   const approvedUids = [...uidParagraph[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
   assert.equal(approvedUids.length, 30);
+  // lms-phase-19-timetable-attendance items 1 and 2 append two types once the record is approved.
+  assert.match(phase19Record, /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — as written$/m);
+  approvedUids.push("api::lms-session.lms-session", "api::lms-attendance.lms-attendance");
+  // lms-phase-20-families-consent items 1 to 3 append three more.
+  assert.match(phase20Record, /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — as written$/m);
+  approvedUids.push("api::lms-guardian-link.lms-guardian-link", "api::lms-learner-consent.lms-learner-consent", "api::lms-family-enrolment.lms-family-enrolment");
   assert.deepEqual(LMS_DOMAIN_CONTENT_TYPE_UIDS, approvedUids);
   assert.ok(Object.isFrozen(LMS_DOMAIN_CONTENT_TYPE_UIDS));
   assert.deepEqual(LMS_INFRASTRUCTURE_CONTENT_TYPE_UIDS, ["api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket"]);
@@ -223,7 +300,7 @@ test("the frozen UID registry and schema paths match all approved content types 
   const registeredUids = [...approvedUids, "api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket"];
   const assertRegisteredUids = (actual: readonly string[]) => assert.deepEqual(actual, registeredUids);
   assertRegisteredUids(LMS_CONTENT_TYPE_UIDS);
-  assert.equal(new Set(LMS_CONTENT_TYPE_UIDS).size, 31);
+  assert.equal(new Set(LMS_CONTENT_TYPE_UIDS).size, 36);
   assert.ok(Object.isFrozen(LMS_CONTENT_TYPE_UIDS));
   assert.deepEqual(LMS_COMPONENT_UIDS, ["lms.rubric-tier", "lms.test-option"]);
   assert.ok(Object.isFrozen(LMS_COMPONENT_UIDS));
@@ -268,7 +345,8 @@ test("every present LMS API has an approved UID, schema and only reviewed custom
       assert.ok(["content-types", "routes", "controllers"].includes(entry), `${name}/${entry}`);
       if (entry === "content-types") continue;
       // The approved exam-link surface (08-05) is composed by the contract checker, not the frozen Phase 4 ledger.
-      const approved = new Set([...reviewedLmsOperations, ...approvedExamOperations].flatMap((operation) => entry === "routes" ? operation.routeFiles : [operation.controllerFile]));
+      // Phase 17's approved Tutor reads add one route and controller file (lms-class tutor.ts), read through the same checker.
+      const approved = new Set([...reviewedLmsOperations, ...approvedExamOperations, ...readApprovedPhase17Operations(), ...readApprovedPhase19Operations(), ...readApprovedPhase20Operations()].flatMap((operation) => entry === "routes" ? operation.routeFiles : [operation.controllerFile]));
       for (const filename of fs.readdirSync(path.join(directory, entry))) {
         const relative = `apps/backend/src/api/${name}/${entry}/${filename}`;
         assert.ok(approved.has(relative), `Unreviewed custom file: ${relative}`);

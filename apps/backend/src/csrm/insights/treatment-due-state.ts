@@ -118,7 +118,7 @@ export const TREATMENT_EFFECTIVE_PROGRESS_SQL =
  * date and an approver), as one SQL expression so the derived status can be selected, sorted and counted. The parity
  * test (treatment-due-state-parity.integration.test.ts) proves it equals the register's stage.
  */
-const RELEASED_PARENT_SQL = "EXISTS (SELECT 1 FROM csrm_risks_assessment_lnk AS tds_link"
+export const RELEASED_PARENT_SQL = "EXISTS (SELECT 1 FROM csrm_risks_assessment_lnk AS tds_link"
   + " JOIN csrm_assessments AS tds_parent ON tds_parent.id = tds_link.csrm_assessment_id"
   + " WHERE tds_link.csrm_risk_id = r.id AND tds_parent.assessment_status = 'approved'"
   + " AND tds_parent.approval_date IS NOT NULL"

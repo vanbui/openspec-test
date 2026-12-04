@@ -1,184 +1,173 @@
 ---
-last_mapped_commit: 9fb528b72f969161ff0c7fd6715e1e594358ad0a
-last_mapped_at: 2026-10-20
+last_mapped_commit: e1ca480b57442d4df54e0baf82848292f97a35b9
+last_mapped_at: 2026-11-26
 ---
-
-<!-- refreshed: 2026-10-20 -->
 
 # Coding Conventions
 
-**Analysis Date:** 2026-10-20
+**Analysis Date:** 2026-11-26
 
 ## Naming Patterns
 
 **Files:**
 
-- React components: PascalCase, one component per file, e.g. `apps/web/src/components/classes/MaterialCard.tsx`, `apps/web/src/components/ImpersonationBanner.tsx`.
-- Hooks: `useSomething.ts` / `.tsx`, e.g. `apps/web/src/lib/query/hooks/useSubmissionMutations.ts`, `apps/web/src/hooks/useSubmitMarking.ts`.
-- General web libraries: kebab-case, e.g. `apps/web/src/lib/homework-utils.ts`, `apps/web/src/lib/auth-wrapper.ts`, `apps/web/src/lib/rate-limit.ts`.
-- Next.js App Router entries use the fixed names `page.tsx`, `layout.tsx`, `route.ts`, e.g. `apps/web/src/app/api/strapi/question-sets/route.ts`. Dynamic segments use brackets: `apps/web/src/app/api/strapi/.../[documentId]/`.
-- Co-located tests: `<name>.test.ts` / `<name>.test.tsx` next to the source file (e.g. `apps/web/src/lib/rate-limit.test.ts`, `apps/web/src/components/ImpersonationBanner.test.tsx`).
-- Backend Strapi API folders use lowercase single-word content-type names with no separators, e.g. `apps/backend/src/api/writinghomework/`, `apps/backend/src/api/onlinetestsubmission/`. Existing outliers with hyphens exist (`apps/backend/src/api/academic-period/`, `apps/backend/src/api/subject-level/`); do not rename them.
-- Backend service/helper modules: kebab-case, e.g. `apps/backend/src/services/ai-job-queue.ts`, `apps/backend/src/services/knowledge-point-code.ts`.
-- UI primitives (shadcn-style): lowercase, e.g. `apps/web/src/components/ui/button.tsx`, `packages/ui/src/button.tsx`.
-- Backend integration tests: `<topic>.integration.test.ts` under `apps/backend/tests/integration/`.
+- Next.js route segments and `lib/` utilities use kebab-case: `apps/web/src/lib/rate-limit.ts`, `apps/web/src/lib/class-period-groups.ts`, `apps/web/src/lib/private-media/`.
+- React component files use PascalCase matching the default/named export: `apps/web/src/components/auth/PendingActivationPage.tsx`, `apps/web/src/components/ui/OverdueBadge.tsx`, `apps/web/src/app/(protected)/progress/ScoresTab.tsx`.
+- Exception: shadcn-generated primitives in `apps/web/src/components/ui/` are lowercase kebab-case (`button.tsx`, `dropdown-menu.tsx`, `card.tsx`). Keep them lowercase when regenerating or adding shadcn components.
+- Hooks are camelCase with a `use` prefix and live in `apps/web/src/hooks/`: `useLocalDraft.ts`, `useMarkingSubmission.ts`, `useRubricSelections.ts`.
+- Backend Strapi content-type folders are lowercase, no separators: `apps/backend/src/api/writinghomeworksubmission/`, `apps/backend/src/api/onlinetestassignment/`. Strapi `api/<name>/` folders are the source of truth for the `collectionName` convention in `docs/design/strapi-schema-migrations.md`.
+- Backend migrations live in `apps/backend/database/migrations/` and are named by feature and purpose, not by timestamp alone (see `docs/design/strapi-schema-migrations.md`).
+- Test files are colocated with source and suffixed `.test.ts` / `.test.tsx` (unit) or `.integration.test.ts` (under `apps/backend/tests/integration/`). See `TESTING.md`.
 
 **Functions:**
 
-- camelCase for helpers: `sortHomeworkByDate` in `apps/web/src/lib/homework-utils.ts`, `checkRateLimit` in `apps/web/src/lib/rate-limit.ts`.
-- PascalCase for components: `Pagination` in `apps/web/src/components/shared/Pagination.tsx`.
-- Hooks are prefixed `use`: `useSubmitHomework` in `apps/web/src/lib/query/hooks/useSubmissionMutations.ts`.
-- Higher-order route/handler wrappers are verb-named: `withAuth`, `withFreshPermissions`, `withRole` in `apps/web/src/lib/auth-wrapper.ts`.
-- Test-only hooks into module state are prefixed with double underscore: `__resetRateLimitStore` (`apps/web/src/lib/rate-limit.ts`), `__setBossForTest` (`apps/backend/src/services/ai-job-queue.ts`). Do not call these from production code.
+- camelCase for all functions: `checkRateLimit` in `apps/web/src/lib/rate-limit.ts`, `buildTraceField` in `apps/web/src/lib/logger.ts`.
+- Exported React components are named functions (`export function PendingActivationPage()`), not arrow constants. In `apps/web/src/components/` there are roughly as many `export function` declarations as `export default function`; prefer named exports for new components.
+- Test-only reset hooks are prefixed `__` and exported from the module under test: `__resetRateLimitStore` in `apps/web/src/lib/rate-limit.ts`. Follow this pattern when module-level state must be cleared between tests.
 
 **Variables:**
 
-- camelCase, semantic identifiers: `submissionId`, `queryClient`, `totalPages`.
-- Module constants that are fixed values use UPPER_SNAKE_CASE: `MUTATING_METHODS` and `OPTS`-style constants in `apps/web/src/lib/auth-wrapper.ts`; `AI_JOB_STATUS`, `AI_CRON_MAX_ATTEMPTS` in `apps/backend/src/services/ai-job-queue.ts`; `USER_ROLES` in `apps/web/src/lib/constants/roles.ts`.
-- Role and status enums are exposed as const objects (`USER_ROLES.STUDENT`), not TypeScript `enum`s.
+- camelCase for locals; SCREAMING_SNAKE_CASE for module-level constants that are configuration or fixed values: `STRAPI_URL`, `STRAPI_API_TOKEN`, `LEVEL_TO_SEVERITY` in `apps/web/src/lib/logger.ts`, `RESERVED_FIELDS`, `OPTS` in tests.
+- Environment variables are read at module scope from `process.env` in BFF route files (`apps/web/src/app/api/strapi/available-classes/route.ts`). Use `||` rather than `??` when Cloud Run may inject empty strings (see the comment in `apps/web/src/lib/logger.ts`).
+- Issue references are embedded in comments and some identifiers as `#NNN` (for example `[#267]` log messages in `apps/backend/src/bootstrap/`, `(#898)` in component docblocks). Keep this convention when a change is driven by a tracked issue.
 
 **Types:**
 
-- PascalCase interfaces and type aliases. Component prop types use a `Props` suffix: `PaginationProps` in `apps/web/src/components/shared/Pagination.tsx`.
-- Derive union types from const objects with `typeof`/indexed access, e.g. `type UserRole` from `apps/web/src/lib/constants/roles.ts`.
-- Domain/Strapi response types live in `apps/web/src/types/` (e.g. `apps/web/src/types/strapi.ts`, `apps/web/src/types/marking.ts`). Transport error types live with transport code in `apps/web/src/lib/api/client.ts`.
-- Use `import type` for type-only imports (e.g. `import type { Core } from '@strapi/strapi'` in `apps/backend/src/services/ai-job-queue.test.ts`, `type UseMutationOptions` in `apps/web/src/lib/query/hooks/useSubmissionMutations.ts`).
+- PascalCase for interfaces, type aliases, and classes: `StrapiResponse<T>` in `apps/web/src/lib/api/announcements.ts`, `LogFields`, `Level` in `apps/web/src/lib/logger.ts`.
+- Use `interface` for object shapes that may be extended; `type` for unions and aliases (`type Level = 'debug' | 'info' | 'warn' | 'error';`).
+- Strapi-generated and OpenAPI-generated types live under `apps/web/src/types/` (for example `@/types/strapi`). Do not hand-edit generated files; run `yarn gen:types` / `yarn check:drift` from the repo root (`scripts/gen-openapi-types.sh`).
+- Typed error subclasses extend `Error` with no body and are exported for `instanceof` checks: `export class StampQueueFullError extends Error {}` in `apps/web/src/lib/pdf-watermark/guards.ts`.
 
 ## Code Style
 
 **Formatting:**
 
-- Prettier is the formatter; config in `.prettierrc`: `printWidth: 120`, `semi: true`, `singleQuote: true`, `tabWidth: 2`, `trailingComma: "all"`.
-- The `.prettierrc` loads `prettier-plugin-organize-imports`, so imports are sorted by the formatter. Do not hand-order imports against it.
-- Root scripts: `yarn format` (`prettier --write "**/*.{ts,tsx,md}"`), `yarn format:check` (used by CI in `.github/workflows/format-check.yml`), `yarn format:staged` (lint-staged).
-- The pre-commit hook `.husky/pre-commit` runs a best-effort prettier pass on staged `*.ts`, `*.tsx`, `*.md`; CI `format-check` is the enforcing backstop.
-- Prettier does not cover JavaScript in the root glob. Shared JS config files (e.g. `packages/eslint-config/base.js`, `apps/web/eslint.config.js`) use mixed quote styles; match the file you are editing.
-- Some files use double quotes in JS config (`packages/eslint-config/base.js`). Do not reformat them as part of unrelated work.
+- Tool: Prettier 3 (`prettier` in root `devDependencies`), config in `.prettierrc`.
+- Settings: `printWidth: 120`, `tabWidth: 2`, `singleQuote: true`, `semi: true`, `trailingComma: "all"`.
+- Plugin: `prettier-plugin-organize-imports` rewrites import order on save and in `format` runs.
+- Check: `yarn format:check` (covers `**/*.{ts,tsx,md}`). Fix: `yarn format`. CI runs `format-check` on every PR (`.github/workflows/format-check.yml`).
+- The pre-commit hook (`.husky/pre-commit`) runs Prettier on staged `*.ts`, `*.tsx`, `*.md` via lint-staged; in a worktree without `node_modules` it uses a best-effort fallback. Do not rely on it as the only gate.
+- JSX attributes stay on one line when they fit 120 columns; long props break one per line.
 
 **Linting:**
 
-- Flat ESLint configs. Base: `packages/eslint-config/base.js` (ESLint recommended, typescript-eslint recommended, `eslint-config-prettier`, `eslint-plugin-turbo`, `eslint-plugin-only-warn`).
-- Next/React: `packages/eslint-config/next.js` adds React, React Hooks, and Next rules. The web app consumes it through `apps/web/eslint.config.js`, which disables `turbo/no-undeclared-env-vars`.
-- `eslint-plugin-only-warn` downgrades all errors to warnings, so the zero-warning gate is what actually enforces lint. `apps/web` runs `next lint --max-warnings 0` (`apps/web/package.json`).
-- Escape hatches are written inline and specific: `// eslint-disable-next-line @typescript-eslint/no-explicit-any` (see `apps/backend/tests/integration/lmsuser-campus-guard.integration.test.ts`). Prefer a typed alternative over adding a new disable.
+- ESLint flat config, shared presets in `packages/eslint-config/` (`base.js`, `react-internal.js`, `next.js`; see `README.eslint-config.md`).
+- `apps/web/eslint.config.js` uses the `next-js` preset with `turbo/no-undeclared-env-vars` turned off.
+- `packages/ui/eslint.config.mjs` uses `react-internal`.
+- `eslint-plugin-only-warn` downgrades findings to warnings, but every lint script passes `--max-warnings 0` (`apps/web/package.json` `"lint": "next lint --max-warnings 0"`, `packages/ui` and `packages/math-markdown` `"lint": "eslint . --max-warnings 0"`). Any finding fails the lint task.
+- Key rules in effect: `@typescript-eslint` recommended, `react-hooks/exhaustive-deps`, and `@next/next/no-img-element`; the repo suppresses these per line where needed.
+- Suppressions use the next-line form with the rule named: `// eslint-disable-next-line react-hooks/exhaustive-deps` (about 80 occurrences across the repo, for example `apps/web/src/app/(protected)/online-tests/[documentId]/page.tsx`). Do not add blanket `eslint-disable` comments.
 
 **TypeScript strictness:**
 
-- Frontend `apps/web/tsconfig.json`: `"strict": true`. New web code must type-check under strict mode.
-- Backend `apps/backend/tsconfig.json`: `"strict": false`, with `noImplicitThis: true` and `noEmitOnError: true`. Do not rely on the backend being strict; annotate parameters and return types of exported functions explicitly anyway.
-- Type-check scripts: `yarn check-types` (web: `tsc --noEmit`; backend: `tsc --noEmit` against `tsconfig.json` and `src/admin/tsconfig.json`).
+- `apps/web/tsconfig.json` and the packages (`packages/observability`, `packages/media-storage`, `packages/online-test-grading`) set `"strict": true`.
+- `apps/backend/tsconfig.json` sets `"strict": false`. Do not rely on strict null checks in backend code; add explicit guards when you write new backend code.
+- Avoid `any`. It appears about 68 times in `apps/web/src` and `apps/backend/src`; new code should use `unknown` and narrow, or a typed interface. Use `// @ts-expect-error` only with a reason (about 5 occurrences).
 
 ## Import Organization
 
-**Order (as produced by prettier-plugin-organize-imports):**
+**Order (enforced by `prettier-plugin-organize-imports`):**
 
-1. Side-effect or framework imports (e.g. `import '@testing-library/jest-dom';`).
-2. External packages (`next/server`, `@tanstack/react-query`, `vitest`, `axios`).
-3. Internal aliased imports (`@/lib/...`, `@repo/...`).
-4. Relative imports (`./route`, `../keys`).
+1. Node built-ins: `import fs from 'node:fs';` (use the `node:` prefix; see `apps/backend/src/index.test.ts`)
+2. Third-party packages: `import { NextResponse } from 'next/server';`, `import qs from 'qs';`
+3. Workspace packages: `import { getActiveTraceContext } from '@repo/observability';`
+4. Path-aliased app code: `import { useUser } from '@/lib/better-auth/use-user';`
+5. Relative imports: `import { apiClient } from './client';`
 
-Test files commonly import the test API first (`import { describe, expect, it, vi } from 'vitest';`) and then the module under test last.
+**Path Aliases:**
 
-**Path aliases:**
-
-- Web: `@/*` maps to `apps/web/src/*` (`apps/web/tsconfig.json`). Example: `import { withAuth } from '@/lib/auth-wrapper';`.
-- Workspace packages: `@repo/*` resolves to `packages/*` (`@repo/observability`, `@repo/media-storage`, `@repo/online-test-grading`, `@repo/math-markdown`, `@repo/ui`, `@repo/eslint-config`, `@repo/typescript-config`).
-- Use relative imports within one module family, e.g. `../keys` in `apps/web/src/lib/query/hooks/useSubmissionMutations.ts`.
-- Client modules start with the `'use client';` directive before imports (e.g. `apps/web/src/lib/query/hooks/useSubmissionMutations.ts`, `apps/web/src/components/shared/Pagination.tsx`).
-
-**Barrel files:**
-
-- Web barrels exist at `apps/web/src/components/shared/index.ts`, `apps/web/src/components/classes/index.ts`, `apps/web/src/lib/api/index.ts`, `apps/web/src/lib/query/hooks/index.ts`. Extend the existing barrel when adding a shared export; import from the barrel path (e.g. `from '@/lib/api'`).
-- `packages/ui` has no barrel; components are consumed by source-file path via the wildcard export in `packages/ui/package.json`.
+- `@/*` maps to `apps/web/src/*` (`apps/web/tsconfig.json`). Use it for any import that crosses directories inside `apps/web/src`. Use `./` only for siblings in the same folder (for example `apps/web/src/lib/api/announcements.ts` imports `./client`).
+- Workspace packages are imported by package name (`@repo/observability`, `@repo/media-storage`, `@repo/math-markdown`, `@repo/ui`, `@repo/online-test-grading`). Do not deep-import into their `src/`.
 
 ## Error Handling
 
-**Web BFF route handlers (`apps/web/src/app/api/**/route.ts`):\*\*
+**Next.js BFF route handlers (`apps/web/src/app/api/**/route.ts`):\*\*
 
-- Wrap handlers with the auth wrappers in `apps/web/src/lib/auth-wrapper.ts`: `withAuth`, `withFreshPermissions`, `withRole`, and `withImpersonationResetAuth`. Do not call `getBetterAuthSession` directly in a route; the private resolver is the only session gate.
-- Unauthenticated requests return `NextResponse.json({ error: 'Not Authenticated' }, { status: 401 })`.
-- Missing server configuration is a 500, never a 401: `NextResponse.json({ error: 'Server configuration error' }, { status: 500 })`.
-- Business-rule rejections return JSON `{ error: '<message>' }` with an explicit status, e.g. `{ error: 'Forbidden' }` with 403 in `apps/web/src/app/api/strapi/question-sets/route.ts`.
-- Mutating methods are blocked centrally for impersonated (read-only) sessions in `withAuth`; do not re-implement that check per route.
-- Fail closed on auth/network errors: `getBetterAuthSession` returns `null` on fetch/parse failure, which becomes 401.
+- Wrap the handler body in `try { ... } catch (error) { ... }`, log with `console.error('<human message>:', error)`, and return a sanitized JSON body with an explicit status.
+- Config failures return 500 before any upstream call: `if (!STRAPI_URL || !STRAPI_API_TOKEN) return NextResponse.json({ error: 'Strapi configuration is missing' }, { status: 500 });` (`apps/web/src/app/api/strapi/available-classes/route.ts`).
+- Upstream non-OK responses are converted to a thrown `Error` with status text, then caught by the outer handler: `throw new Error(\`Strapi API error: ${response.status} ${response.statusText}\`);`.
+- Internal typed errors use subclasses (see Types) and are mapped to HTTP statuses in the handler (`apps/web/src/app/api/pdf-proxy/handler.ts` defines `UpstreamTimeoutError` and `MaterialLookupTimeoutError`).
+- 38 route files use `NextResponse.json`. Do not return raw error messages or stack traces to the client.
 
-**Web client (`apps/web/src/lib/api/client.ts`):**
+**Strapi backend (`apps/backend/src/**`):\*\*
 
-- Axios failures are normalized to `ApiError` (`class ApiError extends Error` with `status`, `code?`, `data?`). Callers should `instanceof ApiError` and branch on `status`.
-- Transport and setup failures use `status: 0`, distinct from real HTTP statuses.
+- Inside controllers and custom routes, use the Koa context helpers: `ctx.badRequest(...)` (about 93 uses), `ctx.notFound(...)` (about 42), `ctx.forbidden(...)` (about 19), `ctx.conflict(...)` (about 9), `ctx.internalServerError(...)` (about 18), and `ctx.throw(...)` (about 12).
+- For errors shared with Strapi's error envelope, use `import utils from '@strapi/utils'` (about 19 files) or `import { errors } from '@strapi/utils'` (3 files) and throw the matching `errors.*` class.
+- Services throw plain `Error` for infrastructure failures; the controller layer translates them to `ctx.*` responses.
+- Failures in bootstrap and migrations are logged and, when they represent a data-integrity guard, rethrown to fail boot (see `apps/backend/src/bootstrap/ensure-indexes.ts` and `apps/backend/src/scripts/boot-schema-guard.ts`).
 
-**React Query hooks:**
+**Frontend React:**
 
-- Mutation hooks type errors as `Error` in `UseMutationOptions<TData, Error, TVariables>`, and forward caller callbacks after local cache work (see `apps/web/src/lib/query/hooks/useSubmissionMutations.ts`).
-
-**Backend Strapi (`apps/backend/src`):**
-
-- Errors thrown from services and lifecycles use Strapi's `errors` / `utils` package: `import utils from '@strapi/utils'` or `import { errors } from '@strapi/utils'`. Common classes in the codebase are `ValidationError` (about 350 occurrences), `ApplicationError` (about 70), and `ForbiddenError`.
-- Controllers respond through `ctx.badRequest(...)`, `ctx.notFound(...)`, and `ctx.forbidden(...)` (roughly 150, 50, and 30 occurrences respectively).
-- Ordinary resource controllers are the Strapi default factory, e.g. `apps/backend/src/api/class/controllers/class.ts` (`factories.createCoreController('api::class.class')`). Custom behaviour is added on top of the factory rather than replacing it.
-- Background-job failures are typed: `AiGenerationSkippedError` in `apps/backend/src/services/ai-job-queue.ts`.
+- Use TanStack Query for server state (`@tanstack/react-query` in `apps/web/package.json`); surface errors through query state, not try/catch in components.
+- Client-side API calls go through the typed wrappers in `apps/web/src/lib/api/` (for example `announcementsApi` in `apps/web/src/lib/api/announcements.ts`), which share `apiClient` from `apps/web/src/lib/api/client.ts`.
 
 ## Logging
 
-**Backend:** Structured JSON logger from `apps/backend/config/logger.ts` (winston), with trace correlation via `@repo/observability`. Call sites use `logger.info(...)`, `logger.error(...)`, `logger.warn(...)`, `logger.debug(...)`.
+**Framework:**
 
-**Web (BFF and client):**
+- Web BFF: `apps/web/src/lib/logger.ts` emits structured JSON with a Cloud Logging `severity` field and `logging.googleapis.com/trace`. Reserved control fields (`timestamp`, `severity`, `message`, `stack`, the trace key) cannot be overridden by caller fields.
+- Backend: Strapi's logger, configured by `apps/backend/config/logger.ts` (winston via `@strapi/logger`). Use `strapi.log.info/warn/error(...)` inside bootstrap and services (about 47 files).
+- Trace correlation comes from `@repo/observability` (`getActiveTraceContext`).
+- Note: `console.*` is still used widely in `apps/web/src` (about 112 call sites outside tests), mostly in route handlers. New BFF code should prefer the `lib/logger.ts` helpers when it needs trace correlation; `console.error` is acceptable for simple route-level failures that match the existing pattern.
 
-- BFF logging uses `apps/web/src/lib/logger.ts`, a structured JSON logger that mirrors the backend contract (Cloud Logging `severity`, trace field from `buildTraceField`).
-- `apps/web/src/lib/api/client.ts` uses `console.log` for request/response diagnostics, and only when `process.env.NODE_ENV === 'development'`. Network and setup failures log in every environment.
-- `console.error` is used for operator errors such as `STRAPI_API_URL is not configured` in `apps/web/src/lib/auth-wrapper.ts`.
+**Patterns:**
 
-**Rules:**
-
-- Never log secrets, tokens, or full request payloads. Diagnostic bodies already logged in `client.ts` are the existing exception, not the pattern to copy.
-- Prefer the structured logger over raw `console` in new BFF and backend code.
+- Prefix log messages with a tracked issue tag when the change is driven by one: `strapi.log.info('[#267] unique index ... ensured')` in `apps/backend/src/bootstrap/`.
+- Log errors with the error object as the last argument, not string-concatenated.
+- Do not log secrets, tokens, or the contents of `.env` values. Never log `Authorization` headers.
 
 ## Comments
 
-**When to comment:**
+**When to Comment:**
 
-- Explain the why, especially for security decisions, ordering, and workarounds. Existing examples are long and reference issue numbers, e.g. the fail-closed note in `apps/web/src/lib/auth-wrapper.ts` and the `#808` teardown guard in `apps/backend/tests/integration/`.
-- Reference the tracking issue as `#NNN` when a rule exists because of a specific bug or decision.
-- Keep comments accurate. `apps/web/src/lib/homework-utils.ts` has an introductory comment that disagrees with its comparator; when editing such code, reconcile the comment with the implementation.
+- Explain WHY and invariants, not WHAT. The codebase uses long docblocks to record the incident or issue that forced a constraint: see `apps/backend/src/index.test.ts`, `apps/web/src/lib/logger.ts` (the note on spread order and trace fields), `apps/web/src/components/auth/PendingActivationPage.tsx` (#898).
+- Reference the issue number (`#NNN`) and the design doc under `docs/design/` when a rule is non-obvious.
+- Inline `// eslint-disable-next-line` comments always name the rule and sit on the line before the suppression.
 
 **JSDoc/TSDoc:**
 
-- Public helpers and route handlers carry a block comment describing the route or contract, e.g. `GET /api/strapi/question-sets` in `apps/web/src/app/api/strapi/question-sets/route.ts`.
-- Hooks use brief block comments (`/** Hook to submit or update homework submission */`).
-- Test files open with a `/** Unit tests for ... */` header that states the strategy.
+- Use `/** ... */` block docs on exported functions, components, and modules that carry non-obvious contracts. Module headers such as `/** service name */` appear in generated Strapi `controllers/`, `routes/`, and `services/` files (for example `apps/backend/src/api/writinghomework/controllers/writinghomework.ts`).
+- Do not add docblocks that only restate the function name.
 
 ## Function Design
 
-**Size:** No function-length rule is enforced by lint. Keep route handlers thin and move data access into `apps/web/src/lib/<domain>/bff.ts` helpers (e.g. `@/lib/question-set/bff`), and keep pure transforms in `apps/web/src/lib/<domain>/helpers.ts`.
+**Size:** Keep route handlers and components small by extracting helpers into `apps/web/src/lib/<feature>/` modules (for example `apps/web/src/lib/private-media/`, `apps/web/src/lib/pdf-watermark/`). Large single-file pages exist under `apps/web/src/app/(protected)/`; do not grow them further when a `lib/` module fits.
 
 **Parameters:**
 
-- Use typed object arguments for options and mutations, and extend library types for configuration: `Omit<UseMutationOptions<...>, 'mutationFn'>` in `useSubmissionMutations.ts`, and `SessionResolutionOptions` in `auth-wrapper.ts`.
-- Route handlers receive `(request, session, permissions)` from the wrapper; prefix unused parameters with `_` (`_request`, `_session`).
+- Prefer an options object for more than two parameters: `checkRateLimit(key, { limit, windowMs })` in `apps/web/src/lib/rate-limit.ts`.
+- Pass dependencies explicitly (for example `createDocxEnricher(strapi, deps)` in `apps/backend/src/services/docx-test-import/`) so tests can inject fakes without `vi.mock`.
 
-**Return values:**
+**Return Values:**
 
-- Route handlers return `NextResponse` (JSON) with an explicit status.
-- Rate limiting returns a result object `{ allowed, retryAfterSeconds }` (`apps/web/src/lib/rate-limit.ts`), not a thrown error.
-- React Query hooks return the query/mutation result object.
+- Return discriminated objects for multi-outcome checks: `{ allowed: boolean, retryAfterSeconds?: number }` from `checkRateLimit`.
+- Return `NextResponse.json(...)` from route handlers; return typed data from `lib/api` wrappers.
 
 ## Module Design
 
 **Exports:**
 
-- Prefer named exports for helpers and components (`export function checkRateLimit`, `export function Pagination`).
-- Default exports are required only by frameworks and config: Next.js `page.tsx`/`layout.tsx` default exports, Strapi controller/service/route modules (`export default factories.createCoreController(...)`), and flat ESLint configs (`export default [...]`).
-- Components use `export function` or `export const Name = (...)`. Both appear; match the neighbouring file.
+- Named exports are the default for `lib/` modules and components.
+- Strapi content-type controllers, routes, and services use the default export produced by `factories.create*` from `@strapi/strapi` (see `apps/backend/src/api/writinghomework/controllers/writinghomework.ts`). Do not hand-write CRUD controllers when the factory covers the use case; add custom methods on top of the factory.
+- Next.js route modules export only HTTP method handlers (`GET`, `POST`, ...) and route config. Move helpers to `apps/web/src/lib/`.
 
-**Barrel files:** see Import Organization above. Barrels are for shared components and API/hooks modules; do not add a barrel inside a single-feature folder unless the folder already has one.
+**Barrel Files:**
 
-## Language and Framework Notes
+- `apps/web/src/lib/api/index.ts` re-exports the API wrappers. `packages/*/src/index.ts` is the public surface of each workspace package. Import from the barrel for workspace packages; use direct file imports within `apps/web/src/lib/`.
 
-- React 19 and Next.js 15 App Router (`apps/web/package.json`). Server components are the default; add `'use client'` only where state, effects, or browser APIs are needed.
-- Tailwind CSS v4 through `@tailwindcss/postcss` (`apps/web/postcss.config.mjs`); class merging via `cn` in `apps/web/src/lib/utils.ts` (clsx plus tailwind-merge).
-- Strapi 5 (`@strapi/strapi` 5.23.6) with document-service APIs; content types live under `apps/backend/src/api/<name>/content-types/<name>/schema.json`.
-- Do not hand-edit generated files: OpenAPI and type output come from `yarn openapi` and `scripts/gen-openapi-types.sh`; the resource-model Mermaid block is generated by `scripts/gen-resource-model.mjs` (`yarn gen:resource-model`).
+## Client vs Server Components (apps/web)
+
+- Add `'use client';` as the first line of any component that uses hooks, browser APIs, or event handlers. About 125 files under `apps/web/src` carry it.
+- Keep data fetching in server components or route handlers where possible; the BFF is the only path to Strapi (`apps/web/src/app/api/strapi/**`). Browsers never call the Strapi origin directly.
+- Access control is enforced in the BFF and the `(protected)` layout gate (`apps/web/src/components/auth/ProtectedPortalGate.tsx`), not only in components.
+
+## Where to Put New Code (conventions summary)
+
+- New web BFF endpoint: `apps/web/src/app/api/<area>/<route>/route.ts` with logic in `apps/web/src/lib/<area>/`.
+- New Strapi content type: `apps/backend/src/api/<lowercase-name>/{content-types,controllers,routes,services}/`.
+- New shared UI primitive: `apps/web/src/components/ui/` (kebab-case file name for shadcn primitives, PascalCase for app components).
+- New shared workspace code: `packages/<name>/src/` with its own `package.json`, `tsconfig.json`, and `vitest.config.ts`.
 
 ---
 
-_Convention analysis: 2026-10-20_
+_Convention analysis: 2026-11-26_

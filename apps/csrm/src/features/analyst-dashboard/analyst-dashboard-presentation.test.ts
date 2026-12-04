@@ -191,9 +191,9 @@ describe('dashboard widgets', () => {
       heading: 'Treatments due',
       headingId: 'analyst-dashboard-treatments-due-heading',
       icon: TimerIcon,
-      description: 'Risk treatments past their target date or due within 14 days, most overdue first. Includes Risks under assessment.',
+      description: 'Tracked treatments past their resolve date or due within 14 days, most overdue first. Released Risks only.',
       errorNoun: 'treatments due',
-      empty: { noun: 'treatments due', description: 'Treatments past their target date, or due within 14 days, appear here.' },
+      empty: { noun: 'treatments due', description: 'Treatments past their resolve date, or due within 14 days, appear here.' },
       links: [
         { label: 'View overdue treatments', href: '/app/alerts?kind=risk-treatment-overdue' },
         { label: 'View treatments due soon', href: '/app/alerts?kind=risk-treatment-due-soon' },
@@ -232,9 +232,9 @@ describe('dashboard widgets', () => {
     const copy = dashboardWidgetCopy(14);
     expect(copy.riskExposure.description.startsWith('Released Risks only.')).toBe(true);
     expect(copy.highCritical.description.startsWith('Released open Risks')).toBe(true);
-    for (const key of ['treatmentsDue', 'upcomingDueDates'] as const) {
-      expect(copy[key].description.endsWith('Includes Risks under assessment.'), key).toBe(true);
-    }
+    // Phase 20 (D-09; 20-UI-SPEC §9.3): Treatments due counts tracked treatments, so released Risks only.
+    expect(copy.treatmentsDue.description.endsWith('Released Risks only.')).toBe(true);
+    expect(copy.upcomingDueDates.description.endsWith('Includes Risks under assessment.')).toBe(true);
     expect(copy.topAlerts.description).toContain('including Risks under assessment');
     const words = JSON.stringify(Object.values(copy).map(({ description, empty, links }) => ({ description, empty, links })));
     expect(words).not.toMatch(/contextual/i);
@@ -242,10 +242,10 @@ describe('dashboard widgets', () => {
 
   it('never hard-codes the due-soon window in widget copy', () => {
     const copy = dashboardWidgetCopy(1);
-    expect(copy.treatmentsDue.description).toBe('Risk treatments past their target date or due within 1 day, most overdue first. Includes Risks under assessment.');
+    expect(copy.treatmentsDue.description).toBe('Tracked treatments past their resolve date or due within 1 day, most overdue first. Released Risks only.');
     expect(copy.upcomingDueDates.description).toBe('Due, target and review dates in the next 1 day, soonest first. Includes Risks under assessment.');
     expect(copy.topAlerts.empty?.description).toBe('Nothing is overdue, due within 1 day, or flagged for attention.');
-    expect(dashboardWidgetCopy(30).treatmentsDue.empty?.description).toBe('Treatments past their target date, or due within 30 days, appear here.');
+    expect(dashboardWidgetCopy(30).treatmentsDue.empty?.description).toBe('Treatments past their resolve date, or due within 30 days, appear here.');
   });
 });
 

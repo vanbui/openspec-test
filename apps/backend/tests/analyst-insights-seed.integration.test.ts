@@ -183,8 +183,8 @@ test("the Phase 7 fixture is one record per stable key, related as the plan fixe
   await seedAt(now);
   assert.deepEqual(await counts(), afterFirst, "RESEED_CHANGED_RECORD_COUNTS");
 
-  // The fixture adds exactly six Risks (the Risk Register journey reads page 1 at 25 rows).
-  assert.equal((await findBy(UID.risk, { riskNumber: { $startsWith: "RSK-E2E-P7-" } })).length, 6, "FIXTURE_RISK_COUNT");
+  // The fixture adds exactly eight Risks, with Phase 20's tracked pair (P20-E2); the Risk Register journey reads page 1 at 25 rows.
+  assert.equal((await findBy(UID.risk, { riskNumber: { $startsWith: "RSK-E2E-P7-" } })).length, 8, "FIXTURE_RISK_COUNT");
   assert.equal((await findBy(UID.request, { requestNumber: { $startsWith: "RAR-E2E-P7-" } })).length, 4, "FIXTURE_REQUEST_COUNT");
   assert.equal((await findBy(UID.assessment, { assessmentNumber: { $startsWith: "ASM-E2E-P7-" } })).length, 2, "FIXTURE_ASSESSMENT_COUNT");
   assert.equal(await strapi.documents(UID.implementation).count(), 2, "FIXTURE_IMPLEMENTATION_COUNT");
@@ -224,6 +224,9 @@ test("the Phase 7 fixture is one record per stable key, related as the plan fixe
     closed: assessments.mutable,
     released: assessments.released,
     accepted: assessments.released,
+    // Phase 20 (P20-E2): the released, tracked overdue and due-soon pair.
+    trackedOverdue: assessments.released,
+    trackedDueSoon: assessments.released,
   };
   for (const [key, riskNumber] of Object.entries(risks) as Array<[string, string]>) {
     const risk = await single(UID.risk, { riskNumber: { $eq: riskNumber } }, { assessment: true, informationSystemImpacted: true });
@@ -280,8 +283,9 @@ test("the Phase 7 fixture seeds exactly one released, open, accepted Moderate Ri
 
 /** The fixture source that must raise each kind, found by its source identifier. */
 const EXPECTED_SOURCES: Readonly<Record<AlertKind, { identifier: string; urgency: string }>> = {
-  "risk-treatment-overdue": { identifier: ANALYST_INSIGHTS_FIXTURE.risks.overdue, urgency: "overdue" },
-  "risk-treatment-due-soon": { identifier: ANALYST_INSIGHTS_FIXTURE.risks.dueSoon, urgency: "due-soon" },
+  // Phase 20 (P20-E2; D-04, D-07): only a tracked treatment (released, Treat) is due, so the released pair raises these.
+  "risk-treatment-overdue": { identifier: ANALYST_INSIGHTS_FIXTURE.risks.trackedOverdue, urgency: "overdue" },
+  "risk-treatment-due-soon": { identifier: ANALYST_INSIGHTS_FIXTURE.risks.trackedDueSoon, urgency: "due-soon" },
   "request-overdue": { identifier: ANALYST_INSIGHTS_FIXTURE.requests.overdue.requestNumber, urgency: "overdue" },
   "request-due-soon": { identifier: ANALYST_INSIGHTS_FIXTURE.requests.dueSoon.requestNumber, urgency: "due-soon" },
   "control-implementation-overdue": { identifier: ANALYST_INSIGHTS_FIXTURE.risks.overdue, urgency: "overdue" },
@@ -303,6 +307,13 @@ test("with the seed's today, and for three days after, every alert kind lists it
       const match = rows.find((row) => row.source_identifier === expected.identifier);
       assert.ok(match, `FIXTURE_SOURCE_MISSING_${kind}_DAY_${offset}`);
       assert.equal(match.urgency, expected.urgency, `FIXTURE_URGENCY_${kind}_DAY_${offset}`);
+    }
+    // Phase 20 (P20-E2): the under-assessment pair is not tracked, so it raises no treatment alert.
+    for (const kind of ["risk-treatment-overdue", "risk-treatment-due-soon"] as const) {
+      const rows = await repository.listPage({ kinds: [kind], urgency: undefined, page: 1, pageSize: 50, today });
+      for (const untracked of [ANALYST_INSIGHTS_FIXTURE.risks.overdue, ANALYST_INSIGHTS_FIXTURE.risks.dueSoon]) {
+        assert.equal(rows.some((row) => row.source_identifier === untracked), false, `UNTRACKED_TREATMENT_ALERTED_${kind}_${untracked}_DAY_${offset}`);
+      }
     }
     // The released Risk is overdue on released work and says so.
     const overdue = await repository.listPage({ kinds: ["risk-treatment-overdue"], urgency: undefined, page: 1, pageSize: 50, today });
@@ -447,4 +458,36 @@ test("seeded before the other development fixtures, it never sorts ahead of them
     );
   }
   assert.ok(janes(others).length >= 5, "JANES_OTHER_SEEDED_REQUESTS");
+});
+
+/*
+ * 20-review BA-09 (P20-E2; seed-plan): the released, tracked Phase 7 pair comes back to its fixture state at each start.
+ * Progress, a resolve date, completion, closure facts, evidence or a review a development session wrote are reset, so a
+ * later start puts the pair back in the treatment alerts it exists for.
+ */
+test("BA-09: a later start resets every post-release field a session wrote on the Phase 7 risks, so the tracked pair alerts again", async () => {
+  const now = new Date();
+  await seedAt(now);
+  const pair = [ANALYST_INSIGHTS_FIXTURE.risks.trackedOverdue, ANALYST_INSIGHTS_FIXTURE.risks.trackedDueSoon];
+  const risks = strapi.documents(UID.risk) as unknown as { update: (input: Record<string, unknown>) => Promise<unknown> };
+  for (const number of pair) {
+    const fixture = await single(UID.risk, { riskNumber: { $eq: number } });
+    await risks.update({ documentId: fixture.documentId, data: {
+      treatmentProgress: "Complete", treatmentResolveDate: addUtcDays(utcToday(now), 400), treatmentCompletedAt: now.toISOString(), treatmentEvidence: "Session evidence",
+      closureReason: "Session reason", residualRatingRationale: "Session rationale", decisionReviewOutcome: "confirmed", decisionReviewDate: addUtcDays(utcToday(now), 300),
+    } });
+  }
+  await seedAt(now);
+  for (const number of pair) {
+    const reset = await single(UID.risk, { riskNumber: { $eq: number } });
+    const left = Object.fromEntries(["treatmentProgress", "treatmentResolveDate", "treatmentCompletedAt", "treatmentEvidence", "closureReason", "residualRatingRationale", "decisionReviewOutcome", "decisionReviewDate"]
+      .map((field) => [field, reset[field] ?? null]).filter(([, value]) => value !== null));
+    assert.deepEqual(left, {}, `SESSION_FACTS_SURVIVE_${number}`);
+  }
+  const repository = createAlertRepository(strapi);
+  const today = utcToday(now);
+  for (const [kind, number] of [["risk-treatment-overdue", pair[0]], ["risk-treatment-due-soon", pair[1]]] as const) {
+    const rows = await repository.listPage({ kinds: [kind], urgency: undefined, page: 1, pageSize: 50, today });
+    assert.ok(rows.some((row) => row.source_identifier === number), `PAIR_NOT_ALERTED_${kind}`);
+  }
 });

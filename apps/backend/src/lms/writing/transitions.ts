@@ -18,11 +18,15 @@ const SUBMISSION = "api::lms-writing-submission.lms-writing-submission";
 const MARK_FIELDS = ["tutorFeedback", "tutorCorrection", "tutorRubric", "finalScore", "markedAt"];
 const RELEASE_FIELDS = ["published", "releasedAt", "publishedBy"];
 const ADVISORY_FIELDS = ["aiDraftFeedback", "aiDraftCorrection", "aiDraftRubric", "aiRequestedAt", "aiDraftJob"];
-const RESET_FIELDS = [...RELEASE_FIELDS, ...MARK_FIELDS, ...ADVISORY_FIELDS];
+// lms-phase-17-amend-published-mark (A1): the released mark version.
+const VERSION_FIELDS = ["markVersion", "amendedAt", "amendmentNote"];
+const RESET_FIELDS = [...RELEASE_FIELDS, ...MARK_FIELDS, ...ADVISORY_FIELDS, ...VERSION_FIELDS];
+const PUBLISH_FIELDS = [...RELEASE_FIELDS, "markVersion"];
+const AMEND_FIELDS = [...MARK_FIELDS, "releasedAt", "publishedBy", ...VERSION_FIELDS];
 type Row = LmsRow;
-type Action = "marking" | "publish" | "reset";
+type Action = "marking" | "publish" | "reset" | "amend";
 type Rubric = { criterionId: string; points: number }[];
-type Input = { expectedUpdatedAt: string; tutorFeedback?: string; tutorCorrection?: string; tutorRubric?: Rubric; finalScore?: number };
+type Input = { expectedUpdatedAt: string; tutorFeedback?: string; tutorCorrection?: string; tutorRubric?: Rubric; finalScore?: number; amendmentNote?: string };
 const populate = { student: true, publishedBy: true, aiDraftJob: true, writingHomework: { populate: {
   module: { populate: { lmsClass: true } }, criteria: { populate: { tiers: true } },
 } } };
@@ -59,7 +63,7 @@ export async function consumeReviewedWritingDatabaseWrite(event: {
     || !cap.host.db.inTransaction()) return false;
   const transactionObject = await cap.host.db.transaction();
   if (transactionObject.get() !== cap.trx) return false;
-  const allowed = cap.action === "reset" ? RESET_FIELDS : cap.action === "publish" ? RELEASE_FIELDS : MARK_FIELDS;
+  const allowed = cap.action === "reset" ? RESET_FIELDS : cap.action === "publish" ? PUBLISH_FIELDS : cap.action === "amend" ? AMEND_FIELDS : MARK_FIELDS;
   // The framework timestamp subscriber adds updatedAt before the guard runs.
   const actualFields = Object.keys(cap.data).filter(key => key !== "updatedAt");
   if (actualFields.length !== Object.keys(cap.fields).length
@@ -117,7 +121,8 @@ function validateReviewedMark(row: Row): void {
 async function serve(host: Core.Strapi, ctx: AcademicContext, action: Action) {
   const params = ctx.params && Object.fromEntries(Object.entries(ctx.params).filter(([key]) => !/^\d+$/.test(key)));
   const operation = `${action === "marking" ? "PUT" : "POST"}:/api/v1/lms/writing_submissions/{submissionId}/${action}`;
-  const input = validateLmsInput(`lms/${action === "marking" ? "update-writing-marking" : action === "reset" ? "reset-writing-submission" : "publish-writing-mark"}`, {
+  const operationId = { marking: "update-writing-marking", reset: "reset-writing-submission", publish: "publish-writing-mark", amend: "amend-writing-mark" }[action];
+  const input = validateLmsInput(`lms/${operationId}`, {
     params, query: ctx.query, querystring: ctx.querystring, body: ctx.request?.body,
   });
   const admitted = lmsScopeDecision(ctx.state);
@@ -162,13 +167,28 @@ async function serve(host: Core.Strapi, ctx: AcademicContext, action: Action) {
     if (!member || relation(current, "student")!.documentId === caller || current.submissionStatus !== "SUBMITTED") return fail();
     const project = (row: Row) => ({ data: projectForCaller("writing-submission", row, admitted.projection!.decision) });
     if (action === "publish" && current.published === true && current.releasedAt && relation(current, "publishedBy")) return project(current);
-    if ((action !== "reset" && (current.published === true || current.releasedAt || relation(current, "publishedBy")))
+    const released = current.published === true || !!current.releasedAt || !!relation(current, "publishedBy");
+    const fullyReleased = current.published === true && !!current.releasedAt && !!relation(current, "publishedBy");
+    // Marking and publish need unreleased work; an amendment needs a complete release; reset takes either.
+    if ((action === "amend" ? !fullyReleased : action !== "reset" && released)
       || new Date(String(current.updatedAt)).toISOString() !== new Date(data.expectedUpdatedAt).toISOString()) return fail(409);
     const now = new Date(Math.max(Date.now(), Date.parse(String(current.updatedAt)) + 1)).toISOString();
     let write: Record<string, unknown>;
+    let previous: Record<string, unknown> | undefined;
     if (action === "publish") {
       validateReviewedMark(current);
-      write = { published: true, releasedAt: now, publishedBy: actor.id };
+      write = { published: true, releasedAt: now, publishedBy: actor.id, markVersion: 1 };
+    } else if (action === "amend") {
+      // The complete new mark, validated exactly as publish validates it; the mark stays released throughout.
+      const next = { tutorFeedback: data.tutorFeedback!, tutorCorrection: data.tutorCorrection!, tutorRubric: JSON.stringify(data.tutorRubric), finalScore: data.finalScore! };
+      if (!Number.isInteger(next.finalScore)) return fail(409);
+      validateReviewedMark({ ...current, ...next, markedAt: now });
+      const sameRubric = (() => { try { return JSON.stringify(JSON.parse(String(current.tutorRubric))) === next.tutorRubric; } catch { return false; } })();
+      if (current.tutorFeedback === next.tutorFeedback && current.tutorCorrection === next.tutorCorrection && current.finalScore === next.finalScore && sameRubric) return fail(409);
+      const version = (Number.isInteger(current.markVersion) && (current.markVersion as number) >= 1 ? current.markVersion as number : 1);
+      previous = { version, tutorFeedback: current.tutorFeedback ?? null, tutorCorrection: current.tutorCorrection ?? null,
+        tutorRubric: current.tutorRubric ?? null, finalScore: current.finalScore ?? null, amendmentNote: current.amendmentNote ?? null };
+      write = { ...next, markedAt: now, releasedAt: now, publishedBy: actor.id, markVersion: version + 1, amendedAt: now, amendmentNote: data.amendmentNote! };
     } else if (action === "reset") {
       await fenceWritingFeedbackJob(host, trx, relation(current, "aiDraftJob"));
       write = Object.fromEntries(RESET_FIELDS.map(field => [field, field === "published" ? false : null]));
@@ -192,6 +212,13 @@ async function serve(host: Core.Strapi, ctx: AcademicContext, action: Action) {
       sourceDocumentId: current.documentId, dedupeKey: `writing-submission:${current.documentId}:${action === "reset" ? "RESET" : "PUBLISHED"}:${String(current.updatedAt)}`,
       payload: { published: action === "publish", releasedAt: action === "publish" ? now : null },
     });
+    // The audit log keeps the version an amendment replaced; no read serves it.
+    if (action === "amend") await appendLmsEvent(host, {
+      eventType: "AMENDED", occurredAt: now, userDocumentId: relation(current, "student")!.documentId,
+      actorDocumentId: caller, actorRole: "Tutor", sourceType: "writing-submission", sourceId: current.id,
+      sourceDocumentId: current.documentId, dedupeKey: `writing-submission:${current.documentId}:AMENDED:${String(current.updatedAt)}`,
+      payload: { version: (write.markVersion as number), releasedAt: now, previous: previous! },
+    });
     const persisted = await read(host, SUBMISSION, current.documentId, populate);
     if (!persisted) return fail();
     return project(persisted);
@@ -202,3 +229,5 @@ export const updateWritingMarking = (host: Core.Strapi, ctx: AcademicContext) =>
 export const publishWritingMark = (host: Core.Strapi, ctx: AcademicContext) => serve(host, ctx, "publish");
 
 export const resetWritingSubmission = (host: Core.Strapi, ctx: AcademicContext) => serve(host, ctx, "reset");
+/** lms-phase-17-amend-published-mark, option (a): replace a published mark as a new released version. */
+export const amendWritingMark = (host: Core.Strapi, ctx: AcademicContext) => serve(host, ctx, "amend");

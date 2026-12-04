@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import test, { after } from "node:test";
+
+import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+
+/*
+ * Phase 20 (20-12; D-24; ADMIN-06; F-W8): a reference record's Used in figures, each equal to the total of the list it
+ * opens (the register for risks, the review queue's queue=all for requests), human Security Analysts only; and the
+ * administration list rows' usage, which the Requestor's selectors and the agent's pickers never carry.
+ */
+const harnessPromise = startAuthorizationHttpHarness();
+after(async () => (await harnessPromise).close());
+
+type Json = Record<string, unknown>;
+let sequence = 0;
+
+async function read(path: string, identity?: string): Promise<{ status: number; body: Json }> {
+  const harness = await harnessPromise;
+  const response = await harness.request({ path, identity: identity ?? harness.identities.analyst });
+  return { status: response.status, body: await response.json().catch(() => ({})) as Json };
+}
+
+async function total(path: string): Promise<number> {
+  const { status, body } = await read(path);
+  assert.equal(status, 200, `LIST_FAILED_${path}`);
+  const meta = body.meta as { pagination?: { total?: number } } | undefined;
+  assert.equal(typeof meta?.pagination?.total, "number", `LIST_TOTAL_${path}`);
+  return meta!.pagination!.total!;
+}
+
+async function createRisk(assessmentId: string, data: Json): Promise<string> {
+  const harness = await harnessPromise;
+  sequence += 1;
+  return harness.createRiskRegisterFixture(assessmentId, { riskNumber: `RSK-USAGE-${String(sequence).padStart(4, "0")}`, riskStatement: "Usage fixture", ...data });
+}
+
+const RATINGS = [["critical", "Critical"], ["high", "High"], ["moderate", "Moderate"], ["low", "Low"], ["notRated", "none"]] as const;
+
+test("a system's and an asset's Used in figures equal the queue and register lists they open (Phase 20 D-24)", async () => {
+  const harness = await harnessPromise;
+  const fixtures = await harness.seedAssessmentWorkflowFixtures();
+  const { relations } = await harness.seedRequestWorkflowFixtures();
+  const system = relations.informationSystem;
+  const asset = relations.informationAsset;
+  for (const [suffix, status] of [["D", "draft"], ["S1", "submitted"], ["S2", "submitted"]] as const) {
+    await harness.createAssessmentRequestFixture({ requestNumber: `USAGE-REQ-${suffix}`, title: `Usage ${suffix}`, requestStatus: status, requestor: "owner", informationSystems: [system], informationAssets: [asset] } as never);
+  }
+  for (const rating of ["Critical", "High", "Low"]) await createRisk(fixtures.releaseFacts.complete, { residualRating: rating, informationSystemImpacted: system, informationAssetImpacted: asset });
+  await createRisk(fixtures.releaseFacts.complete, { residualRating: "High", informationSystemImpacted: system, closureDate: "2026-09-01" });
+  const draft = await harness.createAssessmentFixture({ assessmentNumber: "ASM-USAGE-DRAFT", assessmentStatus: "draft", assessmentRequest: fixtures.requests.concurrent });
+  await createRisk(draft, { residualRating: "Moderate", informationSystemImpacted: system });
+
+  for (const [kind, id, registerKey, queueKey] of [["information_systems", system, "system", "informationSystem"], ["information_assets", asset, "asset", "informationAsset"]] as const) {
+    const { status, body } = await read(`/api/v1/${kind}/${id}/usage`);
+    assert.equal(status, 200, `USAGE_READ_${kind}`);
+    const data = body.data as { requests: number; openRisksByResidualRating: Record<string, number>; underAssessment: number };
+    assert.deepEqual(Object.keys(data).sort(), ["openRisksByResidualRating", "requests", "underAssessment"], `USAGE_KEYS_${kind}`);
+    assert.equal(data.requests, await total(`/api/v1/assessment_requests?filters[queue]=all&filters[${queueKey}]=${id}&pagination[pageSize]=100`), `USAGE_REQUESTS_${kind}`);
+    assert.ok(data.requests >= 2, `USAGE_REQUESTS_COUNTED_${kind}`);
+    for (const [key, rating] of RATINGS) {
+      assert.equal(data.openRisksByResidualRating[key], await total(`/api/v1/risks?stage=released&state=open&${registerKey}=${id}&residualRating=${rating}`), `USAGE_${kind}_${key}`);
+    }
+    assert.equal(data.underAssessment, await total(`/api/v1/risks?stage=under-assessment&state=open&${registerKey}=${id}`), `USAGE_UNDER_ASSESSMENT_${kind}`);
+  }
+  assert.equal((await read(`/api/v1/information_systems/${system}/usage`, harness.identities.owner)).status, 403, "USAGE_REQUESTOR_NOT_REFUSED");
+  assert.equal((await read(`/api/v1/information_systems/${system}/usage`, harness.identities.serviceAnalystAgent)).status, 403, "USAGE_SERVICE_NOT_REFUSED");
+  assert.equal((await read("/api/v1/information_systems/missing-system/usage")).status, 404, "USAGE_MISSING_NOT_404");
+  assert.equal((await read(`/api/v1/information_systems/${system}/usage?x=1`)).status, 400, "USAGE_QUERY_NOT_REFUSED");
+});
+
+test("a control's and a Risk Type's Used in figures equal the register lists they open (Phase 20 D-24)", async () => {
+  const harness = await harnessPromise;
+  const fixtures = await harness.seedAssessmentWorkflowFixtures();
+  const control = fixtures.aggregate.control;
+  const held = await createRisk(fixtures.releaseFacts.complete, { residualRating: "High" });
+  await harness.createRiskRegisterMitigationFixture(held, control, "Planned");
+  const { status, body } = await read(`/api/v1/controls/${control}/usage`);
+  assert.equal(status, 200, "CONTROL_USAGE_READ");
+  const data = body.data as { controlImplementationsByStatus: Record<string, number>; openRisksHoldingControl: number };
+  for (const [key, value] of [["existing", "Existing"], ["planned", "Planned"], ["implemented", "Implemented"], ["retired", "Retired"]] as const) {
+    assert.equal(data.controlImplementationsByStatus[key], await total(`/api/v1/risks?control=${control}&mitigationStatus=${value}&state=open`), `CONTROL_USAGE_${key}`);
+  }
+  assert.equal(data.openRisksHoldingControl, await total(`/api/v1/risks?control=${control}&state=open`), "CONTROL_USAGE_HOLDING");
+  assert.ok(data.openRisksHoldingControl >= 1, "CONTROL_USAGE_COUNTED");
+
+  const administration = await harness.seedAdministrationFixtures();
+  const riskType = administration.riskTypes.unchanged;
+  await createRisk(fixtures.releaseFacts.complete, { residualRating: "Critical", riskType });
+  const typed = await read(`/api/v1/risk_types/${riskType}/usage`);
+  assert.equal(typed.status, 200, "RISK_TYPE_USAGE_READ");
+  const typeData = typed.body.data as { openRisksByResidualRating: Record<string, number>; underAssessment: number };
+  for (const [key, rating] of RATINGS) {
+    assert.equal(typeData.openRisksByResidualRating[key], await total(`/api/v1/risks?stage=released&state=open&riskType=${riskType}&residualRating=${rating}`), `RISK_TYPE_USAGE_${key}`);
+  }
+  assert.ok(typeData.openRisksByResidualRating.critical >= 1, "RISK_TYPE_USAGE_COUNTED");
+  assert.equal((await read(`/api/v1/controls/${control}/usage`, harness.identities.owner)).status, 403, "CONTROL_USAGE_REQUESTOR_NOT_REFUSED");
+});
+
+test("the administration lists carry each row's usage, equal to its usage read, and the selectors and pickers never do (Phase 20 D-24; F-W8)", async () => {
+  const harness = await harnessPromise;
+  const { relations } = await harness.seedRequestWorkflowFixtures();
+  const list = await read("/api/v1/information_systems?page=1&pageSize=100&q=&sort=name:asc");
+  assert.equal(list.status, 200, `ADMIN_LIST_READ ${JSON.stringify(list.body).slice(0, 300)}`);
+  const rows = list.body.data as Array<{ documentId: string; usage: { requests: number; openRisks: number } | null }>;
+  const row = rows.find((entry) => entry.documentId === relations.informationSystem);
+  assert.ok(row?.usage, "ADMIN_LIST_ROW_WITHOUT_USAGE");
+  const usage = (await read(`/api/v1/information_systems/${relations.informationSystem}/usage`)).body.data as { requests: number };
+  assert.equal(row.usage.requests, usage.requests, "ADMIN_LIST_REQUESTS_NOT_THE_USAGE_READ");
+  // 20-review WA-02 (D-24; X-10; 20-UI-SPEC §11.1): the row's figure is `{n} Risks: {name}, released and open`, opening the
+  // released open register list; a risk under assessment naming the system is in neither.
+  const fixtures = await harness.seedAssessmentWorkflowFixtures();
+  const rowRequest = await harness.createAssessmentRequestFixture({ requestNumber: "USAGE-REQ-ROW", title: "Usage row", requestStatus: "under-review", requestor: "owner" } as never);
+  const draft = await harness.createAssessmentFixture({ assessmentNumber: "ASM-USAGE-ROW-DRAFT", assessmentStatus: "draft", assessmentRequest: rowRequest });
+  await createRisk(draft, { residualRating: "High", informationSystemImpacted: relations.informationSystem });
+  await createRisk(fixtures.releaseFacts.complete, { residualRating: "Low", informationSystemImpacted: relations.informationSystem });
+  const relisted = (await read("/api/v1/information_systems?page=1&pageSize=100&q=&sort=name:asc")).body.data as Array<{ documentId: string; usage: { openRisks: number } | null }>;
+  const reread = relisted.find((entry) => entry.documentId === relations.informationSystem);
+  const released = await total(`/api/v1/risks?stage=released&state=open&system=${relations.informationSystem}`);
+  assert.ok(released >= 1 && released < await total(`/api/v1/risks?state=open&system=${relations.informationSystem}`), "ADMIN_LIST_FIXTURE_HOLDS_NO_RISK_UNDER_ASSESSMENT");
+  assert.equal(reread?.usage?.openRisks, released, "ADMIN_LIST_OPEN_RISKS_NOT_THE_RELEASED_OPEN_REGISTER");
+
+  // 20-review BX-05 (F-W8): the Requestor's selector and the agent's picker, as the web calls them, answer rows and no usage.
+  const selector = await read("/api/v1/information_systems?q=&page=1&pageSize=25", harness.identities.owner);
+  assert.equal(selector.status, 200, `SELECTOR_STATUS ${JSON.stringify(selector.body).slice(0, 200)}`);
+  assert.ok(Array.isArray(selector.body.data) && (selector.body.data as unknown[]).length >= 1, "SELECTOR_HAS_NO_ROWS");
+  assert.ok(!JSON.stringify(selector.body).includes('"usage"'), "SELECTOR_CARRIES_USAGE");
+  // The agent's picker is the bare read (listControls with no query); any query is the Administration list's.
+  const picker = await read("/api/v1/controls", harness.identities.serviceAnalystAgent);
+  assert.equal(picker.status, 200, `PICKER_STATUS ${JSON.stringify(picker.body).slice(0, 200)}`);
+  assert.ok(Array.isArray(picker.body.data) && (picker.body.data as unknown[]).length >= 1, "PICKER_HAS_NO_ROWS");
+  assert.ok(!JSON.stringify(picker.body).includes('"usage"'), "PICKER_CARRIES_USAGE");
+});
+
+/*
+ * 20-review BA-01 (D-24; 20-UI-SPEC §11.1): a control's figure by status counts the risks holding that control in that
+ * status, one implementation row carrying both; a risk holding this control Implemented and another control Planned is
+ * not one of this control's Planned risks.
+ */
+test("BA-01: a control's Used in figure by status counts its own implementations in that status, never another control's (D-24)", async () => {
+  const harness = await harnessPromise;
+  const fixtures = await harness.seedAssessmentWorkflowFixtures();
+  const administration = await harness.seedAdministrationFixtures();
+  const [mine, other] = [administration.controls.unchanged, administration.controls.update];
+  const both = await createRisk(fixtures.releaseFacts.complete, { residualRating: "High" });
+  await harness.createRiskRegisterMitigationFixture(both, mine, "Implemented");
+  await harness.createRiskRegisterMitigationFixture(both, other, "Planned");
+  const listed = async (query: string) => {
+    const { status, body } = await read(`/api/v1/risks?${query}&pageSize=50`);
+    assert.equal(status, 200, `REGISTER_${query}`);
+    return (body.data as Array<{ documentId?: string; id?: string }>).map((risk) => risk.documentId ?? risk.id);
+  };
+  assert.ok((await listed(`control=${mine}&mitigationStatus=Implemented&state=open`)).includes(both), "OWN_STATUS_NOT_LISTED");
+  assert.equal((await listed(`control=${mine}&mitigationStatus=Planned&state=open`)).includes(both), false, "ANOTHER_CONTROLS_STATUS_LISTED");
+  const usage = (await read(`/api/v1/controls/${mine}/usage`)).body.data as { controlImplementationsByStatus: Record<string, number> };
+  for (const [key, value] of [["existing", "Existing"], ["planned", "Planned"], ["implemented", "Implemented"], ["retired", "Retired"]] as const) {
+    assert.equal(usage.controlImplementationsByStatus[key], await total(`/api/v1/risks?control=${mine}&mitigationStatus=${value}&state=open`), `CONTROL_USAGE_${key}`);
+  }
+});

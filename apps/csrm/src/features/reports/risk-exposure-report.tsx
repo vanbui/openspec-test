@@ -14,10 +14,13 @@ import {
   ratingTableRows,
   reportEmptyStates,
   reportSectionCopy,
+  residualByAssessmentTypeRows,
   residualByTreatmentStatusRows,
+  scopeReportRows,
   treatmentStatusColumns,
   underAssessmentRows,
   type RatingRow,
+  type ReportScopeFilters,
   type UnderAssessmentRow,
 } from './report-presentation';
 import type { RiskExposureReport } from './report-schema';
@@ -80,7 +83,7 @@ function RatingMultiples({ rows }: { rows: readonly RatingRow[] }) {
  * (the register's state=open and stage=released); the Under assessment section counts the open Risks
  * whose risk assessment is not yet released, apart, so the two stages are never read as one total.
  */
-export function RiskExposureReportView({ report }: { report: RiskExposureReport }) {
+export function RiskExposureReportView({ filters = {}, report }: { filters?: ReportScopeFilters; report: RiskExposureReport }) {
   const copy = reportSectionCopy;
   const ratings = ratingRows(report.byInherentRating, report.byResidualRating, report.acceptedByResidualRating);
   const released = hasReleasedOpenRisks(report);
@@ -97,7 +100,7 @@ export function RiskExposureReportView({ report }: { report: RiskExposureReport 
         description={copy.ratings.description}
         empty={releasedEmpty}
         id="risk-exposure-ratings"
-        table={<ReportTable caption={copy.ratings.caption} columns={copy.ratings.columns} rowHeader={copy.ratings.rowHeader} rows={ratingTableRows(ratings)} />}
+        table={<ReportTable caption={copy.ratings.caption} columns={copy.ratings.columns} rowHeader={copy.ratings.rowHeader} rows={scopeReportRows(ratingTableRows(ratings), filters)} />}
       />
       <ReportSection
         caption={copy.residualByTreatmentStatus.caption}
@@ -110,8 +113,24 @@ export function RiskExposureReportView({ report }: { report: RiskExposureReport 
             caption={copy.residualByTreatmentStatus.caption}
             columns={treatmentStatusColumns.map((column) => column.label)}
             rowHeader={copy.residualByTreatmentStatus.rowHeader}
-            rows={residualByTreatmentStatusRows(report.residualByTreatmentStatus)}
+            rows={scopeReportRows(residualByTreatmentStatusRows(report.residualByTreatmentStatus), filters)}
             scrollLabel={copy.residualByTreatmentStatus.scrollLabel}
+          />
+        )}
+      />
+      {/* Phase 20 (20-20; D-22; 20-UI-SPEC §10): released open Risks by type, in 20-11's words, after the treatment status. */}
+      <ReportSection
+        caption={copy.residualRatingByAssessmentType.caption}
+        description={copy.residualRatingByAssessmentType.description}
+        empty={report.residualRatingByAssessmentType.total > 0 ? undefined : reportEmptyStates.releasedOpenRisks}
+        id="risk-exposure-by-type"
+        table={(
+          <ReportTable
+            caption={copy.residualRatingByAssessmentType.caption}
+            cardsBelowMd
+            columns={copy.residualRatingByAssessmentType.columns}
+            rowHeader={copy.residualRatingByAssessmentType.rowHeader}
+            rows={residualByAssessmentTypeRows(report.residualRatingByAssessmentType, filters)}
           />
         )}
       />
@@ -121,9 +140,9 @@ export function RiskExposureReportView({ report }: { report: RiskExposureReport 
         description={copy.exposedSystems.description}
         empty={systemsEmpty}
         id="risk-exposure-information-systems"
-        noteLinks={exposedSystemsNoteLinks(report.exposedSystems)}
+        noteLinks={exposedSystemsNoteLinks(report.exposedSystems, filters)}
         notes={exposedSystemsNotes(report.exposedSystems)}
-        table={systems.length > 0 ? <ReportTable caption={copy.exposedSystems.caption} columns={copy.exposedSystems.columns} rowHeader={copy.exposedSystems.rowHeader} rows={systems} /> : undefined}
+        table={systems.length > 0 ? <ReportTable caption={copy.exposedSystems.caption} columns={copy.exposedSystems.columns} rowHeader={copy.exposedSystems.rowHeader} rows={scopeReportRows(systems, filters)} /> : undefined}
       />
       <ReportSection
         caption={copy.underAssessment.caption}
@@ -131,7 +150,7 @@ export function RiskExposureReportView({ report }: { report: RiskExposureReport 
         description={copy.underAssessment.description}
         empty={hasRisksUnderAssessment(report) ? undefined : reportEmptyStates.risksUnderAssessment}
         id="risk-exposure-under-assessment"
-        table={<ReportTable caption={copy.underAssessment.caption} columns={copy.underAssessment.columns} rowHeader={copy.underAssessment.rowHeader} rows={underAssessment} />}
+        table={<ReportTable caption={copy.underAssessment.caption} columns={copy.underAssessment.columns} rowHeader={copy.underAssessment.rowHeader} rows={scopeReportRows(underAssessment, filters)} />}
       />
     </>
   );

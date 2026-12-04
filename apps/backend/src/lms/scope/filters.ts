@@ -32,6 +32,12 @@ export const LMS_FILTER_RULES: Readonly<Record<string, FilterRule>> = Object.fre
   "student-module-content": ({ membership }) => ({ module: { lmsClass: inIds(membership.studentClassIds) } }),
   "tutor-module-content": ({ membership }) => ({ module: { lmsClass: inIds(membership.tutorClassIds) } }),
   "student-homeworks": ({ membership }) => ({ module: { lmsClass: inIds(membership.studentClassIds) } }),
+  // lms-phase-17-tutor-workspace item 5: a Tutor reads the homework of their tutored classes.
+  "tutor-homeworks": ({ membership }) => ({ module: { lmsClass: inIds(membership.tutorClassIds) } }),
+  // lms-phase-19-timetable-attendance items 3 and 6: sessions of the caller's classes; only the caller's own attendance.
+  "student-sessions": ({ membership }) => ({ lmsClass: inIds(membership.studentClassIds) }),
+  "tutor-sessions": ({ membership }) => ({ lmsClass: inIds(membership.tutorClassIds) }),
+  "own-attendance": ({ membership }) => ({ student: own(membership) }),
   "student-open-homeworks": ({ membership, now }) => ({ $and: [{ module: { lmsClass: inIds(membership.studentClassIds) } }, openWindow(now)] }),
   "own-submissions": ({ membership }) => ({ student: own(membership) }),
   "tutored-submissions": ({ membership }) => ({ writingHomework: { module: { lmsClass: inIds(membership.tutorClassIds) } } }),
@@ -41,6 +47,10 @@ export const LMS_FILTER_RULES: Readonly<Record<string, FilterRule>> = Object.fre
   ] }),
   "own-question-sets": ({ membership }) => ({ owner: own(membership) }),
   "own-practice-sets": ({ membership, params }) => ({ $and: [{ owner: own(membership) }, { subjectLevel: { subject: { documentId: { $eq: params.subjectId } } } }] }),
+  // lms-phase-16-student-clarity item 2: topics of the caller's enrolled subject-levels of the route's subject. The
+  // service applies the bank eligibility rule to the question counts.
+  "enrolled-practice-topics": ({ membership, params }) => ({ $and: [{ subjectLevel: { subject: { documentId: { $eq: params.subjectId } } } },
+    { subjectLevel: { classes: inIds(membership.studentClassIds) } }] }),
   // Progress aggregates read only the caller's attempts, answers and practice rows.
   "own-progress": ({ membership }) => ({ student: own(membership) }),
 });

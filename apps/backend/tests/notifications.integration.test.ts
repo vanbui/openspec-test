@@ -280,7 +280,7 @@ test("rollback: notify inside a failing event leaves no notification, and a fail
   const thrown = await seedReleasedQuestionnaire();
   await assert.rejects(harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(async () => {
     const written = await notify(backend as never, releaseEvent(harness.users.analyst, thrown.request.documentId, thrown.questionnaire));
-    assert.equal(written, 1, "NOTIFY_WROTE_NOTHING_BEFORE_THE_FAILURE");
+    assert.equal(written.length, 1, "NOTIFY_WROTE_NOTHING_BEFORE_THE_FAILURE");
     throw new Error("the release failed after notify");
   })), /the release failed after notify/);
   assert.equal(await countNotificationRows(), before, "NOTIFICATION_SURVIVED_ROLLBACK");
@@ -333,7 +333,8 @@ async function seedRequestFor(requestorDocumentId: string, assigneeDocumentId?: 
 /** Runs `notify` for `event` inside one transaction and returns how many notifications it wrote. */
 async function notifyInTransaction(event: NotificationEvent): Promise<number> {
   const harness = await harnessPromise;
-  return harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(() => notify(backend as never, event)));
+  // Phase 20 (D-25): notify returns the notifications it wrote; these tests count them.
+  return (await harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(() => notify(backend as never, event)))).length;
 }
 
 /** The notifications told to `userDocumentId` about `requestDocumentId`, as `{ kind, part }`, newest first. */

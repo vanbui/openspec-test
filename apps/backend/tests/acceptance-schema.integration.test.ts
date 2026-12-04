@@ -43,6 +43,14 @@ const DECISION_COLUMNS = [
   "void_cause", "void_round_number", "recorded_at",
 ] as const;
 
+/**
+ * Columns on the target tables whose names contain "decision" but are scalar facts, not inverse relations to
+ * csrm_risk_decisions: Phase 20's decisionReviewDate and decisionReviewOutcome on the Risk (20-03, record 1, D-01).
+ */
+const SCALAR_DECISION_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  csrm_risks: ["decision_review_date", "decision_review_outcome"],
+};
+
 /** The eleven link tables the records name, each with its owner column and its target column (Strapi's naming). */
 const LINK_TABLES: ReadonlyArray<readonly [table: string, owner: string, target: string]> = [
   ["csrm_assessments_review_withdrawn_by_lnk", "csrm_assessment_id", "idambox_user_id"],
@@ -141,7 +149,9 @@ test("a fresh boot creates the review, acceptance and decision columns, the elev
   for (const table of ["idambox_users", "csrm_assessments", "csrm_risks", "csrm_assessment_rounds"]) {
     const other = await harness.listTableColumns(table);
     assert.ok(other.length > 0, `TABLE_MISSING_${table}`);
-    assert.equal(other.some((column) => /decision/.test(column)), false, `UNEXPECTED_DECISION_COLUMN_ON_${table}`);
+    const scalar = SCALAR_DECISION_COLUMNS[table] ?? [];
+    const unexpected = other.filter((column) => /decision/.test(column) && !scalar.includes(column));
+    assert.deepEqual(unexpected, [], `UNEXPECTED_DECISION_COLUMN_ON_${table}`);
   }
   // Additive and empty (records' "Migration"): no backfill and no seed.
   assert.equal(await countRows("csrm_risk_decisions"), 0, "DECISION_TABLE_SEEDED");

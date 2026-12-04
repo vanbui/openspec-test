@@ -36,7 +36,7 @@ const originalEnvironment = new Map(
 
 let strapi: RunningStrapi;
 
-/* The five insight Functions are found through the operations they serve; names and urls come from the catalogue. */
+/* The six insight Functions (21-09 adds the records read's) are found through the operations they serve; names and urls come from the catalogue. */
 const insightFunctions = Object.values(CSRM_ANALYST_INSIGHT_OPERATIONS).map((url) => {
   const functionApi = catalogue.functionApis.find((entry) => entry.url === url);
   assert.ok(functionApi, `catalogue FunctionAPI for ${url}`);
@@ -111,7 +111,7 @@ after(async () => {
 });
 
 test("seeding twice leaves one API-only Function and one FunctionAPI per analyst insight operation", async () => {
-  assert.equal(insightFunctions.length, 5);
+  assert.equal(insightFunctions.length, 6);
   for (const insight of insightFunctions) {
     const functions = await strapi.documents("api::function.function").findMany({
       filters: { name: { $eq: insight.name } },

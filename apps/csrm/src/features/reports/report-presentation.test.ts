@@ -27,6 +27,8 @@ import {
   treatmentStatusRows,
   underAssessmentRows,
   zeroedReport,
+  zeroResidualRatingByAssessmentType,
+  zeroReleasedByAssessmentType,
 } from './report-presentation';
 import type {
   AssessmentThroughputReport,
@@ -58,6 +60,7 @@ const riskExposure: RiskExposureReport = {
     risksWithoutSystem: 1,
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 0, Moderate: 2, Low: 0, notRated: 1, total: 4 } },
+  residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
 };
 
 const controlEffectiveness: ControlEffectivenessReport = {
@@ -107,6 +110,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
   },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
+  releasedByAssessmentType: zeroReleasedByAssessmentType(),
 };
 
 describe('report dates', () => {
@@ -228,7 +232,7 @@ describe('risk-exposure rows', () => {
     expect(hasReleasedOpenRisks({ byResidualRating: { ...riskExposure.byResidualRating, Critical: 0, High: 0, Moderate: 0, Low: 0, notRated: 0, total: 0 } })).toBe(false);
     expect(reportSectionCopy.ratings.description).toBe('Released open Risks by inherent and residual rating, with accepted Risks by residual rating.');
     expect(reportSectionCopy.residualByTreatmentStatus.description).toBe(
-      'Released open Risks by residual rating and treatment status. Treatment status is the value recorded on each Risk. Overdue by target date is in the Treatment performance report.',
+      'Released open Risks by residual rating and treatment status. Treatment status is the value recorded on each Risk. Overdue is set by each treatment’s resolve date.',
     );
     expect(reportSectionCopy.exposedSystems.description).toBe(
       'Information Systems carrying the most released open High and Critical residual Risks, highest first. Select a system to view its released open Risks.',
@@ -248,7 +252,7 @@ describe('risk-exposure rows', () => {
   });
 
   it('names the treatment status columns with the stored values, Total last', () => {
-    expect(treatmentStatusColumns.map((column) => column.label)).toEqual(['Not Started', 'In Progress', 'Overdue', 'Complete', 'Not provided', 'Total']);
+    expect(treatmentStatusColumns.map((column) => column.label)).toEqual(['Not started', 'In progress', 'Overdue', 'Complete', 'Not provided', 'Total']);
   });
 
   it('lays the residual rating by treatment status matrix out Critical to Low, then Not rated', () => {
@@ -265,15 +269,15 @@ describe('risk-exposure rows', () => {
   it('opens each non-zero matrix figure’s released open Risks by rating and treatment status, and each row Total by the rating alone (UI-SPEC §9.3)', () => {
     const [critical, high, , , notRated] = residualByTreatmentStatusRows(riskExposure.residualByTreatmentStatus);
     expect(critical?.cells).toEqual([
-      { href: '/app/risks?residualRating=Critical&treatmentStatus=Not+Started&state=open&stage=released', accessibleName: '1 Risk: Critical, Not Started' },
-      { href: '/app/risks?residualRating=Critical&treatmentStatus=In+Progress&state=open&stage=released', accessibleName: '1 Risk: Critical, In Progress' },
+      { href: '/app/risks?residualRating=Critical&treatmentStatus=Not+Started&state=open&stage=released', accessibleName: '1 Risk: Critical, Not started' },
+      { href: '/app/risks?residualRating=Critical&treatmentStatus=In+Progress&state=open&stage=released', accessibleName: '1 Risk: Critical, In progress' },
       null,
       null,
       null,
       { href: '/app/risks?residualRating=Critical&state=open&stage=released', accessibleName: '2 Risks: Critical, Total' },
     ]);
     expect(high?.cells?.[4]).toEqual({ href: '/app/risks?residualRating=High&treatmentStatus=none&state=open&stage=released', accessibleName: '1 Risk: High, Not provided' });
-    expect(notRated?.cells?.[0]).toEqual({ href: '/app/risks?residualRating=none&treatmentStatus=Not+Started&state=open&stage=released', accessibleName: '1 Risk: Not rated, Not Started' });
+    expect(notRated?.cells?.[0]).toEqual({ href: '/app/risks?residualRating=none&treatmentStatus=Not+Started&state=open&stage=released', accessibleName: '1 Risk: Not rated, Not started' });
   });
 
   it('lists exposed Information Systems by name, the name opening the system’s released open Risks and Critical and High their rating, with Total plain (D-37)', () => {
@@ -332,8 +336,8 @@ describe('risk-exposure rows', () => {
 });
 
 describe('report scope copy (D-43, D-54, UI-SPEC §9.4)', () => {
-  it('says the treatment and control figures include Risks under assessment, in the mitigation-control term', () => {
-    expect(reportSectionCopy.dueState.description).toBe('Open Risks whose treatment is not Complete, by target date. Includes Risks under assessment.');
+  it('says the treatment figures count released Risks only and the status and control figures include Risks under assessment, in the mitigation-control term', () => {
+    expect(reportSectionCopy.dueState.description).toBe('Tracked treatments not yet Complete, by resolve date. Released Risks only.');
     expect(reportSectionCopy.treatmentStatus.description).toBe('All open Risks, by the treatment status recorded on each Risk. Includes Risks under assessment.');
     expect(reportSectionCopy.implementationStatus.description).toBe(
       'Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls.',
@@ -360,8 +364,16 @@ describe('control-effectiveness rows', () => {
       { key: 'planned', label: 'Planned', values: [1], header: header('Planned') },
       { key: 'implemented', label: 'Implemented', values: [2], header: header('Implemented') },
       { key: 'retired', label: 'Retired', values: [0], header: header('Retired') },
-      // No list holds the Risks whose mitigation controls have no recorded status, so Not provided stays plain.
-      { key: 'notProvided', label: 'Not provided', values: [1] },
+      // Phase 20 (20-19; ruling 14; F-B25): Not provided opens 20-10's list of the Risks whose controls have no status.
+      {
+        key: 'notProvided',
+        label: 'Not provided',
+        values: [1],
+        header: {
+          href: '/app/risks?mitigationStatus=not-provided&state=open',
+          accessibleName: 'Not provided: view the Risks with mitigation controls whose implementation status is not recorded',
+        },
+      },
     ]);
   });
 
@@ -393,7 +405,7 @@ describe('treatment-performance tiles and rows', () => {
     expect(reportKpiTiles(treatmentPerformance)).toEqual([
       { key: 'overdue', caption: 'Overdue', value: 2, href: '/app/alerts?kind=risk-treatment-overdue' },
       { key: 'due-within-window', caption: 'Due within 14 days', value: 2, href: '/app/alerts?kind=risk-treatment-due-soon' },
-      { key: 'no-target-date', caption: 'No target date', value: 2, href: '/app/risks?dueState=no-target-date' },
+      { key: 'no-target-date', caption: 'No resolve date', value: 2, href: '/app/risks?dueState=no-target-date' },
     ]);
     expect(reportKpiTiles({ ...treatmentPerformance, dueWindowDays: 21 })[1]?.caption).toBe('Due within 21 days');
     expect(reportKpiTiles({ ...treatmentPerformance, dueWindowDays: 1 })[1]?.caption).toBe('Due within 1 day');
@@ -404,14 +416,14 @@ describe('treatment-performance tiles and rows', () => {
       { key: 'overdue', label: 'Overdue', values: [2], cells: [{ href: '/app/alerts?kind=risk-treatment-overdue', accessibleName: '2 Risks: Overdue' }] },
       { key: 'dueWithinWindow', label: 'Due within 14 days', values: [2], cells: [{ href: '/app/alerts?kind=risk-treatment-due-soon', accessibleName: '2 Risks: Due within 14 days' }] },
       { key: 'later', label: 'Due later', values: [1], cells: [{ href: '/app/risks?dueState=later', accessibleName: '1 Risk: Due later' }] },
-      { key: 'noTargetDate', label: 'No target date', values: [2], cells: [{ href: '/app/risks?dueState=no-target-date', accessibleName: '2 Risks: No target date' }] },
+      { key: 'noTargetDate', label: 'No resolve date', values: [2], cells: [{ href: '/app/risks?dueState=no-target-date', accessibleName: '2 Risks: No resolve date' }] },
     ]);
   });
 
   it('orders the recorded treatment statuses as stored, with Not provided last, each opening the open Risks with that status (none for Not provided)', () => {
     expect(treatmentStatusRows(treatmentPerformance.treatmentStatus)).toEqual([
-      { key: 'notStarted', label: 'Not Started', values: [3], cells: [{ href: '/app/risks?state=open&treatmentStatus=Not+Started', accessibleName: '3 Risks: Not Started' }] },
-      { key: 'inProgress', label: 'In Progress', values: [2], cells: [{ href: '/app/risks?state=open&treatmentStatus=In+Progress', accessibleName: '2 Risks: In Progress' }] },
+      { key: 'notStarted', label: 'Not started', values: [3], cells: [{ href: '/app/risks?state=open&treatmentStatus=Not+Started', accessibleName: '3 Risks: Not started' }] },
+      { key: 'inProgress', label: 'In progress', values: [2], cells: [{ href: '/app/risks?state=open&treatmentStatus=In+Progress', accessibleName: '2 Risks: In progress' }] },
       { key: 'overdue', label: 'Overdue', values: [1], cells: [{ href: '/app/risks?state=open&treatmentStatus=Overdue', accessibleName: '1 Risk: Overdue' }] },
       { key: 'complete', label: 'Complete', values: [1], cells: [{ href: '/app/risks?state=open&treatmentStatus=Complete', accessibleName: '1 Risk: Complete' }] },
       { key: 'notProvided', label: 'Not provided', values: [1], cells: [{ href: '/app/risks?state=open&treatmentStatus=none', accessibleName: '1 Risk: Not provided' }] },
@@ -529,6 +541,7 @@ describe('the guarded empty fixture', () => {
       },
       exposedSystems: { rows: [], total: 0, truncated: false, risksWithoutSystem: 0 },
       underAssessment: { byResidualRating: { Critical: 0, High: 0, Moderate: 0, Low: 0, notRated: 0, total: 0 } },
+      residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
     });
     expect(zeroedReport(controlEffectiveness)).toEqual({
       key: 'control-effectiveness',
@@ -563,6 +576,42 @@ describe('the guarded empty fixture', () => {
       },
       medianDaysToRelease: { value: null, sampleSize: 0, truncated: false },
       requestsByStatus: { submitted: 0, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 0, closed: 0, total: 0 },
+      releasedByAssessmentType: zeroReleasedByAssessmentType(),
     });
+  });
+});
+
+/* Phase 20 (20-20; D-22; 20-UI-SPEC §10): reports by assessment type and their scope filters. */
+describe('reports by assessment type', () => {
+  it('lists Project, BAU, Other and Not set, each non-zero figure opening the register’s released open list', async () => {
+    const { residualByAssessmentTypeRows } = await import('./report-presentation');
+    const rows = residualByAssessmentTypeRows({
+      rows: [{ assessmentType: 'Project', critical: 2, high: 0, moderate: 1, low: 0, notRated: 0, total: 3 }, { assessmentType: null, critical: 0, high: 0, moderate: 0, low: 0, notRated: 1, total: 1 }],
+      total: 4,
+    }, { division: 'Finance' });
+    expect(rows.map((row) => row.label)).toEqual(['Project', 'BAU', 'Other', 'Not set']);
+    expect(rows[0]!.values).toEqual([2, 0, 1, 0, 0, 3]);
+    expect(rows[0]!.cells?.[0]).toEqual({ href: '/app/risks?state=open&stage=released&assessmentType=Project&residualRating=Critical&division=Finance', accessibleName: '2 Risks: Project, Critical' });
+    expect(rows[0]!.cells?.[1]).toBeNull();
+    expect(rows[0]!.cells?.[5]?.href).toBe('/app/risks?state=open&stage=released&assessmentType=Project&division=Finance');
+    expect(rows[3]!.cells?.[4]?.href).toBe('/app/risks?state=open&stage=released&assessmentType=none&residualRating=none&division=Finance');
+  });
+
+  it('opens the period’s released assessments by type, and leaves the median plain', async () => {
+    const { releasedByAssessmentTypeRows } = await import('./report-presentation');
+    const rows = releasedByAssessmentTypeRows({ rows: [{ assessmentType: 'BAU', releasedInPeriod: 2, medianDaysToRelease: 4.5 }] }, '2026-06-01', '2026-11-30');
+    expect(rows[1]!.label).toBe('BAU');
+    expect(rows[1]!.values).toEqual([2, 4.5]);
+    expect(rows[1]!.cells).toEqual([{ href: '/app/review/assessments?status=approved&approvedFrom=2026-06-01&approvedTo=2026-11-30&assessmentType=BAU', accessibleName: '2 Risk Assessments: BAU, released in the period' }, null]);
+    expect(Number.isNaN(rows[0]!.values[1])).toBe(true);
+  });
+
+  it('closes the URL’s scope filters and scopes only the register and assessment links', async () => {
+    const { parseReportScopeFilters, reportScopeChips, withReportScope } = await import('./report-presentation');
+    expect(parseReportScopeFilters({ assessmentType: 'Project', division: ' Finance ', businessUnit: '' })).toEqual({ assessmentType: 'Project', division: 'Finance' });
+    expect(parseReportScopeFilters({ assessmentType: 'Programme', division: 'x'.repeat(201) })).toEqual({});
+    expect(reportScopeChips({ assessmentType: 'none', businessUnit: 'Payments' }).map((chip) => `${chip.label}: ${chip.value}`)).toEqual(['Assessment type: Not set', 'Business unit: Payments']);
+    expect(withReportScope('/app/risks?state=open', { assessmentType: 'BAU' })).toBe('/app/risks?state=open&assessmentType=BAU');
+    expect(withReportScope('/app/alerts?kind=x', { assessmentType: 'BAU' })).toBe('/app/alerts?kind=x');
   });
 });

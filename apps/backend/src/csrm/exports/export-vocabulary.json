@@ -12,8 +12,8 @@
     },
     "questionnaireStatus": { "analyst-review": "Analyst review", "not-started": "Not started", "draft": "Draft", "submitted": "Submitted" },
     "assessmentStatus": { "draft": "Draft", "in-review": "In review", "approved": "Released", "closed": "Closed" },
-    "treatmentStatus": { "Not Started": "Not Started", "In Progress": "In Progress", "Overdue": "Overdue", "Complete": "Complete" },
-    "treatmentDueState": { "overdue": "Overdue", "due-soon": "Due soon", "later": "Due later", "no-target-date": "No target date", "complete-or-closed": "Complete or closed" },
+    "treatmentStatus": { "Not Started": "Not started", "In Progress": "In progress", "Overdue": "Overdue", "Complete": "Complete" },
+    "treatmentDueState": { "overdue": "Overdue", "due-soon": "Due soon", "later": "Due later", "no-target-date": "No resolve date", "complete-or-closed": "Complete or closed", "not-tracked": "Not tracked" },
     "riskStage": { "released": "Released", "under-assessment": "Under assessment" },
     "riskState": { "open": "Open", "closed": "Closed", "withdrawn": "Withdrawn" },
     "requestHolder": { "requestor": "Needs your action", "participants": "With other participants", "analyst": "With the Security Analyst", "none": "No action needed" },
@@ -32,7 +32,12 @@
     "review": { "not-reviewed": "Not reviewed", "current": "Reviewed", "withdrawn": "Changed since review", "reviewed-before-reassignment": "Review needed again", "reviewed-before-recall": "Review needed again" },
     "peerApproval": { "not-asked": "Peer approval needed", "asked": "Awaiting peer approval", "approved": "Peer approved" },
     "decisionState": { "awaiting-owner": "Awaiting risk owner", "awaiting-executive": "Awaiting executive approver", "decided": "Decided" },
-    "viewerDecisionState": { "awaiting-your-decision": "Awaiting your decision", "awaiting-your-approval": "Awaiting your approval", "awaiting-your-exception-decision": "Awaiting your decision" }
+    "viewerDecisionState": { "awaiting-your-decision": "Awaiting your decision", "awaiting-your-approval": "Awaiting your approval", "awaiting-your-exception-decision": "Awaiting your decision" },
+    "decisionReview": { "due-soon": "Due soon", "due": "Due soon", "overdue": "Overdue", "not-confirmed": "Not confirmed", "reviewer-missing": "Reviewer needed" },
+    "riskPart": { "risk-owner": "Risk owner", "executive-approver": "Executive approver", "treatment-owner": "Treatment owner", "control-owner": "Control owner" },
+    "requestStage": { "intake": "Intake", "questionnaire": "Questionnaire", "drafting": "Drafting", "response": "Response round", "rework": "Rework", "acceptance": "Acceptance round", "returned-to-draft": "Returned to draft", "released": "Released" },
+    "ageBand": { "0-2": "0 to 2 days", "3-5": "3 to 5 days", "6-10": "6 to 10 days", "over-10": "Over 10 working days", "not-recorded": "Not recorded" },
+    "aiRunOutcome": { "failed": "Failed", "interrupted": "Interrupted", "completed-on-retry": "Completed on retry" }
   },
   "views": {
     "risk-register": {
@@ -60,7 +65,16 @@
         { "key": "informationSystem", "label": "Impacted system", "type": "text", "visible": false, "width": 30 },
         { "key": "informationAsset", "label": "Impacted asset", "type": "text", "visible": false, "width": 30 },
         { "key": "treatmentResolveDate", "label": "Treatment resolve date", "type": "date", "visible": false, "width": 16 },
-        { "key": "riskState", "label": "State", "type": "label", "family": "riskState", "visible": false, "width": 12 }
+        { "key": "riskState", "label": "State", "type": "label", "family": "riskState", "visible": false, "width": 12 },
+        { "key": "division", "label": "Division", "type": "text", "visible": false, "width": 20 },
+        { "key": "businessUnit", "label": "Business unit", "type": "text", "visible": false, "width": 20 },
+        { "key": "treatmentProgress", "label": "Progress", "type": "label", "family": "treatmentStatus", "visible": false, "width": 14 },
+        { "key": "resolveDate", "label": "Resolve by", "type": "date", "visible": false, "width": 14 },
+        { "key": "reviewBy", "label": "Review by", "type": "date", "visible": false, "width": 14 },
+        { "key": "closedOn", "label": "Closed on", "type": "date", "visible": false, "width": 14 },
+        { "key": "decidedBy", "label": "Decided by", "type": "person", "visible": false, "width": 24 },
+        { "key": "authority", "label": "Authority", "type": "label", "family": "riskPart", "visible": false, "width": 20 },
+        { "key": "decisionReview", "label": "Decision review", "type": "label", "family": "decisionReview", "visible": false, "width": 18 }
       ]
     },
     "requests": {
@@ -115,7 +129,10 @@
         { "key": "highestResidualRating", "label": "Highest residual rating", "type": "text", "visible": true, "width": 22 },
         { "key": "draftInitiatedBy", "label": "Draft initiated by", "type": "person", "visible": true, "width": 24 },
         { "key": "releasedAt", "label": "Released", "type": "instant", "visible": true, "width": 14 },
-        { "key": "stage", "label": "Stage", "type": "label", "family": "stage", "visible": false, "width": 26 }
+        { "key": "assessmentType", "label": "Assessment type", "type": "text", "visible": true, "width": 16 },
+        { "key": "stage", "label": "Stage", "type": "label", "family": "stage", "visible": false, "width": 26 },
+        { "key": "division", "label": "Division", "type": "text", "visible": false, "width": 20 },
+        { "key": "businessUnit", "label": "Business unit", "type": "text", "visible": false, "width": 20 }
       ]
     },
     "my-requests": {
@@ -145,6 +162,7 @@
         { "key": "status", "label": "Status", "type": "label", "family": "questionnaireStatus", "visible": true, "width": 16 }
       ]
     },
+    "my-risks": {"slug": "my-risks", "heading": "My risks and treatments", "records": "risks", "columns": [{"key": "riskNumber", "label": "Risk", "type": "record", "visible": true, "width": 14}, {"key": "riskStatement", "label": "Risk statement", "type": "text", "visible": true, "width": 60}, {"key": "yourPart", "label": "Your part", "type": "text", "visible": true, "width": 26}, {"key": "residualRating", "label": "Residual rating", "type": "text", "visible": true, "width": 14}, {"key": "treatment", "label": "Treatment", "type": "text", "visible": true, "width": 16}, {"key": "treatmentOwner", "label": "Treatment owner", "type": "person", "visible": true, "width": 24}, {"key": "reviewBy", "label": "Review by", "type": "date", "visible": true, "width": 14}, {"key": "nextStep", "label": "Next step", "type": "text", "visible": true, "width": 22}, {"key": "assessment", "label": "Assessment", "type": "record", "visible": true, "width": 18}]},
     "my-risk-assessments": {
       "slug": "my-risk-assessments",
       "heading": "My risk assessments",
@@ -297,7 +315,9 @@
           { "key": "riskNumber", "label": "Risk", "type": "record" },
           { "key": "riskStatement", "label": "Risk statement", "type": "text" },
           { "key": "inherentRating", "label": "Inherent rating", "type": "text" },
+          { "key": "inherentRatingOverrideReason", "label": "Reason for overriding the inherent rating", "type": "text" },
           { "key": "residualRating", "label": "Residual rating", "type": "text" },
+          { "key": "residualRatingOverrideReason", "label": "Reason for overriding the residual rating", "type": "text" },
           { "key": "treatmentAction", "label": "Treatment", "type": "text" },
           { "key": "treatmentPlan", "label": "Treatment plan", "type": "text" },
           { "key": "riskOwner", "label": "Risk owner", "type": "person" },
@@ -360,11 +380,25 @@
           "slug": "residual-rating-by-treatment-status",
           "columns": [
             { "key": "residualRating", "label": "Residual rating", "type": "text" },
-            { "key": "notStarted", "label": "Not Started", "type": "number" },
-            { "key": "inProgress", "label": "In Progress", "type": "number" },
+            { "key": "notStarted", "label": "Not started", "type": "number" },
+            { "key": "inProgress", "label": "In progress", "type": "number" },
             { "key": "overdue", "label": "Overdue", "type": "number" },
             { "key": "complete", "label": "Complete", "type": "number" },
             { "key": "notProvided", "label": "Not provided", "type": "number" },
+            { "key": "total", "label": "Total", "type": "number" }
+          ]
+        },
+        {
+          "key": "residual-rating-by-assessment-type",
+          "heading": "Residual rating by assessment type",
+          "slug": "residual-rating-by-assessment-type",
+          "columns": [
+            { "key": "assessmentType", "label": "Assessment type", "type": "text" },
+            { "key": "critical", "label": "Critical", "type": "number" },
+            { "key": "high", "label": "High", "type": "number" },
+            { "key": "moderate", "label": "Moderate", "type": "number" },
+            { "key": "low", "label": "Low", "type": "number" },
+            { "key": "notRated", "label": "Not rated", "type": "number" },
             { "key": "total", "label": "Total", "type": "number" }
           ]
         },
@@ -428,6 +462,16 @@
           ]
         },
         {
+          "key": "released-by-assessment-type",
+          "heading": "Released by assessment type",
+          "slug": "released-by-assessment-type",
+          "columns": [
+            { "key": "assessmentType", "label": "Assessment type", "type": "text" },
+            { "key": "releasedInPeriod", "label": "Released in period", "type": "number" },
+            { "key": "medianDaysToRelease", "label": "Median days to release", "type": "number" }
+          ]
+        },
+        {
           "key": "request-lifecycle",
           "heading": "Assessment Requests by lifecycle state",
           "slug": "assessment-requests-by-lifecycle-state",
@@ -458,6 +502,134 @@
           "columns": [
             { "key": "effectivenessRating", "label": "Effectiveness rating", "type": "text" },
             { "key": "mitigationControls", "label": "Mitigation controls", "type": "number" }
+          ]
+        }
+      ]
+    },
+    "cycle-times": {
+      "slug": "cycle-times-report",
+      "heading": "Cycle times",
+      "tables": [
+        {
+          "key": "time-in-each-stage",
+          "heading": "Time in each stage",
+          "slug": "time-in-each-stage",
+          "columns": [
+            { "key": "stage", "label": "Stage", "type": "text" },
+            { "key": "medianDays", "label": "Median (days)", "type": "number" },
+            { "key": "p90Days", "label": "90th percentile (days)", "type": "number" },
+            { "key": "episodes", "label": "Episodes", "type": "number" }
+          ]
+        },
+        {
+          "key": "slowest-items",
+          "heading": "Slowest items",
+          "slug": "slowest-items",
+          "columns": [
+            { "key": "stage", "label": "Stage", "type": "text" },
+            { "key": "record", "label": "Record", "type": "record" },
+            { "key": "title", "label": "Title", "type": "text" },
+            { "key": "round", "label": "Round", "type": "text" },
+            { "key": "days", "label": "Days", "type": "number" },
+            { "key": "ended", "label": "Ended", "type": "date" }
+          ]
+        },
+        {
+          "key": "rounds",
+          "heading": "Rounds",
+          "slug": "rounds",
+          "columns": [
+            { "key": "measure", "label": "Measure", "type": "text" },
+            { "key": "median", "label": "Median", "type": "number" },
+            { "key": "p90", "label": "90th percentile", "type": "number" },
+            { "key": "sample", "label": "Sample", "type": "number" }
+          ]
+        },
+        {
+          "key": "queue-ageing",
+          "heading": "Queue ageing",
+          "slug": "queue-ageing",
+          "columns": [
+            { "key": "stage", "label": "Stage", "type": "text" },
+            { "key": "days0To2", "label": "0 to 2 days", "type": "number" },
+            { "key": "days3To5", "label": "3 to 5 days", "type": "number" },
+            { "key": "days6To10", "label": "6 to 10 days", "type": "number" },
+            { "key": "over10", "label": "Over 10 working days", "type": "number" },
+            { "key": "notRecorded", "label": "Not recorded", "type": "number" },
+            { "key": "total", "label": "Total", "type": "number" }
+          ]
+        }
+      ]
+    },
+    "risk-trend": {
+      "slug": "risk-trend-report",
+      "heading": "Risk trend",
+      "tables": [
+        {
+          "key": "residual-trend",
+          "heading": "Open released risks by residual rating",
+          "slug": "open-released-risks-by-residual-rating",
+          "columns": [
+            { "key": "month", "label": "Month", "type": "text" },
+            { "key": "critical", "label": "Critical", "type": "number" },
+            { "key": "high", "label": "High", "type": "number" },
+            { "key": "moderate", "label": "Moderate", "type": "number" },
+            { "key": "low", "label": "Low", "type": "number" },
+            { "key": "notRated", "label": "Not rated", "type": "number" },
+            { "key": "total", "label": "Total", "type": "number" }
+          ]
+        }
+      ]
+    },
+    "ai-assistance": {
+      "slug": "ai-assistance-report",
+      "heading": "AI assistance",
+      "tables": [
+        {
+          "key": "failed-runs",
+          "heading": "Failed in the last 7 days",
+          "slug": "failed-in-the-last-7-days",
+          "columns": [
+            { "key": "started", "label": "Started", "type": "instant" },
+            { "key": "operation", "label": "Operation", "type": "text" },
+            { "key": "record", "label": "Record", "type": "text" },
+            { "key": "startedBy", "label": "Started by", "type": "text" },
+            { "key": "attempt", "label": "Attempt", "type": "number" },
+            { "key": "outcome", "label": "Outcome", "type": "text" },
+            { "key": "failure", "label": "Failure", "type": "text" }
+          ]
+        },
+        {
+          "key": "runs-per-month",
+          "heading": "Runs per month",
+          "slug": "runs-per-month",
+          "columns": [
+            { "key": "month", "label": "Month", "type": "text" },
+            { "key": "runs", "label": "Runs", "type": "number" },
+            { "key": "failedOrInterrupted", "label": "Failed or interrupted", "type": "number" },
+            { "key": "failureRate", "label": "Failure rate", "type": "text" }
+          ]
+        },
+        {
+          "key": "runs-by-operation-and-provider",
+          "heading": "Runs by operation and provider",
+          "slug": "runs-by-operation-and-provider",
+          "columns": [
+            { "key": "operation", "label": "Operation", "type": "text" },
+            { "key": "provider", "label": "Provider", "type": "text" },
+            { "key": "completed", "label": "Completed", "type": "number" },
+            { "key": "failed", "label": "Failed", "type": "number" },
+            { "key": "interrupted", "label": "Interrupted", "type": "number" },
+            { "key": "failureRate", "label": "Failure rate", "type": "text" }
+          ]
+        },
+        {
+          "key": "proposal-outcomes",
+          "heading": "Proposal outcomes",
+          "slug": "proposal-outcomes",
+          "columns": [
+            { "key": "outcome", "label": "Outcome", "type": "text" },
+            { "key": "runs", "label": "Runs", "type": "number" }
           ]
         }
       ]

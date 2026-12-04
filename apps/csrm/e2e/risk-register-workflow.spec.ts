@@ -37,6 +37,9 @@ const phase7ReleasedRiskNumber = 'RSK-E2E-P7-RELEASED-001';
 // D-35: the seeded overdue Risk (target 30 days ago) and due-soon Risk (target 7 days ahead), both open and in treatment.
 const phase7OverdueRiskNumber = 'RSK-E2E-P7-OVERDUE-001';
 const phase7DueSoonRiskNumber = 'RSK-E2E-P7-DUESOON-001';
+// Phase 20 (P20-E2; D-04): the released, tracked pair, the only Phase 7 Risks with a due state.
+const phase7TrackedOverdueRiskNumber = 'RSK-E2E-P7-TRACKED-OVERDUE-001';
+const phase7TrackedDueSoonRiskNumber = 'RSK-E2E-P7-TRACKED-DUESOON-001';
 
 test('UX09_DESKTOP_FILTERS_SCROLL: every More filters control remains reachable on a short desktop', async ({ page }) => {
   await signInAs(page, 'Security Analyst');
@@ -50,6 +53,8 @@ test('UX09_DESKTOP_FILTERS_SCROLL: every More filters control remains reachable 
     expect(bounds!.y + bounds!.height, 'filter panel fits viewport').toBeLessThanOrEqual(height);
     await panel.getByLabel('Target date from', { exact: true }).fill('2026-01-01');
     const last = panel.getByRole('button', { name: 'Clear target dates', exact: true });
+    // The date reaches the address first: Clear target dates is enabled once the register reads it back.
+    await expect(last).toBeEnabled();
     await last.focus();
     const box = await last.boundingBox();
     expect(box, 'final control has a box').not.toBeNull();
@@ -57,6 +62,39 @@ test('UX09_DESKTOP_FILTERS_SCROLL: every More filters control remains reachable 
     await last.click();
     await page.keyboard.press('Escape');
   }
+});
+
+/*
+ * 20-21 (D-23; 20-UI-SPEC §6.1 and §17; SC1): View: Project writes its type into the address, and the register's total
+ * equals its rows, each a Project Risk.
+ */
+test('VIEW_PROJECT: View: Project lists only Project Risks, its total equal to its rows', async ({ page }) => {
+  await signInAs(page, 'Security Analyst');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app/risks?pageSize=50');
+  const pill = page.getByRole('main').getByRole('button', { name: /^View: / });
+  await expect(pill).toHaveText(/View: Standard/);
+  // Straight after the navigation the register may not have hydrated, so a lost press is pressed again (TE-04).
+  const project = page.getByRole('menuitemradio', { name: 'Project', exact: true });
+  await expect(async () => {
+    if (!(await project.isVisible())) await pill.click({ timeout: 2_000 });
+    await expect(project).toBeVisible({ timeout: 3_000 });
+  }, 'the views menu opens').toPass({ timeout: 30_000 });
+  await project.click();
+  await expect(page).toHaveURL(/assessmentType=Project/);
+  await expect(page.getByRole('main').getByRole('button', { name: /^View: / })).toHaveText(/View: Project/);
+  await expect(page.getByText('Assessment type: Project', { exact: true })).toBeVisible();
+
+  const total = await displayedResultTotal(page);
+  expect(total, 'the seeded Project Risks are listed').toBeGreaterThan(0);
+  const rows = await visibleRiskNumbers(page, false);
+  expect(rows, 'View: Project shows {n} Risks, as many as its rows').toHaveLength(Math.min(total, 50));
+  const table = page.getByRole('table', { name: 'Risk Register results' });
+  const headers = await table.getByRole('columnheader').allTextContents();
+  const typeColumn = headers.findIndex((header) => header.includes('Assessment type'));
+  expect(typeColumn, 'View: Project shows the Assessment type column').toBeGreaterThanOrEqual(0);
+  const types = await table.locator('tbody tr').evaluateAll((records, column) => records.map((record) => record.querySelectorAll('td')[column]?.textContent?.trim() ?? ''), typeColumn);
+  expect(new Set(types), 'every row is a Project Risk').toEqual(new Set(['Project']));
 });
 
 async function expectNoHorizontalOverflow(page: Page, message: string): Promise<void> {
@@ -686,9 +724,9 @@ test('Bob filters the Risk Register, maintains mitigation, and Jane learns no Ri
 
   await page.goto(`/app/risks?q=${fixtureSearch}&sort=targetDate%3Aasc&pageSize=50`);
   const mutableRecord = registerRecordFor(page, mobile, mutableRiskNumber);
-  const overdue = mutableRecord.getByText('Overdue', { exact: true });
-  await expect(overdue, 'past target date has exact Overdue text').toBeVisible();
-  await expect(overdue.locator('svg'), 'Overdue treatment includes its warning icon').toHaveCount(1);
+  // Phase 20 (D-04; 20-04, P20-E2): only a tracked treatment (released, Treat) is due, so this unreleased Risk past its
+  // target date reads no Overdue; the released pair's Overdue is proved by UX09_REGISTER_FIGURE_FILTERS.
+  await expect(mutableRecord.getByText('Overdue', { exact: true }), 'an unreleased Risk past its target date is not Overdue (D-04)').toHaveCount(0);
   const persistedTargetLabel = new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${persistedTargetDate}T00:00:00.000Z`));
   await expect(mutableRecord.getByText(persistedTargetLabel, { exact: true })).toBeVisible();
 
@@ -924,14 +962,14 @@ test('UX09_REGISTER_FIGURE_FILTERS: the Risk register lists the Risks behind eac
   await signInAs(page, 'Security Analyst');
 
   await page.goto(`/app/risks?dueState=overdue&q=${phase7RiskSearch}&pageSize=50`);
-  await expect(registerRecordFor(page, false, phase7OverdueRiskNumber), 'UX09_DUE_STATE_OVERDUE_LISTS_THE_OVERDUE_RISK').toBeVisible();
+  await expect(registerRecordFor(page, false, phase7TrackedOverdueRiskNumber), 'UX09_DUE_STATE_OVERDUE_LISTS_THE_OVERDUE_RISK').toBeVisible();
   await expect(page.getByText('Due state: Overdue', { exact: true }), 'UX09_DUE_STATE_CHIP').toBeVisible();
-  expect(await visibleRiskNumbers(page, false), 'UX09_DUE_STATE_OVERDUE_OMITS_THE_DUE_SOON_RISK').not.toContain(phase7DueSoonRiskNumber);
+  expect(await visibleRiskNumbers(page, false), 'UX09_DUE_STATE_OVERDUE_OMITS_THE_DUE_SOON_RISK').not.toContain(phase7TrackedDueSoonRiskNumber);
 
   await page.goto(`/app/risks?dueState=due-soon&q=${phase7RiskSearch}&pageSize=50`);
-  await expect(registerRecordFor(page, false, phase7DueSoonRiskNumber), 'UX09_DUE_STATE_DUE_SOON_LISTS_THE_DUE_SOON_RISK').toBeVisible();
+  await expect(registerRecordFor(page, false, phase7TrackedDueSoonRiskNumber), 'UX09_DUE_STATE_DUE_SOON_LISTS_THE_DUE_SOON_RISK').toBeVisible();
   await expect(page.getByText('Due state: Due soon', { exact: true }), 'UX09_DUE_SOON_CHIP').toBeVisible();
-  expect(await visibleRiskNumbers(page, false), 'UX09_DUE_STATE_DUE_SOON_OMITS_THE_OVERDUE_RISK').not.toContain(phase7OverdueRiskNumber);
+  expect(await visibleRiskNumbers(page, false), 'UX09_DUE_STATE_DUE_SOON_OMITS_THE_OVERDUE_RISK').not.toContain(phase7TrackedOverdueRiskNumber);
 
   // Any mitigation control and No impacted system narrow the whole register; Clear filters restores its total.
   await page.goto('/app/risks');
@@ -996,8 +1034,8 @@ test('UX09_REGISTER_FIGURE_FILTERS_SHEET: the phone Filters sheet sets Due state
   await expect(dueState, 'the sheet keeps the active value').toHaveValue('overdue');
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
-  await expect(registerRecordFor(page, true, phase7OverdueRiskNumber), 'UX09_SHEET_DUE_STATE_LISTS_THE_OVERDUE_CARD').toBeVisible();
-  await expect(registerRecordFor(page, true, phase7DueSoonRiskNumber), 'UX09_SHEET_DUE_STATE_OMITS_THE_DUE_SOON_CARD').toHaveCount(0);
+  await expect(registerRecordFor(page, true, phase7TrackedOverdueRiskNumber), 'UX09_SHEET_DUE_STATE_LISTS_THE_OVERDUE_CARD').toBeVisible();
+  await expect(registerRecordFor(page, true, phase7TrackedDueSoonRiskNumber), 'UX09_SHEET_DUE_STATE_OMITS_THE_DUE_SOON_CARD').toHaveCount(0);
   await expect(page.getByText('Due state: Overdue', { exact: true }), 'UX09_SHEET_DUE_STATE_CHIP').toBeVisible();
   await expectNoHorizontalOverflow(page, 'UX09_SHEET_NO_HORIZONTAL_OVERFLOW');
 

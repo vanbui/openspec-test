@@ -28,6 +28,7 @@ type WorkflowStrapi = RequestLockStrapi & {
 
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { withRequestLock, type RequestLockStrapi } from "./request-lock";
+import { withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { PERSON_FIELDS } from "./request-people";
 import { REVERT_REASON_MAX_LENGTH, parseRevertReason as parseSharedRevertReason } from "./revert-reason";
 
@@ -65,36 +66,47 @@ export async function revertRequestToDraft(input: {
 }): Promise<PersistedRequest> {
   const reason = parseRevertReason(input.body);
   if (!input.requestDocumentId || !input.actorDocumentId) throw new AssessmentRequestWorkflowError();
+  // Phase 21 (D-07): the act's one instant, written as revertedAt and as the stage row's entry time.
+  const revertedAt = input.now ?? new Date();
   // The shared per-request lock (request-lock.ts): every write to one request serialises against this one.
-  return withRequestLock(input.strapi, input.requestDocumentId, async () => {
-    const requests = input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request");
-    const request = await requests.findOne({
-      documentId: input.requestDocumentId,
-      populate: { questionnaire: true, assessment: true },
-    });
-    if (!request) throw new AssessmentRequestWorkflowError("CSRM assessment request was not found.");
-    if (request.requestStatus !== "submitted") {
-      throw new AssessmentRequestWorkflowError("CSRM assessment request cannot be reverted to draft.", 409, "REQUEST_NOT_SUBMITTED");
-    }
-    if (request.questionnaire || request.assessment) {
-      throw new AssessmentRequestWorkflowError("CSRM assessment request cannot be reverted to draft.", 409, "REQUEST_WORK_STARTED");
-    }
-    return requests.update({
-      documentId: input.requestDocumentId,
-      data: {
-        requestStatus: "draft",
-        submittedDate: null,
-        revertReason: reason,
-        revertedAt: (input.now ?? new Date()).toISOString(),
-        revertedBy: input.actorDocumentId,
-      },
-      // The response is the authoritative reverted request, and the reverting
-      // identity is a relation: without populating it the caller receives an
-      // audit fact it cannot read. It is read as a person only (D-04); the
-      // controller projects it to a documentId and a display name.
-      populate: { revertedBy: { fields: [...PERSON_FIELDS] } },
-    });
-  });
+  return withRequestLock(input.strapi, input.requestDocumentId, () => withStageRecording(
+    input.strapi as unknown as StageRecordingStrapi,
+    {
+      requestDocumentId: input.requestDocumentId,
+      cause: "request-returned-to-draft",
+      actorDocumentId: input.actorDocumentId,
+      at: revertedAt,
+    },
+    async () => {
+      const requests = input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request");
+      const request = await requests.findOne({
+        documentId: input.requestDocumentId,
+        populate: { questionnaire: true, assessment: true },
+      });
+      if (!request) throw new AssessmentRequestWorkflowError("CSRM assessment request was not found.");
+      if (request.requestStatus !== "submitted") {
+        throw new AssessmentRequestWorkflowError("CSRM assessment request cannot be reverted to draft.", 409, "REQUEST_NOT_SUBMITTED");
+      }
+      if (request.questionnaire || request.assessment) {
+        throw new AssessmentRequestWorkflowError("CSRM assessment request cannot be reverted to draft.", 409, "REQUEST_WORK_STARTED");
+      }
+      return requests.update({
+        documentId: input.requestDocumentId,
+        data: {
+          requestStatus: "draft",
+          submittedDate: null,
+          revertReason: reason,
+          revertedAt: revertedAt.toISOString(),
+          revertedBy: input.actorDocumentId,
+        },
+        // The response is the authoritative reverted request, and the reverting
+        // identity is a relation: without populating it the caller receives an
+        // audit fact it cannot read. It is read as a person only (D-04); the
+        // controller projects it to a documentId and a display name.
+        populate: { revertedBy: { fields: [...PERSON_FIELDS] } },
+      });
+    },
+  ));
 }
 
 export function requestorWritableData(data: unknown): WorkflowData {

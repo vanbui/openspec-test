@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getAlertSummary: vi.fn(),
   countReviewQueue: vi.fn(),
   countMyRiskAssessments: vi.fn(),
+  myRisksSummary: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -15,6 +16,7 @@ vi.mock('@/features/requests/request-service', () => ({ getMyRequestStatusSummar
 vi.mock('@/features/questionnaires/questionnaire-service', () => ({ getMyQuestionnaireSummary: mocks.getMyQuestionnaireSummary }));
 vi.mock('@/features/alerts/alert-service', () => ({ getAlertSummary: mocks.getAlertSummary }));
 vi.mock('@/features/assessments/assessment-service', () => ({ countReviewQueue: mocks.countReviewQueue, countMyRiskAssessments: mocks.countMyRiskAssessments }));
+vi.mock('@/features/my-risks/my-risks-service', () => ({ myRisksSummary: mocks.myRisksSummary }));
 
 import { navigationCountMeaning, requestorNavigationProfile } from '@/config/navigation/navigation';
 import { loadNavigationCounts } from './navigation-counts';
@@ -226,5 +228,47 @@ describe('the count of assessments waiting for the viewer on My risk assessments
     const counts = await loadNavigationCounts(requestorGranted);
     expect(counts.myRiskAssessmentsAwaitingYou).toBe(2);
     expect(mocks.countMyRiskAssessments).toHaveBeenCalledWith({ awaiting: 'me' });
+  });
+});
+
+/* Phase 20 (20-19; D-20; X-10): the treatments and reviews that need the viewer, from the my_risks summary. */
+describe('the My risks and treatments count', () => {
+  const withMyRisks = new Set<Capability>([...requestorGranted, 'my-risks:read']);
+  const summary = (needsYou: number) => ({ data: { needsYou, overdueTreatments: 1, dueSoonTreatments: 0, reviewsDue: 0 }, error: null });
+
+  beforeEach(() => {
+    mocks.getMyRequestStatusSummary.mockResolvedValue(statusSummary({ requestor: 0, analyst: 0, none: 0 }));
+    mocks.getMyQuestionnaireSummary.mockResolvedValue(questionnaireSummary({ notStarted: 0, draft: 0, submitted: 0 }));
+    mocks.countMyRiskAssessments.mockResolvedValue({ data: 0, error: null });
+  });
+
+  it('reads the summary’s needsYou once for a viewer holding my-risks:read', async () => {
+    mocks.myRisksSummary.mockResolvedValue(summary(2));
+    const counts = await loadNavigationCounts(withMyRisks);
+    expect(counts.myRisksNeedingYou).toBe(2);
+    expect(mocks.myRisksSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a zero as zero, and leaves a refused or failed summary undefined', async () => {
+    mocks.myRisksSummary.mockResolvedValueOnce(summary(0));
+    expect((await loadNavigationCounts(withMyRisks)).myRisksNeedingYou).toBe(0);
+    mocks.myRisksSummary.mockResolvedValueOnce(failure(403));
+    expect(await loadNavigationCounts(withMyRisks)).not.toHaveProperty('myRisksNeedingYou');
+    mocks.myRisksSummary.mockRejectedValueOnce(new Error('network'));
+    expect(await loadNavigationCounts(withMyRisks)).not.toHaveProperty('myRisksNeedingYou');
+  });
+
+  it('reads no summary for a viewer without my-risks:read', async () => {
+    await loadNavigationCounts(requestorGranted);
+    expect(mocks.myRisksSummary).not.toHaveBeenCalled();
+  });
+
+  it('names the item "My risks and treatments, {n} {needs|need} you", opening the needs-you list', () => {
+    const item = requestorNavigationProfile.sections.flatMap((section) => section.items).find((entry) => entry.href === '/app/my-risks');
+    expect(item?.label).toBe('My risks and treatments');
+    expect(item?.count).toBe('myRisksNeedingYou');
+    expect(item?.countHref).toBe('/app/my-risks?show=needs-you');
+    expect(navigationCountMeaning('myRisksNeedingYou', 1)).toBe('needs you');
+    expect(navigationCountMeaning('myRisksNeedingYou', 2)).toBe('need you');
   });
 });

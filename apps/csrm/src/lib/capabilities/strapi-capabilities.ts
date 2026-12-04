@@ -56,6 +56,9 @@ export const capabilityAnchors: Readonly<Record<Capability, readonly string[]>> 
   // granted by the Notifications Function to role.requestor and role.security_analyst. Strapi's effective access offers
   // a service identity neither (G-1), so the Security Analyst Agent never holds it. It only shows the control.
   'notification:read': ['GET:/api/v1/notifications', 'GET:/api/v1/notifications/summary'],
+  // Phase 20 (20-18; D-20; ADR 0004): My risks and treatments, anchored to the list and its summary, both granted by the
+  // Requestor birthright and to human Security Analysts. Strapi scopes every row to the viewer's parts; this only shows it.
+  'my-risks:read': ['GET:/api/v1/my_risks', 'GET:/api/v1/my_risks/summary'],
 };
 
 export function capabilitiesFromOperations(operations: readonly string[]): ReadonlySet<Capability> {

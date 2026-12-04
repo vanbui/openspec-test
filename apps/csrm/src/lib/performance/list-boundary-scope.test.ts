@@ -49,6 +49,8 @@ const knownWrappingListBoundaries: Record<string, string> = {
   assessments: 'not yet moved into a route group',
   'assessments/[documentId]': 'the record skeleton around its report',
   questionnaires: 'not yet moved into a route group',
+  // Phase 21 (21-10): the drill-down has its own boundary, which Next renders in place of this one on its route.
+  'reports/[reportKey]': 'the report skeleton, a server module (report-detail-skeleton.tsx), around the figure drill-down',
   'requests/[documentId]': 'the record skeleton around its edit form',
   'review/assessments': 'not yet moved into a route group',
   'review/assessments/[documentId]': 'the record skeleton around its report',

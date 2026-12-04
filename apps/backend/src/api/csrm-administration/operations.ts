@@ -43,3 +43,12 @@ export const CSRM_ADMINISTRATION_OPERATIONS = {
   // The catalogue URL carries ?format={format}, as the register export's does (19-14; the pilot's ruling).
   exportInformationAssets: "GET:/api/v1/information_assets/export?format={format}",
 } as const;
+
+/* Phase 20 (D-22, D-24; 20-12): routes/reference-usage.ts's operations. */
+export const CSRM_REFERENCE_USAGE_OPERATIONS = {
+  getInformationSystemUsage: "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  getInformationAssetUsage: "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  getControlUsage: "GET:/api/v1/controls/{controlId}/usage",
+  getRiskTypeUsage: "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  listRequestFieldSuggestions: "GET:/api/v1/request_field_suggestions",
+} as const;

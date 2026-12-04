@@ -4,6 +4,7 @@ import test from "node:test";
 import myRequestsRoutes from "../src/api/csrm-assessment-request/routes/my-requests";
 import assessmentRoutes from "../src/api/csrm-assessment/routes/csrm-assessment";
 import questionnaireRoutes from "../src/api/csrm-questionnaire/routes/csrm-questionnaire";
+import myRisksRoutes from "../src/api/csrm-risk/routes/my-risks";
 
 import csrmAuthorization, { HUMAN_ANALYST_ONLY_OPERATIONS, isHumanSecurityAnalyst, SERVICE_IDENTITY_REFUSED_OPERATIONS, type AuthorizationStrapi } from "../src/policies/csrm-authorization";
 import {
@@ -1201,8 +1202,58 @@ const CONTEST_POINT_OPERATION_URLS: readonly string[] = [
 const ASSESSMENT_HISTORY_REFUSED_TO_AUTOMATION = "CSRM assessment history is refused to automation identities.";
 const ASSESSMENT_HISTORY_OPERATION = "GET:/api/v1/risk_assessments/{assessmentId}/history";
 
+/*
+ * 20-review BX-03 (BE2-06): Phase 20's families refuse in their own sentences, written here literally, never the exports':
+ * the risk's post-release work (the treatment acts, the evidence, the analyst acts, the decision review and the owner
+ * reads), the reference records' Used in reads, and the request field suggestions. The owner list's export stays an export.
+ */
+const POST_RELEASE_TRACKING_REFUSED_TO_AUTOMATION = "CSRM post-release risk tracking is refused to automation identities.";
+const POST_RELEASE_TRACKING_OPERATION_URLS: readonly string[] = [
+  "PUT:/api/v1/risks/{riskId}/treatment/progress",
+  "POST:/api/v1/risks/{riskId}/treatment/notes",
+  "POST:/api/v1/risks/{riskId}/treatment/completion",
+  "POST:/api/v1/risks/{riskId}/treatment/reopening",
+  "PATCH:/api/v1/risks/{riskId}/treatment",
+  "GET:/api/v1/risks/{riskId}/evidence",
+  "POST:/api/v1/risks/{riskId}/evidence",
+  "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+  "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+  "POST:/api/v1/risks/{riskId}/decision_reviews",
+  "GET:/api/v1/my_risks",
+  "GET:/api/v1/my_risks/summary",
+  "GET:/api/v1/my_risks/{riskId}",
+  "GET:/api/v1/my_risks/{riskId}/history",
+];
+const REFERENCE_USAGE_REFUSED_TO_AUTOMATION = "CSRM reference record usage is refused to automation identities.";
+const REFERENCE_USAGE_REQUIRES_HUMAN = "CSRM reference record usage requires a human Security Analyst.";
+const REFERENCE_USAGE_OPERATION_URLS: readonly string[] = [
+  "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  "GET:/api/v1/controls/{controlId}/usage",
+  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+];
+const REQUEST_FIELD_SUGGESTIONS_REFUSED_TO_AUTOMATION = "CSRM request field suggestions are refused to automation identities.";
+const REQUEST_FIELD_SUGGESTIONS_OPERATION = "GET:/api/v1/request_field_suggestions";
+/* Phase 21 (21-09; D-25): the records behind a report figure, an analyst insight refused in the insights' own words. */
+const REPORT_RECORDS_OPERATION = "GET:/api/v1/reports/{reportKey}/records";
+const ANALYST_INSIGHTS_REQUIRE_HUMAN = "CSRM analyst insights require a human Security Analyst.";
+/* Phase 21 (21-12; D-02, D-25; BE2-06, BX-03): the register's heat map, refused in the register's own sentence. */
+const RISK_HEAT_MAP_OPERATION = "GET:/api/v1/risk_heat_map";
+const RISK_REGISTER_ACCESS_DENIED = "CSRM Risk Register access is denied.";
+const POST_RELEASE_REVIEW_REQUIRES_HUMAN = "CSRM post-release risk review requires a human Security Analyst.";
+const POST_RELEASE_REVIEW_OPERATION_URLS: readonly string[] = POST_RELEASE_TRACKING_OPERATION_URLS.slice(9, 13);
+
 /** The sentence the service identity is refused a SERVICE_IDENTITY_REFUSED_OPERATIONS member in: its family's own. */
 function serviceIdentityRefusal(operation: string): string {
+  if (POST_RELEASE_TRACKING_OPERATION_URLS.includes(operation)) return POST_RELEASE_TRACKING_REFUSED_TO_AUTOMATION;
+  if (REFERENCE_USAGE_OPERATION_URLS.includes(operation)) return REFERENCE_USAGE_REFUSED_TO_AUTOMATION;
+  if (operation === REQUEST_FIELD_SUGGESTIONS_OPERATION) return REQUEST_FIELD_SUGGESTIONS_REFUSED_TO_AUTOMATION;
+  if (operation === REPORT_RECORDS_OPERATION) return ANALYST_INSIGHTS_REQUIRE_HUMAN;
+  if (operation === RISK_HEAT_MAP_OPERATION) return RISK_REGISTER_ACCESS_DENIED;
   if (operation === PEOPLE_SEARCH) return PEOPLE_SEARCH_REFUSED_TO_AUTOMATION;
   if (operation === ASSESSMENT_HISTORY_OPERATION) return ASSESSMENT_HISTORY_REFUSED_TO_AUTOMATION;
   if (CONTEST_POINT_OPERATION_URLS.includes(operation)) return CONTEST_POINTS_REFUSED_TO_AUTOMATION;
@@ -1243,7 +1294,9 @@ test("Strapi refuses the service identity every SERVICE_IDENTITY_REFUSED_OPERATI
       assert.ok(!result.forbiddenMessages.includes(QUESTIONNAIRE_GOVERNANCE_REQUIRES_HUMAN), `${label}_GOVERNANCE_WORDING_${operation}`);
       // A notification refusal never reads as export wording, in any case.
       if (NOTIFICATION_OPERATION_URLS.includes(operation) || operation === PEOPLE_SEARCH || RESPONSE_OPERATION_URLS.includes(operation)
-        || CONTEST_POINT_OPERATION_URLS.includes(operation) || operation === ASSESSMENT_HISTORY_OPERATION) {
+        || CONTEST_POINT_OPERATION_URLS.includes(operation) || operation === ASSESSMENT_HISTORY_OPERATION
+        || POST_RELEASE_TRACKING_OPERATION_URLS.includes(operation) || REFERENCE_USAGE_OPERATION_URLS.includes(operation) || operation === REQUEST_FIELD_SUGGESTIONS_OPERATION
+        || operation === REPORT_RECORDS_OPERATION || operation === RISK_HEAT_MAP_OPERATION) {
         assert.ok(result.forbiddenMessages.every((message) => !/export/i.test(message)), `${label}_EXPORT_WORDING_${operation}`);
       }
     }
@@ -1335,22 +1388,62 @@ test("the notification decision is the same under the development bridge identit
   assert.equal((decisions[0] as { recipient: unknown }).recipient, "notification-bridged");
 });
 
-test("Strapi tells a human holding an export outside the Security Analyst role that analyst exports require a human Security Analyst", async () => {
-  let checked = 0;
+/** 20-review BX-03: the sentence a human outside the analyst role is refused a member of both sets in: its family's own. */
+function humanAnalystRefusal(operation: string): string {
+  if (POST_RELEASE_REVIEW_OPERATION_URLS.includes(operation)) return POST_RELEASE_REVIEW_REQUIRES_HUMAN;
+  if (REFERENCE_USAGE_OPERATION_URLS.includes(operation)) return REFERENCE_USAGE_REQUIRES_HUMAN;
+  if (operation === REPORT_RECORDS_OPERATION) return ANALYST_INSIGHTS_REQUIRE_HUMAN;
+  if (operation === RISK_HEAT_MAP_OPERATION) return RISK_REGISTER_ACCESS_DENIED;
+  assert.ok(operation.split("?")[0].endsWith("/export"), `NO_FAMILY_SENTENCE_KNOWN_FOR_${operation}`);
+  return ANALYST_EXPORT_REQUIRES_HUMAN;
+}
+
+test("Strapi tells a human holding a human-only operation outside the Security Analyst role that it requires a human Security Analyst, in its family's sentence", async () => {
+  const checked = new Set<string>();
   for (const operation of SERVICE_IDENTITY_REFUSED_OPERATIONS) {
+    // 20-review BX-03: every member of both sets, each in its family's sentence (the base loop, restored and widened).
     if (!HUMAN_ANALYST_ONLY_OPERATIONS.has(operation)) continue;
-    checked += 1;
+    const expected = humanAnalystRefusal(operation);
+    checked.add(expected);
     const viewer: SeededIdentity = { id: 242, documentId: "export-viewer", accountStatus: "active", roles: [role("Risk Viewer", [operation, REGISTER_READ])] };
     const result = await authorizeExport(viewer, { operation });
     assert.equal(result.allowed, false, operation);
-    assert.deepEqual(result.forbiddenMessages, [ANALYST_EXPORT_REQUIRES_HUMAN], operation);
+    assert.deepEqual(result.forbiddenMessages, [expected], operation);
     assert.ok(!result.forbiddenMessages.includes(QUESTIONNAIRE_GOVERNANCE_REQUIRES_HUMAN), `GOVERNANCE_WORDING_${operation}`);
     // The same refusal reaches a human Requestor holding it only through the birthright.
     const requestor: SeededIdentity = { id: 243, documentId: "export-requestor", accountStatus: "active", roles: [] };
     const birthright = await authorizeExport(requestor, { operation }, [operation, REGISTER_READ]);
-    assert.deepEqual(birthright.forbiddenMessages, [ANALYST_EXPORT_REQUIRES_HUMAN], `BIRTHRIGHT_${operation}`);
+    assert.deepEqual(birthright.forbiddenMessages, [expected], `BIRTHRIGHT_${operation}`);
   }
-  assert.ok(checked >= 1, "NO_HUMAN_ONLY_EXPORT_CHECKED");
+  assert.deepEqual([...checked].sort(), [ANALYST_EXPORT_REQUIRES_HUMAN, POST_RELEASE_REVIEW_REQUIRES_HUMAN, REFERENCE_USAGE_REQUIRES_HUMAN, ANALYST_INSIGHTS_REQUIRE_HUMAN, RISK_REGISTER_ACCESS_DENIED].sort(), "A_FAMILY_WAS_NOT_CHECKED");
+});
+
+test("Strapi refuses the register's heat map in the register's own sentence: to the service identity, to a human outside the analyst role and to an analyst without the register read (21-12; D-02, D-25)", async () => {
+  assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(RISK_HEAT_MAP_OPERATION) && HUMAN_ANALYST_ONLY_OPERATIONS.has(RISK_HEAT_MAP_OPERATION), "HEAT_MAP_NOT_IN_BOTH_SETS");
+  const config: PolicyConfig = { operation: RISK_HEAT_MAP_OPERATION, requireAnalystRiskRegisterScope: true, underlyingRead: REGISTER_READ };
+  const agent: SeededIdentity = { id: 250, documentId: "heat-map-agent", accountStatus: "active", roles: [role("Security Analyst Agent", [RISK_HEAT_MAP_OPERATION, REGISTER_READ])] };
+  const viewer: SeededIdentity = { id: 251, documentId: "heat-map-viewer", accountStatus: "active", roles: [role("Risk Viewer", [RISK_HEAT_MAP_OPERATION, REGISTER_READ])] };
+  const withoutRead: SeededIdentity = { id: 252, documentId: "heat-map-analyst-without-read", accountStatus: "active", roles: [role("Security Analyst", [RISK_HEAT_MAP_OPERATION])] };
+  const analyst: SeededIdentity = { id: 253, documentId: "heat-map-analyst", accountStatus: "active", roles: [role("Security Analyst", [RISK_HEAT_MAP_OPERATION, REGISTER_READ])] };
+  for (const [label, identity] of [["SERVICE_IDENTITY", agent], ["HUMAN_OUTSIDE_THE_ROLE", viewer], ["WITHOUT_THE_REGISTER_READ", withoutRead]] as const) {
+    const refused = await authorizeExport(identity, config);
+    assert.equal(refused.allowed, false, `HEAT_MAP_ADMITTED_${label}`);
+    assert.deepEqual(refused.forbiddenMessages, [RISK_REGISTER_ACCESS_DENIED], `HEAT_MAP_SENTENCE_${label}`);
+  }
+  const admitted = await authorizeExport(analyst, config);
+  assert.equal(admitted.allowed, true, "HEAT_MAP_ANALYST_REFUSED");
+  assert.equal((admitted.decision as { riskRegisterCollectionScope?: unknown } | undefined)?.riskRegisterCollectionScope, "all", "HEAT_MAP_SCOPE_NOT_GRANTED");
+});
+
+test("Strapi tells a human holding a post-release analyst act outside the Security Analyst role that it requires a human Security Analyst (20-08)", async () => {
+  for (const operation of ["POST:/api/v1/risks/{riskId}/close", "POST:/api/v1/risks/{riskId}/reopen", "POST:/api/v1/risks/{riskId}/residual_reviews",
+    "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery"]) {
+    assert.ok(HUMAN_ANALYST_ONLY_OPERATIONS.has(operation) && SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `IN_BOTH_SETS_${operation}`);
+    const viewer: SeededIdentity = { id: 245, documentId: "post-release-viewer", accountStatus: "active", roles: [role("Risk Viewer", [operation])] };
+    const result = await authorizeExport(viewer, { operation });
+    assert.equal(result.allowed, false, operation);
+    assert.deepEqual(result.forbiddenMessages, ["CSRM post-release risk review requires a human Security Analyst."], operation);
+  }
 });
 
 test("Strapi admits a human Security Analyst to the register export only with the register read as well, and leaves other agent operations alone", async () => {
@@ -1444,6 +1537,8 @@ test("each Requestor-reachable export refuses a birthright that holds the export
     ["MY_QUESTIONNAIRES", questionnaireRoutes as unknown as { routes: readonly unknown[] }, "/v1/my_questionnaires/export"],
     ["MY_RISK_ASSESSMENTS", assessmentRoutes as unknown as { routes: readonly unknown[] }, "/v1/my_risk_assessments/export"],
     ["RELEASED_ASSESSMENT", assessmentRoutes as unknown as { routes: readonly unknown[] }, "/v1/risk_assessments/:assessmentId/export"],
+    // Phase 20 security audit S2-U-1: My risks' export discloses its list read's rows, as the others do.
+    ["MY_RISKS", myRisksRoutes as unknown as { routes: readonly unknown[] }, "/v1/my_risks/export"],
   ];
   for (const [label, routes, routePath] of cases) {
     const config = routePolicyConfig(routes, "GET", routePath);

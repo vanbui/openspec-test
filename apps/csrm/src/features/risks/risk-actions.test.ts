@@ -11,6 +11,8 @@ const listRiskRegisterAssessments = vi.hoisted(() => vi.fn());
 const searchRiskRegisterOwners = vi.hoisted(() => vi.fn());
 const searchRiskRegisterSystems = vi.hoisted(() => vi.fn());
 const searchRiskRegisterAssets = vi.hoisted(() => vi.fn());
+const listRiskRegisterControls = vi.hoisted(() => vi.fn());
+const listRiskRegisterRiskTypes = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 
 vi.mock('../assessments/assessment-service', () => ({
@@ -21,6 +23,7 @@ vi.mock('../assessments/assessment-service', () => ({
 }));
 vi.mock('./risk-service', () => ({
   getRiskDetail, listRiskRegisterAssessments, searchRiskRegisterOwners, searchRiskRegisterSystems, searchRiskRegisterAssets,
+  listRiskRegisterControls, listRiskRegisterRiskTypes,
 }));
 vi.mock('next/cache', () => ({ revalidatePath }));
 
@@ -29,6 +32,7 @@ afterEach(() => {
     updateRisk, createControlImplementation, updateControlImplementation,
     deleteControlImplementation, getRiskDetail, revalidatePath,
     listRiskRegisterAssessments, searchRiskRegisterOwners, searchRiskRegisterSystems, searchRiskRegisterAssets,
+    listRiskRegisterControls, listRiskRegisterRiskTypes,
   ]) mock.mockReset();
 });
 
@@ -207,6 +211,20 @@ describe('the Risk register relation search', () => {
     searchRiskRegisterOwners.mockResolvedValue({ data: [], error: null });
     await actions.searchRiskRegisterRelationsAction({ kind: 'owners', search: 'al' });
     expect(searchRiskRegisterOwners).toHaveBeenCalledWith('al');
+  });
+
+  /* 20-REVIEW WT-09 / WC-02 (§6.2; X-2): Control and Risk Type search the whole library on the server, past its first page. */
+  it('sends the Control and Risk Type terms to the server and keeps its matches, past the first page', async () => {
+    const controls = Array.from({ length: 25 }, (_, index) => ({ documentId: `control-${index}`, label: `CTL-${String(index + 100).padStart(3, '0')} — Control ${index}` }));
+    listRiskRegisterControls.mockResolvedValue({ data: controls, error: null });
+    const result = await actions.searchRiskRegisterRelationsAction({ kind: 'controls', search: '  encryption ' });
+    expect(listRiskRegisterControls).toHaveBeenCalledWith('encryption');
+    // The server matched them (by number, name or description), so none is dropped for a label without the term.
+    expect(result).toEqual({ ok: true, data: controls.slice(0, 20) });
+
+    listRiskRegisterRiskTypes.mockResolvedValue({ data: [{ documentId: 'type-9', label: 'Supplier access' }], error: null });
+    await expect(actions.searchRiskRegisterRelationsAction({ kind: 'riskTypes', search: 'vendor' })).resolves.toEqual({ ok: true, data: [{ documentId: 'type-9', label: 'Supplier access' }] });
+    expect(listRiskRegisterRiskTypes).toHaveBeenCalledWith('vendor');
   });
 
   it('reports an unavailable assessment search without its detail', async () => {

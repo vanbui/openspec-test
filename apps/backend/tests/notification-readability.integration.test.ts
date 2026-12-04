@@ -78,7 +78,8 @@ async function seedRequest(requestorDocumentId: string, requestStatus: string): 
 /** Runs `notify` inside one transaction, as an event's workflow does, and returns how many notifications it wrote. */
 async function notifyInTransaction(event: NotificationEvent): Promise<number> {
   const harness = await harnessPromise;
-  return harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(() => notify(backend as never, event)));
+  // Phase 20 (D-25): notify returns the notifications it wrote; these tests count them.
+  return (await harness.withBackendFixture((backend: Core.Strapi) => backend.db.transaction(() => notify(backend as never, event)))).length;
 }
 
 /** The kinds whose analyst read `userDocumentId` holds through the human Security Analyst role, from current grants. */
@@ -442,8 +443,10 @@ test("readability matrix: each person's ids, order, total and unread equal the o
   // Phase 17.1 decision-recorded and the two peer approval kinds, read through the same operation, and Phase 17.2 the
   // three contest kinds told in the analyst part (a raise, a reply and a return), read through it too.
   assert.deepEqual([...(await scopeFor(second)).analystKinds].sort(), [
-    "assessment-returned", "contest-point-raised", "contest-point-replied",
-    "decision-recorded", "note-added", "peer-approval-given", "peer-approval-requested", "questionnaire-submitted", "request-assigned", "response-submitted",
+    "assessment-returned", "assessment-review-due", "contest-point-raised", "contest-point-replied",
+    "decision-recorded", "decision-review-not-confirmed", "note-added", "peer-approval-given", "peer-approval-requested", "questionnaire-submitted", "request-assigned", "response-submitted",
+    // Phase 20 (D-25): the escalation and the not-confirmed review through the register's risk read.
+    "treatment-overdue-escalated",
   ], "SECOND_ANALYST_KINDS");
 
   // The approved assessment with no assessmentDate: its destination page answers 404, and it is in no figure.

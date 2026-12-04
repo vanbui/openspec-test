@@ -39,7 +39,7 @@ const failure = (status: 403 | 409 | 503): never => {
   throw Object.assign(new Error(message), { status, name, expose: true });
 };
 const REFUSAL_STATUS: Readonly<Record<CoordinationRefusal, 403 | 409 | 503>> = Object.freeze({
-  "actor-inactive": 403, "grant-revoked": 403, "not-tutor": 403, "student-not-member": 403,
+  "actor-inactive": 403, "grant-revoked": 403, "not-tutor": 403, "student-not-member": 403, "consent-missing": 409,
   "context-changed": 409, "context-missing": 503, "settings-missing": 503,
 });
 
@@ -168,6 +168,10 @@ export async function requestWritingFeedbackIntent(host: Core.Strapi, input: {
       }
     });
   } catch (error) {
+    if (error instanceof WritingCoordinationRefusal && error.reason === "consent-missing") {
+      // lms-phase-20-families-consent item 10: the admitted Tutor learns why, which leaks nothing they may not read.
+      throw Object.assign(new Error("AI suggestions need the guardian's consent for this learner."), { status: 409, name: "ConflictError", expose: true, details: { code: "AI_CONSENT_REQUIRED" } });
+    }
     if (error instanceof WritingCoordinationRefusal) return failure(REFUSAL_STATUS[error.reason]);
     if (error && typeof error === "object" && [403, 409, 503].includes((error as { status?: unknown }).status as number)
       && (error as { expose?: unknown }).expose === true) throw error;

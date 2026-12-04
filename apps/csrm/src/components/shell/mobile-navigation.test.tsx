@@ -101,13 +101,13 @@ describe('activeNavigationHref', () => {
 });
 
 describe('the Security Analyst’s sections (D-08, UI-SPEC §1.1, §1.2)', () => {
-  it('shows Home, then Assessment work, Oversight, Reference data and a collapsed My own requests, in that order', () => {
+  it('shows Home, then Assessment work, Oversight, Reference data and a collapsed My own work, in that order', () => {
     usePathname.mockReturnValue('/app');
 
     render(<CapabilityNavigation granted={analystGranted} />);
 
     const nav = primaryNavigation();
-    expect(sectionOutline(nav)).toEqual(['Assessment work', 'Oversight', 'Reference data', 'My own requests']);
+    expect(sectionOutline(nav)).toEqual(['Assessment work', 'Oversight', 'Reference data', 'My own work']);
     // No personal item sits above the review work: only Home is outside the sections.
     expect(ungroupedLinks(nav)).toEqual(['Home']);
     expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/app');
@@ -137,19 +137,19 @@ describe('the Security Analyst’s sections (D-08, UI-SPEC §1.1, §1.2)', () =>
     ]);
   });
 
-  it('starts My own requests collapsed: a button naming its hidden group, which holds no link', () => {
+  it('starts My own work collapsed: a button naming its hidden group, which holds no link', () => {
     usePathname.mockReturnValue('/app');
 
     render(<CapabilityNavigation granted={analystGranted} />);
 
-    const toggle = screen.getByRole('button', { name: 'My own requests' });
+    const toggle = screen.getByRole('button', { name: 'My own work' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     const groupId = toggle.getAttribute('aria-controls');
     expect(groupId).toBeTruthy();
     const group = document.getElementById(groupId!);
     expect(group).not.toBeNull();
     expect(group).toHaveAttribute('role', 'group');
-    expect(group).toHaveAttribute('aria-label', 'My own requests');
+    expect(group).toHaveAttribute('aria-label', 'My own work');
     expect(group).toHaveAttribute('hidden');
     expect(group!.querySelectorAll('a')).toHaveLength(0);
     expect(screen.queryByRole('link', { name: 'My requests' })).not.toBeInTheDocument();
@@ -161,7 +161,7 @@ describe('the Security Analyst’s sections (D-08, UI-SPEC §1.1, §1.2)', () =>
 
     render(<CapabilityNavigation granted={granted} />);
 
-    expect(sectionOutline(primaryNavigation())).toEqual(['Assessment work', 'Oversight', 'My own requests']);
+    expect(sectionOutline(primaryNavigation())).toEqual(['Assessment work', 'Oversight', 'My own work']);
     expect(screen.queryByRole('group', { name: 'Reference data' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Risk Types' })).not.toBeInTheDocument();
   });
@@ -252,7 +252,7 @@ describe('the Requestor’s sections (D-07, UI-SPEC §1.1, §1.2)', () => {
 
     render(<CapabilityNavigation granted={requestorGranted} />);
 
-    for (const name of ['Oversight', 'Assessment work', 'Reference data', 'My own requests']) {
+    for (const name of ['Oversight', 'Assessment work', 'Reference data', 'My own work']) {
       expect(screen.queryByRole('group', { name })).not.toBeInTheDocument();
     }
     for (const name of ['Alerts', 'Reports', 'Assigned to me', 'Requests', 'Risk register', 'Analyst dashboard']) {
@@ -277,7 +277,7 @@ describe('the Requestor’s sections (D-07, UI-SPEC §1.1, §1.2)', () => {
 });
 
 describe('the drawer renders the same profile (D-12)', () => {
-  it('lists the analyst’s sections and the collapsed My own requests in the sheet', async () => {
+  it('lists the analyst’s sections and the collapsed My own work in the sheet', async () => {
     usePathname.mockReturnValue('/app');
     const user = userEvent.setup();
 
@@ -286,9 +286,9 @@ describe('the drawer renders the same profile (D-12)', () => {
 
     const sheet = screen.getByRole('dialog', { name: 'Navigation' });
     const nav = primaryNavigation(sheet);
-    expect(sectionOutline(nav)).toEqual(['Assessment work', 'Oversight', 'Reference data', 'My own requests']);
+    expect(sectionOutline(nav)).toEqual(['Assessment work', 'Oversight', 'Reference data', 'My own work']);
     expect(ungroupedLinks(nav)).toEqual(['Home']);
-    expect(within(sheet).getByRole('button', { name: 'My own requests' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(sheet).getByRole('button', { name: 'My own work' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(sheet).queryByRole('link', { name: 'Analyst dashboard' })).not.toBeInTheDocument();
     // D-14: the phone drawer leads Assessment work with the work the viewer holds, as the sidebar does.
     expect(within(within(nav).getByRole('group', { name: 'Assessment work' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assigned to me', 'Requests', 'Questionnaires', 'Risk assessments']);
@@ -337,9 +337,9 @@ describe('the Requestor’s New request primary action (X-6, UI-D43)', () => {
   });
 });
 
-describe('the analyst’s collapsible My own requests (D-08, UI-D7, UI-SPEC §1.4)', () => {
+describe('the analyst’s collapsible My own work (D-08, UI-D7, UI-SPEC §1.4)', () => {
   function ownGroup() {
-    const toggle = screen.getByRole('button', { name: 'My own requests' });
+    const toggle = screen.getByRole('button', { name: 'My own work' });
     return { toggle, group: document.getElementById(toggle.getAttribute('aria-controls') ?? '') };
   }
 
@@ -440,7 +440,7 @@ describe('the analyst’s collapsible My own requests (D-08, UI-D7, UI-SPEC §1.
 
     const sheet = screen.getByRole('dialog', { name: 'Navigation' });
     expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Close navigation' }));
-    const toggle = within(sheet).getByRole('button', { name: 'My own requests' });
+    const toggle = within(sheet).getByRole('button', { name: 'My own work' });
     expect(within(sheet).queryByRole('link', { name: 'My requests' })).not.toBeInTheDocument();
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -620,12 +620,12 @@ describe('navigation counts (D-10, UI-SPEC §1.2, §1.3)', () => {
     expect(within(nav).getByRole('link', { name: 'Requests, 2 waiting for pick-up' })).toBeInTheDocument();
   });
 
-  it('shows the collapsed My own requests button its items’ count, and moves it to My requests once open', async () => {
+  it('shows the collapsed My own work button its items’ count, and moves it to My requests once open', async () => {
     const user = userEvent.setup();
     await renderSettled(<CapabilityNavigation counts={Promise.resolve({ myRequestsNeedingAction: 1, requestsWaitingForPickUp: 9 })} granted={analystGranted} />);
 
     const nav = primaryNavigation();
-    const toggle = within(nav).getByRole('button', { name: 'My own requests, 1 needs your action' });
+    const toggle = within(nav).getByRole('button', { name: 'My own work, 1 needs your action' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).not.toHaveAttribute('aria-label');
     expect(toggle.querySelector('.nav-count')).toHaveTextContent(/^1$/);
@@ -634,16 +634,16 @@ describe('navigation counts (D-10, UI-SPEC §1.2, §1.3)', () => {
     await act(async () => {});
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(toggle).toHaveAccessibleName('My own requests');
+    expect(toggle).toHaveAccessibleName('My own work');
     expect(toggle.querySelector('.nav-count')).toBeNull();
-    const own = within(nav).getByRole('group', { name: 'My own requests' });
+    const own = within(nav).getByRole('group', { name: 'My own work' });
     expect(within(own).getByRole('link', { name: 'My requests, 1 needs your action' })).toBeInTheDocument();
   });
 
   it('shows the collapsed button no count when its items have none', async () => {
     await renderSettled(<CapabilityNavigation counts={Promise.resolve({ myRequestsNeedingAction: 0, requestsWaitingForPickUp: 9 })} granted={analystGranted} />);
 
-    const toggle = within(primaryNavigation()).getByRole('button', { name: 'My own requests' });
+    const toggle = within(primaryNavigation()).getByRole('button', { name: 'My own work' });
     expect(toggle.querySelector('.nav-count')).toBeNull();
   });
 
@@ -659,7 +659,7 @@ describe('navigation counts (D-10, UI-SPEC §1.2, §1.3)', () => {
     expect(within(nav).getByRole('link', { name: 'Assigned to me, 2 need your action' })).toHaveAttribute('href', '/app/review/assigned');
     expect(within(nav).getByRole('link', { name: 'Requests, 9 waiting for pick-up' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Alerts, 6 overdue' })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: 'My own requests, 2 need your action' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav).getByRole('button', { name: 'My own work, 2 need your action' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('counts the analyst’s own My requests when its section is open', async () => {
@@ -667,7 +667,7 @@ describe('navigation counts (D-10, UI-SPEC §1.2, §1.3)', () => {
 
     await renderSettled(<CapabilityNavigation counts={Promise.resolve({ myRequestsNeedingAction: 1 })} granted={analystGranted} />);
 
-    const own = within(primaryNavigation()).getByRole('group', { name: 'My own requests' });
+    const own = within(primaryNavigation()).getByRole('group', { name: 'My own work' });
     expect(await within(own).findByRole('link', { name: 'My requests, 1 needs your action' })).toHaveAttribute('aria-current', 'page');
   });
 });

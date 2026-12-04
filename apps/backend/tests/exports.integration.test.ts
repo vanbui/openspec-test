@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
-import { exportViewColumns, importColumns } from "../src/csrm/exports/export-vocabulary";
+import { exportLabel, exportViewColumns, importColumns } from "../src/csrm/exports/export-vocabulary";
 import { utcToday } from "../src/csrm/insights/utc-date";
 import { xlsxCellText, type XlsxCell } from "../src/csrm/spreadsheets/xlsx-reader";
 import { sanitizeSpreadsheetCell } from "../src/csrm/spreadsheets/neutralise";
 import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
 import csrmAuthorization from "../src/policies/csrm-authorization";
 import { captureSecurityEvents, readExportCsv, readExportWorkbook, readSheetXml, type CapturedSecurityEvent } from "./helpers/export-files";
-import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { createInsightAiRun, createInsightRequest, writeInsightStageRows } from "./helpers/insight-fixtures";
+import { releaseThroughAcceptance, seedReleasedTrackedAssessment, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 19 exports over HTTP (19-05; D-02, D-05, D-11, D-13, D-16 to D-18). The Risk register export is the first one
@@ -605,6 +606,63 @@ test("requests: chosen columns are written in the queue's order whatever order t
   assert.deepEqual(rows[0], ["Request", "Title"], "QUEUE_COLUMN_ORDER");
   assert.equal(rows.length, QUEUE_SIZE + 1);
   assert.deepEqual(rows[1], [`${QUEUE_PREFIX}-027`, "Export queue request 027"]);
+});
+
+/*
+ * 21-07 (ruling 12; F-W8; D-12, D-26): the queue's export reads as its list. Its stage and ageBand filters and inStage
+ * sort go through the queue's own parser and its one latest-row join, so the file holds exactly the list's rows in its
+ * order, and the About sheet names the two filters as the list's chips through the vocabulary's requestStage and ageBand
+ * families. The file's columns are unchanged.
+ */
+test("requests: stage=rework&ageBand=over-10 exports exactly the list's rows in its inStage order, and the About sheet names Stage and Time in stage", async () => {
+  const harness = await harnessPromise;
+  const division = "EXPQ stage ageing";
+  const now = Date.now();
+  const day = 86_400_000;
+  const request = async (number: string, rows: ReadonlyArray<{ stage: string; at: Date }>, status = "under-review") => {
+    // Raised by the risk owner, whose own requests no other export case reads.
+    const id = await createInsightRequest(harness, { number, status, division, submittedDate: new Date(now - 90 * day), requestor: harness.users.riskOwner });
+    if (rows.length > 0) await writeInsightStageRows(harness, id, rows);
+    return id;
+  };
+  const intakeBefore = (at: Date) => ({ stage: "intake", at: new Date(at.getTime() - 30 * day) });
+  for (const [number, daysAgo] of [["REQ-XQSTAGE-1", 41], ["REQ-XQSTAGE-2", 60], ["REQ-XQSTAGE-3", 25]] as const) {
+    const at = new Date(now - daysAgo * day);
+    await request(number, [intakeBefore(at), { stage: "rework", at }]);
+  }
+  await request("REQ-XQSTAGE-4", [{ stage: "rework", at: new Date(now - 60_000) }]);
+  await request("REQ-XQSTAGE-5", [{ stage: "questionnaire", at: new Date(now - 50 * day) }], "questionnaire-in-progress");
+  await request("REQ-XQSTAGE-6", []);
+
+  const query = `filters[queue]=open&filters[division]=${encodeURIComponent(division)}&filters[stage]=rework&filters[ageBand]=over-10&sort=inStage:desc`;
+  const list = await readQueuePages(harness, query);
+  assert.deepEqual(list.items.map((item) => item.requestNumber), ["REQ-XQSTAGE-2", "REQ-XQSTAGE-1", "REQ-XQSTAGE-3"], "QUEUE_STAGE_LIST");
+  const { result: response, events } = await withSecurityEvents(harness, () => exportAt(harness, QUEUE_EXPORT, `format=xlsx&${query}`, harness.identities.analyst));
+  const bytes = await fileOf(response, "QUEUE_STAGE_XLSX");
+  assertFileHeaders(response, XLSX, "xlsx", 3, "QUEUE_STAGE_XLSX", "requests");
+  const [sheet, about] = await readExportWorkbook(bytes);
+  assert.deepEqual(sheet.rows[0], QUEUE_LABELS, "QUEUE_STAGE_COLUMNS_UNCHANGED");
+  assert.deepEqual(sheet.rows.slice(1).map((row) => row[0]), list.items.map((item) => item.requestNumber), "QUEUE_STAGE_XLSX_NOT_THE_LIST");
+  const aboutRows = new Map(about.rows.map((row) => [String(row[0]), String(row[1])]));
+  assert.equal(aboutRows.get("Filters"), ["Queue: All open", "Stage: Rework", "Time in stage: Over 10 working days", `Division: ${division}`].join("\n"), "QUEUE_STAGE_ABOUT_FILTERS");
+  assert.equal(aboutRows.get("Sorted by"), "In stage, descending", "QUEUE_STAGE_ABOUT_SORT");
+  assert.equal(exportLabel("requestStage", "rework"), "Rework");
+  assert.equal(exportLabel("ageBand", "over-10"), "Over 10 working days");
+  const exported = exportEvents(events);
+  assert.equal(exported.length, 1);
+  assert.deepEqual(exported[0].event.filters, { queue: "open", division, stage: "rework", ageBand: "over-10" }, "QUEUE_STAGE_LOGGED_FILTERS");
+
+  // Each other band and Not recorded read as their lists too.
+  for (const ageBand of ["0-2", "3-5", "6-10", "not-recorded"]) {
+    const bandQuery = `filters[queue]=open&filters[division]=${encodeURIComponent(division)}&filters[ageBand]=${ageBand}&sort=requestNumber:asc`;
+    const bandList = await readQueuePages(harness, bandQuery);
+    const file = readExportCsv(await fileOf(await exportAt(harness, QUEUE_EXPORT, `format=csv&${bandQuery}&columns=requestNumber`, harness.identities.analyst), `QUEUE_BAND_${ageBand}`));
+    assert.deepEqual(file.slice(1).map((row) => row[0]), bandList.items.map((item) => String(item.requestNumber)), `QUEUE_BAND_FILE_${ageBand}`);
+  }
+  // The export refuses the values the list refuses, with its own reasonless 400.
+  const refused = await exportAt(harness, QUEUE_EXPORT, "format=csv&filters[stage]=released", harness.identities.analyst);
+  assert.equal(refused.status, 400, "QUEUE_EXPORT_STAGE_NOT_REFUSED");
+  assert.equal(((await errorOf(refused)).details as Json | undefined)?.reason, undefined, "QUEUE_EXPORT_REFUSAL_NAMES_A_REASON");
 });
 
 /*
@@ -1392,7 +1450,8 @@ function exportReportAs(harness: AuthorizationHttpHarness, reportKey: string, bo
 }
 
 const RATING_ROWS = [["Critical", "Critical"], ["High", "High"], ["Moderate", "Moderate"], ["Low", "Low"], ["notRated", "Not rated"]] as const;
-const TREATMENT_STATUS_KEYS = [["notStarted", "Not Started"], ["inProgress", "In Progress"], ["overdue", "Overdue"], ["complete", "Complete"], ["notProvided", "Not provided"]] as const;
+// Phase 20 (20-20; UI-D2): the report columns read the treatment statuses in sentence case.
+const TREATMENT_STATUS_KEYS = [["notStarted", "Not started"], ["inProgress", "In progress"], ["overdue", "Overdue"], ["complete", "Complete"], ["notProvided", "Not provided"]] as const;
 /** A sheet is named by its table heading, cut to Excel's 31 characters. */
 const sheetName = (heading: string) => heading.slice(0, 31).trimEnd();
 const counts = (value: unknown) => value as Record<string, number>;
@@ -1413,6 +1472,13 @@ function riskExposureSheets(report: ReportFigures): ExpectedSheet[] {
       name: sheetName("Residual rating by treatment status"),
       rows: [["Residual rating", ...TREATMENT_STATUS_KEYS.map(([, label]) => label), "Total"], ...RATING_ROWS.map(([key, label]) => [label, ...TREATMENT_STATUS_KEYS.map(([status]) => matrix[key][status]), matrix[key].total])],
     },
+    // Phase 20 (20-11; D-22): the type table, directly after the treatment-status table; no type reads Not set.
+    {
+      name: sheetName("Residual rating by assessment type"),
+      rows: [["Assessment type", "Critical", "High", "Moderate", "Low", "Not rated", "Total"],
+        ...(report.residualRatingByAssessmentType as { rows: Array<Record<string, number | string | null>> }).rows
+          .map((row) => [row.assessmentType ?? "Not set", row.critical, row.high, row.moderate, row.low, row.notRated, row.total])],
+    },
     { name: sheetName("Most exposed Information Systems"), rows: [["Information System", "Critical", "High", "Total"], ...exposed.map((system) => [system.name, system.critical, system.high, system.total])] },
     { name: sheetName("Under assessment"), rows: [["Residual rating", "Risks"], ...RATING_ROWS.map(([key, label]) => [label, underAssessment[key]])] },
   ];
@@ -1431,6 +1497,13 @@ function throughputSheets(report: ReportFigures): ExpectedSheet[] {
   const requests = counts(report.requestsByStatus);
   return [
     { name: sheetName("Released per month"), rows: [["Month", "Released"], ...months.map((month) => [`${monthLabel(month.monthStart)}${month.partial ? " (to date)" : ""}`, month.count])] },
+    // Phase 20 (20-11; D-22): releases by type, directly after the month table; an empty median is an empty cell.
+    {
+      name: sheetName("Released by assessment type"),
+      rows: [["Assessment type", "Released in period", "Median days to release"],
+        ...(report.releasedByAssessmentType as { rows: Array<Record<string, number | string | null>> }).rows
+          .map((row) => [row.assessmentType ?? "Not set", row.releasedInPeriod, row.medianDaysToRelease])],
+    },
     { name: sheetName("Assessment Requests by lifecycle state"), rows: [["Lifecycle state", "Assessment Requests"], ...REQUEST_LIFECYCLE_ROWS.map(([key, label]) => [label, requests[key]])] },
   ];
 }
@@ -1464,7 +1537,7 @@ test("reports: Bob's risk exposure report exports as a workbook of its tables in
 
   const report = await readReportFigures(harness, "risk-exposure");
   const expected = riskExposureSheets(report);
-  assert.ok(expected[2].rows.length > 1, "REPORT_FIXTURE_HAS_NO_EXPOSED_SYSTEM");
+  assert.ok(expected[3].rows.length > 1, "REPORT_FIXTURE_HAS_NO_EXPOSED_SYSTEM");
   const { result: response, events } = await withSecurityEvents(harness, () => exportReportAs(harness, "risk-exposure", { format: "xlsx", timeZone: "Australia/Sydney" }, harness.identities.analyst));
   const sheets = await readExportWorkbook(await fileOf(response, "RISK_EXPOSURE_XLSX"));
   assertReportFileHeaders(response, XLSX, localDates("Australia/Sydney").map((day) => `risk-exposure-report-${day}.xlsx`), dataRows(expected), "RISK_EXPOSURE_XLSX");
@@ -1522,9 +1595,280 @@ test("reports: the assessment throughput workbook holds the period the body name
   }
 });
 
+/*
+ * Phase 21 (21-08; D-19; F-B16; 21-UI-SPEC §4.2): the cycle-times page's four tables, in page order, restated from the
+ * report read's own figures in the page's words: the stages' labels (the requestStage family), the round measures'
+ * labels, and Queue ageing's team table with its Not recorded row (21-06 executor decision 1).
+ */
+const CYCLE_STAGE_LABELS: Readonly<Record<string, string>> = {
+  intake: "Intake", questionnaire: "Questionnaire", drafting: "Drafting", response: "Response round", rework: "Rework",
+  acceptance: "Acceptance round", "returned-to-draft": "Returned to draft",
+};
+const CYCLE_ROUND_LABELS: Readonly<Record<string, string>> = {
+  "response-rounds": "Response rounds per assessment",
+  "days-to-response": "Days to each response",
+  "acceptance-rounds": "Acceptance rounds per release",
+  "contest-points": "Contest points per acceptance round",
+  "days-to-first-answer": "Days to a contest point’s first answer",
+  "days-to-decision": "Days from a round opening to each decision",
+};
+const CYCLE_BANDS = ["0-2", "3-5", "6-10", "over-10", "not-recorded"] as const;
+const ROUND_STAGES = new Set(["response", "rework", "acceptance"]);
+
+type CycleSlowest = { requestNumber: string; title: string; assessmentNumber: string | null; round: { kind: string; number: number } | null; durationDays: number; leftAt: string };
+type CycleStage = { stage: string; medianDays: number | null; p90Days: number | null; sampleSize: number; slowest: CycleSlowest[] };
+type CycleAgeingTable = { rows: Array<{ stage: string; bands: Record<string, number>; total: number }>; total: number };
+
+function cycleTimesSheets(report: ReportFigures): ExpectedSheet[] {
+  const stages = report.stages as CycleStage[];
+  const rounds = report.rounds as Array<{ measure: string; median: number | null; p90: number | null; sampleSize: number }>;
+  const team = (report.queueAgeing as { team: CycleAgeingTable }).team;
+  const recorded = team.rows.reduce((sum, row) => sum + row.total, 0);
+  const roundLabel = (round: CycleSlowest["round"]) => (round === null ? null : `${round.kind === "acceptance" ? "Acceptance" : "Response"} round ${round.number}`);
+  return [
+    { name: sheetName("Time in each stage"), rows: [["Stage", "Median (days)", "90th percentile (days)", "Episodes"],
+      ...stages.map((stage) => [CYCLE_STAGE_LABELS[stage.stage], stage.medianDays, stage.p90Days, stage.sampleSize])] },
+    { name: sheetName("Slowest items"), rows: [["Stage", "Record", "Title", "Round", "Days", "Ended"],
+      ...stages.flatMap((stage) => stage.slowest.map((row) => [
+        CYCLE_STAGE_LABELS[stage.stage],
+        ROUND_STAGES.has(stage.stage) && row.assessmentNumber !== null ? row.assessmentNumber : row.requestNumber,
+        row.title,
+        roundLabel(row.round),
+        row.durationDays,
+        new Date(`${row.leftAt.slice(0, 10)}T00:00:00.000Z`),
+      ]))] },
+    { name: sheetName("Rounds"), rows: [["Measure", "Median", "90th percentile", "Sample"],
+      ...rounds.map((round) => [CYCLE_ROUND_LABELS[round.measure], round.median, round.p90, round.sampleSize])] },
+    { name: sheetName("Queue ageing"), rows: [["Stage", "0 to 2 days", "3 to 5 days", "6 to 10 days", "Over 10 working days", "Not recorded", "Total"],
+      ...team.rows.map((row) => [CYCLE_STAGE_LABELS[row.stage], ...CYCLE_BANDS.map((band) => row.bands[band]), row.total]),
+      ...(team.total > recorded ? [["Not recorded", 0, 0, 0, 0, team.total - recorded, team.total - recorded]] : [])] },
+  ];
+}
+
+test("reports: the cycle-times workbook holds its four tables in page order for the period and scope the body names, with its Period row (21-08; D-19; F-B16)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+
+  const report = await readReportFigures(harness, "cycle-times", "?period=12&assessmentType=Project");
+  const expected = cycleTimesSheets(report);
+  assert.equal(expected[0].rows.length, 8, "CYCLE_TIMES_NOT_SEVEN_STAGES");
+  assert.equal(expected[2].rows.length, 7, "CYCLE_TIMES_NOT_SIX_MEASURES");
+  const response = await exportReportAs(harness, "cycle-times", { format: "xlsx", query: { period: "12", assessmentType: "Project" } });
+  const sheets = await readExportWorkbook(await fileOf(response, "CYCLE_TIMES_XLSX"));
+  assertReportFileHeaders(response, XLSX, localDates("UTC").map((day) => `cycle-times-report-${day}.xlsx`), dataRows(expected), "CYCLE_TIMES_XLSX");
+  assert.deepEqual(sheets.map((sheet) => sheet.name), [...expected.map((sheet) => sheet.name), "About this export"], "CYCLE_TIMES_SHEETS");
+  for (const [index, sheet] of expected.entries()) assert.deepEqual(sheets[index].rows, sheet.rows, `CYCLE_TIMES_TABLE_${sheet.name}`);
+  const about = new Map(sheets[sheets.length - 1].rows.map((row) => [String(row[0]), row[1]]));
+  assert.equal(about.get("View"), "Cycle times");
+  assert.equal(about.get("As at"), asAtText(report.today));
+  // The period line for every key that takes a period (F-B16): twelve months ending with the report's month.
+  const first = new Date(`${report.today.slice(0, 7)}-01T00:00:00.000Z`);
+  first.setUTCMonth(first.getUTCMonth() - 11);
+  assert.equal(about.get("Period"), `12 months, ${monthLabel(first.toISOString().slice(0, 10))} to ${monthLabel(`${report.today.slice(0, 7)}-01`)}`, "CYCLE_TIMES_PERIOD");
+
+  // Each table exports alone as CSV, named for its table.
+  for (const [table, slug] of [["time-in-each-stage", "time-in-each-stage"], ["slowest-items", "slowest-items"], ["rounds", "rounds"], ["queue-ageing", "queue-ageing"]] as const) {
+    const csv = await exportReportAs(harness, "cycle-times", { format: "csv", table, query: { period: "12", assessmentType: "Project" } });
+    assert.equal(csv.status, 200, `CYCLE_TIMES_CSV_${table}: ${await csv.clone().text()}`);
+    assert.ok((csv.headers.get("content-disposition") ?? "").includes(`cycle-times-${slug}-`), `CYCLE_TIMES_CSV_NAME_${table}`);
+  }
+
+  // The parameter table refuses what the report's read refuses.
+  for (const query of [{ period: "7" }, { stage: "intake" }, { assessmentType: "Programme" }]) {
+    const refused = await exportReportAs(harness, "cycle-times", { format: "xlsx", query });
+    assert.equal(refused.status, 400, `CYCLE_TIMES_QUERY_ADMITTED_${JSON.stringify(query)}`);
+  }
+  const controls = await exportReportAs(harness, "control-effectiveness", { format: "xlsx", query: { period: "12" } });
+  assert.equal(controls.status, 400, "CONTROL_EFFECTIVENESS_PERIOD_ADMITTED");
+});
+
+test("reports: Jane, Riley and the service agent are refused the cycle-times read and its export (21-08; D-25; T-21-18)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+  for (const [who, identity] of [["JANE", harness.identities.owner], ["RILEY", harness.identities.riskOwner], ["SERVICE_AGENT", harness.identities.serviceAnalystAgent]] as const) {
+    const read = await harness.request({ path: "/api/v1/reports/cycle-times", identity });
+    assert.equal(read.status, 403, `CYCLE_TIMES_READ_${who}_NOT_REFUSED`);
+    const exported = await exportReportAs(harness, "cycle-times", { format: "xlsx", query: { period: "12" } }, identity);
+    assert.equal(exported.status, 403, `CYCLE_TIMES_EXPORT_${who}_NOT_REFUSED`);
+    assert.doesNotMatch(await exported.text(), new RegExp(`${REPORT_PREFIX}|queueAgeing`), `CYCLE_TIMES_EXPORT_${who}_REFUSAL_DISCLOSES`);
+  }
+});
+
+/*
+ * Phase 21 (21-11; D-13, D-19; F-B16; 21-UI-SPEC §4.1): the risk trend exports as its page's one table, months oldest
+ * first with the partial month `{Month Year} (to date)`, restated from the report read's own figures, for the period and
+ * scope the body names; its About sheet names the period it served.
+ */
+type TrendFigureMonth = { monthStart: string; partial: boolean; counts: Record<string, number> };
+
+function riskTrendSheets(report: ReportFigures): ExpectedSheet[] {
+  const months = report.months as TrendFigureMonth[];
+  return [{
+    name: sheetName("Open released risks by residual rating"),
+    rows: [["Month", "Critical", "High", "Moderate", "Low", "Not rated", "Total"],
+      ...months.map((month) => [`${monthLabel(month.monthStart)}${month.partial ? " (to date)" : ""}`, month.counts.Critical, month.counts.High, month.counts.Moderate, month.counts.Low, month.counts.notRated, month.counts.total])],
+  }];
+}
+
+test("reports: the risk-trend workbook holds its one table for the period and scope the body names, with its Period row (21-11; D-13, D-19; F-B16)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+
+  for (const [query, search, period] of [[{ period: "6", assessmentType: "BAU" }, "?period=6&assessmentType=BAU", 6], [{}, "", 12], [{ period: "6" }, "?period=6", 6]] as const) {
+    const report = await readReportFigures(harness, "risk-trend", search);
+    assert.equal(report.available, true, `RISK_TREND_NOT_AVAILABLE${search}`);
+    const expected = riskTrendSheets(report);
+    assert.equal(expected[0].rows.length, period + 1, `RISK_TREND_MONTHS${search}`);
+    const response = await exportReportAs(harness, "risk-trend", { format: "xlsx", query });
+    const sheets = await readExportWorkbook(await fileOf(response, `RISK_TREND_XLSX${search}`));
+    assertReportFileHeaders(response, XLSX, localDates("UTC").map((day) => `risk-trend-report-${day}.xlsx`), dataRows(expected), `RISK_TREND_XLSX${search}`);
+    assert.deepEqual(sheets.map((sheet) => sheet.name), [expected[0].name, "About this export"], `RISK_TREND_SHEETS${search}`);
+    assert.deepEqual(sheets[0].rows, expected[0].rows, `RISK_TREND_TABLE${search}`);
+    const about = new Map(sheets[1].rows.map((row) => [String(row[0]), row[1]]));
+    assert.equal(about.get("View"), "Risk trend");
+    assert.equal(about.get("As at"), asAtText(report.today));
+    const months = report.months as TrendFigureMonth[];
+    assert.equal(about.get("Period"), `${period} months, ${monthLabel(months[0].monthStart)} to ${monthLabel(months[months.length - 1].monthStart)}`, `RISK_TREND_PERIOD${search}`);
+  }
+  // The fixture's Critical Risk, released today, is this month's live point, so the unscoped table is never all zero.
+  const unscoped = (await readReportFigures(harness, "risk-trend")).months as TrendFigureMonth[];
+  assert.ok((unscoped.at(-1)?.counts.Critical ?? 0) > 0, "RISK_TREND_EXPORT_FIXTURE_NOT_COUNTED");
+
+  const csv = await exportReportAs(harness, "risk-trend", { format: "csv", table: "residual-trend", query: { period: "6" } });
+  assert.equal(csv.status, 200, `RISK_TREND_CSV: ${await csv.clone().text()}`);
+  assert.ok((csv.headers.get("content-disposition") ?? "").includes("risk-trend-open-released-risks-by-residual-rating-"), "RISK_TREND_CSV_NAME");
+
+  // The parameter table refuses what the report's read refuses.
+  for (const query of [{ period: "9" }, { point: "2026-01" }, { rating: "High" }, { assessmentType: "Programme" }]) {
+    const refused = await exportReportAs(harness, "risk-trend", { format: "xlsx", query });
+    assert.equal(refused.status, 400, `RISK_TREND_QUERY_ADMITTED_${JSON.stringify(query)}`);
+  }
+});
+
+test("reports: Jane, Riley and the service agent are refused the risk-trend read and its export (21-11; D-25; T-21-25)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+  for (const [who, identity] of [["JANE", harness.identities.owner], ["RILEY", harness.identities.riskOwner], ["SERVICE_AGENT", harness.identities.serviceAnalystAgent]] as const) {
+    const read = await harness.request({ path: "/api/v1/reports/risk-trend", identity });
+    assert.equal(read.status, 403, `RISK_TREND_READ_${who}_NOT_REFUSED`);
+    const exported = await exportReportAs(harness, "risk-trend", { format: "xlsx", query: { period: "6" } }, identity);
+    assert.equal(exported.status, 403, `RISK_TREND_EXPORT_${who}_NOT_REFUSED`);
+    assert.doesNotMatch(await exported.text(), new RegExp(`${REPORT_PREFIX}|months|counts`), `RISK_TREND_EXPORT_${who}_REFUSAL_DISCLOSES`);
+  }
+});
+
+/*
+ * Phase 21 (21-14; D-19, D-21 to D-23; G-3; F-B16, F-W20; 21-UI-SPEC §4.3): the AI assistance report exports as its
+ * page's four tables, restated from the report read's own figures, for the period the body names; it takes no scope.
+ * Every fixture run carries seeded instruction, context summary, proposal and decisions strings, which no table holds.
+ */
+const AI_EXPORT_SEEDED = ["P2114-EXP-SEEDED-INSTRUCTION", "P2114-EXP-SEEDED-SUMMARY", "P2114-EXP-SEEDED-PROPOSAL", "P2114-EXP-SEEDED-DECISION"] as const;
+const AI_EXPORT_TABLES = [
+  ["failed-runs", "failed-in-the-last-7-days", "Failed in the last 7 days"],
+  ["runs-per-month", "runs-per-month", "Runs per month"],
+  ["runs-by-operation-and-provider", "runs-by-operation-and-provider", "Runs by operation and provider"],
+  ["proposal-outcomes", "proposal-outcomes", "Proposal outcomes"],
+] as const;
+let aiExportFixture: Promise<void> | null = null;
+
+function seedAiExportFixture(harness: AuthorizationHttpHarness): Promise<void> {
+  aiExportFixture ??= (async () => {
+    const request = await createInsightRequest(harness, { number: `REQ-${REPORT_PREFIX}-AI`, status: "under-review" });
+    const content = { instruction: AI_EXPORT_SEEDED[0], contextSummary: { note: AI_EXPORT_SEEDED[1] }, proposal: { note: AI_EXPORT_SEEDED[2] }, decisions: [{ note: AI_EXPORT_SEEDED[3] }] };
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    await createInsightAiRun(harness, { requestDocumentId: request, ...content, operation: "assessment-draft", status: "failed", startedAt: hoursAgo(30), jobId: "p2114-exp-job-a", attempt: 1, failureCode: "AI_PROVIDER_FAILED", failureMessage: "The provider did not answer." });
+    await createInsightAiRun(harness, { requestDocumentId: request, ...content, operation: "assessment-draft", status: "completed", startedAt: hoursAgo(29), completedAt: hoursAgo(28), jobId: "p2114-exp-job-a", attempt: 2 });
+    await createInsightAiRun(harness, { requestDocumentId: request, ...content, operation: "questionnaire-generation", status: "interrupted", startedAt: hoursAgo(50), jobId: null, attempt: 1 });
+  })();
+  return aiExportFixture;
+}
+
+type AiExportRow = { operation: string; status: string; recovery: string | null; failureMessage: string | null; attempt: number | null; target: { number: string; title: string }; startedBy: { displayName: string } | null };
+const aiOperationLabel = (operation: string) => `${operation.charAt(0).toUpperCase()}${operation.slice(1).replace(/-/g, " ")}`;
+const aiRateText = (rate: number | null) => (rate === null ? "Not available" : `${rate.toFixed(1)}%`);
+
+function aiAssistanceSheets(report: ReportFigures): ExpectedSheet[] {
+  const failed = (report.failedLastSevenDays as { newest: AiExportRow[] }).newest;
+  const months = report.months as Array<{ monthStart: string; partial: boolean; runs: number; failedOrInterrupted: number; failureRate: number | null }>;
+  const groups = report.byOperationAndProvider as Array<{ operation: string; providerName: string; completed: number; failed: number; interrupted: number; failureRate: number | null }>;
+  const outcomes = report.outcomes as Record<string, number>;
+  return [
+    { name: sheetName("Failed in the last 7 days"), rows: [["Started", "Operation", "Record", "Started by", "Attempt", "Outcome", "Failure"],
+      ...failed.map((row) => [null, aiOperationLabel(row.operation), `${row.target.number} · ${row.target.title}`, row.startedBy?.displayName ?? null, row.attempt,
+        `${row.status === "failed" ? "Failed" : "Interrupted"}${row.recovery === "completed-on-retry" ? " · Completed on retry" : ""}`,
+        row.status === "failed" ? (row.failureMessage ? `Failed: ${row.failureMessage}` : "Failed") : "Interrupted by a restart"])] },
+    { name: sheetName("Runs per month"), rows: [["Month", "Runs", "Failed or interrupted", "Failure rate"],
+      ...months.map((month) => [`${monthLabel(month.monthStart)}${month.partial ? " (to date)" : ""}`, month.runs, month.failedOrInterrupted, aiRateText(month.failureRate)])] },
+    { name: sheetName("Runs by operation and provider"), rows: [["Operation", "Provider", "Completed", "Failed", "Interrupted", "Failure rate"],
+      ...groups.map((group) => [aiOperationLabel(group.operation), group.providerName, group.completed, group.failed, group.interrupted, aiRateText(group.failureRate)])] },
+    { name: sheetName("Proposal outcomes"), rows: [["Outcome", "Runs"],
+      ["Confirmed", outcomes.confirmed], ["Edited", outcomes.edited], ["Dismissed or rejected", outcomes.dismissedOrRejected], ["Lapsed", outcomes.lapsed], ["Still proposed", outcomes.stillProposed]] },
+  ];
+}
+
+test("reports: the ai-assistance workbook and each of its four tables hold the page's figures for the period and no run content (21-14; D-19, D-21 to D-23; G-3; F-B16, F-W20)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+  await seedAiExportFixture(harness);
+
+  for (const [query, search, period] of [[{}, "", 6], [{ period: "12" }, "?period=12", 12]] as const) {
+    const report = await readReportFigures(harness, "ai-assistance", search);
+    assert.equal((report.failedLastSevenDays as { count: number }).count, 2, `AI_EXPORT_FIXTURE_NOT_COUNTED${search}`);
+    const expected = aiAssistanceSheets(report);
+    assert.equal(expected[1].rows.length, period + 1, `AI_EXPORT_MONTHS${search}`);
+    const response = await exportReportAs(harness, "ai-assistance", { format: "xlsx", query });
+    const sheets = await readExportWorkbook(await fileOf(response, `AI_EXPORT_XLSX${search}`));
+    assertReportFileHeaders(response, XLSX, localDates("UTC").map((day) => `ai-assistance-report-${day}.xlsx`), dataRows(expected), `AI_EXPORT_XLSX${search}`);
+    assert.deepEqual(sheets.map((sheet) => sheet.name), [...expected.map((sheet) => sheet.name), "About this export"], `AI_EXPORT_SHEETS${search}`);
+    // The started instant is the viewer's local date cell; every other cell is restated from the report read.
+    assert.deepEqual(sheets[0].rows.map((row) => row.slice(1)), expected[0].rows.map((row) => row.slice(1)), `AI_EXPORT_FAILED_RUNS${search}`);
+    assert.equal(sheets[0].rows[0][0], "Started", `AI_EXPORT_STARTED_HEADER${search}`);
+    for (const index of [1, 2, 3]) assert.deepEqual(sheets[index].rows, expected[index].rows, `AI_EXPORT_TABLE_${expected[index].name}${search}`);
+    const about = new Map(sheets[sheets.length - 1].rows.map((row) => [String(row[0]), row[1]]));
+    assert.equal(about.get("View"), "AI assistance");
+    assert.equal(about.get("As at"), asAtText(report.today));
+    const months = report.months as Array<{ monthStart: string }>;
+    assert.equal(about.get("Period"), `${period} months, ${monthLabel(months[0].monthStart)} to ${monthLabel(months[months.length - 1].monthStart)}`, `AI_EXPORT_PERIOD${search}`);
+    const workbook = JSON.stringify(sheets);
+    for (const seeded of AI_EXPORT_SEEDED) assert.equal(workbook.includes(seeded), false, `AI_EXPORT_WORKBOOK_HOLDS_RUN_CONTENT_${seeded}${search}`);
+    assert.ok(workbook.includes("Completed on retry"), `AI_EXPORT_RECOVERY_NOT_WRITTEN${search}`);
+  }
+
+  // Each table exports alone as CSV, named for its table, and holds no run content (G-3; F-W20).
+  for (const [table, slug] of AI_EXPORT_TABLES) {
+    const csv = await exportReportAs(harness, "ai-assistance", { format: "csv", table, query: { period: "6" } });
+    const bytes = await fileOf(csv, `AI_EXPORT_CSV_${table}`);
+    assert.ok((csv.headers.get("content-disposition") ?? "").includes(`ai-assistance-${slug}-`), `AI_EXPORT_CSV_NAME_${table}`);
+    const text = JSON.stringify(readExportCsv(bytes));
+    for (const seeded of AI_EXPORT_SEEDED) assert.equal(text.includes(seeded), false, `AI_EXPORT_CSV_HOLDS_RUN_CONTENT_${table}_${seeded}`);
+  }
+
+  // The parameter table refuses what the report's read refuses: no scope, and only a period of 6 or 12 (F-B16).
+  for (const query of [{ period: "9" }, { assessmentType: "Project" }, { division: "Retail" }, { businessUnit: "Payments" }, { outcome: "failed" }]) {
+    const refused = await exportReportAs(harness, "ai-assistance", { format: "xlsx", query });
+    assert.equal(refused.status, 400, `AI_EXPORT_QUERY_ADMITTED_${JSON.stringify(query)}`);
+  }
+  const wrongTable = await exportReportAs(harness, "ai-assistance", { format: "csv", table: "residual-trend", query: {} });
+  assert.equal(wrongTable.status, 400, "AI_EXPORT_FOREIGN_TABLE_ADMITTED");
+});
+
+test("reports: Jane, Riley and the service agent are refused the ai-assistance read and its export (21-14; D-25; T-21-33)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+  await seedAiExportFixture(harness);
+  for (const [who, identity] of [["JANE", harness.identities.owner], ["RILEY", harness.identities.riskOwner], ["SERVICE_AGENT", harness.identities.serviceAnalystAgent]] as const) {
+    const read = await harness.request({ path: "/api/v1/reports/ai-assistance", identity });
+    assert.equal(read.status, 403, `AI_ASSISTANCE_READ_${who}_NOT_REFUSED`);
+    const exported = await exportReportAs(harness, "ai-assistance", { format: "xlsx", query: { period: "6" } }, identity);
+    assert.equal(exported.status, 403, `AI_ASSISTANCE_EXPORT_${who}_NOT_REFUSED`);
+    assert.doesNotMatch(await exported.text(), new RegExp(`${REPORT_PREFIX}|failedLastSevenDays|runDocumentId|P2114-`), `AI_ASSISTANCE_EXPORT_${who}_REFUSAL_DISCLOSES`);
+  }
+});
+
 const RISK_EXPOSURE_TABLES = [
   ["ratings", "inherent-and-residual-rating"],
   ["residual-by-treatment-status", "residual-rating-by-treatment-status"],
+  ["residual-rating-by-assessment-type", "residual-rating-by-assessment-type"],
   ["exposed-systems", "most-exposed-information-systems"],
   ["under-assessment", "under-assessment"],
 ] as const;
@@ -1670,7 +2014,7 @@ const RELEASED_AI_NOTICE = "AI helped prepare the first draft of this assessment
 const RELEASED_SUMMARY_LABELS = ["Assessment", "Request", "Request title", "Released", "Released by", "Overall rating", "Overall control effectiveness", "Summary", "Overall rationale", "Recommendations", "Next review date"];
 /* Phase 17.1 (17.1-12; D-51; 17.1-UI-SPEC §9): the decision columns, empty for a risk released before this flow. */
 const RELEASED_DECISION_LABELS = ["Decision", "Decided by", "Decider part", "Authority", "Approved by", "Decision rationale", "Decision date", "Review by", "Time-limited exception"];
-const RELEASED_RISK_LABELS = ["Risk", "Risk statement", "Inherent rating", "Residual rating", "Treatment", "Treatment plan", "Risk owner", "Treatment owner", "Target date", "Treatment status", ...RELEASED_DECISION_LABELS];
+const RELEASED_RISK_LABELS = ["Risk", "Risk statement", "Inherent rating", "Reason for overriding the inherent rating", "Residual rating", "Reason for overriding the residual rating", "Treatment", "Treatment plan", "Risk owner", "Treatment owner", "Target date", "Treatment status", ...RELEASED_DECISION_LABELS];
 const RELEASED_MITIGATION_LABELS = ["Risk", "Control number", "Control", "Status", "Effectiveness"];
 
 type ReleasedFixture = { assessmentId: string; unreleasedId: string; withdrawnRiskId: string };
@@ -1782,8 +2126,9 @@ async function releasedTablesAsRead(harness: AuthorizationHttpHarness, assessmen
       text(detail.recommendationsSummary), text(detail.nextReviewDate),
     ]],
     risks: [RELEASED_RISK_LABELS, ...risks.map((risk) => [
-      text(risk.riskNumber), text(risk.riskStatement), text(risk.inherentRating), text(risk.residualRating), text(risk.treatmentAction),
-      text(risk.treatmentPlan), person(risk.riskOwner), person(risk.treatmentOwner), text(risk.targetDate), text(risk.treatmentStatus),
+      text(risk.riskNumber), text(risk.riskStatement), text(risk.inherentRating), text(risk.inherentRatingOverrideReason), text(risk.residualRating),
+      text(risk.residualRatingOverrideReason), text(risk.treatmentAction),
+      text(risk.treatmentPlan), person(risk.riskOwner), person(risk.treatmentOwner), text(risk.targetDate), typeof risk.treatmentStatus === "string" ? exportLabel("treatmentStatus", risk.treatmentStatus) : "",
       // The fixture is released before this flow: no decision rows, so every decision column is empty.
       ...RELEASED_DECISION_LABELS.map(() => ""),
     ])],
@@ -2029,7 +2374,8 @@ test("released-assessment: the service agent (even when its role is granted the 
 const RISK_ASSESSMENTS_EXPORT = "/api/v1/risk_assessments/export";
 const MY_RISK_ASSESSMENTS_EXPORT = "/api/v1/my_risk_assessments/export";
 const LIST_PREFIX = "EXPLIST";
-const RISK_ASSESSMENT_LABELS = ["Assessment", "Request title", "Status", "Risks", "Highest residual rating", "Draft initiated by", "Released"];
+// 20-23 (the operator's ruling carried from 20-21; 20-UI-SPEC §10): the list's Assessment type, as it shows.
+const RISK_ASSESSMENT_LABELS = ["Assessment", "Request title", "Status", "Risks", "Highest residual rating", "Draft initiated by", "Released", "Assessment type"];
 const MY_RISK_ASSESSMENT_LABELS = ["Assessment", "Request title", "Stage", "Your part", "Overall rating", "Released"];
 /** The stage words the web shows (statusLabel('stage', …)), restated here. */
 const STAGE_WORDS: Readonly<Record<string, string>> = { "released-for-response": "Released for response", "with-security-analyst": "With the Security Analyst", released: "Released" };
@@ -2077,6 +2423,7 @@ function riskAssessmentRow(item: Json): string[] {
   return [
     text(item.assessmentNumber), text(item.requestTitle), ASSESSMENT_STATUS_WORDS[String(item.assessmentStatus)], text(item.riskCount),
     text(item.highestResidualRating), text((item.generatedBy as { displayName?: string } | null)?.displayName), text(item.approvalDate).slice(0, 10),
+    text(item.assessmentType),
   ];
 }
 
@@ -2659,4 +3006,49 @@ test("released-assessment: a request closed through the acceptance flow exports 
 
   const csv = readExportCsv(await fileOf(await exportReleasedAs(harness, fixture.assessmentId, "format=csv&table=risks&timeZone=UTC", harness.identities.owner), "CLOSED_RELEASED_CSV"));
   assert.deepEqual(decisionColumns(csv), expected, "CLOSED_RELEASED_CSV_DECISION_COLUMNS");
+});
+
+/*
+ * Phase 20 (20-16; pilot amendment 10; 20-10's hand-off): the register's Authority and Decision review columns, chosen,
+ * write the standing decision's authority in the part words and the decision review in §1's words; a review not yet due
+ * writes an empty cell, and unchosen the columns are absent.
+ */
+test("risk-register: Authority and Decision review, when chosen, write the decision's authority and an empty review cell for a review not yet due (20-16)", async () => {
+  const harness = await harnessPromise;
+  const fixture = await seedReleasedTrackedAssessment(harness, { label: "export authority" });
+  for (const riskId of [fixture.acceptRiskId, fixture.treatRiskId]) {
+    const risk = await harness.getRisk(riskId) as Json;
+    const response = await exportAs(harness, `format=csv&q=${encodeURIComponent(String(risk.riskNumber))}&columns=riskNumber,authority,decisionReview`);
+    const rows = readExportCsv(await fileOf(response, "REGISTER_AUTHORITY"));
+    assert.deepEqual(rows[0], ["Risk number", "Authority", "Decision review"], "REGISTER_AUTHORITY_HEADERS");
+    const row = rows.find((cells) => cells[0] === risk.riskNumber);
+    assert.ok(row, "REGISTER_AUTHORITY_ROW_MISSING");
+    // 20-review BX-17: the Moderate acceptance is the risk owner's own; the High risk's completing act is the approver's.
+    assert.equal(row[1], riskId === fixture.acceptRiskId ? "Risk owner" : "Executive approver", `REGISTER_AUTHORITY_WORDS:${row[1]}`);
+    assert.equal(row[2], "", "A_REVIEW_NOT_YET_DUE_WRITES_A_WORD");
+  }
+  const unchosen = readExportCsv(await fileOf(await exportAs(harness, "format=csv&q=HYPERLINK"), "REGISTER_DEFAULT"));
+  assert.ok(!unchosen[0].includes("Authority") && !unchosen[0].includes("Decision review"), "THE_NEW_COLUMNS_ARE_NOT_HIDDEN_BY_DEFAULT");
+});
+
+/*
+ * 20-review BT-17 and WA-06 (20-UI-SPEC §6.1, §6.2, §10; X-30): the export's filter line restates the page's chip, so an
+ * unset assessment type reads "Not set" on the register's, the review queue's and the risk assessments' About sheets.
+ */
+test("BT-17: an export filtered to no assessment type names it Not set on its About sheet, as the page's chip does", async () => {
+  const harness = await harnessPromise;
+  const aboutFilters = async (response: Response, label: string) => {
+    const sheets = await readExportWorkbook(await fileOf(response, label));
+    const about = sheets.find((sheet) => sheet.name === "About this export");
+    assert.ok(about, `${label}_NO_ABOUT`);
+    return String(new Map(about.rows.map((row) => [String(row[0]), row[1]])).get("Filters") ?? "");
+  };
+  for (const [label, response] of [
+    ["REGISTER", await exportAs(harness, "format=xlsx&assessmentType=none")],
+    ["QUEUE", await exportAt(harness, QUEUE_EXPORT, "format=xlsx&filters[queue]=all&filters[assessmentType]=none", harness.identities.analyst)],
+    ["RISK_ASSESSMENTS", await exportAt(harness, RISK_ASSESSMENTS_EXPORT, "format=xlsx&assessmentType=none", harness.identities.analyst)],
+  ] as const) {
+    const filters = await aboutFilters(response, `NOT_SET_${label}`);
+    assert.ok(filters.split("\n").includes("Assessment type: Not set"), `${label}_ASSESSMENT_TYPE_WORDS:${filters}`);
+  }
 });

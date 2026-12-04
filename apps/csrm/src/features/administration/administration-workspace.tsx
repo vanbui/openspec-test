@@ -45,7 +45,10 @@ type AdministrationWorkspaceRecord = Pick<RiskTypeAdministrationRecord, 'documen
   & Omit<ControlAdministrationRecord, 'documentId' | 'name' | 'description'>
   & Omit<InformationSystemAdministrationRecord, 'documentId' | 'name' | 'description'>
   & Omit<InformationAssetAdministrationRecord, 'documentId' | 'name' | 'description'>
->;
+> & {
+  /** 20-21 (20-12; D-24): the list read's usage counts, on the administration list only. */
+  usage?: { requests?: number; openRisks: number } | null;
+};
 
 export type AdministrationWorkspaceProps = {
   kind: AdministrationKind;
@@ -118,6 +121,41 @@ const boundedTextClassName = 'line-clamp-2 max-w-md whitespace-normal break-word
  */
 function controlNameCell(record: AdministrationWorkspaceRecord): string {
   return controlTitle({ controlNumber: record.controlNumber ?? '', name: record.name }) ?? 'Not provided';
+}
+
+/*
+ * 20-UI-SPEC §11.1 (20-21; X-65): a reference list's usage figures, right-aligned and tabular; each non-zero figure opens
+ * the list it counts (11 §8.1 rule 3): the queue's requests naming the record, or its released open Risks.
+ */
+const usageFilters: Readonly<Record<AdministrationKind, { risks: string; requests?: string }>> = {
+  'information-systems': { risks: 'system', requests: 'informationSystem' },
+  'information-assets': { risks: 'asset', requests: 'informationAsset' },
+  controls: { risks: 'control' },
+  'risk-types': { risks: 'riskType' },
+};
+const countedNoun = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+function usageColumns(kind: AdministrationKind): DataTableColumn<AdministrationWorkspaceRecord>[] {
+  const filters = usageFilters[kind];
+  const requests: DataTableColumn<AdministrationWorkspaceRecord> = {
+    id: 'requests', accessorKey: 'usage', header: 'Requests', numeric: 'magnitude',
+    cell: (_value, record) => {
+      const count = record.usage?.requests ?? 0;
+      return count > 0 && filters.requests
+        ? <Link aria-label={`${countedNoun(count, 'request', 'requests')}: ${mobileCardTitle(record)}`} className="text-primary underline-offset-4 hover:underline" href={`/app/review/requests?queue=all&${filters.requests}=${encodeURIComponent(record.documentId)}`}>{count}</Link>
+        : count;
+    },
+  };
+  const openRisks: DataTableColumn<AdministrationWorkspaceRecord> = {
+    id: 'openRisks', accessorKey: 'usage', header: 'Open risks', numeric: 'magnitude',
+    cell: (_value, record) => {
+      const count = record.usage?.openRisks ?? 0;
+      return count > 0
+        ? <Link aria-label={`${countedNoun(count, 'Risk', 'Risks')}: ${mobileCardTitle(record)}, released and open`} className="text-primary underline-offset-4 hover:underline" href={`/app/risks?state=open&stage=released&${filters.risks}=${encodeURIComponent(record.documentId)}`}>{count}</Link>
+        : count;
+    },
+  };
+  return filters.requests ? [requests, openRisks] : [openRisks];
 }
 
 function mobileCardTitle(record: AdministrationWorkspaceRecord): string {
@@ -262,7 +300,7 @@ export function AdministrationWorkspace({ densityUserId = 'security-analyst', ex
     { accessorKey: 'location', header: 'Location', cell: (value) => <span className={boundedTextClassName}>{String(value ?? 'Not provided')}</span> },
     { accessorKey: 'containsPersonalData', header: 'Sensitive-data flags', cell: (_value, record) => 'containsPersonalData' in record ? `Personal: ${yesNo(record.containsPersonalData)} · Legal: ${yesNo(record.containsLegalData)} · Credit card: ${yesNo(record.containsCreditCardData)}` : 'Not provided' },
   ];
-  const columns = kind === 'controls' ? controlColumns : kind === 'information-systems' ? systemColumns : kind === 'information-assets' ? assetColumns : riskTypeColumns;
+  const columns = [...(kind === 'controls' ? controlColumns : kind === 'information-systems' ? systemColumns : kind === 'information-assets' ? assetColumns : riskTypeColumns), ...usageColumns(kind)];
   const resolvedState = state === 'ready' && items.length === 0 ? 'empty' : state === 'ready' ? 'populated' : state;
   const sorting = sortingFor(query.sort);
   const frameworkSuggestions = kind === 'controls'

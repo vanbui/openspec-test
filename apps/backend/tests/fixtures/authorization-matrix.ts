@@ -183,6 +183,18 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: readonly string[] = [
   "PATCH:/api/v1/saved_views/{viewId}",
   "DELETE:/api/v1/saved_views/{viewId}",
   ...Object.values(CSRM_ANALYST_INSIGHT_OPERATIONS),
+  // Phase 20 (20-08): the post-release analyst acts.
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+  // Phase 20 (20-12): the Used in reads.
+  "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  "GET:/api/v1/controls/{controlId}/usage",
+  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  // Phase 21 (21-12; D-02, D-25): the register's heat map.
+  "GET:/api/v1/risk_heat_map",
 ];
 
 /*
@@ -246,6 +258,39 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: readonly string[] = [
   "GET:/api/v1/risk_assessments/{assessmentId}/history",
   // Phase 18 (D-24, D-25; 18-09): the risk table's current view, as every analyst export is.
   "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+  // Phase 20 (D-02; 20-06): the treatment acts, every person's with a part and never the service identity's.
+  "PUT:/api/v1/risks/{riskId}/treatment/progress",
+  "POST:/api/v1/risks/{riskId}/treatment/notes",
+  "POST:/api/v1/risks/{riskId}/treatment/completion",
+  "POST:/api/v1/risks/{riskId}/treatment/reopening",
+  "PATCH:/api/v1/risks/{riskId}/treatment",
+  // Phase 20 (D-02; 20-07): the treatment evidence operations.
+  "GET:/api/v1/risks/{riskId}/evidence",
+  "POST:/api/v1/risks/{riskId}/evidence",
+  "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+  "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+  // Phase 20 (20-08): the analyst acts and the decision review.
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+  "POST:/api/v1/risks/{riskId}/decision_reviews",
+  // Phase 20 (20-09): the owner reads.
+  "GET:/api/v1/my_risks",
+  "GET:/api/v1/my_risks/summary",
+  "GET:/api/v1/my_risks/export",
+  "GET:/api/v1/my_risks/{riskId}",
+  "GET:/api/v1/my_risks/{riskId}/history",
+  // Phase 20 (20-12): the Used in reads and the request field suggestions.
+  "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  "GET:/api/v1/controls/{controlId}/usage",
+  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  "GET:/api/v1/request_field_suggestions",
+  // Phase 21 (21-09; D-25): the records behind a report figure, in the insights' words.
+  "GET:/api/v1/reports/{reportKey}/records",
+  // Phase 21 (21-12; D-02, D-25): the register's heat map, in the register's own sentence.
+  "GET:/api/v1/risk_heat_map",
 ];
 
 /** Seeded titles and values no denial may echo (the alerts-test pattern, widened to every fixture family). */
@@ -324,6 +369,11 @@ export type MatrixFixtures = {
    * exists: a caller the grant wrongly admitted would then reach it, and the rows' persistence would see the change.
    */
   savedViews: { shared: string };
+  /**
+   * Phase 20 (20-06; F-W3): a request raised by Jane, released and closed through the acceptance flow, whose Treat risk
+   * has Jane as treatment owner and the risk owner persona as risk owner, for the treatment act rows.
+   */
+  tracking: { assessment: string; risk: string; evidence: string; acceptRisk: string; controlImplementation: string; riskNumbers: readonly string[] };
 };
 
 export type MatrixRequest = { path: string; init?: RequestInit };
@@ -1116,8 +1166,9 @@ function savedViewRows(): MatrixRow[] {
       exercisesAllowed: true,
       seeAlso: [SAVED_VIEW_SAVE_PROOF, SAVED_VIEW_DENIAL_PROOF],
       variants: [{
+        // Phase 20 (20-10) made risk-register a saved-view table, so the unknown table is one no phase serves.
         label: "a table that has no saved views",
-        request: () => ({ path: "/api/v1/saved_views?viewKey=risk-register" }),
+        request: () => ({ path: "/api/v1/saved_views?viewKey=my-risks" }),
         expect: expect(400),
         seeAlso: [SAVED_VIEW_STRICT_PROOF],
       }],
@@ -1429,6 +1480,239 @@ function curationPersistence(f: MatrixFixtures): Promise<unknown[]> {
     () => f.harness.riskWithdrawalFactsFixture(f.curation.risk),
     () => f.harness.riskHistoryRowsFixture(f.curation.risk),
   ]);
+}
+
+/*
+ * Phase 20 (20-06; D-13, D-21; F-W3): the treatment acts on the tracking fixture's released Treat risk. Jane (owner) is
+ * its treatment owner, the risk owner persona its risk owner and Bob any human Security Analyst; Maya (other) takes no
+ * part and gets the missing record's 404; the service identity is refused by both refusal sets; no token is the keycloak
+ * family's 401. The allowed successes are proven by the mounted acts, so they are cited, not issued.
+ */
+const TREATMENT_PROGRESS_PROOF = "treatment-acts.integration.test.ts › Jane, the treatment owner, sets her released treatment In Progress: 200, a progress-set row after the baseline, the released read unchanged (D-08, D-19)";
+const TREATMENT_REFUSALS_PROOF = "treatment-acts.integration.test.ts › Maya and a missing risk get the same 404; the service identity 403; a stale base 409 TREATMENT_CHANGED with current; the executive approver 403 TREATMENT_ACT_NOT_PERMITTED (D-21)";
+const TREATMENT_NOTES_PROOF = "treatment-acts.integration.test.ts › notes: Jane, the risk owner and Bob each add one; bounds, an accepted risk, an unreleased risk, a participant without a part and the executive approver are refused (D-11, D-21)";
+const TREATMENT_COMPLETION_PROOF = "treatment-acts.integration.test.ts › completion needs an evidence statement, records who and when, and completing again is 409 TREATMENT_COMPLETE (D-10)";
+const TREATMENT_UNDO_PROOF = "treatment-acts.integration.test.ts › the completer undoes within 120 seconds with no reason; later, or by anyone else, Undo is 409 COMPLETION_UNDO_UNAVAILABLE (D-10)";
+const TREATMENT_REOPEN_PROOF = "treatment-acts.integration.test.ts › the risk owner reopens with a reason; no reason is 400, a treatment not complete 409 TREATMENT_NOT_COMPLETE, a closed risk 409 RISK_CLOSED (D-10)";
+const TREATMENT_CHANGE_PROOF = "treatment-acts.integration.test.ts › change bounds: a past or far date, a missing or long reason are 400; an ineligible owner 409 OWNER_NOT_ELIGIBLE; an eligible owner and a plan change land (D-12)";
+const TREATMENT_FIELD_REFUSAL_PROOF = "treatment-acts.integration.test.ts › Jane, the treatment owner, is refused every change with 403 TREATMENT_FIELD_NOT_PERMITTED, even with an invalid body, and holds no risk update; Bob changes it (D-12, D-13)";
+// BX-01 / BA-02 (Phase 20 code review): the risk owner's and the analyst's own successes, each act sent as that person.
+const TREATMENT_RISK_OWNER_WORK_PROOF = "treatment-acts.integration.test.ts › the risk owner sets progress and completes the treatment, each recorded in the risk owner's part (D-10, D-13)";
+const TREATMENT_ANALYST_WORK_PROOF = "treatment-acts.integration.test.ts › Bob, a Security Analyst, sets progress, completes and reopens the treatment with a reason, each recorded as the Security Analyst (D-10, D-13)";
+
+function trackingPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([
+    () => f.harness.getRisk(f.tracking.risk),
+    () => f.harness.riskHistoryRowsFixture(f.tracking.risk),
+  ]);
+}
+
+/* Phase 20 (20-07; D-18, D-21; F-W3): the treatment evidence routes, on the tracking fixture's risk and Jane's file. */
+const EVIDENCE_UPLOAD_PROOF = "treatment-evidence.integration.test.ts › Jane, the risk owner and Bob each upload evidence through Phase 14's pipeline, recorded as evidence-added after the baseline (D-18, D-19)";
+const EVIDENCE_DOWNLOAD_PROOF = "treatment-evidence.integration.test.ts › the risk's people and Bob download a clean file with its digest checked and Phase 14's headers; Maya and a file on another risk get 404 (D-18, D-21)";
+const EVIDENCE_REMOVAL_PROOF = "treatment-evidence.integration.test.ts › Jane removes her own file and restores it, Bob removes anyone's, the risk owner may not remove Jane's, and closure ends both (D-18)";
+
+function evidencePersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([
+    () => f.harness.withBackendFixture(async (backend) => (backend.documents("api::csrm-treatment-evidence.csrm-treatment-evidence" as never) as unknown as { findMany: (q: unknown) => Promise<unknown[]> })
+      .findMany({ filters: { risk: { documentId: { $eq: f.tracking.risk } } }, sort: ["id:asc"] })),
+    () => f.harness.riskHistoryRowsFixture(f.tracking.risk),
+  ]);
+}
+
+function evidenceUploadForm(): FormData {
+  const form = new FormData();
+  form.append("file", new Blob([Buffer.from("Matrix evidence.\n", "utf8")], { type: "text/plain" }), "matrix-evidence.txt");
+  return form;
+}
+
+/** The four treatment evidence rows (20-07), over the seven callers. */
+function treatmentEvidenceRows(): MatrixRow[] {
+  const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
+  const readers = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  const evidence = (f: MatrixFixtures, suffix = "") => `/api/v1/risks/${encode(f.tracking.risk)}/evidence${suffix}`;
+  return [
+    {
+      operation: "GET:/api/v1/risks/{riskId}/evidence",
+      family: "risks",
+      request: (f) => ({ path: evidence(f) }),
+      expect: readers,
+      exercisesAllowed: true,
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/evidence",
+      family: "risks",
+      request: (f) => ({ path: evidence(f), init: { method: "POST", body: evidenceUploadForm() } }),
+      expect: { ...readers, owner: 201, riskOwner: 201, analyst: 201 },
+      persistence: evidencePersistence,
+      provenBy: { owner: [EVIDENCE_UPLOAD_PROOF], riskOwner: [EVIDENCE_UPLOAD_PROOF], analyst: [EVIDENCE_UPLOAD_PROOF] },
+    },
+    {
+      operation: "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+      family: "risks",
+      request: (f) => ({ path: evidence(f, `/${encode(f.tracking.evidence)}/content`) }),
+      expect: readers,
+      persistence: evidencePersistence,
+      provenBy: { owner: [EVIDENCE_DOWNLOAD_PROOF], riskOwner: [EVIDENCE_DOWNLOAD_PROOF], analyst: [EVIDENCE_DOWNLOAD_PROOF] },
+    },
+    {
+      operation: "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+      family: "risks",
+      request: (f) => ({ path: evidence(f, `/${encode(f.tracking.evidence)}/removal`), init: json("PUT", { data: { removed: true } }) }),
+      // Jane removes her own file; the risk owner may not remove it (D-18).
+      expect: { ...readers, riskOwner: 403 },
+      persistence: evidencePersistence,
+      provenBy: { owner: [EVIDENCE_REMOVAL_PROOF], analyst: [EVIDENCE_REMOVAL_PROOF] },
+    },
+  ];
+}
+
+/* Phase 20 (20-08; D-14 to D-17; F-W3): the analyst acts and the decision review. */
+const ANALYST_ACTS_PROOF = "analyst-acts.integration.test.ts › Bob closes a released risk with a reason and reopens it, and a reopened overdue treatment reads Overdue again (D-15)";
+const RESIDUAL_REVIEW_PROOF = "analyst-acts.integration.test.ts › Bob records a residual review through the one rating rule, and a rating below Critical ends the exception (D-14)";
+const CONTROL_DELIVERY_PROOF = "analyst-acts.integration.test.ts › Bob records a Planned control's delivery as Implemented; another move is 409 CONTROL_DELIVERY_NOT_ALLOWED (D-16)";
+const DECISION_REVIEW_PROOF = "decision-review.integration.test.ts › the risk owner confirms a due acceptance and the review moves by the appetite's interval; not confirming records not-confirmed (D-17)";
+
+function acceptPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([
+    () => f.harness.getRisk(f.tracking.acceptRisk),
+    () => f.harness.riskHistoryRowsFixture(f.tracking.acceptRisk),
+  ]);
+}
+
+/** The five analyst act and decision review rows (20-08), over the seven callers. */
+function postReleaseRows(): MatrixRow[] {
+  const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
+  const risk = (f: MatrixFixtures, suffix: string) => `/api/v1/risks/${encode(f.tracking.risk)}${suffix}`;
+  const analystOnly = { ...humanAnalystOnly(200), noToken: keycloakNoToken };
+  return [
+    {
+      operation: "POST:/api/v1/risks/{riskId}/close",
+      family: "risks",
+      request: (f) => ({ path: risk(f, "/close"), init: json("POST", { reason: "Matrix closure.", base: { closureDate: null } }) }),
+      expect: analystOnly,
+      persistence: trackingPersistence,
+      provenBy: { analyst: [ANALYST_ACTS_PROOF] },
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/reopen",
+      family: "risks",
+      request: (f) => ({ path: risk(f, "/reopen"), init: json("POST", { reason: "Matrix reopening.", base: { closureDate: "2026-11-01" } }) }),
+      expect: analystOnly,
+      persistence: trackingPersistence,
+      provenBy: { analyst: [ANALYST_ACTS_PROOF] },
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/residual_reviews",
+      family: "risks",
+      request: (f) => ({ path: risk(f, "/residual_reviews"), init: json("POST", { residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRatingRationale: "Matrix review.", base: { residualLikelihood: null, highestResidualConsequence: null, residualRating: null } }) }),
+      expect: analystOnly,
+      persistence: trackingPersistence,
+      provenBy: { analyst: [RESIDUAL_REVIEW_PROOF] },
+    },
+    {
+      operation: "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+      family: "risks",
+      request: (f) => ({ path: risk(f, `/control_implementations/${encode(f.tracking.controlImplementation)}/delivery`), init: json("PUT", { controlStatus: "Implemented", base: { controlStatus: "Planned", implementedDate: null, effectivenessRating: null, evidence: null, reviewDate: null } }) }),
+      expect: analystOnly,
+      persistence: trackingPersistence,
+      provenBy: { analyst: [CONTROL_DELIVERY_PROOF] },
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/decision_reviews",
+      family: "risks",
+      request: (f) => ({ path: `/api/v1/risks/${encode(f.tracking.acceptRisk)}/decision_reviews`, init: json("POST", { outcome: "confirmed", rationale: "Matrix review.", base: { reviewDate: null } }) }),
+      // The risk owner reviews the Moderate acceptance; Jane and Bob are readers who are not its reviewer.
+      expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken },
+      persistence: acceptPersistence,
+      provenBy: { riskOwner: [DECISION_REVIEW_PROOF] },
+    },
+  ];
+}
+
+/** The five owner read rows (20-09): each caller reads only the risks they hold a part on; the matrix issues every read. */
+function ownerReadRows(): MatrixRow[] {
+  const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
+  const lists = { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  // Bob holds no part on the tracking risk, so he is refused it as a reader without a part; Maya cannot read it at all.
+  const one = { owner: 200, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  // The list names each risk by its documentId and its number; a file names it by its number alone (T-20-23).
+  const notJanes = (f: MatrixFixtures, actor: MatrixActor) => (actor === "other" ? [f.tracking.risk, f.tracking.acceptRisk, ...f.tracking.riskNumbers] : []);
+  return [
+    { operation: "GET:/api/v1/my_risks", family: "risks", request: () => ({ path: "/api/v1/my_risks" }), expect: lists, exercisesAllowed: true, mustNotDisclose: notJanes },
+    { operation: "GET:/api/v1/my_risks/summary", family: "risks", request: () => ({ path: "/api/v1/my_risks/summary" }), expect: lists, exercisesAllowed: true },
+    { operation: "GET:/api/v1/my_risks/export", family: "risks", request: () => ({ path: "/api/v1/my_risks/export?format=csv" }), expect: lists, exercisesAllowed: true, mustNotDisclose: notJanes },
+    { operation: "GET:/api/v1/my_risks/{riskId}", family: "risks", request: (f) => ({ path: `/api/v1/my_risks/${encode(f.tracking.risk)}` }), expect: one, exercisesAllowed: true },
+    { operation: "GET:/api/v1/my_risks/{riskId}/history", family: "risks", request: (f) => ({ path: `/api/v1/my_risks/${encode(f.tracking.risk)}/history` }), expect: one, exercisesAllowed: true },
+  ];
+}
+
+/**
+ * The Used in reads and the request field suggestions (20-12; D-22, D-24): the usage reads are human analyst only by
+ * grant, the suggestions every person's, each with their own scoped values; the matrix issues every read.
+ */
+function referenceUsageRows(): MatrixRow[] {
+  const noToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
+  const usage = { ...humanAnalystOnly(200), noToken };
+  return [
+    { operation: "GET:/api/v1/information_systems/{informationSystemId}/usage", family: "administration", request: (f) => ({ path: `/api/v1/information_systems/${encode(f.administration.informationSystems.unchanged)}/usage` }), expect: usage, exercisesAllowed: true },
+    { operation: "GET:/api/v1/information_assets/{informationAssetId}/usage", family: "administration", request: (f) => ({ path: `/api/v1/information_assets/${encode(f.administration.informationAssets.unchanged)}/usage` }), expect: usage, exercisesAllowed: true },
+    { operation: "GET:/api/v1/controls/{controlId}/usage", family: "administration", request: (f) => ({ path: `/api/v1/controls/${encode(f.administration.controls.unchanged)}/usage` }), expect: usage, exercisesAllowed: true },
+    { operation: "GET:/api/v1/risk_types/{riskTypeId}/usage", family: "administration", request: (f) => ({ path: `/api/v1/risk_types/${encode(f.administration.riskTypes.unchanged)}/usage` }), expect: usage, exercisesAllowed: true },
+    { operation: "GET:/api/v1/request_field_suggestions", family: "assessment-requests", request: () => ({ path: "/api/v1/request_field_suggestions?field=division&q=a" }), expect: { ...everyPerson(200), noToken }, exercisesAllowed: true },
+  ];
+}
+
+/** The five treatment act rows (20-06), over the seven callers. */
+function treatmentActRows(): MatrixRow[] {
+  const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
+  const worker = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  const path = (f: MatrixFixtures, suffix: string) => `/api/v1/risks/${encode(f.tracking.risk)}/treatment${suffix}`;
+  return [
+    {
+      operation: "PUT:/api/v1/risks/{riskId}/treatment/progress",
+      family: "risks",
+      request: (f) => ({ path: path(f, "/progress"), init: json("PUT", { progress: "In Progress", base: { progress: "Not Started" } }) }),
+      expect: worker,
+      persistence: trackingPersistence,
+      provenBy: { owner: [TREATMENT_PROGRESS_PROOF], riskOwner: [TREATMENT_RISK_OWNER_WORK_PROOF], analyst: [TREATMENT_ANALYST_WORK_PROOF] },
+      seeAlso: [TREATMENT_REFUSALS_PROOF],
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/treatment/notes",
+      family: "risks",
+      request: (f) => ({ path: path(f, "/notes"), init: json("POST", { text: "A matrix note." }) }),
+      expect: { ...worker, owner: 201, riskOwner: 201, analyst: 201 },
+      persistence: trackingPersistence,
+      provenBy: { owner: [TREATMENT_NOTES_PROOF], riskOwner: [TREATMENT_NOTES_PROOF], analyst: [TREATMENT_NOTES_PROOF] },
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/treatment/completion",
+      family: "risks",
+      request: (f) => ({ path: path(f, "/completion"), init: json("POST", { evidenceStatement: "Matrix evidence.", base: { progress: "Not Started" } }) }),
+      expect: worker,
+      persistence: trackingPersistence,
+      provenBy: { owner: [TREATMENT_COMPLETION_PROOF], riskOwner: [TREATMENT_RISK_OWNER_WORK_PROOF], analyst: [TREATMENT_ANALYST_WORK_PROOF] },
+    },
+    {
+      operation: "POST:/api/v1/risks/{riskId}/treatment/reopening",
+      family: "risks",
+      request: (f) => ({ path: path(f, "/reopening"), init: json("POST", { reason: "Matrix reopening.", base: { completedAt: "2026-11-01T00:00:00.000Z" } }) }),
+      expect: worker,
+      persistence: trackingPersistence,
+      provenBy: { owner: [TREATMENT_UNDO_PROOF], riskOwner: [TREATMENT_REOPEN_PROOF], analyst: [TREATMENT_ANALYST_WORK_PROOF] },
+    },
+    {
+      operation: "PATCH:/api/v1/risks/{riskId}/treatment",
+      family: "risks",
+      request: (f) => ({ path: path(f, ""), init: json("PATCH", { field: "treatmentPlan", value: "A matrix plan.", reason: "Matrix change.", base: { value: null } }) }),
+      // The treatment owner is refused the change act whatever the body (D-12).
+      expect: { ...worker, owner: 403 },
+      persistence: trackingPersistence,
+      provenBy: { riskOwner: [TREATMENT_CHANGE_PROOF], analyst: [TREATMENT_FIELD_REFUSAL_PROOF] },
+      seeAlso: [TREATMENT_FIELD_REFUSAL_PROOF],
+    },
+  ];
 }
 
 const SCIM_SOURCE_ONLY_PROOF = "iam-scim-routes.integration.test.ts › CSRM API tokens, human credentials and forged source headers alone cannot authenticate SCIM";
@@ -2272,14 +2556,14 @@ export const matrixRows: readonly MatrixRow[] = [
           : [f.assessments.releaseFacts.complete, f.assessments.releaseFacts.crossOwnerComplete, "ASM-2026-FULL07", "ASM-2026-OTHER8", f.participant.assessment, "ASM-2026-PART01"]),
   },
   {
-    // Phase 17 (17-08; D-28): the caller's released participations by rating. The risk owner's one participation, the
-    // shared assessment, is not released, so their total is 0 as for the analysts.
+    // Phase 17 (17-08; D-28): the caller's released participations by rating. The shared assessment is not released, but
+    // Phase 20's tracking fixture (20-06) releases a request whose risks the risk owner owns, so their total is above 0.
     operation: "GET:/api/v1/my_risk_assessments/rating_summary",
     family: "assessments",
     request: () => ({ path: "/api/v1/my_risk_assessments/rating_summary" }),
     expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403 },
     exercisesAllowed: true,
-    ownedRecordTotal: (actor) => (actor === "riskOwner" ? "none" : ownedByRequestorsOnly(actor)),
+    ownedRecordTotal: (actor) => (actor === "riskOwner" ? "some" : ownedByRequestorsOnly(actor)),
   },
   {
     operation: "GET:/api/v1/risks/{riskId}/control_implementations",
@@ -2383,6 +2667,11 @@ export const matrixRows: readonly MatrixRow[] = [
     }],
   },
   ...riskImportRows(),
+  ...treatmentActRows(),
+  ...treatmentEvidenceRows(),
+  ...postReleaseRows(),
+  ...ownerReadRows(),
+  ...referenceUsageRows(),
   {
     // Phase 18 (18-09; D-24, D-25; F-W7): the risk table's current view as a file, human analyst only, with the analyst
     // assessment read as its underlying read; the service agent is refused by both refusal sets. Every other person and
@@ -2776,6 +3065,16 @@ export const matrixRows: readonly MatrixRow[] = [
     seeAlso: [REGISTER_EXPORT_DENIAL_PROOF],
   },
   {
+    // Phase 21 (21-12; D-02, D-03 item 4, D-15, D-25): the register's heat map, human analyst only, with the register list
+    // as its underlying read; the service agent is refused by both refusal sets, in the register's own sentence.
+    operation: "GET:/api/v1/risk_heat_map",
+    family: "risks",
+    request: () => ({ path: "/api/v1/risk_heat_map?stage=released&state=open" }),
+    expect: humanAnalystOnly(200),
+    exercisesAllowed: true,
+    seeAlso: ["risk-heat-map.integration.test.ts › only the human Security Analyst holding the register read reads the heat map; every other identity is refused before any count (D-02, D-25)"],
+  },
+  {
     // 19-07 (D-02, D-13, D-16): the review queue's export, human analyst only; the service agent is refused by both
     // refusal sets. The analyst's file, equal to the list's pages, is proven by the export file.
     operation: "GET:/api/v1/assessment_requests/export",
@@ -3106,6 +3405,16 @@ export const matrixRows: readonly MatrixRow[] = [
     expect: humanAnalystOnly(200),
     provenBy: { analyst: [REPORT_EXPORT_PROOF] },
     seeAlso: [REPORT_EXPORT_DENIAL_PROOF, REPORT_EXPORT_BODY_PROOF],
+  },
+  {
+    // Phase 21 (21-09; D-02, D-03 item 2, D-25, D-26): the records behind a report figure, human analyst only, with the
+    // insight scope's underlying reads; the service agent is refused by both refusal sets.
+    operation: "GET:/api/v1/reports/{reportKey}/records",
+    family: "analyst-insights",
+    request: () => ({ path: "/api/v1/reports/cycle-times/records?stage=intake" }),
+    expect: humanAnalystOnly(200),
+    exercisesAllowed: true,
+    seeAlso: ["report-records.integration.test.ts › every identity other than the human analyst is refused the records read, without a figure or a row (D-02, D-25)"],
   },
   // ---------------------------------------------------------------- SCIM 2.0 (Identity Source bearer only)
   ...scimRows(),

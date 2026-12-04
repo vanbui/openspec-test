@@ -1390,7 +1390,7 @@ export const LMS_SCHEMAS = {
               "$ref": "#/components/schemas/LmsWritingSubmissionReleasedSafe"
             },
             {
-              "$ref": "#/components/schemas/LmsWritingSubmissionTutorSafe"
+              "$ref": "#/components/schemas/LmsWritingSubmissionTutorListRow"
             }
           ]
         }
@@ -1567,8 +1567,14 @@ export const LMS_SCHEMAS = {
               "items": {
                 "$ref": "#/components/schemas/LmsOnlineTestQuestionSafe"
               }
+            },
+            "ownAttempt": {
+              "$ref": "#/components/schemas/LmsOwnTestState"
             }
-          }
+          },
+          "required": [
+            "ownAttempt"
+          ]
         }
       },
       "meta": {
@@ -1606,6 +1612,76 @@ export const LMS_SCHEMAS = {
         }
       }
     }
+  },
+  "LmsOwnTestState": {
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "NOT_STARTED",
+              "MISSED"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "attemptId"
+        ],
+        "properties": {
+          "state": {
+            "const": "IN_PROGRESS"
+          },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "attemptId",
+          "score",
+          "submittedAt"
+        ],
+        "properties": {
+          "state": {
+            "const": "SUBMITTED"
+          },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    ]
   },
   "LmsStartOnlineTestAttemptRequest": {
     "type": "object",
@@ -1810,6 +1886,14 @@ export const LMS_SCHEMAS = {
                 }
               }
             }
+          },
+          "submissionOrigin": {
+            "type": "string",
+            "enum": [
+              "EXPLICIT",
+              "TIMER_EXPIRED"
+            ],
+            "default": "EXPLICIT"
           }
         },
         "required": []
@@ -1836,9 +1920,175 @@ export const LMS_SCHEMAS = {
     ],
     "properties": {
       "data": {
-        "$ref": "#/components/schemas/LmsOnlineTestAttemptSubmittedSafe"
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "attemptStatus": {
+            "type": "string",
+            "enum": [
+              "IN_PROGRESS",
+              "SUBMITTED"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "elapsedSeconds": {
+            "type": "integer"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LmsOnlineTestAnswerSubmittedSafe"
+            }
+          },
+          "score": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "analysis": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "questionId": {
+                  "type": "string"
+                },
+                "selectedOptionIndices": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "correctOptionIndices": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "pointsAwarded": {
+                  "type": "number"
+                },
+                "isCorrect": {
+                  "type": "boolean"
+                },
+                "explanation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "knowledgePoints": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "documentId": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "definition": {
+            "$ref": "#/components/schemas/LmsOnlineTestResultDefinition"
+          },
+          "subjectLevel": {
+            "$ref": "#/components/schemas/LmsSubjectLevelSafe"
+          },
+          "submissionOrigin": {
+            "type": "string",
+            "enum": [
+              "EXPLICIT",
+              "TIMER_EXPIRED",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "required": [
+          "definition",
+          "subjectLevel",
+          "submissionOrigin"
+        ]
       }
     }
+  },
+  "LmsOnlineTestResultDefinition": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "documentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      },
+      "title": {
+        "type": "string"
+      },
+      "testType": {
+        "type": "string",
+        "enum": [
+          "MODULE",
+          "ENTRANCE"
+        ]
+      },
+      "deliveryMode": {
+        "type": "string",
+        "enum": [
+          "ONLINE",
+          "OFFLINE"
+        ]
+      },
+      "durationSeconds": {
+        "type": "integer"
+      },
+      "startDate": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endDate": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "dueDate": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "passages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LmsOnlineTestPassageSafe"
+        }
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LmsOnlineTestQuestionSafe"
+        }
+      }
+    },
+    "required": [
+      "documentId",
+      "title",
+      "questions"
+    ]
   },
   "LmsQuestionSetSafe": {
     "type": "object",
@@ -1998,6 +2248,90 @@ export const LMS_SCHEMAS = {
       }
     }
   },
+  "LmsListPracticeTopicsResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data",
+      "meta"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "knowledgePointId",
+            "title",
+            "code",
+            "subjectLevel",
+            "questionCount"
+          ],
+          "properties": {
+            "knowledgePointId": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{24}$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "code": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subjectLevel": {
+              "$ref": "#/components/schemas/LmsSubjectLevelSafe"
+            },
+            "questionCount": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pagination"
+        ],
+        "properties": {
+          "pagination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page",
+              "pageSize",
+              "pageCount",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "pageSize": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "pageCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "LmsCreatePracticeAttemptRequest": {
     "type": "object",
     "additionalProperties": false,
@@ -2112,6 +2446,12 @@ export const LMS_SCHEMAS = {
             "items": {
               "type": "string"
             }
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }
@@ -2147,8 +2487,51 @@ export const LMS_SCHEMAS = {
             "total": {
               "type": "integer",
               "minimum": 0
+            },
+            "knowledgePoint": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "code",
+                "subject"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "subject": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "documentId",
+                    "name"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{24}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
-          }
+          },
+          "required": [
+            "knowledgePoint"
+          ]
         }
       }
     }
@@ -2180,8 +2563,32 @@ export const LMS_SCHEMAS = {
                 "number",
                 "null"
               ]
+            },
+            "test": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "documentId",
+                "title"
+              ],
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            },
+            "subjectLevel": {
+              "$ref": "#/components/schemas/LmsSubjectLevelSafe"
             }
-          }
+          },
+          "required": [
+            "test",
+            "subjectLevel"
+          ]
         }
       }
     }
@@ -2241,8 +2648,20 @@ export const LMS_SCHEMAS = {
           "released": {
             "type": "integer",
             "minimum": 0
+          },
+          "toMark": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "readyToPublish": {
+            "type": "integer",
+            "minimum": 0
           }
-        }
+        },
+        "required": [
+          "toMark",
+          "readyToPublish"
+        ]
       }
     }
   },
@@ -2609,8 +3028,51 @@ export const LMS_SCHEMAS = {
                 "number",
                 "null"
               ]
+            },
+            "knowledgePoint": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "code",
+                "subject"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "subject": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "documentId",
+                    "name"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{24}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
-          }
+          },
+          "required": [
+            "knowledgePoint"
+          ]
         }
       }
     }
@@ -3072,16 +3534,37 @@ export const LMS_SCHEMAS = {
     ],
     "properties": {
       "data": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "attemptId": {
-            "type": "string",
-            "pattern": "^[a-z0-9]{24}$"
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attemptId"
+            ],
+            "properties": {
+              "attemptId": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "subjectLevelId"
+            ],
+            "properties": {
+              "subjectLevelId": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              },
+              "knowledgePointId": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              }
+            }
           }
-        },
-        "required": [
-          "attemptId"
         ]
       }
     }
@@ -3739,6 +4222,26 @@ export const LMS_SCHEMAS = {
       "releasedAt": {
         "type": "string",
         "format": "date-time"
+      },
+      "markVersion": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1
+      },
+      "amendedAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "amendmentNote": {
+        "type": [
+          "string",
+          "null"
+        ]
       }
     }
   },
@@ -3854,6 +4357,33 @@ export const LMS_SCHEMAS = {
       },
       "published": {
         "type": "boolean"
+      },
+      "markVersion": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1
+      },
+      "amendedAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "amendmentNote": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "aiConsent": {
+        "type": "string",
+        "enum": [
+          "GIVEN",
+          "NOT_GIVEN"
+        ]
       }
     }
   },
@@ -4093,6 +4623,912 @@ export const LMS_SCHEMAS = {
       "error"
     ]
   },
+  "LmsAmendWritingMarkResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LmsWritingSubmissionSafe"
+          },
+          {
+            "$ref": "#/components/schemas/LmsWritingSubmissionReleasedSafe"
+          },
+          {
+            "$ref": "#/components/schemas/LmsWritingSubmissionTutorSafe"
+          }
+        ]
+      }
+    }
+  },
+  "LmsAmendWritingMarkRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedUpdatedAt",
+          "tutorFeedback",
+          "tutorCorrection",
+          "tutorRubric",
+          "finalScore",
+          "amendmentNote"
+        ],
+        "properties": {
+          "expectedUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tutorFeedback": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "tutorCorrection": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "tutorRubric": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "criterionId",
+                "points"
+              ],
+              "properties": {
+                "criterionId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "points": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "finalScore": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "amendmentNote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    }
+  },
+  "LmsGetTestInsightsResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "test",
+          "summary",
+          "distribution",
+          "students",
+          "questions"
+        ],
+        "properties": {
+          "test": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "documentId",
+              "title",
+              "class",
+              "questionCount",
+              "maxPoints"
+            ],
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "class": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "documentId",
+                  "name"
+                ],
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]{24}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              "questionCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxPoints": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "submitted",
+              "notSubmitted",
+              "meanScore",
+              "medianScore"
+            ],
+            "properties": {
+              "submitted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "notSubmitted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "meanScore": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "medianScore": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
+          },
+          "distribution": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "to",
+                "count"
+              ],
+              "properties": {
+                "from": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 90
+                },
+                "to": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "students": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "student",
+                "state",
+                "score",
+                "submittedAt"
+              ],
+              "properties": {
+                "student": {
+                  "$ref": "#/components/schemas/LmsPersonSafe"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_STARTED",
+                    "IN_PROGRESS",
+                    "MISSED",
+                    "SUBMITTED"
+                  ]
+                },
+                "score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "submittedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "questionId",
+                "order",
+                "stem",
+                "knowledgePoints",
+                "correct",
+                "incorrect",
+                "unanswered"
+              ],
+              "properties": {
+                "questionId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "order": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "stem": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "knowledgePoints": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "title",
+                      "code"
+                    ],
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "correct": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "incorrect": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unanswered": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsGetTutoredStudentResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "student",
+          "classes",
+          "testResults"
+        ],
+        "properties": {
+          "student": {
+            "$ref": "#/components/schemas/LmsPersonSafe"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "class",
+                "columns",
+                "cells"
+              ],
+              "properties": {
+                "class": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "documentId",
+                    "name",
+                    "subjectLevel"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{24}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "subjectLevel": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/LmsSubjectLevelSafe"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LmsGradebookColumn"
+                  }
+                },
+                "cells": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LmsGradebookCell"
+                  }
+                }
+              }
+            }
+          },
+          "testResults": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "subjectLevel",
+                "results"
+              ],
+              "properties": {
+                "subjectLevel": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LmsSubjectLevelSafe"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "testId",
+                      "title",
+                      "score",
+                      "submittedAt"
+                    ],
+                    "properties": {
+                      "testId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]{24}$"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "score": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "submittedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsGetClassGradebookResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data",
+      "meta"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "class",
+          "columns",
+          "rows"
+        ],
+        "properties": {
+          "class": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "documentId",
+              "name"
+            ],
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LmsGradebookColumn"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "student",
+                "cells"
+              ],
+              "properties": {
+                "student": {
+                  "$ref": "#/components/schemas/LmsPersonSafe"
+                },
+                "cells": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LmsGradebookCell"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pagination"
+        ],
+        "properties": {
+          "pagination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page",
+              "pageSize",
+              "pageCount",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "pageSize": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "pageCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsGradebookCell": {
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columnId",
+          "state"
+        ],
+        "properties": {
+          "columnId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_SUBMITTED",
+              "NOT_STARTED",
+              "IN_PROGRESS",
+              "MISSED",
+              "OFFLINE"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columnId",
+          "state",
+          "submissionId",
+          "submittedAt"
+        ],
+        "properties": {
+          "columnId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "TO_MARK",
+              "READY_TO_PUBLISH"
+            ]
+          },
+          "submissionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columnId",
+          "state",
+          "submissionId",
+          "finalScore",
+          "releasedAt"
+        ],
+        "properties": {
+          "columnId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "state": {
+            "const": "PUBLISHED"
+          },
+          "submissionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "finalScore": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "releasedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columnId",
+          "state",
+          "score",
+          "submittedAt"
+        ],
+        "properties": {
+          "columnId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "state": {
+            "const": "SUBMITTED"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    ]
+  },
+  "LmsGradebookColumn": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "columnId",
+      "kind",
+      "title",
+      "moduleId",
+      "dueAt",
+      "maxPoints"
+    ],
+    "properties": {
+      "columnId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "WRITING_HOMEWORK",
+          "ONLINE_TEST",
+          "OFFLINE_TEST"
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "moduleId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      },
+      "dueAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "maxPoints": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      }
+    }
+  },
+  "LmsWritingSubmissionTutorListRow": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "student": {
+        "$ref": "#/components/schemas/LmsPersonSafe"
+      },
+      "documentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      },
+      "submissionText": {
+        "type": "string"
+      },
+      "submissionStatus": {
+        "type": "string",
+        "enum": [
+          "DRAFT",
+          "SUBMITTED"
+        ]
+      },
+      "submittedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "writingHomework": {
+        "$ref": "#/components/schemas/LmsWritingHomeworkSafe"
+      },
+      "tutorFeedback": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "tutorCorrection": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "markedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "tutorRubric": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "criterionId",
+            "points"
+          ],
+          "properties": {
+            "criterionId": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{24}$"
+            },
+            "points": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "finalScore": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "releasedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "aiDraftFeedback": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "aiDraftCorrection": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "aiRequestedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "aiDraftRubric": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "object"
+        }
+      },
+      "published": {
+        "type": "boolean"
+      },
+      "lmsClass": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "name"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "markVersion": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1
+      },
+      "amendedAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "amendmentNote": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "lmsClass"
+    ]
+  },
   "LmsOnlineTestTutorPreviewSafe": {
     "type": "object",
     "additionalProperties": false,
@@ -4241,6 +5677,1179 @@ export const LMS_SCHEMAS = {
           "submittedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      }
+    }
+  },
+  "LmsSessionRow": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "documentId",
+      "class",
+      "startsAt",
+      "endsAt",
+      "status",
+      "kind",
+      "campus",
+      "room",
+      "onlineLink",
+      "makeUpForStartsAt",
+      "originalStartsAt",
+      "changeNote"
+    ],
+    "properties": {
+      "documentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      },
+      "class": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "name",
+          "subjectLevelName"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "subjectLevelName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "SCHEDULED",
+          "CANCELLED"
+        ]
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "REGULAR",
+          "MAKE_UP"
+        ]
+      },
+      "campus": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "documentId",
+              "name"
+            ],
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "room": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "onlineLink": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Only on SCHEDULED sessions; null on CANCELLED"
+      },
+      "makeUpForStartsAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "originalStartsAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "changeNote": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  },
+  "LmsListSessionsResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LmsSessionRow"
+        }
+      }
+    }
+  },
+  "LmsSessionRollEntry": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "student",
+      "attendance"
+    ],
+    "properties": {
+      "student": {
+        "$ref": "#/components/schemas/LmsPersonSafe"
+      },
+      "attendance": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "absenceReason",
+              "note",
+              "recordedAt"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "PRESENT",
+                  "LATE",
+                  "ABSENT",
+                  "EXCUSED"
+                ]
+              },
+              "absenceReason": {
+                "enum": [
+                  "SICK",
+                  "FAMILY",
+                  "APPOINTMENT",
+                  "TRAVEL",
+                  "OTHER",
+                  null
+                ]
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recordedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "LmsSessionRollResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session",
+          "rollOpen",
+          "updatedAt",
+          "entries"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/LmsSessionRow"
+          },
+          "rollOpen": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LmsSessionRollEntry"
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsRecordSessionRollRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedUpdatedAt",
+          "entries"
+        ],
+        "properties": {
+          "expectedUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "studentId",
+                "status"
+              ],
+              "properties": {
+                "studentId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PRESENT",
+                    "LATE",
+                    "ABSENT",
+                    "EXCUSED"
+                  ]
+                },
+                "absenceReason": {
+                  "enum": [
+                    "SICK",
+                    "FAMILY",
+                    "APPOINTMENT",
+                    "TRAVEL",
+                    "OTHER",
+                    null
+                  ]
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 200
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsListOwnAttendanceResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data",
+      "meta"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sessionId",
+            "startsAt",
+            "endsAt",
+            "class",
+            "status",
+            "absenceReason"
+          ],
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{24}$"
+            },
+            "startsAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "endsAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "class": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "documentId",
+                "name"
+              ],
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "PRESENT",
+                "LATE",
+                "ABSENT",
+                "EXCUSED"
+              ]
+            },
+            "absenceReason": {
+              "enum": [
+                "SICK",
+                "FAMILY",
+                "APPOINTMENT",
+                "TRAVEL",
+                "OTHER",
+                null
+              ]
+            }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pagination",
+          "counts"
+        ],
+        "properties": {
+          "pagination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page",
+              "pageSize",
+              "pageCount",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "pageSize": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "pageCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "present",
+              "late",
+              "absent",
+              "excused",
+              "notRecorded"
+            ],
+            "properties": {
+              "present": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "late": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "absent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excused": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "notRecorded": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsCreateFamilyEnrolmentRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "guardian",
+          "campus",
+          "children",
+          "privacyNoticeVersion"
+        ],
+        "properties": {
+          "guardian": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "firstName",
+              "lastName",
+              "email",
+              "relationship"
+            ],
+            "properties": {
+              "firstName": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "lastName": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "email": {
+                "type": "string",
+                "format": "email",
+                "maxLength": 254
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "relationship": {
+                "type": "string",
+                "enum": [
+                  "PARENT",
+                  "GUARDIAN",
+                  "CARER"
+                ]
+              }
+            }
+          },
+          "campus": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{24}$"
+          },
+          "privacyNoticeVersion": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "children": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "firstName",
+                "lastName",
+                "dateOfBirth",
+                "yearLevel",
+                "consents"
+              ],
+              "properties": {
+                "firstName": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "lastName": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "email": {
+                  "type": "string",
+                  "format": "email",
+                  "maxLength": 254
+                },
+                "dateOfBirth": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "yearLevel": {
+                  "type": "string",
+                  "enum": [
+                    "Y1",
+                    "Y2",
+                    "Y3",
+                    "Y4",
+                    "Y5",
+                    "Y6",
+                    "Y7",
+                    "Y8",
+                    "Y9",
+                    "Y10",
+                    "Y11",
+                    "Y12"
+                  ]
+                },
+                "daySchool": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "subjects": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]{24}$"
+                  }
+                },
+                "consents": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "AI_MARKING",
+                    "MEDIA",
+                    "COMMUNICATION"
+                  ],
+                  "properties": {
+                    "AI_MARKING": {
+                      "type": "boolean"
+                    },
+                    "MEDIA": {
+                      "type": "boolean"
+                    },
+                    "COMMUNICATION": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsChildRow": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "documentId",
+      "firstName",
+      "lastName",
+      "yearLevel",
+      "classes"
+    ],
+    "properties": {
+      "documentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      },
+      "firstName": {
+        "type": "string"
+      },
+      "lastName": {
+        "type": "string"
+      },
+      "yearLevel": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "classes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "documentId",
+            "name",
+            "subjectLevelName"
+          ],
+          "properties": {
+            "documentId": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{24}$"
+            },
+            "name": {
+              "type": "string"
+            },
+            "subjectLevelName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsListChildrenResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LmsChildRow"
+        }
+      }
+    }
+  },
+  "LmsChildWorkResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "documentId",
+            "title",
+            "class",
+            "dueAt",
+            "state"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "HOMEWORK",
+                "TEST"
+              ]
+            },
+            "documentId": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{24}$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "class": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "documentId",
+                "name"
+              ],
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "dueAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "NOT_STARTED",
+                "IN_PROGRESS",
+                "SUBMITTED",
+                "MARKED"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsChildResultsResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data",
+      "meta"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "documentId",
+            "title",
+            "class",
+            "score",
+            "maxScore",
+            "feedback",
+            "markVersion",
+            "at"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "WRITING",
+                "TEST"
+              ]
+            },
+            "documentId": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{24}$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "class": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "documentId",
+                "name"
+              ],
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "score": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "maxScore": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "feedback": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Published Tutor feedback on writing only; never AI text"
+            },
+            "markVersion": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pagination"
+        ],
+        "properties": {
+          "pagination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page",
+              "pageSize",
+              "pageCount",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "pageSize": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "pageCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsChildProgressResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mastery",
+          "scoreTrend"
+        ],
+        "properties": {
+          "mastery": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mastery": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "knowledgePointId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{24}$"
+                },
+                "correct": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "knowledgePoint": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "title",
+                    "code",
+                    "subject"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "subject": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": false,
+                      "required": [
+                        "documentId",
+                        "name"
+                      ],
+                      "properties": {
+                        "documentId": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]{24}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "required": [
+                "knowledgePoint"
+              ]
+            }
+          },
+          "scoreTrend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "totalPoints": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "test": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "documentId",
+                    "title"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{24}$"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "subjectLevel": {
+                  "$ref": "#/components/schemas/LmsSubjectLevelSafe"
+                }
+              },
+              "required": [
+                "test",
+                "subjectLevel"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsChildConsentsResponse": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "status",
+            "recordedAt",
+            "recordedVia",
+            "updatedAt"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "AI_MARKING",
+                "MEDIA",
+                "COMMUNICATION"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "GIVEN",
+                "WITHDRAWN",
+                "NOT_RECORDED"
+              ]
+            },
+            "recordedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "recordedVia": {
+              "enum": [
+                "PARENT",
+                "ENROLMENT",
+                "CENTRE",
+                null
+              ]
+            },
+            "updatedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    }
+  },
+  "LmsRecordChildConsentsRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "AI_MARKING": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "expectedUpdatedAt"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "GIVEN",
+                  "WITHDRAWN"
+                ]
+              },
+              "expectedUpdatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          "MEDIA": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "expectedUpdatedAt"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "GIVEN",
+                  "WITHDRAWN"
+                ]
+              },
+              "expectedUpdatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          "COMMUNICATION": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "expectedUpdatedAt"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "GIVEN",
+                  "WITHDRAWN"
+                ]
+              },
+              "expectedUpdatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
           }
         }
       }
@@ -4686,7 +7295,27 @@ export const LMS_INPUTS = {
         "queue": {
           "type": "string",
           "enum": [
-            "awaiting-marking"
+            "awaiting-marking",
+            "to-mark",
+            "ready-to-publish",
+            "published"
+          ]
+        },
+        "homeworkId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        },
+        "studentId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        },
+        "sort": {
+          "type": "string",
+          "enum": [
+            "submitted-asc",
+            "submitted-desc",
+            "due-asc",
+            "due-desc"
           ]
         }
       }
@@ -4877,6 +7506,14 @@ export const LMS_INPUTS = {
                     }
                   }
                 }
+              },
+              "submissionOrigin": {
+                "type": "string",
+                "enum": [
+                  "EXPLICIT",
+                  "TIMER_EXPIRED"
+                ],
+                "default": "EXPLICIT"
               }
             },
             "required": []
@@ -4941,6 +7578,201 @@ export const LMS_INPUTS = {
           "minimum": 1,
           "maximum": 100,
           "default": 25
+        },
+        "knowledgePointId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        },
+        "levelId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        },
+        "review": {
+          "type": "string",
+          "enum": [
+            "due",
+            "all"
+          ],
+          "default": "due"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/list-practice-topics": {
+    "parameters": {
+      "subjectId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "levelId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/amend-writing-mark": {
+    "parameters": {
+      "submissionId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": {
+      "name": "LmsAmendWritingMarkRequest",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expectedUpdatedAt",
+              "tutorFeedback",
+              "tutorCorrection",
+              "tutorRubric",
+              "finalScore",
+              "amendmentNote"
+            ],
+            "properties": {
+              "expectedUpdatedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "tutorFeedback": {
+                "type": "string",
+                "maxLength": 100000
+              },
+              "tutorCorrection": {
+                "type": "string",
+                "maxLength": 100000
+              },
+              "tutorRubric": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "criterionId",
+                    "points"
+                  ],
+                  "properties": {
+                    "criterionId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{24}$"
+                    },
+                    "points": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "finalScore": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "amendmentNote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "lms/get-test-insights": {
+    "parameters": {
+      "testId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "classId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/get-tutored-student": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "classId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/get-class-gradebook": {
+    "parameters": {
+      "classId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "columnId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
         }
       }
     },
@@ -5471,16 +8303,37 @@ export const LMS_INPUTS = {
         ],
         "properties": {
           "data": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "attemptId": {
-                "type": "string",
-                "pattern": "^[a-z0-9]{24}$"
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "attemptId"
+                ],
+                "properties": {
+                  "attemptId": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]{24}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "subjectLevelId"
+                ],
+                "properties": {
+                  "subjectLevelId": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]{24}$"
+                  },
+                  "knowledgePointId": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]{24}$"
+                  }
+                }
               }
-            },
-            "required": [
-              "attemptId"
             ]
           }
         }
@@ -5730,6 +8583,556 @@ export const LMS_INPUTS = {
             "additionalProperties": false,
             "properties": {},
             "required": []
+          }
+        }
+      }
+    }
+  },
+  "lms/list-sessions": {
+    "parameters": {},
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date"
+        },
+        "to": {
+          "type": "string",
+          "format": "date"
+        },
+        "classId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/get-session-roll": {
+    "parameters": {
+      "sessionId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": null
+  },
+  "lms/record-session-roll": {
+    "parameters": {
+      "sessionId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": {
+      "name": "LmsRecordSessionRollRequest",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expectedUpdatedAt",
+              "entries"
+            ],
+            "properties": {
+              "expectedUpdatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "entries": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "studentId",
+                    "status"
+                  ],
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{24}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "PRESENT",
+                        "LATE",
+                        "ABSENT",
+                        "EXCUSED"
+                      ]
+                    },
+                    "absenceReason": {
+                      "enum": [
+                        "SICK",
+                        "FAMILY",
+                        "APPOINTMENT",
+                        "TRAVEL",
+                        "OTHER",
+                        null
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 200
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "lms/list-own-attendance": {
+    "parameters": {},
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "classId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/create-family-enrolment": {
+    "parameters": {},
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": {
+      "name": "LmsCreateFamilyEnrolmentRequest",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "guardian",
+              "campus",
+              "children",
+              "privacyNoticeVersion"
+            ],
+            "properties": {
+              "guardian": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "firstName",
+                  "lastName",
+                  "email",
+                  "relationship"
+                ],
+                "properties": {
+                  "firstName": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "lastName": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "enum": [
+                      "PARENT",
+                      "GUARDIAN",
+                      "CARER"
+                    ]
+                  }
+                }
+              },
+              "campus": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{24}$"
+              },
+              "privacyNoticeVersion": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "children": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "firstName",
+                    "lastName",
+                    "dateOfBirth",
+                    "yearLevel",
+                    "consents"
+                  ],
+                  "properties": {
+                    "firstName": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "lastName": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "maxLength": 254
+                    },
+                    "dateOfBirth": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "yearLevel": {
+                      "type": "string",
+                      "enum": [
+                        "Y1",
+                        "Y2",
+                        "Y3",
+                        "Y4",
+                        "Y5",
+                        "Y6",
+                        "Y7",
+                        "Y8",
+                        "Y9",
+                        "Y10",
+                        "Y11",
+                        "Y12"
+                      ]
+                    },
+                    "daySchool": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "subjects": {
+                      "type": "array",
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]{24}$"
+                      }
+                    },
+                    "consents": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "AI_MARKING",
+                        "MEDIA",
+                        "COMMUNICATION"
+                      ],
+                      "properties": {
+                        "AI_MARKING": {
+                          "type": "boolean"
+                        },
+                        "MEDIA": {
+                          "type": "boolean"
+                        },
+                        "COMMUNICATION": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "lms/list-children": {
+    "parameters": {},
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": null
+  },
+  "lms/list-child-sessions": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date"
+        },
+        "to": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/get-child-work": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": null
+  },
+  "lms/list-child-results": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/list-child-attendance": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "classId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{24}$"
+        }
+      }
+    },
+    "request": null
+  },
+  "lms/get-child-progress": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": null
+  },
+  "lms/get-child-consents": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": null
+  },
+  "lms/record-child-consents": {
+    "parameters": {
+      "studentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{24}$"
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "request": {
+      "name": "LmsRecordChildConsentsRequest",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "AI_MARKING": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "expectedUpdatedAt"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "GIVEN",
+                      "WITHDRAWN"
+                    ]
+                  },
+                  "expectedUpdatedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  }
+                }
+              },
+              "MEDIA": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "expectedUpdatedAt"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "GIVEN",
+                      "WITHDRAWN"
+                    ]
+                  },
+                  "expectedUpdatedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  }
+                }
+              },
+              "COMMUNICATION": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "expectedUpdatedAt"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "GIVEN",
+                      "WITHDRAWN"
+                    ]
+                  },
+                  "expectedUpdatedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
           }
         }
       }

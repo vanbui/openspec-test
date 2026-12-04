@@ -19,7 +19,8 @@
  */
 
 export const RISK_TABLE_VIEW_SCHEMA_VERSION = 1;
-export const RISK_TABLE_VIEW_KEYS = Object.freeze(["assessment-risks"] as const);
+/* Phase 20 (20-10; D-23): the Risk register's views, whose filters and sort the register's own closed parser reads. */
+export const RISK_TABLE_VIEW_KEYS = Object.freeze(["assessment-risks", "risk-register"] as const);
 export type RiskTableViewKey = typeof RISK_TABLE_VIEW_KEYS[number];
 export const RISK_TABLE_FILTER_KINDS = Object.freeze(["contains", "oneOf", "dateRange", "isEmpty", "present"] as const);
 export type RiskTableFilterKind = typeof RISK_TABLE_FILTER_KINDS[number];

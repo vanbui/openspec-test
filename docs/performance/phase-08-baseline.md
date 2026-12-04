@@ -105,12 +105,13 @@ Variance worth noting:
 | TTFB | 500 ms |
 | LCP candidate | 2,500 ms |
 
-`ROUTE_BUDGET_OVERRIDES` holds two entries. Phase 12 added the second (plan 12-16); it is recorded here since 2026-10-08 (Phase 12 code review, WR-407):
+`ROUTE_BUDGET_OVERRIDES` holds three entries. Phase 12 added the second (plan 12-16); it is recorded here since 2026-10-08 (Phase 12 code review, WR-407). Phase 20 added the third (20-21, ruling P20-E5, 2026-12-02), a budget change for the operator's review:
 
 | Route | Budget | Reason |
 |---|---|---|
 | `/app/questionnaires/{documentId}` | delivered JavaScript 500,000 bytes | Inherent. The Requestor's answers are validated in the browser by a zod schema built from the questions (react-hook-form's `zodResolver`), so the route carries zod's full API: 64,389 bytes delivered, 284,738 raw, not tree-shakeable. The budget is 1.5 × the 328,599-byte median measured before the fixes, rounded up. |
 | `/app/review/assessments/{documentId}` | delivered JavaScript 460,000 bytes | Inherent. Phase 12 D-37 puts the AI review UI in the editor: field markers, per-record review bars and the decision hook beside every Risk form. With it the route measured 304,218 bytes after plan 12-16, once a duplicated chunk group had been removed (quick task 261007-jbs). The budget is 1.5 × that median, rounded up. |
+| `/app/review/assessments/{documentId}/risks` | delivered JavaScript 460,000 bytes | Inherent. Phase 18's risk table: a TanStack data grid with cell selection, in-cell editors, the keyboard model, change-set undo and redo, and the clipboard bridge. The route sat on the ceiling through Phase 20 (299,398 at Phase 18's gate) and measured 300,175 bytes at 20-21, when Turbopack's shared chunks grew by about 115 to 140 bytes on every route; the D-24 triage found no static import of new code into a shared module (P20-E5). The budget is 1.5 × that median, rounded up. |
 
 **The review editor's override (Phase 12).** The route's Phase 8 median was 269,653 bytes, 89.9 % of the ceiling (R-08-34). Quick task 261007-jbs (2026-10-07) fixed its growth at the source (quick find's search code had joined the shell's first load) and brought it back to 299,553 bytes with no override. Plan 12-16 then added the AI review UI, a cost the D-24 triage classed as inherent: 304,218 bytes, and 1.5 × 304,218 = 456,327, rounded up to 460,000. Plan 12-17 (cited sources, suggested controls, uncited claims) measured 307,724. Phase 12 D-36 keeps the route as small as that UI allows:
 - the provenance header renders on the server;

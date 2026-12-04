@@ -1,6 +1,7 @@
 import { requestedAccessApplication } from "../api/csrm-current-user/routes/access";
 import type { Core } from "@strapi/strapi";
-import { CSRM_ANALYST_INSIGHT_OPERATIONS } from "../api/csrm-analyst-insight/operations";
+import { CSRM_ANALYST_INSIGHT_EXPORT_OPERATIONS, CSRM_ANALYST_INSIGHT_OPERATIONS } from "../api/csrm-analyst-insight/operations";
+import { CSRM_AI_RUN_OPERATIONS } from "../api/csrm-ai-run/operations";
 import { CSRM_ASSESSMENT_OPERATIONS, CSRM_RESPONSE_OPERATIONS } from "../api/csrm-assessment/operations";
 import { CSRM_REQUEST_ASSIGNMENT_OPERATIONS, listAnalystReviewRequests } from "../api/csrm-assessment-request/operations";
 import { CSRM_QUESTIONNAIRE_OPERATIONS } from "../api/csrm-questionnaire/operations";
@@ -279,6 +280,19 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   // Phase 18 (D-09, D-25; 18-10): the saved views (SAVED_VIEW_OPERATIONS above), granted to role.security_analyst alone
   // (function.saved_views.manage_api) and refused to automation here again, in their own sentence.
   ...SAVED_VIEW_OPERATIONS,
+  // Phase 20 (D-14 to D-16; 20-08): the post-release analyst acts (function.risk_register.post_release_api).
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+  // Phase 20 (D-24; 20-12): the reference records' Used in reads, each in its Administration details Function.
+  "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  "GET:/api/v1/controls/{controlId}/usage",
+  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  // Phase 21 (21-12; D-02, D-25): the register's heat map (function.risk_register.heat_map_api), refused to automation in
+  // the register's own sentence.
+  "GET:/api/v1/risk_heat_map",
 ]);
 
 /* Phase 17.2 (17.2-04): answering a contest point, which refuses automation in its own sentence. */
@@ -383,6 +397,41 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: ReadonlySet<string> = new Set(
   "GET:/api/v1/risk_assessments/{assessmentId}/history",
   // Phase 18 (18-09; D-24, D-25): the risk table's current view (exportRiskTable), as every analyst export is.
   "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
+  // Phase 20 (D-02; 20-06): the treatment acts (risk-tracking), granted through the Requestor birthright and the Security
+  // Analyst role (function.risk_register.treatment_api): every person's, never the service identity's.
+  "PUT:/api/v1/risks/{riskId}/treatment/progress",
+  "POST:/api/v1/risks/{riskId}/treatment/notes",
+  "POST:/api/v1/risks/{riskId}/treatment/completion",
+  "POST:/api/v1/risks/{riskId}/treatment/reopening",
+  "PATCH:/api/v1/risks/{riskId}/treatment",
+  // Phase 20 (D-02; 20-07): the treatment evidence operations, every person's with a part, never the service identity's.
+  "GET:/api/v1/risks/{riskId}/evidence",
+  "POST:/api/v1/risks/{riskId}/evidence",
+  "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+  "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+  // Phase 20 (20-08): the analyst acts and the decision review.
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+  "POST:/api/v1/risks/{riskId}/decision_reviews",
+  // Phase 20 (20-09): the owner reads, every person's with a part, never the service identity's.
+  "GET:/api/v1/my_risks",
+  "GET:/api/v1/my_risks/summary",
+  "GET:/api/v1/my_risks/export",
+  "GET:/api/v1/my_risks/{riskId}",
+  "GET:/api/v1/my_risks/{riskId}/history",
+  // Phase 20 (20-12): the Used in reads and the request field suggestions, never the service identity's.
+  "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  "GET:/api/v1/controls/{controlId}/usage",
+  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  "GET:/api/v1/request_field_suggestions",
+  // Phase 21 (21-09; D-25): the records behind a report figure (reports.records), human analyst work, refused in the
+  // insights' words; an analyst insight also refuses automation through HUMAN_ANALYST_ONLY_OPERATIONS.
+  "GET:/api/v1/reports/{reportKey}/records",
+  // Phase 21 (21-12; D-02, D-25): the register's heat map, human analyst work, refused in the register's own sentence.
+  "GET:/api/v1/risk_heat_map",
 ]);
 
 /* Phase 17.2 (the approved record's sentence; 17.2-08): the assessment history, which refuses automation in its own sentence. */
@@ -393,6 +442,46 @@ const NOTIFICATION_OPERATION_URLS: ReadonlySet<string> = new Set(Object.values(C
 
 /* Phase 17 (D-53; 17-PLAN-CHECK decision 5): the people search, which refuses automation in its own sentence. */
 const PEOPLE_SEARCH_OPERATIONS: ReadonlySet<string> = new Set([CSRM_RISK_OPERATIONS.searchActiveUsers]);
+
+/*
+ * 20-review BX-03 (BE2-06): Phase 20's non-export families, each refusing automation in its own sentence. A risk's
+ * post-release work: the treatment acts, the evidence, the analyst acts, the decision review and the owner reads (the
+ * owner list's export stays an export).
+ */
+const POST_RELEASE_TRACKING_OPERATIONS: ReadonlySet<string> = new Set([
+  "PUT:/api/v1/risks/{riskId}/treatment/progress",
+  "POST:/api/v1/risks/{riskId}/treatment/notes",
+  "POST:/api/v1/risks/{riskId}/treatment/completion",
+  "POST:/api/v1/risks/{riskId}/treatment/reopening",
+  "PATCH:/api/v1/risks/{riskId}/treatment",
+  "GET:/api/v1/risks/{riskId}/evidence",
+  "POST:/api/v1/risks/{riskId}/evidence",
+  "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+  "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+  "POST:/api/v1/risks/{riskId}/decision_reviews",
+  "GET:/api/v1/my_risks",
+  "GET:/api/v1/my_risks/summary",
+  "GET:/api/v1/my_risks/{riskId}",
+  "GET:/api/v1/my_risks/{riskId}/history",
+]);
+
+/* 20-review BX-03: the reference records' Used in reads (20-12), in their own sentences, never governance's or the exports'. */
+const REFERENCE_USAGE_OPERATIONS: ReadonlySet<string> = new Set([
+  "GET:/api/v1/information_systems/{informationSystemId}/usage",
+  "GET:/api/v1/information_assets/{informationAssetId}/usage",
+  "GET:/api/v1/controls/{controlId}/usage",
+  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+]);
+
+/* 20-review BX-03: the request field suggestions (20-12), in their own sentence. */
+const REQUEST_FIELD_SUGGESTIONS_OPERATION = "GET:/api/v1/request_field_suggestions";
+
+/* Phase 21 (21-12): the register's own sentence, which its scope check and the heat map's three refusals read. */
+const RISK_REGISTER_ACCESS_DENIED = "CSRM Risk Register access is denied.";
 
 /**
  * The service identity's refusal on a SERVICE_IDENTITY_REFUSED_OPERATIONS member, in its family's own sentence. Each
@@ -409,6 +498,15 @@ function serviceIdentityDenialMessage(operation: string): string {
   if (CONTEST_POINT_SERVICE_REFUSED_OPERATIONS.has(operation)) return "CSRM contest points are refused to automation identities.";
   // Phase 17.2 (the approved record's sentence; 17.2-08): the assessment history, never the exports' wording.
   if (ASSESSMENT_HISTORY_OPERATIONS.has(operation)) return "CSRM assessment history is refused to automation identities.";
+  // 20-review BX-03: Phase 20's families, never the exports' wording.
+  if (POST_RELEASE_TRACKING_OPERATIONS.has(operation)) return "CSRM post-release risk tracking is refused to automation identities.";
+  if (REFERENCE_USAGE_OPERATIONS.has(operation)) return "CSRM reference record usage is refused to automation identities.";
+  if (operation === REQUEST_FIELD_SUGGESTIONS_OPERATION) return "CSRM request field suggestions are refused to automation identities.";
+  // Phase 21 (21-09): an analyst insight in this set refuses in the insights' own words, as HUMAN_ANALYST_ONLY_OPERATIONS
+  // refuses the other insights, never the exports'.
+  if (ANALYST_INSIGHT_OPERATIONS.has(operation)) return "CSRM analyst insights require a human Security Analyst.";
+  // Phase 21 (21-12; BE2-06, BX-03): the register's heat map refuses in the register's own words, never the exports'.
+  if (operation === CSRM_RISK_OPERATIONS.heatMap) return RISK_REGISTER_ACCESS_DENIED;
   return "CSRM exports are refused to automation identities.";
 }
 
@@ -425,8 +523,42 @@ const ANALYST_INSIGHT_UNDERLYING_READS = [
   CSRM_ASSESSMENT_OPERATIONS.list,
 ] as const;
 
+/*
+ * Phase 21 (21-09; D-02, D-25; 21-PLAN-CHECK ruling 13): Phase 12's read of what an AI run used. The AI assistance
+ * report discloses runs, so its read, its records and its export require this read as well; every other insight learns
+ * only whether the viewer holds it (analystInsightRunRead), never needing it.
+ */
+const AI_RUN_READ_OPERATION: string = CSRM_AI_RUN_OPERATIONS.getRun;
+const AI_ASSISTANCE_REPORT_KEY = "ai-assistance";
+const RUN_READ_REPORT_OPERATIONS: ReadonlySet<string> = new Set([
+  CSRM_ANALYST_INSIGHT_OPERATIONS.getReport,
+  CSRM_ANALYST_INSIGHT_OPERATIONS.listReportRecords,
+  CSRM_ANALYST_INSIGHT_EXPORT_OPERATIONS.exportReport,
+]);
+
+/**
+ * The reads an insight operation discloses, which the human Security Analyst must hold besides the operation itself:
+ * the four underlying reads (D-14), and for the AI assistance report's read, records and export the run read too. The
+ * report key is the route's, never a query value.
+ */
+export function analystInsightRequiredReads(operation: string, reportKey: unknown): readonly string[] {
+  return reportKey === AI_ASSISTANCE_REPORT_KEY && RUN_READ_REPORT_OPERATIONS.has(operation)
+    ? [...ANALYST_INSIGHT_UNDERLYING_READS, AI_RUN_READ_OPERATION]
+    : [...ANALYST_INSIGHT_UNDERLYING_READS];
+}
+
+/** Phase 20 (D-14 to D-16; 20-08): the post-release analyst acts (function.risk_register.post_release_api). */
+const POST_RELEASE_REVIEW_OPERATIONS: ReadonlySet<string> = new Set([
+  "POST:/api/v1/risks/{riskId}/close",
+  "POST:/api/v1/risks/{riskId}/reopen",
+  "POST:/api/v1/risks/{riskId}/residual_reviews",
+  "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+]);
+
 function humanAnalystDenialMessage(operation: string): string {
   if (operation === RELEASE_ASSESSMENT_OPERATION) return "CSRM assessment release requires a human Security Analyst.";
+  // Phase 21 (21-12; BX-03): the register's heat map, never the governance fallback.
+  if (operation === CSRM_RISK_OPERATIONS.heatMap) return RISK_REGISTER_ACCESS_DENIED;
   if (ANALYST_INSIGHT_OPERATIONS.has(operation)) return "CSRM analyst insights require a human Security Analyst.";
   // IN-101: the AI operations refuse automation in their own words, not questionnaire governance's.
   if (AI_ASSISTANCE_OPERATIONS.has(operation)) return "CSRM AI assistance requires a human Security Analyst.";
@@ -439,6 +571,10 @@ function humanAnalystDenialMessage(operation: string): string {
   // Phase 19: a human-only analyst export refuses in the exports' own words. The branch reads the export set, never the
   // service-identity refusal set, so the non-export members Phases 17 and 19.1 add there keep their own wording (BE2-06).
   if (HUMAN_ONLY_EXPORT_OPERATIONS.has(operation)) return "CSRM analyst exports require a human Security Analyst.";
+  // Phase 20 (20-08): the post-release analyst acts refuse automation in their own words, never the governance fallback.
+  if (POST_RELEASE_REVIEW_OPERATIONS.has(operation)) return "CSRM post-release risk review requires a human Security Analyst.";
+  // 20-review BX-03: the reference records' Used in reads, in their own words, never the governance fallback.
+  if (REFERENCE_USAGE_OPERATIONS.has(operation)) return "CSRM reference record usage requires a human Security Analyst.";
   if (operation === RISK_OWNER_NOMINATION_OPERATION) return "CSRM risk owner nomination requires a human Security Analyst.";
   if (RESPONSE_ROUND_CONTROL_OPERATIONS.has(operation)) return "CSRM response rounds require a human Security Analyst.";
   // Phase 17.1 (record 1's approved sentence): the review and peer approval refuse automation in their own words.
@@ -510,7 +646,7 @@ type AssessmentRequestActor = "requestor" | "analyst";
 
 type AuthorizationContext = {
   forbidden?: (message: string) => unknown;
-  params: { id?: string; requestId?: string; questionnaireId?: string };
+  params: { id?: string; requestId?: string; questionnaireId?: string; reportKey?: string };
   query?: Record<string, unknown>;
   request?: { query?: Record<string, unknown> };
   state: {
@@ -524,6 +660,11 @@ type AuthorizationContext = {
       assessmentReviewCollectionScope?: "all";
       riskRegisterCollectionScope?: "all";
       analystInsightScope?: "all";
+      /*
+       * Phase 21 (21-09; ruling 13): set with analystInsightScope on every insight grant. Whether the viewer holds Phase
+       * 12's run read through the human Security Analyst role; the dashboard summary reads it to show its AI figures.
+       */
+      analystInsightRunRead?: boolean;
       administrationCollectionScope?: "all";
       referenceDataCollectionScope?: "all";
       questionnaireActor?: AssessmentRequestActor;
@@ -651,6 +792,16 @@ export async function isHumanSecurityAnalyst(strapi: AuthorizationStrapi, identi
   return grants !== null && !grants.registeredSourceService && hasHumanAnalystOperation(grants.explicitRoles, operation);
 }
 
+/**
+ * Phase 20 (20-15; D-25, D-27): the analyst kinds the notification read admits `recipientDocumentId` to, as the policy
+ * computes them for a request, so the reminder email's send-time readability is the notification read's own rule.
+ */
+export async function notificationAnalystKindsFor(strapi: AuthorizationStrapi, recipientDocumentId: string): Promise<NotificationKind[]> {
+  const grants = await admitEffectiveGrants(strapi, { documentId: recipientDocumentId } as never, APPLICATION_SLUGS.CSRM);
+  if (grants === null || grants.registeredSourceService) return [];
+  return notificationAnalystKinds(grants.explicitRoles);
+}
+
 /** The notification kinds whose analyst read operation `roles` hold through the human Security Analyst role (D-13). */
 function notificationAnalystKinds(roles: RoleGrant[]): NotificationKind[] {
   return NOTIFICATION_KINDS.filter((kind) => {
@@ -774,7 +925,8 @@ export async function applyCsrmRecordScope(
       ? hasHumanAnalystOperation(grants.explicitRoles, read)
       : hasOperation(grants.explicitRoles, read) || hasOperation(grants.requestorRoles, read);
     const reads = [...(config.underlyingRead === undefined ? [] : [config.underlyingRead]), ...(config.additionalUnderlyingReads ?? [])];
-    if (!reads.every(holds)) return deny(policyContext, "CSRM export requires the list read.");
+    // Phase 21 (21-12): the heat map is a register read, not an export, so its missing list read is the register's refusal.
+    if (!reads.every(holds)) return deny(policyContext, operation === CSRM_RISK_OPERATIONS.heatMap ? RISK_REGISTER_ACCESS_DENIED : "CSRM export requires the list read.");
   }
 
   setAssessmentRequestActor(policyContext, explicitAnalystOperation ? "analyst" : "requestor");
@@ -852,13 +1004,16 @@ export async function applyCsrmRecordScope(
   }
 
   if (config.requireAnalystInsightScope) {
-    const requiredOperations = [config.operation, ...ANALYST_INSIGHT_UNDERLYING_READS];
+    // Phase 21 (21-09; ruling 13): the reads this operation discloses for the route's report key, each held through the
+    // human Security Analyst role; a missing one is the same message-only denial, with no reason.
+    const requiredOperations = [config.operation, ...analystInsightRequiredReads(config.operation, policyContext.params?.reportKey)];
     if (!requiredOperations.every((required) => hasHumanAnalystOperation(grants.explicitRoles, required))) {
       return deny(policyContext, "CSRM analyst insight access is denied.");
     }
     policyContext.state.csrmAuthorization = {
       ...policyContext.state.csrmAuthorization,
       analystInsightScope: "all",
+      analystInsightRunRead: hasHumanAnalystOperation(grants.explicitRoles, AI_RUN_READ_OPERATION),
     };
     return true;
   }

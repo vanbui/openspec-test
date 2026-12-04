@@ -817,7 +817,1942 @@
         "additionalProperties": false
       },
       "after": "RiskExposureReport"
+    },
+    {
+      "pointer": "/components/schemas/RiskRegisterItem",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "riskNumber": {
+            "type": "string"
+          },
+          "riskStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inherentRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "residualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "treatmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              null
+            ]
+          },
+          "treatmentOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskRegisterUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentDueState": {
+            "$ref": "#/components/schemas/TreatmentDueState"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/RiskRegisterAssessment"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "released",
+              "under-assessment"
+            ],
+            "description": "released: the Risk's assessment carries the complete release facts. under-assessment: its assessment is a draft or in review with no release facts."
+          },
+          "treatmentAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Accept",
+              "Treat",
+              null
+            ],
+            "description": "The Risk's recorded treatment action, or null when none is recorded. Accepted is a released, open Risk whose treatment action is Accept."
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "Server-derived D-41 marker: true only for a released, open Risk whose treatment action is Accept. A Complete treatment without a closure date is still open."
+          }
+        },
+        "required": [
+          "documentId",
+          "riskNumber",
+          "riskStatement",
+          "inherentRating",
+          "residualRating",
+          "treatmentStatus",
+          "treatmentOwner",
+          "targetDate",
+          "treatmentDueState",
+          "assessment",
+          "stage",
+          "treatmentAction",
+          "accepted"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskRegisterAssessment"
+    },
+    {
+      "pointer": "/components/schemas/RiskDetail",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "riskNumber": {
+            "type": "string"
+          },
+          "parentLock": {
+            "type": "string",
+            "enum": [
+              "mutable",
+              "released"
+            ]
+          },
+          "issueStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskStatement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskSubCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCause": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "potentialImpact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataClassification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ]
+          },
+          "inherentLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestInherentConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inherentRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherentRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualLikelihood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "highestResidualConsequence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "residualRatingRationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "controlEffectiveness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              null
+            ]
+          },
+          "riskVelocity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Very High",
+              null
+            ]
+          },
+          "identifiedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "targetDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "closureDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "isExempted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "exemptionReviewDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "escalationDetails": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comments": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "riskCommunicationDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Accept",
+              "Treat",
+              null
+            ]
+          },
+          "treatmentPlan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "treatmentResolveDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "treatmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              null
+            ]
+          },
+          "riskType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailRiskType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "riskOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "treatmentOwner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "informationSystemImpacted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailNamedRelation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "informationAssetImpacted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDetailNamedRelation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/RiskDetailAssessment"
+          },
+          "controlImplementations": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/RiskDetailControlImplementation"
+            }
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on an active Risk. Who withdrew the Risk, when and why; a withdrawn Risk is listed only under the register's withdrawn state and counts in no figure (Phase 16 D-08, D-45)."
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegisterRiskDecision"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Phase 17.1 (D-52; docs/contract-gaps/phase-17.1-release-and-close.md, \"The Decision's Reach\"): the decision a released Risk was released with, as the released record shows it. Null for a Risk under assessment and for a Risk released before risk owners recorded decisions in CSRM."
+          }
+        },
+        "required": [
+          "documentId",
+          "riskNumber",
+          "parentLock",
+          "issueStatement",
+          "riskStatement",
+          "riskCategory",
+          "riskSubCategory",
+          "riskCause",
+          "potentialImpact",
+          "dataClassification",
+          "inherentLikelihood",
+          "highestInherentConsequence",
+          "inherentRating",
+          "inherentRatingRationale",
+          "residualLikelihood",
+          "highestResidualConsequence",
+          "residualRating",
+          "residualRatingRationale",
+          "controlEffectiveness",
+          "riskVelocity",
+          "identifiedDate",
+          "targetDate",
+          "closureDate",
+          "isExempted",
+          "exemptionReviewDate",
+          "escalationDetails",
+          "comments",
+          "riskCommunicationDate",
+          "treatmentAction",
+          "treatmentPlan",
+          "treatmentResolveDate",
+          "treatmentStatus",
+          "riskType",
+          "riskOwner",
+          "treatmentOwner",
+          "informationSystemImpacted",
+          "informationAssetImpacted",
+          "assessment",
+          "controlImplementations",
+          "withdrawal",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskDetailControlImplementation"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentSummary",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "assessmentNumber": {
+            "type": "string"
+          },
+          "assessmentStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in-review",
+              "approved",
+              "closed"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overallRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generatedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "generatedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Security Analyst who initiated the draft, on the analyst list. Null on the Requestor's own list (GET /v1/my_risk_assessments): who generated a draft is analyst-only (D-23)."
+          },
+          "approvalDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requestTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The title of the assessment's Assessment Request, or null when the assessment records no request or the title is blank."
+          },
+          "riskCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many Risks the assessment holds."
+          },
+          "highestResidualRating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRating"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest residual rating, Low to Critical, among the assessment's Risks. A Risk with no residual rating, or one outside that scale, is counted in riskCount but never rates; null when no Risk is rated."
+          },
+          "stage": {
+            "$ref": "#/components/schemas/AssessmentStage"
+          },
+          "readyToReleaseAndClose": {
+            "type": "boolean",
+            "description": "Phase 17.1 (UI-D14; D-49): true when an acceptance round is open and every active Risk is decided, so the assessment is ready to release and close; false otherwise."
+          },
+          "openContestPointCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Phase 17.2 (D-16): how many of the assessment's contest points are open."
+          }
+        },
+        "required": [
+          "documentId",
+          "assessmentNumber",
+          "assessmentStatus",
+          "summary",
+          "overallRating",
+          "generatedDate",
+          "generatedBy",
+          "approvalDate",
+          "requestTitle",
+          "riskCount",
+          "highestResidualRating",
+          "stage",
+          "readyToReleaseAndClose",
+          "openContestPointCount"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentAiProvenance"
+    },
+    {
+      "pointer": "/components/schemas/SavedView",
+      "before": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "viewKey",
+          "name",
+          "visibility",
+          "owner",
+          "mine",
+          "definition",
+          "updatedAt"
+        ],
+        "description": "Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): one saved view, as its owner or another human Security Analyst reads it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The view's Strapi documentId."
+          },
+          "viewKey": {
+            "type": "string",
+            "enum": [
+              "assessment-risks"
+            ],
+            "description": "The table the view applies to."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "analysts"
+            ],
+            "description": "personal: only the owner reads the view; analysts: every human Security Analyst reads it, and only its owner changes it."
+          },
+          "owner": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "documentId",
+              "displayName"
+            ],
+            "description": "The analyst who saved the view: their documentId and display name only.",
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 255
+              }
+            }
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "True when the caller owns the view, and so may rename, share, unshare, change or delete it."
+          },
+          "definition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SavedViewDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The view's definition read fail safe; null when it cannot be read, so the table opens on its default view."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "after": "SavedViewDefinition"
+    },
+    {
+      "pointer": "/components/schemas/SavedViewCreateRequest",
+      "before": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "viewKey",
+          "name",
+          "definition"
+        ],
+        "description": "Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): a new view of the caller's. The owner is always the caller, never a body field.",
+        "properties": {
+          "viewKey": {
+            "type": "string",
+            "enum": [
+              "assessment-risks"
+            ],
+            "description": "The table the view applies to (a closed vocabulary)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "The view's name, trimmed, 1 to 80 characters; unique for its owner and table, compared ignoring case."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "analysts"
+            ],
+            "description": "personal (the default) or analysts; sharing with the analysts is allowed by the share policy, today to every human Security Analyst.",
+            "default": "personal"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/SavedViewDefinition"
+          }
+        }
+      },
+      "after": "SavedViewResponse"
+    },
+    {
+      "pointer": "/paths/~1v1~1saved_views/get/parameters",
+      "before": [
+        {
+          "name": "viewKey",
+          "in": "query",
+          "required": true,
+          "description": "The table whose views are listed",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "assessment-risks"
+            ]
+          }
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1assessment_requests/get/parameters",
+      "before": [
+        {
+          "name": "filters[queue]",
+          "in": "query",
+          "description": "The review queue. The four lifecycle queues are requires-attention (the default), awaiting-requestor, generation-in-progress and released; open reads every submitted request not yet released, at any step; all reads every request in the analyst's review scope, reviewable and released, and never a draft.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "requires-attention",
+              "awaiting-requestor",
+              "generation-in-progress",
+              "open",
+              "released",
+              "all"
+            ]
+          }
+        },
+        {
+          "name": "filters[requestStatus]",
+          "in": "query",
+          "description": "Request status to filter by. Every request status is accepted in every queue, and the filter intersects the selected queue rather than widening it. The requires-attention, awaiting-requestor, generation-in-progress and open queues read only submitted, questionnaire-in-progress, risk-assessment-drafted and under-review requests; the released queue reads only approved and closed requests; the all queue reads both sets; no queue reads a draft. A status outside the selected queue returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "filters[q]",
+          "in": "query",
+          "description": "One search term matched, case-insensitively and literally, against the request number or the title, so a search for a request number finds the request.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[title]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[requestNumber]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[dueDate]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "filters[assignee]",
+          "in": "query",
+          "description": "Who holds the request (D-13), orthogonal to the queue: me reads the requests assigned to the caller, unassigned the requests nobody has picked up; absent reads anyone's. The caller is the resolved IdamBox User, never a query value, and no value names another analyst. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me",
+              "unassigned"
+            ]
+          }
+        },
+        {
+          "name": "filters[notes]",
+          "in": "query",
+          "description": "unread reads only the requests with notes new to the caller (D-24): written in the other part, not by the caller, and after the caller's read state. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "unread"
+            ]
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "pagination[page]",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          }
+        },
+        {
+          "name": "pagination[pageSize]",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1assessment_requests~1export/get/parameters",
+      "before": [
+        {
+          "name": "filters[queue]",
+          "in": "query",
+          "description": "The review queue. The four lifecycle queues are requires-attention (the default), awaiting-requestor, generation-in-progress and released; open reads every submitted request not yet released, at any step; all reads every request in the analyst's review scope, reviewable and released, and never a draft.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "requires-attention",
+              "awaiting-requestor",
+              "generation-in-progress",
+              "open",
+              "released",
+              "all"
+            ]
+          }
+        },
+        {
+          "name": "filters[requestStatus]",
+          "in": "query",
+          "description": "Request status to filter by. Every request status is accepted in every queue, and the filter intersects the selected queue rather than widening it. The requires-attention, awaiting-requestor, generation-in-progress and open queues read only submitted, questionnaire-in-progress, risk-assessment-drafted and under-review requests; the released queue reads only approved and closed requests; the all queue reads both sets; no queue reads a draft. A status outside the selected queue returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "filters[q]",
+          "in": "query",
+          "description": "One search term matched, case-insensitively and literally, against the request number or the title, so a search for a request number finds the request.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[title]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[requestNumber]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[dueDate]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "filters[assignee]",
+          "in": "query",
+          "description": "Who holds the request (D-13), orthogonal to the queue: me reads the requests assigned to the caller, unassigned the requests nobody has picked up; absent reads anyone's. The caller is the resolved IdamBox User, never a query value, and no value names another analyst. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me",
+              "unassigned"
+            ]
+          }
+        },
+        {
+          "name": "filters[notes]",
+          "in": "query",
+          "description": "unread reads only the requests with notes new to the caller (D-24): written in the other part, not by the caller, and after the caller's read state. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "unread"
+            ]
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "format",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "xlsx"
+            ]
+          },
+          "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Requests sheet and an About this export sheet)."
+        },
+        {
+          "name": "columns",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+          },
+          "description": "Comma-separated column keys of the Requests closed export vocabulary, 1 to 40 unique keys, written in the queue's canonical order whatever order is named. Absent: the queue's visible columns (Request, Title, Requestor, Assessment type, Business criticality, Status, Assigned to, Due date, Age, Submitted). An unknown or repeated key is a 400."
+        },
+        {
+          "name": "timeZone",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": "The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments/get/parameters",
+      "before": [
+        {
+          "name": "q",
+          "in": "query",
+          "description": "Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "description": "Assessment status to filter by. Every assessment status, closed included, is within the analyst assessment scope. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in-review",
+              "approved",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "overallRating",
+          "in": "query",
+          "description": "Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical"
+            ]
+          }
+        },
+        {
+          "name": "approvedFrom",
+          "in": "query",
+          "description": "The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "approvedTo",
+          "in": "query",
+          "description": "The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "filters[peer]",
+          "in": "query",
+          "description": "Phase 17.1 (UI-D14; D-50): me reads only the assessments whose peer approval is asked of the signed-in Security Analyst and not yet given: they are the named peer approver, the ask stands for the current review, and no valid approval of it exists. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me"
+            ]
+          }
+        },
+        {
+          "name": "filters[assigned]",
+          "in": "query",
+          "description": "Phase 17.2 (D-16; X-10; 17.2-PLAN-CHECK ruling 15): me reads only the assessments whose request's assigned analyst is the signed-in Security Analyst, as Strapi resolves them, never a query value. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me"
+            ]
+          }
+        },
+        {
+          "name": "filters[contestPoints]",
+          "in": "query",
+          "description": "Phase 17.2 (D-16; X-10): open reads only the assessments with at least one open contest point. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "open"
+            ]
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "generatedDate:asc",
+              "generatedDate:desc",
+              "approvalDate:asc",
+              "approvalDate:desc",
+              "assessmentNumber:asc",
+              "assessmentNumber:desc",
+              "assessmentStatus:asc",
+              "assessmentStatus:desc"
+            ]
+          }
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          }
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1export/get/parameters",
+      "before": [
+        {
+          "name": "q",
+          "in": "query",
+          "description": "Matches the assessment number, the summary or the title of the assessment's Assessment Request, case-insensitively.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "description": "Assessment status to filter by. Every assessment status, closed included, is within the analyst assessment scope. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in-review",
+              "approved",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "overallRating",
+          "in": "query",
+          "description": "Overall rating to filter by. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical"
+            ]
+          }
+        },
+        {
+          "name": "approvedFrom",
+          "in": "query",
+          "description": "The first UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that follows approvedTo, is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "approvedTo",
+          "in": "query",
+          "description": "The last UTC calendar date, inclusive, of the approval (release) instant. A value that is not an existing YYYY-MM-DD date, or that precedes approvedFrom, is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "filters[peer]",
+          "in": "query",
+          "description": "Phase 17.1 (UI-D14; D-50): me reads only the assessments whose peer approval is asked of the signed-in Security Analyst and not yet given: they are the named peer approver, the ask stands for the current review, and no valid approval of it exists. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me"
+            ]
+          }
+        },
+        {
+          "name": "filters[assigned]",
+          "in": "query",
+          "description": "Phase 17.2 (D-16; X-10; 17.2-PLAN-CHECK ruling 15): me reads only the assessments whose request's assigned analyst is the signed-in Security Analyst, as Strapi resolves them, never a query value. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. The export applies it exactly as the list does (ruling 21), so an export started from a filtered list holds exactly its rows.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me"
+            ]
+          }
+        },
+        {
+          "name": "filters[contestPoints]",
+          "in": "query",
+          "description": "Phase 17.2 (D-16; X-10): open reads only the assessments with at least one open contest point. Absent reads every assessment. Any other value, a repeated parameter or an operator object is rejected with 400. The export applies it exactly as the list does (ruling 21), so an export started from a filtered list holds exactly its rows.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "open"
+            ]
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "generatedDate:asc",
+              "generatedDate:desc",
+              "approvalDate:asc",
+              "approvalDate:desc",
+              "assessmentNumber:asc",
+              "assessmentNumber:desc",
+              "assessmentStatus:asc",
+              "assessmentStatus:desc"
+            ]
+          }
+        },
+        {
+          "name": "format",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "xlsx"
+            ]
+          },
+          "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk assessments sheet and an About this export sheet)."
+        },
+        {
+          "name": "columns",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+          },
+          "description": "Comma-separated column keys of the Risk assessments closed export vocabulary, 1 to 40 unique keys, written in the list's canonical order whatever order is named. Absent: the list's visible columns (Assessment, Request title, Status, Risks, Highest residual rating, Draft initiated by, Released). An unknown or repeated key is a 400."
+        },
+        {
+          "name": "timeZone",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": "The viewer's IANA time zone, used for the file name's local date, the Released dates and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/components/schemas/RiskExposureReport",
+      "before": {
+        "type": "object",
+        "description": "Released open Risks (those whose risk assessment is approved, with an approval date and an approver) by residual and by inherent rating, the accepted ones among them by residual rating, residual rating by treatment status, and the most exposed Information Systems; and, apart, the open Risks still under assessment. Each released count equals the Risk Register filtered by that rating (none for notRated), state=open and stage=released, with treatmentAction=Accept for acceptedByResidualRating; a draft's Accept never counts as accepted. today is the UTC calendar date the report was computed on.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "risk-exposure"
+            ]
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "byResidualRating": {
+            "$ref": "#/components/schemas/RatingCounts"
+          },
+          "byInherentRating": {
+            "$ref": "#/components/schemas/RatingCounts"
+          },
+          "acceptedByResidualRating": {
+            "$ref": "#/components/schemas/RatingCounts"
+          },
+          "residualByTreatmentStatus": {
+            "$ref": "#/components/schemas/ResidualByTreatmentStatus"
+          },
+          "exposedSystems": {
+            "$ref": "#/components/schemas/ExposedSystems"
+          },
+          "underAssessment": {
+            "$ref": "#/components/schemas/RiskExposureUnderAssessment"
+          }
+        },
+        "required": [
+          "key",
+          "today",
+          "byResidualRating",
+          "byInherentRating",
+          "acceptedByResidualRating",
+          "residualByTreatmentStatus",
+          "exposedSystems",
+          "underAssessment"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskExposureUnderAssessment"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentThroughputReport",
+      "before": {
+        "type": "object",
+        "description": "Risk Assessments released per UTC calendar month over the period months ending with the current month, which begins on periodStart, the median days from submission to release over the same period, and Assessment Requests by status as a current snapshot. today is the UTC calendar date the report was computed on.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "assessment-throughput"
+            ]
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "period": {
+            "type": "integer",
+            "enum": [
+              6,
+              12
+            ],
+            "minimum": 6
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "released": {
+            "$ref": "#/components/schemas/ThroughputReleased"
+          },
+          "medianDaysToRelease": {
+            "$ref": "#/components/schemas/MedianDaysToRelease"
+          },
+          "requestsByStatus": {
+            "$ref": "#/components/schemas/RequestStatusCounts"
+          }
+        },
+        "required": [
+          "key",
+          "today",
+          "period",
+          "periodStart",
+          "released",
+          "medianDaysToRelease",
+          "requestsByStatus"
+        ],
+        "additionalProperties": false
+      },
+      "after": "TreatmentPerformanceReport"
+    },
+    {
+      "pointer": "/components/schemas/DashboardSummary",
+      "before": {
+        "type": "object",
+        "description": "The analyst dashboard's figures on the server's UTC calendar date, today. dueSoonWindowDays is the due-soon window every treatment due state and treatment count uses.",
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueSoonWindowDays": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reviewQueue": {
+            "$ref": "#/components/schemas/DashboardReviewQueue"
+          },
+          "riskExposure": {
+            "$ref": "#/components/schemas/DashboardRiskExposure"
+          },
+          "highCriticalRisks": {
+            "$ref": "#/components/schemas/DashboardHighCriticalRisks"
+          },
+          "treatmentsDue": {
+            "$ref": "#/components/schemas/DashboardTreatmentsDue"
+          },
+          "recentActivity": {
+            "$ref": "#/components/schemas/DashboardRecentActivity"
+          }
+        },
+        "required": [
+          "today",
+          "dueSoonWindowDays",
+          "reviewQueue",
+          "riskExposure",
+          "highCriticalRisks",
+          "treatmentsDue",
+          "recentActivity"
+        ],
+        "additionalProperties": false
+      },
+      "after": "DashboardSummaryResponse"
+    },
+    {
+      "pointer": "/paths/~1v1~1reports~1{reportKey}/get/parameters",
+      "before": [
+        {
+          "name": "reportKey",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReportKey"
+          }
+        },
+        {
+          "name": "period",
+          "in": "query",
+          "required": false,
+          "description": "assessment-throughput only: the calendar months, ending with the current UTC month, that the release figures cover. Absent means 6.",
+          "schema": {
+            "type": "integer",
+            "enum": [
+              6,
+              12
+            ],
+            "minimum": 6,
+            "default": 6
+          }
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/components/schemas/RiskTypesAdministrationRecord",
+      "before": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "name",
+          "updatedAt"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "applicableControls": {
+            "type": "array",
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "after": "AdministrationImportResultResponse"
+    },
+    {
+      "pointer": "/components/schemas/ControlsAdministrationRecord",
+      "before": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "controlNumber",
+          "name",
+          "framework",
+          "updatedAt"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "controlNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "controlType": {
+            "type": "string",
+            "enum": [
+              "Preventive",
+              "Detective",
+              "Corrective",
+              "Compensating"
+            ],
+            "nullable": true
+          },
+          "controlReference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "framework": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "frameworkVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "frameworkSource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "after": "RiskTypesAdministrationResponse"
+    },
+    {
+      "pointer": "/components/schemas/InformationSystemsAdministrationRecord",
+      "before": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "name",
+          "updatedAt"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "systemType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "ownerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "description": "The owner's display name, trimmed; null when there is no owner or the owner has no display name."
+          },
+          "environment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Production",
+              "Non-production",
+              null
+            ]
+          },
+          "deploymentModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "On-prem",
+              "Cloud",
+              "SaaS",
+              null
+            ]
+          },
+          "businessCriticality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "internetFacing": {
+            "type": "boolean"
+          },
+          "externalAccessRequired": {
+            "type": "boolean"
+          },
+          "hostingLocation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lifecycleState": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "New",
+              "Changed",
+              "Existing",
+              "Decommissioning",
+              null
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "after": "ControlsAdministrationResponse"
+    },
+    {
+      "pointer": "/components/schemas/InformationAssetsAdministrationRecord",
+      "before": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "name",
+          "updatedAt"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "dataClassification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ]
+          },
+          "confidentialityRating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "integrityRating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "availabilityRating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "containsPersonalData": {
+            "type": "boolean"
+          },
+          "containsLegalData": {
+            "type": "boolean"
+          },
+          "containsCreditCardData": {
+            "type": "boolean"
+          },
+          "comments": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "after": "InformationSystemsAdministrationResponse"
     }
   ],
-  "catalogue": []
+  "catalogue": [
+    {
+      "functionApiId": "function.risk_register.risk_details.api.05",
+      "before": {
+        "id": "function.risk_register.risk_details.api.05",
+        "name": "Close Risk",
+        "description": "Closes a completed risk and records its closure date subject to validation of treatment state.",
+        "url": "POST:/api/v1/risks/{riskId}/close",
+        "functionId": "function.risk_register.risk_details",
+        "sourceEntities": [
+          "CsrmRisk"
+        ]
+      },
+      "index": 108
+    },
+    {
+      "functionId": "function.risk_register.risk_details",
+      "before": {
+        "id": "function.risk_register.risk_details",
+        "name": "Risk Details",
+        "description": "Displays and edits a contextualized risk, its affected systems or assets, owners, ratings, treatment plan, and mitigation controls.",
+        "menuPath": "Risk Register:Risk Details",
+        "roleIds": [
+          "role.security_analyst",
+          "role.security_analyst_agent"
+        ],
+        "functionApiIds": [
+          "function.risk_register.risk_details.api.01",
+          "function.risk_register.risk_details.api.02",
+          "function.risk_register.risk_details.api.03",
+          "function.risk_register.risk_details.api.04",
+          "function.risk_register.risk_details.api.05"
+        ],
+        "sourceEntities": [
+          "CsrmRisk",
+          "CsrmRiskType",
+          "CsrmAssessment",
+          "CsrmInformationSystem",
+          "CsrmInformationAsset",
+          "CsrmControlImplementation"
+        ]
+      }
+    },
+    {
+      "designNoteIndex": 8,
+      "before": "Phase 8 records every catalogued FunctionApi no router serves in docs/references/served-operations.json with its reason, regenerated from the mounted Strapi by the served-operations test and read by the web chain guard: the five Phase 7 D-06 entries of note 8; the review-comment and complete-review intents of note 7 and the Phase 4 approve, submit_for_approval, regenerate_draft and due_for_review intents, superseded by the served release triple, the draft jobs and the analyst review list; the /api/v1 request aliases (assessment_requests create, get, patch and submit, form_metadata, overdue, status_summary and the per-request information_systems and information_assets reads and writes), served through the core /api/csrm-assessment-requests routes, the /api/v1/information_* selectors and GET /api/v1/my_requests/status_summary; the control_implementations collection, detail, overdue and status_summary intents, served under their Risk; and the Risk close intent, deferred beyond this milestone (the Risk export intent is served by Phase 19, note 14), with the Risk overdue and status_summary intents superseded by the Phase 7 alerts and dashboard. The IAM content types (application, function, function-api, idambox-user and role) and the generic GET /api/csrm-information-systems and GET /api/csrm-information-assets reads are administered by IdamBox and unmounted from this API surface (D-36, D-44); their grants and OpenAPI entries stay for traceability, the served /api/v1/information_* selectors are the only reference-data read surface, and GET /api/applications is an intentionally unserved OpenAPI operation with no caller. Users & Permissions registration is disabled at bootstrap, while POST /api/auth/local and GET /api/users/me remain plugin routes recorded as an accepted residual until INT-02 (D-37). Phase 11 serves GET /api/v1/my_requests as reserved, under the Requestor's My Requests Function, owner-scoped by the policy; it lists the caller's own requests with their lifecycle holder."
+    },
+    {
+      "functionId": "function.administration.information_system_details",
+      "before": {
+        "id": "function.administration.information_system_details",
+        "name": "Information System Details",
+        "description": "Displays and edits an information system and its related assessment context.",
+        "roleIds": [
+          "role.security_analyst"
+        ],
+        "functionApiIds": [
+          "function.administration.information_system_details.api.01",
+          "function.administration.information_system_details.api.02"
+        ],
+        "sourceEntities": [
+          "CsrmInformationSystem",
+          "CsrmAssessmentRequest",
+          "CsrmRisk"
+        ]
+      }
+    },
+    {
+      "functionId": "function.administration.information_asset_details",
+      "before": {
+        "id": "function.administration.information_asset_details",
+        "name": "Information Asset Details",
+        "description": "Displays and edits an information asset and its related assessment context.",
+        "roleIds": [
+          "role.security_analyst"
+        ],
+        "functionApiIds": [
+          "function.administration.information_asset_details.api.01",
+          "function.administration.information_asset_details.api.02"
+        ],
+        "sourceEntities": [
+          "CsrmInformationAsset",
+          "CsrmAssessmentRequest",
+          "CsrmRisk"
+        ]
+      }
+    },
+    {
+      "functionId": "function.administration.control_details",
+      "before": {
+        "id": "function.administration.control_details",
+        "name": "Control Details",
+        "description": "Displays and edits a reusable control definition and shows where it is applied.",
+        "roleIds": [
+          "role.security_analyst"
+        ],
+        "functionApiIds": [
+          "function.administration.control_details.api.01",
+          "function.administration.control_details.api.02"
+        ],
+        "sourceEntities": [
+          "CsrmControl",
+          "CsrmControlImplementation",
+          "CsrmRiskType",
+          "CsrmRisk"
+        ]
+      }
+    },
+    {
+      "functionId": "function.administration.risk_type_details",
+      "before": {
+        "id": "function.administration.risk_type_details",
+        "name": "Risk Type Details",
+        "description": "Displays and edits a reusable risk definition and its applicable control catalogue mappings.",
+        "roleIds": [
+          "role.security_analyst"
+        ],
+        "functionApiIds": [
+          "function.administration.risk_type_details.api.01",
+          "function.administration.risk_type_details.api.02"
+        ],
+        "sourceEntities": [
+          "CsrmRiskType",
+          "CsrmControl",
+          "CsrmRisk"
+        ]
+      }
+    }
+  ]
 }

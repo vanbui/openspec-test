@@ -6,6 +6,8 @@ import test from "node:test";
 import { ADMINISTRATION_CSV_CONTRACTS } from "../src/api/csrm-administration/services/csv-import";
 import { RISK_REGISTER_STATES } from "../src/api/csrm-risk/services/risk-register-query";
 import { registeredExportViews } from "../src/csrm/exports/export-views";
+import { AGEING_BANDS } from "../src/csrm/insights/insight-constants";
+import { REQUEST_STAGES } from "../src/csrm/stage-history/stage-derivation";
 import {
   EXPORT_VOCABULARY,
   exportLabel,
@@ -33,6 +35,8 @@ const raw = JSON.parse(readFileSync(vocabularyPath, "utf8")) as Record<string, u
 const LIST_VIEWS = [
   "risk-register", "requests", "questionnaires", "alerts", "risk-assessments", "my-requests", "my-questionnaires",
   "my-risk-assessments", "risk-types", "controls", "information-systems", "information-assets",
+  // 20-09 (ruling 17; 20-UI-SPEC pilot amendment 5): the owner list's nine approved headers.
+  "my-risks",
 ] as const;
 /*
  * Phase 18 (18-08; F-W5): the risk table's one view (D-24) and the assessment's two risk import kinds (D-23) join the
@@ -46,8 +50,19 @@ const FAMILIES = [
   "requestHolder", "alertKind", "alertUrgency", "stage",
   // Phase 17.1 (17.1-09; D-53): the review and acceptance values, labelled as the one status mapping labels them.
   "review", "peerApproval", "decisionState", "viewerDecisionState",
+  // Phase 20 (20-16; pilot amendments 9 and 10): the decision review words and the part labels.
+  "decisionReview", "riskPart",
+  // Phase 21 (21-07; ruling 12; F-W10; 21-UI-SPEC §1 and pilot amendments 7 and 10): the queue export's Stage and Time in
+  // stage chips, worded as the web's requestStageLabel and ageBandLabel.
+  "requestStage", "ageBand",
+  // Phase 21 (21-14; F-W10; 21-UI-SPEC §1 and pilot amendment 7): the AI run outcomes the failed-runs table writes,
+  // worded as the web's aiRunOutcomeLabel.
+  "aiRunOutcome",
 ] as const;
-const REPORT_KEYS = ["risk-exposure", "treatment-performance", "assessment-throughput", "control-effectiveness"] as const;
+// Phase 21 (21-08; D-19; F-W10): the cycle-times report exports through Phase 19's report export.
+// Phase 21 (21-11; D-19; F-W10): the residual-rating trend, appended after cycle-times as REPORT_KEYS is.
+// Phase 21 (21-14; D-19; F-W10): the AI assistance report, appended after risk-trend as REPORT_KEYS is.
+const REPORT_KEYS = ["risk-exposure", "treatment-performance", "assessment-throughput", "control-effectiveness", "cycle-times", "risk-trend", "ai-assistance"] as const;
 const COLUMN_KEY = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
 
 test("the vocabulary file parses, and the loaded vocabulary is the file", () => {
@@ -101,6 +116,10 @@ test("the register's visible columns are its eight on-screen columns, then the e
   assert.deepEqual(columns.filter((column) => !column.visible).map((column) => column.key), [
     "stage", "accepted", "treatmentDueState", "requestTitle", "assessmentType", "riskOwner", "riskType", "treatmentAction", "treatmentPlan",
     "informationSystem", "informationAsset", "treatmentResolveDate", "riskState",
+    // Phase 20 (20-10; F-B8; 20-UI-SPEC §6.1): appended after the last column, all hidden.
+    "division", "businessUnit", "treatmentProgress", "resolveDate", "reviewBy", "closedOn", "decidedBy",
+    // Phase 20 (20-16; pilot amendment 10): directly after Decided by, hidden.
+    "authority", "decisionReview",
   ]);
 });
 
@@ -155,8 +174,9 @@ test("the released assessment's three tables hold the planned columns", () => {
   ]);
   // 19-10: no Risk Type column, because the released risks read does not disclose a Risk's type (D-21).
   assert.deepEqual(exportTableColumns("released-assessment", "risks").columns.map((column) => column.key), [
-    "riskNumber", "riskStatement", "inherentRating", "residualRating", "treatmentAction", "treatmentPlan", "riskOwner", "treatmentOwner",
-    "targetDate", "treatmentStatus",
+    // Phase 20 (ruling 11; 18-01's decision 4): each override's reason directly after its rating.
+    "riskNumber", "riskStatement", "inherentRating", "inherentRatingOverrideReason", "residualRating", "residualRatingOverrideReason",
+    "treatmentAction", "treatmentPlan", "riskOwner", "treatmentOwner", "targetDate", "treatmentStatus",
     // Phase 17.1 (17.1-12; D-51): each Risk's released decision, empty for a release before that flow.
     "decision", "decidedBy", "deciderPart", "decisionAuthority", "decisionApprovedBy", "decisionRationale", "decisionDate", "reviewBy",
     "timeLimitedException",
@@ -180,6 +200,65 @@ test("each report has a slug, a heading and its tables, each with a slug", () =>
   }
 });
 
+test("the cycle-times report exports its four tables in page order, named and headed as the page names them (21-08; D-19)", () => {
+  const report = EXPORT_VOCABULARY.reports["cycle-times"];
+  assert.equal(report.heading, "Cycle times");
+  assert.deepEqual(report.tables.map((table) => [table.key, table.heading, table.slug]), [
+    ["time-in-each-stage", "Time in each stage", "time-in-each-stage"],
+    ["slowest-items", "Slowest items", "slowest-items"],
+    ["rounds", "Rounds", "rounds"],
+    ["queue-ageing", "Queue ageing", "queue-ageing"],
+  ]);
+  assert.deepEqual(report.tables.map((table) => table.columns.map((column) => column.label)), [
+    ["Stage", "Median (days)", "90th percentile (days)", "Episodes"],
+    ["Stage", "Record", "Title", "Round", "Days", "Ended"],
+    ["Measure", "Median", "90th percentile", "Sample"],
+    ["Stage", "0 to 2 days", "3 to 5 days", "6 to 10 days", "Over 10 working days", "Not recorded", "Total"],
+  ]);
+  // The band headers are the ageBand family's words (21-07), so the table and the queue's chips read alike.
+  assert.deepEqual(report.tables[3].columns.slice(1, 6).map((column) => column.label), AGEING_BANDS.map((band) => exportLabel("ageBand", band)));
+});
+
+test("the risk-trend report exports its one table, open released risks by residual rating by month (21-11; D-19)", () => {
+  const report = EXPORT_VOCABULARY.reports["risk-trend"];
+  assert.equal(report.slug, "risk-trend-report");
+  assert.equal(report.heading, "Risk trend");
+  assert.deepEqual(report.tables.map((table) => [table.key, table.heading, table.slug]), [
+    ["residual-trend", "Open released risks by residual rating", "open-released-risks-by-residual-rating"],
+  ]);
+  assert.deepEqual(report.tables[0].columns.map((column) => [column.key, column.label, column.type]), [
+    ["month", "Month", "text"],
+    ["critical", "Critical", "number"],
+    ["high", "High", "number"],
+    ["moderate", "Moderate", "number"],
+    ["low", "Low", "number"],
+    ["notRated", "Not rated", "number"],
+    ["total", "Total", "number"],
+  ]);
+});
+
+test("the ai-assistance report exports its four tables in page order, named and headed as the page names them (21-14; D-19)", () => {
+  const report = EXPORT_VOCABULARY.reports["ai-assistance"];
+  assert.equal(report.slug, "ai-assistance-report");
+  assert.equal(report.heading, "AI assistance");
+  assert.deepEqual(report.tables.map((table) => [table.key, table.heading, table.slug]), [
+    ["failed-runs", "Failed in the last 7 days", "failed-in-the-last-7-days"],
+    ["runs-per-month", "Runs per month", "runs-per-month"],
+    ["runs-by-operation-and-provider", "Runs by operation and provider", "runs-by-operation-and-provider"],
+    ["proposal-outcomes", "Proposal outcomes", "proposal-outcomes"],
+  ]);
+  assert.deepEqual(report.tables.map((table) => table.columns.map((column) => [column.label, column.type])), [
+    [["Started", "instant"], ["Operation", "text"], ["Record", "text"], ["Started by", "text"], ["Attempt", "number"], ["Outcome", "text"], ["Failure", "text"]],
+    [["Month", "text"], ["Runs", "number"], ["Failed or interrupted", "number"], ["Failure rate", "text"]],
+    [["Operation", "text"], ["Provider", "text"], ["Completed", "number"], ["Failed", "number"], ["Interrupted", "number"], ["Failure rate", "text"]],
+    [["Outcome", "text"], ["Runs", "number"]],
+  ]);
+  // G-3 (T-21-32): no table names a column of run content.
+  for (const table of report.tables) {
+    for (const column of table.columns) assert.doesNotMatch(`${column.key} ${column.label}`, /instruction|context|proposal|decision/i, `${table.key}.${column.key}`);
+  }
+});
+
 test("the fifteen label families map stored values to the screen's words: approved reads Released, every Risk state has its label", () => {
   assert.deepEqual(Object.keys(EXPORT_VOCABULARY.labels).sort(), [...FAMILIES].sort());
   assert.equal(exportLabel("requestStatus", "approved"), "Released");
@@ -188,6 +267,18 @@ test("the fifteen label families map stored values to the screen's words: approv
   assert.deepEqual(Object.keys(EXPORT_VOCABULARY.labels.riskState), [...RISK_REGISTER_STATES]);
   assert.equal(exportLabel("requestStatus", "not-a-status"), "not-a-status", "an unmapped value is written as it is");
   assert.equal(exportLabel("noSuchFamily", "approved"), "approved");
+  // Phase 21 (21-07): every request stage and every ageing band, in the server's closed lists' order.
+  assert.deepEqual(EXPORT_VOCABULARY.labels.requestStage, {
+    intake: "Intake", questionnaire: "Questionnaire", drafting: "Drafting", response: "Response round", rework: "Rework",
+    acceptance: "Acceptance round", "returned-to-draft": "Returned to draft", released: "Released",
+  });
+  assert.deepEqual(Object.keys(EXPORT_VOCABULARY.labels.requestStage), [...REQUEST_STAGES]);
+  assert.deepEqual(EXPORT_VOCABULARY.labels.ageBand, {
+    "0-2": "0 to 2 days", "3-5": "3 to 5 days", "6-10": "6 to 10 days", "over-10": "Over 10 working days", "not-recorded": "Not recorded",
+  });
+  assert.deepEqual(Object.keys(EXPORT_VOCABULARY.labels.ageBand), [...AGEING_BANDS]);
+  // Phase 21 (21-14): the AI run outcomes, as 21-UI-SPEC §1 words them.
+  assert.deepEqual(EXPORT_VOCABULARY.labels.aiRunOutcome, { failed: "Failed", interrupted: "Interrupted", "completed-on-retry": "Completed on retry" });
 });
 
 test("the four administration imports keep Phase 19's three column kinds through importColumns; the two risk imports read through riskImportColumns", () => {
@@ -265,5 +356,29 @@ test("the risk table's view holds its column keys: every risk detail field, then
   assert.ok(columns.length <= 60);
   assert.deepEqual(exportTableColumns("assessment-risks", "mitigation-controls").columns.map((column) => column.label), [
     "Risk number", "Control number", "Control", "Control status",
+  ]);
+});
+
+/*
+ * 20-23, the operator's first ruling carried from 20-21 (20-UI-SPEC §6.2; UI-D12): the treatment due state without a
+ * resolve date reads `No resolve date`, as the register's filter, its chip and the web's one mapping read it.
+ */
+test("the treatment due state without a resolve date reads No resolve date", () => {
+  assert.equal(EXPORT_VOCABULARY.labels.treatmentDueState["no-target-date"], "No resolve date");
+  assert.equal(exportLabel("treatmentDueState", "no-target-date"), "No resolve date");
+});
+
+/*
+ * 20-23, the operator's second ruling carried from 20-21 (20-UI-SPEC §10): the analyst's Risk assessments export writes
+ * the list's columns as they show, the assessment type visible and the division and business unit offered hidden.
+ */
+test("the Risk assessments export adds the list's assessment type, with division and business unit hidden", () => {
+  const columns = exportViewColumns("risk-assessments");
+  assert.deepEqual(columns.filter((column) => column.visible).map((column) => column.key), [
+    "assessmentNumber", "requestTitle", "status", "riskCount", "highestResidualRating", "draftInitiatedBy", "releasedAt", "assessmentType",
+  ]);
+  const byKey = new Map(columns.map((column) => [column.key, column]));
+  assert.deepEqual(["assessmentType", "division", "businessUnit"].map((key) => [byKey.get(key)?.label, byKey.get(key)?.visible]), [
+    ["Assessment type", true], ["Division", false], ["Business unit", false],
   ]);
 });

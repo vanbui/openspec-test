@@ -24,10 +24,13 @@ vi.mock('./risk-curation-service', () => ({
   decideRiskProposals,
 }));
 vi.mock('next/cache', () => ({ revalidatePath }));
+const getMyRiskHistory = vi.hoisted(() => vi.fn());
+vi.mock('../treatment/treatment-service', () => ({ getMyRiskHistory }));
 
 const actions = await import('./risk-curation-actions');
 const {
   decideRiskProposalsAction,
+  readMyRiskHistoryAction,
   readRiskAiProposalsAction,
   readRiskHistoryAction,
   readRiskProposalJobAction,
@@ -40,7 +43,7 @@ const {
   withdrawRisksAction,
 } = actions;
 
-const serviceMocks = [withdrawRisks, reinstateRisks, getRiskHistory, startRiskSuggestions, startRiskRewrite, getRiskProposalJob, retryRiskProposalJob, listRiskAiProposals, decideRiskProposals];
+const serviceMocks = [getMyRiskHistory, withdrawRisks, reinstateRisks, getRiskHistory, startRiskSuggestions, startRiskRewrite, getRiskProposalJob, retryRiskProposalJob, listRiskAiProposals, decideRiskProposals];
 
 afterEach(() => {
   for (const mock of [...serviceMocks, revalidatePath]) mock.mockReset();
@@ -137,6 +140,24 @@ describe('Undo both ways sends the closed undo flag, never a reason (D-11, UI-D7
     withdrawRisks.mockResolvedValueOnce({ data: null, error: { message: 'failed', status: 400 } });
     await expect(undoReinstatementAction({ assessmentId: 'a1', riskIds: ['r1'] }))
       .resolves.toEqual({ ok: false, kind: 'blocked', status: 400, message: 'This change can’t be made in the assessment’s current state.' });
+  });
+});
+
+describe('readMyRiskHistoryAction (Phase 20, D-19)', () => {
+  it('reads the owner history with the page and page size, and revalidates nothing', async () => {
+    const page = { events: historyPageFixture.data, pagination: historyPageFixture.meta.pagination, recordedFrom: null };
+    getMyRiskHistory.mockResolvedValueOnce({ data: page, error: null });
+    await expect(readMyRiskHistoryAction({ riskId: 'r1', page: 1, pageSize: 25 })).resolves.toEqual({ ok: true, data: page });
+    expect(getMyRiskHistory).toHaveBeenCalledWith('r1', { page: 1, pageSize: 25 });
+    expect(getRiskHistory).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('reads a 404 in the history’s words, and refuses a bad input before any call', async () => {
+    getMyRiskHistory.mockResolvedValueOnce({ data: null, error: { message: 'failed', status: 404 } });
+    await expect(readMyRiskHistoryAction({ riskId: 'r1' })).resolves.toMatchObject({ ok: false, status: 404, kind: 'blocked', message: 'This risk’s history isn’t available.' });
+    await expect(readMyRiskHistoryAction({ riskId: '', page: 0 })).resolves.toMatchObject({ ok: false, status: 400 });
+    expect(getMyRiskHistory).toHaveBeenCalledTimes(1);
   });
 });
 

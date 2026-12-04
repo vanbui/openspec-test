@@ -57,6 +57,18 @@ export type ContestPointRaisedNotificationFacts = RoundNotificationFacts & { poi
 export type ContestPointAnsweredNotificationFacts = ActorNotificationFacts & { pointNumber: number; entrySequence: number; answerOutcome: ContestAnswerOutcome };
 export type ContestPointRepliedNotificationFacts = ActorNotificationFacts & { pointNumber: number; entrySequence: number };
 
+/*
+ * Phase 20 (D-25; the Phase 19.1 record's Phase 20 amendment): the system kinds' envelopes carry a null actor, because no
+ * person acted; their values are calendar dates, counts and closed words. The two act kinds carry the acting person.
+ */
+export type SystemNotificationFacts = { schemaVersion: typeof NOTIFICATION_FACTS_SCHEMA_VERSION; actorDocumentId: null };
+export type TreatmentDueNotificationFacts = SystemNotificationFacts & { dueDate: string };
+export type TreatmentEscalatedNotificationFacts = TreatmentDueNotificationFacts & { treatmentOwnerDocumentId: string | null };
+export type DecisionWaitingNotificationFacts = SystemNotificationFacts & { roundNumber: number; daysWaiting: number };
+export type DecisionReviewDueNotificationFacts = SystemNotificationFacts & { reviewDate: string; stage: "lead" | "due" | "overdue"; subjectKind: "acceptance" | "exception" };
+export type AssessmentReviewDueNotificationFacts = SystemNotificationFacts & { reviewDate: string };
+export type DecisionNotConfirmedNotificationFacts = ActorNotificationFacts & { reviewerPart: "risk-owner" | "executive-approver" };
+
 type NotificationFactsByKind = {
   "request-assigned": ActorNotificationFacts;
   "questionnaire-released": ActorNotificationFacts;
@@ -77,6 +89,14 @@ type NotificationFactsByKind = {
   "contest-point-replied": ContestPointRepliedNotificationFacts;
   /* The send back's round, by number: who sent it back is the envelope's actor. */
   "assessment-returned": RoundNotificationFacts;
+  "treatment-due-soon": TreatmentDueNotificationFacts;
+  "treatment-overdue": TreatmentDueNotificationFacts;
+  "treatment-overdue-escalated": TreatmentEscalatedNotificationFacts;
+  "decision-waiting": DecisionWaitingNotificationFacts;
+  "decision-review-due": DecisionReviewDueNotificationFacts;
+  "assessment-review-due": AssessmentReviewDueNotificationFacts;
+  "treatment-assigned": ActorNotificationFacts;
+  "decision-review-not-confirmed": DecisionNotConfirmedNotificationFacts;
 };
 
 /** The envelope of `K`, or of any kind. */
@@ -100,12 +120,21 @@ export type NotificationFactsInput = {
   pointNumber?: unknown;
   entrySequence?: unknown;
   answerOutcome?: unknown;
+  /* Phase 20 (D-25): the system and act kinds' values. */
+  dueDate?: unknown;
+  treatmentOwnerDocumentId?: unknown;
+  daysWaiting?: unknown;
+  reviewDate?: unknown;
+  stage?: unknown;
+  subjectKind?: unknown;
+  reviewerPart?: unknown;
 };
 
 /* Every key a writer may pass; anything else is refused before any value is read. */
 const INPUT_KEYS: ReadonlySet<string> = new Set<keyof NotificationFactsInput>([
   "actorDocumentId", "note", "roundNumber", "riskCount", "voidedCount", "newCount", "decisionId", "actCount", "allDecided",
   "pointNumber", "entrySequence", "answerOutcome",
+  "dueDate", "treatmentOwnerDocumentId", "daysWaiting", "reviewDate", "stage", "subjectKind", "reviewerPart",
 ]);
 
 export class NotificationFactsError extends Error {
@@ -117,7 +146,8 @@ export class NotificationFactsError extends Error {
 
 type FactsShape =
   | "actor" | "actor-note" | "actor-round" | "acceptance-requested" | "decision-voided" | "executive-approval" | "decision-recorded"
-  | "contest-raised" | "contest-answered" | "contest-replied";
+  | "contest-raised" | "contest-answered" | "contest-replied"
+  | "system-due" | "system-escalated" | "system-decision-waiting" | "system-review-due" | "system-assessment-review" | "not-confirmed";
 
 /* Each kind's envelope shape; `satisfies` keeps the table total, and a Map keeps a prototype key out (T-19.1-04). */
 const FACTS_SHAPE_BY_KIND = {
@@ -139,7 +169,20 @@ const FACTS_SHAPE_BY_KIND = {
   "contest-point-answered": "contest-answered",
   "contest-point-replied": "contest-replied",
   "assessment-returned": "actor-round",
+  "treatment-due-soon": "system-due",
+  "treatment-overdue": "system-due",
+  "treatment-overdue-escalated": "system-escalated",
+  "decision-waiting": "system-decision-waiting",
+  "decision-review-due": "system-review-due",
+  "assessment-review-due": "system-assessment-review",
+  "treatment-assigned": "actor",
+  "decision-review-not-confirmed": "not-confirmed",
 } as const satisfies Record<NotificationKind, FactsShape>;
+
+/* Phase 20 (D-25): the shapes whose envelope's actor is null, because the system acted. */
+const SYSTEM_SHAPES: ReadonlySet<FactsShape> = new Set<FactsShape>([
+  "system-due", "system-escalated", "system-decision-waiting", "system-review-due", "system-assessment-review",
+]);
 
 const FACTS_SHAPES: ReadonlyMap<string, FactsShape> = new Map(Object.entries(FACTS_SHAPE_BY_KIND));
 
@@ -154,6 +197,12 @@ const SHAPE_KEYS: Readonly<Record<FactsShape, readonly string[]>> = Object.freez
   "contest-raised": Object.freeze(["schemaVersion", "actorDocumentId", "roundNumber", "pointNumber"]),
   "contest-answered": Object.freeze(["schemaVersion", "actorDocumentId", "pointNumber", "entrySequence", "answerOutcome"]),
   "contest-replied": Object.freeze(["schemaVersion", "actorDocumentId", "pointNumber", "entrySequence"]),
+  "system-due": Object.freeze(["schemaVersion", "actorDocumentId", "dueDate"]),
+  "system-escalated": Object.freeze(["schemaVersion", "actorDocumentId", "dueDate", "treatmentOwnerDocumentId"]),
+  "system-decision-waiting": Object.freeze(["schemaVersion", "actorDocumentId", "roundNumber", "daysWaiting"]),
+  "system-review-due": Object.freeze(["schemaVersion", "actorDocumentId", "reviewDate", "stage", "subjectKind"]),
+  "system-assessment-review": Object.freeze(["schemaVersion", "actorDocumentId", "reviewDate"]),
+  "not-confirmed": Object.freeze(["schemaVersion", "actorDocumentId", "reviewerPart"]),
 });
 
 /*
@@ -186,15 +235,38 @@ const EXTRA_VALUES: Readonly<Record<FactsShape, readonly ExtraValue[]>> = Object
     { key: "pointNumber", check: (value: unknown) => isPositiveWholeNumber(value) },
     { key: "entrySequence", check: (value: unknown) => isPositiveWholeNumber(value) },
   ],
+  /* Phase 20 (D-25): calendar dates, counts, a nullable person and closed words. */
+  "system-due": [{ key: "dueDate", check: (value: unknown) => isCalendarDate(value) }],
+  "system-escalated": [
+    { key: "dueDate", check: (value: unknown) => isCalendarDate(value) },
+    { key: "treatmentOwnerDocumentId", check: (value: unknown) => value === null || isFactsId(value) },
+  ],
+  "system-decision-waiting": [{ key: "daysWaiting", check: (value: unknown) => isPositiveWholeNumber(value) }],
+  "system-review-due": [
+    { key: "reviewDate", check: (value: unknown) => isCalendarDate(value) },
+    { key: "stage", check: (value: unknown) => value === "lead" || value === "due" || value === "overdue" },
+    { key: "subjectKind", check: (value: unknown) => value === "acceptance" || value === "exception" },
+  ],
+  "system-assessment-review": [{ key: "reviewDate", check: (value: unknown) => isCalendarDate(value) }],
+  "not-confirmed": [{ key: "reviewerPart", check: (value: unknown) => value === "risk-owner" || value === "executive-approver" }],
 });
 const EXTRA_KEYS: readonly ExtraValue["key"][] = [
   "riskCount", "voidedCount", "newCount", "decisionId", "actCount", "allDecided", "pointNumber", "entrySequence", "answerOutcome",
+  "dueDate", "treatmentOwnerDocumentId", "daysWaiting", "reviewDate", "stage", "subjectKind", "reviewerPart",
 ];
 
 /** The shapes that carry a round number: the response kinds', every acceptance kind's and a contest point's raise. */
 const ROUND_SHAPES: ReadonlySet<FactsShape> = new Set<FactsShape>([
   "actor-round", "acceptance-requested", "decision-voided", "executive-approval", "decision-recorded", "contest-raised",
+  "system-decision-waiting",
 ]);
+
+/** A `YYYY-MM-DD` calendar date that exists. */
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 
 function isFactsId(value: unknown): value is string {
   return typeof value === "string" && value.length >= 1 && value.length <= NOTIFICATION_FACTS_ID_MAX_LENGTH;
@@ -221,8 +293,11 @@ export function buildNotificationFacts<K extends NotificationKind>(kind: K, inpu
   const shape = FACTS_SHAPES.get(kind);
   if (shape === undefined) throw new NotificationFactsError("CSRM notification kind is unknown.");
   if (!isPlainRecord(input) || Object.keys(input).some((key) => !INPUT_KEYS.has(key))) throw new NotificationFactsError("CSRM notification facts carry an unknown value.");
-  if (!isFactsId(input.actorDocumentId)) throw new NotificationFactsError("CSRM notification actor is invalid.");
-  const actor: ActorNotificationFacts = { schemaVersion: NOTIFICATION_FACTS_SCHEMA_VERSION, actorDocumentId: input.actorDocumentId };
+  // Phase 20 (D-25): a system kind's actor is null, and only a system kind's.
+  if (SYSTEM_SHAPES.has(shape) ? input.actorDocumentId !== null : !isFactsId(input.actorDocumentId)) {
+    throw new NotificationFactsError("CSRM notification actor is invalid.");
+  }
+  const actor = { schemaVersion: NOTIFICATION_FACTS_SCHEMA_VERSION, actorDocumentId: input.actorDocumentId } as ActorNotificationFacts;
   if (shape !== "actor-note" && input.note !== undefined) throw new NotificationFactsError("CSRM notification kind carries no note.");
   if (!ROUND_SHAPES.has(shape) && input.roundNumber !== undefined) throw new NotificationFactsError("CSRM notification kind carries no round.");
   const extras = EXTRA_VALUES[shape];
@@ -262,8 +337,9 @@ export function parseNotificationFacts<K extends NotificationKind>(kind: K, valu
   const keys = Object.keys(value);
   const expected = SHAPE_KEYS[shape];
   if (keys.length !== expected.length || !expected.every((key) => Object.prototype.hasOwnProperty.call(value, key))) return null;
-  if (value.schemaVersion !== NOTIFICATION_FACTS_SCHEMA_VERSION || !isFactsId(value.actorDocumentId)) return null;
-  const actor: ActorNotificationFacts = { schemaVersion: NOTIFICATION_FACTS_SCHEMA_VERSION, actorDocumentId: value.actorDocumentId };
+  if (value.schemaVersion !== NOTIFICATION_FACTS_SCHEMA_VERSION) return null;
+  if (SYSTEM_SHAPES.has(shape) ? value.actorDocumentId !== null : !isFactsId(value.actorDocumentId)) return null;
+  const actor = { schemaVersion: NOTIFICATION_FACTS_SCHEMA_VERSION, actorDocumentId: value.actorDocumentId } as ActorNotificationFacts;
   if (shape === "actor") return actor as NotificationFacts<K>;
   if (shape === "actor-note") {
     if (!isFactsId(value.noteDocumentId) || !isPositiveWholeNumber(value.noteSequence)) return null;

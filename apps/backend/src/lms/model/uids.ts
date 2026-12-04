@@ -29,6 +29,13 @@ export const LMS_DOMAIN_CONTENT_TYPE_UIDS = Object.freeze([
   "api::lms-learner-profile.lms-learner-profile",
   "api::lms-enrolment.lms-enrolment",
   "api::lms-event-log.lms-event-log",
+  // lms-phase-19-timetable-attendance items 1 and 2.
+  "api::lms-session.lms-session",
+  "api::lms-attendance.lms-attendance",
+  // lms-phase-20-families-consent items 1 to 3.
+  "api::lms-guardian-link.lms-guardian-link",
+  "api::lms-learner-consent.lms-learner-consent",
+  "api::lms-family-enrolment.lms-family-enrolment",
 ] as const);
 
 export const LMS_INFRASTRUCTURE_CONTENT_TYPE_UIDS = Object.freeze([
@@ -76,6 +83,11 @@ export const LMS_CONTENT_TYPE_SCHEMA_PATHS = Object.freeze({
   "api::lms-learner-profile.lms-learner-profile": "apps/backend/src/api/lms-learner-profile/content-types/lms-learner-profile/schema.json",
   "api::lms-enrolment.lms-enrolment": "apps/backend/src/api/lms-enrolment/content-types/lms-enrolment/schema.json",
   "api::lms-event-log.lms-event-log": "apps/backend/src/api/lms-event-log/content-types/lms-event-log/schema.json",
+  "api::lms-session.lms-session": "apps/backend/src/api/lms-session/content-types/lms-session/schema.json",
+  "api::lms-attendance.lms-attendance": "apps/backend/src/api/lms-attendance/content-types/lms-attendance/schema.json",
+  "api::lms-guardian-link.lms-guardian-link": "apps/backend/src/api/lms-guardian-link/content-types/lms-guardian-link/schema.json",
+  "api::lms-learner-consent.lms-learner-consent": "apps/backend/src/api/lms-learner-consent/content-types/lms-learner-consent/schema.json",
+  "api::lms-family-enrolment.lms-family-enrolment": "apps/backend/src/api/lms-family-enrolment/content-types/lms-family-enrolment/schema.json",
   "api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket": "apps/backend/src/api/lms-public-rate-limit-bucket/content-types/lms-public-rate-limit-bucket/schema.json",
 } as const);
 

@@ -1,0 +1,1910 @@
+{
+  "schemaVersion": 1,
+  "specification": [
+    {
+      "pointer": "/paths/~1v1~1risk_assessments~1{assessmentId}~1acceptance_rounds~1{roundNumber}~1return/post/description",
+      "before": "For a current risk owner or executive approver of the risk assessment with an open contest point of their own in the open acceptance round (Phase 17.2 D-11, D-18, D-19). In one transaction under the assessment's serialisation and row lock it closes the open acceptance round as returned with who sent it back, the participant parts they hold, when, and the optional message, on the closing path the recall uses. No decision and no risk's decision state changes: a recorded decision stands at the next submission only while its risk is unchanged. Every participant's unread request to decide in the round is read. Editing reopens for the assigned Security Analyst, and the next submission needs a fresh review. The message is optional plain text of at most 2,000 characters after trimming, which participants and the analyst see; a blank message is none; any other body, or a round number that is not a whole number from 1, is 400. Anyone who may not read the assessment is 404. A Security Analyst who takes no part is 403 NOT_A_PARTICIPANT, and a participant who owns and approves no risk of it 403 SEND_BACK_NOT_PERMITTED. A released assessment is 409 ASSESSMENT_NOT_MUTABLE, no open acceptance round 409 ACCEPTANCE_ROUND_NOT_OPEN, a round number that is not the open round's 409 ACCEPTANCE_ROUND_CHANGED, and a sender with no open contest point of their own in the round 409 SEND_BACK_NEEDS_OPEN_POINT. A refusal writes nothing. The service identity and every caller without the grant are 403.",
+      "after": "summary"
+    },
+    {
+      "pointer": "/paths/~1v1~1assessment_requests/get/parameters",
+      "before": [
+        {
+          "name": "filters[queue]",
+          "in": "query",
+          "description": "The review queue. The four lifecycle queues are requires-attention (the default), awaiting-requestor, generation-in-progress and released; open reads every submitted request not yet released, at any step; all reads every request in the analyst's review scope, reviewable and released, and never a draft.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "requires-attention",
+              "awaiting-requestor",
+              "generation-in-progress",
+              "open",
+              "released",
+              "all"
+            ]
+          }
+        },
+        {
+          "name": "filters[requestStatus]",
+          "in": "query",
+          "description": "Request status to filter by. Every request status is accepted in every queue, and the filter intersects the selected queue rather than widening it. The requires-attention, awaiting-requestor, generation-in-progress and open queues read only submitted, questionnaire-in-progress, risk-assessment-drafted and under-review requests; the released queue reads only approved and closed requests; the all queue reads both sets; no queue reads a draft. A status outside the selected queue returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "filters[q]",
+          "in": "query",
+          "description": "One search term matched, case-insensitively and literally, against the request number or the title, so a search for a request number finds the request.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[title]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[requestNumber]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[dueDate]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "filters[assignee]",
+          "in": "query",
+          "description": "Who holds the request (D-13), orthogonal to the queue: me reads the requests assigned to the caller, unassigned the requests nobody has picked up; absent reads anyone's. The caller is the resolved IdamBox User, never a query value, and no value names another analyst. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me",
+              "unassigned"
+            ]
+          }
+        },
+        {
+          "name": "filters[notes]",
+          "in": "query",
+          "description": "unread reads only the requests with notes new to the caller (D-24): written in the other part, not by the caller, and after the caller's read state. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "unread"
+            ]
+          }
+        },
+        {
+          "name": "filters[assessmentType]",
+          "in": "query",
+          "description": "Phase 20 (D-22): the request's type; none reads a request with no type. Only narrows the queue.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Project",
+              "BAU",
+              "Other",
+              "none"
+            ]
+          }
+        },
+        {
+          "name": "filters[division]",
+          "in": "query",
+          "description": "Phase 20 (D-22): the request's division, exact after trim and case-fold.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[businessUnit]",
+          "in": "query",
+          "description": "Phase 20 (D-22): the request's business unit, exact after trim and case-fold.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[informationSystem]",
+          "in": "query",
+          "description": "Phase 20 (D-24): the documentId of an Information System the request names.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "filters[informationAsset]",
+          "in": "query",
+          "description": "Phase 20 (D-24): the documentId of an Information Asset the request names.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "pagination[page]",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          }
+        },
+        {
+          "name": "pagination[pageSize]",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1assessment_requests~1export/get/parameters",
+      "before": [
+        {
+          "name": "filters[queue]",
+          "in": "query",
+          "description": "The review queue. The four lifecycle queues are requires-attention (the default), awaiting-requestor, generation-in-progress and released; open reads every submitted request not yet released, at any step; all reads every request in the analyst's review scope, reviewable and released, and never a draft.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "requires-attention",
+              "awaiting-requestor",
+              "generation-in-progress",
+              "open",
+              "released",
+              "all"
+            ]
+          }
+        },
+        {
+          "name": "filters[requestStatus]",
+          "in": "query",
+          "description": "Request status to filter by. Every request status is accepted in every queue, and the filter intersects the selected queue rather than widening it. The requires-attention, awaiting-requestor, generation-in-progress and open queues read only submitted, questionnaire-in-progress, risk-assessment-drafted and under-review requests; the released queue reads only approved and closed requests; the all queue reads both sets; no queue reads a draft. A status outside the selected queue returns an empty page with a total of 0. A value outside this enum, a repeated parameter or an operator object is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "filters[q]",
+          "in": "query",
+          "description": "One search term matched, case-insensitively and literally, against the request number or the title, so a search for a request number finds the request.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[title]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[requestNumber]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[dueDate]",
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "filters[assignee]",
+          "in": "query",
+          "description": "Who holds the request (D-13), orthogonal to the queue: me reads the requests assigned to the caller, unassigned the requests nobody has picked up; absent reads anyone's. The caller is the resolved IdamBox User, never a query value, and no value names another analyst. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "me",
+              "unassigned"
+            ]
+          }
+        },
+        {
+          "name": "filters[notes]",
+          "in": "query",
+          "description": "unread reads only the requests with notes new to the caller (D-24): written in the other part, not by the caller, and after the caller's read state. Any other value is rejected with 400.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "unread"
+            ]
+          }
+        },
+        {
+          "name": "filters[assessmentType]",
+          "in": "query",
+          "description": "Phase 20 (D-22): the request's type; none reads a request with no type. Only narrows the queue.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Project",
+              "BAU",
+              "Other",
+              "none"
+            ]
+          }
+        },
+        {
+          "name": "filters[division]",
+          "in": "query",
+          "description": "Phase 20 (D-22): the request's division, exact after trim and case-fold.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[businessUnit]",
+          "in": "query",
+          "description": "Phase 20 (D-22): the request's business unit, exact after trim and case-fold.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "filters[informationSystem]",
+          "in": "query",
+          "description": "Phase 20 (D-24): the documentId of an Information System the request names.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "filters[informationAsset]",
+          "in": "query",
+          "description": "Phase 20 (D-24): the documentId of an Information Asset the request names.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "format",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "xlsx"
+            ]
+          },
+          "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Requests sheet and an About this export sheet)."
+        },
+        {
+          "name": "columns",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+          },
+          "description": "Comma-separated column keys of the Requests closed export vocabulary, 1 to 40 unique keys, written in the queue's canonical order whatever order is named. Absent: the queue's visible columns (Request, Title, Requestor, Assessment type, Business criticality, Status, Assigned to, Due date, Age, Submitted). An unknown or repeated key is a 400."
+        },
+        {
+          "name": "timeZone",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": "The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentRequestQueueItem",
+      "before": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "requestNumber": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "requestStatus": {
+            "type": "string",
+            "description": "Every status a review queue reads: the action queues return submitted, questionnaire-in-progress, risk-assessment-drafted and under-review requests, the released queue returns approved and closed requests, and no queue returns a draft.",
+            "enum": [
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          },
+          "submittedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requestorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The requestor's display name, or null when the request records no requestor. No other requestor field is served."
+          },
+          "assessmentType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "BAU",
+              "Project",
+              "Other",
+              null
+            ]
+          },
+          "businessCriticality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The business criticality the Requestor recorded: a business attribute, not a risk rating.",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical",
+              null
+            ]
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "daysSinceSubmission": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Whole UTC calendar days from the submission date to the server's UTC today, never negative; null when the request has no submission date."
+          },
+          "assignee": {
+            "description": "The Security Analyst who holds the request, as a documentId and a display name only, or null when nobody has picked it up (D-13).",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveUserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pickUp": {
+            "type": "string",
+            "enum": [
+              "allowed",
+              "own-request",
+              "not-offered"
+            ],
+            "description": "Whether the viewer may pick the request up, decided by the assignment operation's own rules (D-13, D-16): allowed for a human Security Analyst on an unassigned request they did not raise; own-request when the viewer raised it, so it is never theirs to pick up (D-07); not-offered otherwise (held by someone, or a viewer who is not a human Security Analyst). The assignment operation decides again on every change."
+          },
+          "unreadNotes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the request's notes are new to the viewer (D-24): written in the other part, not by the viewer, and after the viewer's read state. 0 for a viewer who may not use the request's notes."
+          }
+        },
+        "required": [
+          "documentId",
+          "requestNumber",
+          "title",
+          "requestStatus",
+          "submittedDate",
+          "requestorName",
+          "assessmentType",
+          "businessCriticality",
+          "dueDate",
+          "daysSinceSubmission",
+          "assignee",
+          "pickUp",
+          "unreadNotes"
+        ],
+        "additionalProperties": false
+      },
+      "after": "AssessmentRating"
+    },
+    {
+      "pointer": "/components/schemas/MyRequestItem",
+      "before": {
+        "type": "object",
+        "description": "One of the signed-in actor's own assessment requests, read from the Requestor's side. It carries no Risk Assessment field, and names the assessment only once its Requestor may read it as a participant (for example the link to their awaited response while a response round is open); an assessment the Requestor may not read is never disclosed.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requestNumber": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requestStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "questionnaire-in-progress",
+              "risk-assessment-drafted",
+              "under-review",
+              "approved",
+              "closed"
+            ]
+          },
+          "submittedDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "daysSinceSubmission": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Whole UTC calendar days from the submission date to the server's UTC today, never negative; null when the request has no submission date."
+          },
+          "holder": {
+            "type": "string",
+            "enum": [
+              "requestor",
+              "participants",
+              "analyst",
+              "none"
+            ],
+            "description": "Who holds the request at its lifecycle stage, equal to the lifecycle next action's holder: the Requestor at draft and questionnaire-released, nobody once the assessment is released or the request is closed, otherwise the Security Analyst. While a response round is open, the Requestor until their response is submitted, then participants while another participant's response is not, then the Security Analyst. While an acceptance round is open, the Requestor while they have a risk to decide or a decision to approve, then participants while a risk owner or executive approver still has one, then the Security Analyst once every active risk is decided."
+          },
+          "stage": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "submitted",
+                  "questionnaire-generated",
+                  "questionnaire-released",
+                  "questionnaire-submitted",
+                  "assessment-drafted",
+                  "released-for-response",
+                  "assessment-reviewed",
+                  "awaiting-acceptance",
+                  "closed",
+                  "assessment-released"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "nextAction": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "The Requestor-side next step sentence. href is present only when the Requestor holds the step and may open its record.",
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "href": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "summary"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returned": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Set for a draft the Security Analyst returned: the recorded reason and when it was returned.",
+                "properties": {
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questionnaire": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Set once the questionnaire is released to the Requestor: how many of its active questions hold an answer, out of how many.",
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "answered": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "answered",
+                  "total"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "description": "The Security Analyst who holds the request, by display name alone, or null when nobody has picked it up (D-17).",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyRequestAssignee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unreadNotes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the request's notes are new to the caller as its Requestor (D-24): written by a Security Analyst, not by the caller, and after the caller's read state."
+          }
+        },
+        "required": [
+          "documentId",
+          "requestNumber",
+          "title",
+          "requestStatus",
+          "submittedDate",
+          "dueDate",
+          "updatedAt",
+          "daysSinceSubmission",
+          "holder",
+          "stage",
+          "nextAction",
+          "returned",
+          "questionnaire",
+          "assignee",
+          "unreadNotes"
+        ],
+        "additionalProperties": false
+      },
+      "after": "MyRequestListResponse"
+    },
+    {
+      "pointer": "/components/schemas/ReportKey",
+      "before": {
+        "type": "string",
+        "description": "The closed set of analyst reports.",
+        "enum": [
+          "risk-exposure",
+          "treatment-performance",
+          "assessment-throughput",
+          "control-effectiveness"
+        ]
+      },
+      "after": "AlertSummaryResponse"
+    },
+    {
+      "pointer": "/components/schemas/ReportResponse",
+      "before": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RiskExposureReport"
+              },
+              {
+                "$ref": "#/components/schemas/TreatmentPerformanceReport"
+              },
+              {
+                "$ref": "#/components/schemas/AssessmentThroughputReport"
+              },
+              {
+                "$ref": "#/components/schemas/ControlEffectivenessReport"
+              }
+            ],
+            "discriminator": {
+              "propertyName": "key",
+              "mapping": {
+                "risk-exposure": "#/components/schemas/RiskExposureReport",
+                "treatment-performance": "#/components/schemas/TreatmentPerformanceReport",
+                "assessment-throughput": "#/components/schemas/AssessmentThroughputReport",
+                "control-effectiveness": "#/components/schemas/ControlEffectivenessReport"
+              }
+            }
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "after": "ControlEffectivenessReport"
+    },
+    {
+      "pointer": "/paths/~1v1~1reports~1{reportKey}/get/parameters",
+      "before": [
+        {
+          "name": "reportKey",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReportKey"
+          }
+        },
+        {
+          "name": "period",
+          "in": "query",
+          "required": false,
+          "description": "assessment-throughput only: the calendar months, ending with the current UTC month, that the release figures cover. Absent means 6.",
+          "schema": {
+            "type": "integer",
+            "enum": [
+              6,
+              12
+            ],
+            "minimum": 6,
+            "default": 6
+          }
+        },
+        {
+          "name": "assessmentType",
+          "in": "query",
+          "required": false,
+          "description": "risk-exposure and assessment-throughput only (Phase 20 D-22): narrows every figure to the requests of this type; none is a request with no type. Any other report refuses it.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Project",
+              "BAU",
+              "Other",
+              "none"
+            ]
+          }
+        },
+        {
+          "name": "division",
+          "in": "query",
+          "required": false,
+          "description": "risk-exposure and assessment-throughput only (Phase 20 D-22): the request's division, exact after trim and case-fold; a filter, never a breakdown.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "businessUnit",
+          "in": "query",
+          "required": false,
+          "description": "risk-exposure and assessment-throughput only (Phase 20 D-22): the request's business unit, exact after trim and case-fold; a filter, never a breakdown.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1reports~1{reportKey}~1export/post/requestBody",
+      "before": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "csv",
+                    "xlsx"
+                  ],
+                  "description": "The file format: xlsx (a workbook of the report's tables and an About this export sheet) or csv (UTF-8 with a BOM, the one table named by table)."
+                },
+                "table": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "One of the report's table keys (risk-exposure: ratings, residual-by-treatment-status, exposed-systems, under-assessment; treatment-performance: due-state, treatment-status; assessment-throughput: released-per-month, request-lifecycle; control-effectiveness: implementation-status, effectiveness-rating). Required when format is csv; refused (400) when format is xlsx."
+                },
+                "timeZone": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+                },
+                "query": {
+                  "type": "object",
+                  "maxProperties": 16,
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "description": "The report's own query parameters as strings, parsed by the report's own parser: only assessment-throughput takes one, period (\"6\" or \"12\"; absent means 6). Any other key, or a value the report refuses, is a 400."
+                }
+              },
+              "required": [
+                "format"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "after": "parameters"
+    },
+    {
+      "pointer": "/components/schemas/ReportDefinitionListResponse",
+      "before": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportDefinition"
+            },
+            "maxItems": 4
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "after": "ReportDefinition"
+    },
+    {
+      "pointer": "/components/schemas/MedianDaysToRelease",
+      "before": {
+        "type": "object",
+        "description": "The median days from request submission to release, rounded to one decimal, over the releases in the period whose request records a submission. value is null when there is none. The sample is capped, newest first, and truncated says so.",
+        "properties": {
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "sampleSize": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "sampleSize",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "after": "ThroughputReleased"
+    },
+    {
+      "pointer": "/components/schemas/AssessmentThroughputReport",
+      "before": {
+        "type": "object",
+        "description": "Risk Assessments released per UTC calendar month over the period months ending with the current month, which begins on periodStart, the median days from submission to release over the same period, and Assessment Requests by status as a current snapshot. today is the UTC calendar date the report was computed on.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "assessment-throughput"
+            ]
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "period": {
+            "type": "integer",
+            "enum": [
+              6,
+              12
+            ],
+            "minimum": 6
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "released": {
+            "$ref": "#/components/schemas/ThroughputReleased"
+          },
+          "medianDaysToRelease": {
+            "$ref": "#/components/schemas/MedianDaysToRelease"
+          },
+          "requestsByStatus": {
+            "$ref": "#/components/schemas/RequestStatusCounts"
+          },
+          "releasedByAssessmentType": {
+            "type": "object",
+            "description": "Phase 20 (D-22): per request type (Project, BAU, Other, Not set as null), the Risk Assessments released in the period and the median days from submission to release over the same capped sample rule, null when none.",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "assessmentType": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "Project",
+                        "BAU",
+                        "Other",
+                        null
+                      ]
+                    },
+                    "releasedInPeriod": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "medianDaysToRelease": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "assessmentType",
+                    "releasedInPeriod",
+                    "medianDaysToRelease"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "rows"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "key",
+          "today",
+          "period",
+          "periodStart",
+          "released",
+          "medianDaysToRelease",
+          "requestsByStatus",
+          "releasedByAssessmentType"
+        ],
+        "additionalProperties": false
+      },
+      "after": "TreatmentPerformanceReport"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks~1{riskId}~1close/post/description",
+      "before": "Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Closes the risk with a reason, recording the rule's today, who closed it and the reason as one risk-closed row; closure needs no completed treatment, leaves the treatment's status as it was, and ends tracking, reminders and decision reviews. A closed risk is 409 RISK_CLOSED.",
+      "after": "summary"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks~1{riskId}~1reopen/post/description",
+      "before": "Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Clears the closure facts, which the history keeps, as one risk-reopened row, and re-derives the treatment's status. An open risk is 409 RISK_NOT_CLOSED.",
+      "after": "summary"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks~1{riskId}~1residual_reviews/post/description",
+      "before": "Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Writes the residual likelihood, consequence and rating through the one rating rule (400 SCALE_VALUE_INVALID, RATING_SCALE_VALUES_REQUIRED or RATING_OVERRIDE_REASON_REQUIRED), the rationale and the control effectiveness as one residual-reviewed row; a rating below Critical ends an exception. A closed risk is 409 RISK_CLOSED.",
+      "after": "summary"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks~1{riskId}~1control_implementations~1{controlImplementationId}~1delivery/put/description",
+      "before": "Human Security Analyst only (Phase 20 D-14 to D-16, D-19, D-21), and never the analyst who raised the risk's request (403 OWN_REQUEST) or one who holds a part on it (409 ACTOR_IS_RISK_OWNER, ACTOR_IS_EXECUTIVE_APPROVER or ACTOR_IS_TREATMENT_OWNER). Anyone who cannot read the risk gets the missing record's 404; before release it is 409 RISK_NOT_RELEASED, and a stale base 409 TREATMENT_CHANGED. The write runs under the request, assessment and risk locks with its history row and the release baseline before a risk's first post-release change. Writes a control implementation's delivery facts as one control-implementation-updated row; an implementation not on the risk is 404, a move other than Planned to Implemented or Retired, or Existing to Retired, is 409 CONTROL_DELIVERY_NOT_ALLOWED, and a closed risk 409 RISK_CLOSED.",
+      "after": "summary"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks/get/parameters",
+      "before": [
+        {
+          "name": "q",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "treatmentStatus",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              "none"
+            ]
+          },
+          "description": "The treatment status the row shows (Phase 20 D-08): for a tracked treatment (released, Treat, not withdrawn) the status derived on the server's UTC today, Complete on Complete progress, Overdue once the resolve date (the target date when none is recorded) has passed, else its progress; for any other Risk the recorded status. none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete."
+        },
+        {
+          "name": "inherentRating",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical",
+              "none"
+            ]
+          },
+          "description": "none: no inherent rating is recorded, or one outside Low, Moderate, High and Critical."
+        },
+        {
+          "name": "residualRating",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical",
+              "none"
+            ]
+          },
+          "description": "none: no residual rating is recorded, or one outside Low, Moderate, High and Critical."
+        },
+        {
+          "name": "riskOwner",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "treatmentOwner",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "assessment",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "system",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "asset",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "stage",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "released",
+              "under-assessment"
+            ]
+          },
+          "description": "released: the Risk's assessment carries the complete release facts. under-assessment: its assessment is a draft or in review with no release facts. Absent returns both, which is every Risk the register lists."
+        },
+        {
+          "name": "treatmentAction",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Accept",
+              "Treat",
+              "none"
+            ]
+          },
+          "description": "The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. Phase 20 (D-23): none reads a Risk with no recorded action."
+        },
+        {
+          "name": "dueState",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "overdue",
+              "due-soon",
+              "later",
+              "no-target-date",
+              "complete-or-closed",
+              "not-tracked"
+            ]
+          },
+          "description": "The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk."
+        },
+        {
+          "name": "mitigationEffectiveness",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              "none"
+            ]
+          },
+          "description": "Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk."
+        },
+        {
+          "name": "impactedSystem",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "description": "none: Risks with no impacted Information System. A request that also names system is refused."
+        },
+        {
+          "name": "mitigationStatus",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Existing",
+              "Planned",
+              "Implemented",
+              "Retired",
+              "none",
+              "any",
+              "not-provided"
+            ]
+          },
+          "description": "Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. Phase 20 (ruling 14): not-provided reads a Risk holding a mitigation control with no recorded implementation status."
+        },
+        {
+          "name": "state",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "withdrawn"
+            ]
+          },
+          "description": "open: an active Risk with no closure date recorded. closed: an active Risk with a closure date recorded. Absent returns both, active Risks only. withdrawn: the Risks withdrawn from their assessment, and only those (Phase 16 D-08); no figure links to it and no default view includes them."
+        },
+        {
+          "name": "targetDateFrom",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "targetDateTo",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "riskNumber:asc",
+              "riskNumber:desc",
+              "riskStatement:asc",
+              "riskStatement:desc",
+              "inherentRating:asc",
+              "inherentRating:desc",
+              "residualRating:asc",
+              "residualRating:desc",
+              "treatmentStatus:asc",
+              "treatmentStatus:desc",
+              "treatmentOwner:asc",
+              "treatmentOwner:desc",
+              "targetDate:asc",
+              "targetDate:desc",
+              "assessment:asc",
+              "assessment:desc",
+              "assessmentType:asc",
+              "assessmentType:desc",
+              "resolveDate:asc",
+              "resolveDate:desc",
+              "reviewBy:asc",
+              "reviewBy:desc"
+            ],
+            "default": "targetDate:asc"
+          }
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "default": 1
+          }
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "enum": [
+              10,
+              25,
+              50
+            ],
+            "default": 25
+          }
+        },
+        {
+          "name": "assessmentType",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Project",
+              "BAU",
+              "Other",
+              "none"
+            ]
+          },
+          "description": "Phase 20 (D-22): the type of the Risk's Assessment Request; none reads a request with no type (or one outside the vocabulary). Only narrows the list."
+        },
+        {
+          "name": "division",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Phase 20 (D-22): the request's division, matched exactly after trim and case-fold."
+        },
+        {
+          "name": "businessUnit",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Phase 20 (D-22): the request's business unit, matched exactly after trim and case-fold."
+        },
+        {
+          "name": "control",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "description": "Phase 20 (D-24): the documentId of a CSRM Control one of the Risk's mitigation controls implements."
+        },
+        {
+          "name": "riskType",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "description": "Phase 20 (D-24): the documentId of the Risk's Risk Type."
+        },
+        {
+          "name": "progress",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Complete"
+            ]
+          },
+          "description": "Phase 20 (D-23): the effective treatment progress of a Risk whose treatment applies (released, Treat, not withdrawn)."
+        },
+        {
+          "name": "decisionReview",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "due-soon",
+              "overdue",
+              "not-confirmed",
+              "reviewer-missing"
+            ]
+          },
+          "description": "Phase 20 (D-17, D-23): the decision review state on today; due-soon reads the states due-soon and due."
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/paths/~1v1~1risks~1export/get/parameters",
+      "before": [
+        {
+          "name": "q",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "treatmentStatus",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Overdue",
+              "Complete",
+              "none"
+            ]
+          },
+          "description": "The treatment status the row shows (Phase 20 D-08): for a tracked treatment (released, Treat, not withdrawn) the status derived on the server's UTC today, Complete on Complete progress, Overdue once the resolve date (the target date when none is recorded) has passed, else its progress; for any other Risk the recorded status. none: no treatment status is recorded, or one outside Not Started, In Progress, Overdue and Complete."
+        },
+        {
+          "name": "inherentRating",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical",
+              "none"
+            ]
+          },
+          "description": "none: no inherent rating is recorded, or one outside Low, Moderate, High and Critical."
+        },
+        {
+          "name": "residualRating",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Moderate",
+              "High",
+              "Critical",
+              "none"
+            ]
+          },
+          "description": "none: no residual rating is recorded, or one outside Low, Moderate, High and Critical."
+        },
+        {
+          "name": "riskOwner",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "treatmentOwner",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "assessment",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "system",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "asset",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        {
+          "name": "stage",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "released",
+              "under-assessment"
+            ]
+          },
+          "description": "released: the Risk's assessment carries the complete release facts. under-assessment: its assessment is a draft or in review with no release facts. Absent returns both, which is every Risk the register lists."
+        },
+        {
+          "name": "treatmentAction",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Accept",
+              "Treat",
+              "none"
+            ]
+          },
+          "description": "The Risk's recorded treatment action. Absent returns every Risk, including those with no treatment action recorded. Phase 20 (D-23): none reads a Risk with no recorded action."
+        },
+        {
+          "name": "dueState",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "overdue",
+              "due-soon",
+              "later",
+              "no-target-date",
+              "complete-or-closed",
+              "not-tracked"
+            ]
+          },
+          "description": "The Risk's treatment due state on the server's UTC today, by the one rule that derives each row's treatmentDueState (Phase 20 D-09): not-tracked unless the Risk is released, its treatment action is Treat and it is not withdrawn; otherwise complete-or-closed when a closure date is recorded or the progress is Complete; otherwise no-target-date without a resolve date or a target date, overdue when the resolve date (the target date when none is recorded) is before today, due-soon when it is from today to 14 days ahead inclusive, and later after that. Absent returns every Risk."
+        },
+        {
+          "name": "mitigationEffectiveness",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Effective",
+              "Partially Effective",
+              "Ineffective",
+              "Not Assessed",
+              "none"
+            ]
+          },
+          "description": "Risks with at least one mitigation control of this effectiveness rating. none: at least one mitigation control with no effectiveness rating recorded, or one outside the four. Absent returns every Risk."
+        },
+        {
+          "name": "impactedSystem",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "description": "none: Risks with no impacted Information System. A request that also names system is refused."
+        },
+        {
+          "name": "mitigationStatus",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Existing",
+              "Planned",
+              "Implemented",
+              "Retired",
+              "none",
+              "any",
+              "not-provided"
+            ]
+          },
+          "description": "Risks with at least one mitigation control of this status. none: no mitigation control. any: at least one mitigation control, whatever its status. Phase 20 (ruling 14): not-provided reads a Risk holding a mitigation control with no recorded implementation status."
+        },
+        {
+          "name": "state",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "withdrawn"
+            ]
+          },
+          "description": "open: an active Risk with no closure date recorded. closed: an active Risk with a closure date recorded. Absent returns both, active Risks only. withdrawn: the Risks withdrawn from their assessment, and only those (Phase 16 D-08); no figure links to it and no default view includes them."
+        },
+        {
+          "name": "targetDateFrom",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "targetDateTo",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "riskNumber:asc",
+              "riskNumber:desc",
+              "riskStatement:asc",
+              "riskStatement:desc",
+              "inherentRating:asc",
+              "inherentRating:desc",
+              "residualRating:asc",
+              "residualRating:desc",
+              "treatmentStatus:asc",
+              "treatmentStatus:desc",
+              "treatmentOwner:asc",
+              "treatmentOwner:desc",
+              "targetDate:asc",
+              "targetDate:desc",
+              "assessment:asc",
+              "assessment:desc",
+              "assessmentType:asc",
+              "assessmentType:desc",
+              "resolveDate:asc",
+              "resolveDate:desc",
+              "reviewBy:asc",
+              "reviewBy:desc"
+            ],
+            "default": "targetDate:asc"
+          }
+        },
+        {
+          "name": "assessmentType",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Project",
+              "BAU",
+              "Other",
+              "none"
+            ]
+          },
+          "description": "Phase 20 (D-22): the type of the Risk's Assessment Request; none reads a request with no type (or one outside the vocabulary). Only narrows the list."
+        },
+        {
+          "name": "division",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Phase 20 (D-22): the request's division, matched exactly after trim and case-fold."
+        },
+        {
+          "name": "businessUnit",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Phase 20 (D-22): the request's business unit, matched exactly after trim and case-fold."
+        },
+        {
+          "name": "control",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "description": "Phase 20 (D-24): the documentId of a CSRM Control one of the Risk's mitigation controls implements."
+        },
+        {
+          "name": "riskType",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "description": "Phase 20 (D-24): the documentId of the Risk's Risk Type."
+        },
+        {
+          "name": "progress",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Not Started",
+              "In Progress",
+              "Complete"
+            ]
+          },
+          "description": "Phase 20 (D-23): the effective treatment progress of a Risk whose treatment applies (released, Treat, not withdrawn)."
+        },
+        {
+          "name": "decisionReview",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "due-soon",
+              "overdue",
+              "not-confirmed",
+              "reviewer-missing"
+            ]
+          },
+          "description": "Phase 20 (D-17, D-23): the decision review state on today; due-soon reads the states due-soon and due."
+        },
+        {
+          "name": "format",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "xlsx"
+            ]
+          },
+          "description": "The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk register sheet and an About this export sheet)."
+        },
+        {
+          "name": "columns",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}(,[a-zA-Z][a-zA-Z0-9]{0,63}){0,39}$"
+          },
+          "description": "Comma-separated column keys of the Risk register's closed export vocabulary, 1 to 40 unique keys, written in the register's canonical order whatever order is named. Absent: the register's visible columns. An unknown or repeated key is a 400."
+        },
+        {
+          "name": "timeZone",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": "The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400."
+        }
+      ],
+      "after": "tags"
+    },
+    {
+      "pointer": "/components/schemas/RiskRegisterMeta",
+      "before": {
+        "type": "object",
+        "properties": {
+          "pagination": {
+            "$ref": "#/components/schemas/RiskRegisterPagination"
+          },
+          "selectedLabels": {
+            "$ref": "#/components/schemas/RiskRegisterSelectedLabels"
+          }
+        },
+        "required": [
+          "pagination",
+          "selectedLabels"
+        ],
+        "additionalProperties": false
+      },
+      "after": "RiskRegisterPagination"
+    }
+  ],
+  "catalogue": [
+    {
+      "functionId": "function.risk_assessment_requests.field_suggestions_api",
+      "before": {
+        "id": "function.risk_assessment_requests.field_suggestions_api",
+        "name": "Request Field Suggestions API",
+        "description": "Suggests division and business-unit values already in use as a request is written, from the requests the caller may read; record rules decide every value. This API-only Function intentionally has no menuPath.",
+        "roleIds": [
+          "role.requestor",
+          "role.security_analyst"
+        ],
+        "functionApiIds": [
+          "function.risk_assessment_requests.field_suggestions_api.api.01"
+        ],
+        "sourceEntities": [
+          "CsrmAssessmentRequest"
+        ]
+      }
+    },
+    {
+      "functionApiId": "function.risk_assessment_requests.field_suggestions_api.api.01",
+      "before": {
+        "id": "function.risk_assessment_requests.field_suggestions_api.api.01",
+        "name": "List Request Field Suggestions",
+        "description": "Lists at most eight division or business-unit values in use that contain the typed text, from the requests the caller may read.",
+        "url": "GET:/api/v1/request_field_suggestions",
+        "functionId": "function.risk_assessment_requests.field_suggestions_api",
+        "sourceEntities": [
+          "CsrmAssessmentRequest"
+        ]
+      }
+    }
+  ]
+}

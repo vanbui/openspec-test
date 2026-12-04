@@ -2,6 +2,7 @@ import { CSRM_ASSESSMENT_OPERATIONS } from "../csrm-assessment/operations";
 import { CSRM_ASSESSMENT_REQUEST_OPERATIONS } from "../csrm-assessment-request/operations";
 import { CSRM_QUESTIONNAIRE_OPERATIONS } from "../csrm-questionnaire/operations";
 import { CSRM_REQUEST_NOTE_OPERATIONS } from "../csrm-request-note/operations";
+import { CSRM_RISK_OPERATIONS } from "../csrm-risk/operations";
 
 /*
  * Phase 19.1 (D-08, D-11, D-12; docs/contract-gaps/phase-19.1-notifications.md "Kinds, Parts and Later Phases"): the one
@@ -18,7 +19,7 @@ export const NOTIFICATION_UID = "api::csrm-notification.csrm-notification" as co
  * Phase 17's participant part `risk-owner` (D-57): a current owner of a non-withdrawn Risk of the assessment, and
  * Phase 17.1's `executive-approver` (D-54): the person named to approve or decide a High or Critical risk.
  */
-export const NOTIFICATION_PARTS = ["requestor", "security-analyst", "risk-owner", "executive-approver"] as const;
+export const NOTIFICATION_PARTS = ["requestor", "security-analyst", "risk-owner", "executive-approver", "treatment-owner"] as const;
 
 /** What happened (D-11). */
 export const NOTIFICATION_KINDS = [
@@ -51,13 +52,28 @@ export const NOTIFICATION_KINDS = [
   "contest-point-answered",
   "contest-point-replied",
   "assessment-returned",
+  /*
+   * Phase 20 (D-25; docs/contract-gaps/phase-19.1-notifications.md "Phase 20 amendment"): the six periodic reminders the
+   * system sends (actor "system", no person acted), and the two acts' notifications: a treatment assigned at release or
+   * by a change, and a decision review not confirmed.
+   */
+  "treatment-due-soon",
+  "treatment-overdue",
+  "treatment-overdue-escalated",
+  "decision-waiting",
+  "decision-review-due",
+  "assessment-review-due",
+  "treatment-assigned",
+  "decision-review-not-confirmed",
 ] as const;
 
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
 export type NotificationPart = typeof NOTIFICATION_PARTS[number];
 
 /** The record a notification is about, which names it and which its destination opens. */
-export type NotificationSubject = "request" | "questionnaire" | "assessment";
+export type NotificationSubject = "request" | "questionnaire" | "assessment" | "risk";
+/** The subjects an acting or reversal read reads by: never a risk, which no read names (Phase 20 adds none). */
+export type NotificationReadSubject = Exclude<NotificationSubject, "risk">;
 
 /**
  * Who the notification service tells (19.1-03 implements each rule). Phase 17 (D-57): `response-participants` is each
@@ -74,7 +90,9 @@ export type NotificationSubject = "request" | "questionnaire" | "assessment";
 export type NotificationRecipientRule =
   | "new-assignee" | "requestor" | "assigned-analyst" | "note-other-part" | "response-participants" | "release-participants"
   | "acceptance-participants" | "voided-deciders" | "executive-approver" | "peer-approver"
-  | "contest-raiser" | "contest-thread" | "returned-participants";
+  | "contest-raiser" | "contest-thread" | "returned-participants"
+  /* Phase 20 (D-25): the event names each recipient and their part itself, as `[{ userDocumentId, part }]`. */
+  | "explicit";
 
 export type NotificationKindSpec = {
   readonly kind: NotificationKind;
@@ -87,11 +105,22 @@ export type NotificationKindSpec = {
    * notification of this kind readable; null for a kind told in the `requestor` part only.
    */
   readonly analystReadOperation: string | null;
-  /** Whether the sentence names the actor in this part, because the recipient's own read already shows them (D-16). */
-  readonly namesActor: Readonly<Record<NotificationPart, boolean>>;
+  /**
+   * Whether the sentence names the actor in this part, because the recipient's own read already shows them (D-16). A
+   * part a kind is never told in may be left out (Phase 20 added the treatment-owner part).
+   */
+  readonly namesActor: Readonly<Partial<Record<NotificationPart, boolean>>>;
   /** Whether the destination opens at the note the envelope names (D-17). */
   readonly usesNoteAnchor: boolean;
+  /** Phase 20 (D-25): "system" for a kind no person acts in (its facts' actor is null); absent, a person acted. */
+  readonly actor?: "person" | "system";
+  /** Phase 20 (D-28): whether the reminder run may also send this kind by email; absent, never. */
+  readonly email?: boolean;
 };
+
+/* Phase 20 (D-25): the analyst read that makes an analyst-part risk notification readable: the register's risk detail. */
+const RISK_DETAIL_READ = CSRM_RISK_OPERATIONS.getDetail;
+const NAMES_NOBODY = Object.freeze({});
 
 const KIND_SPECS = {
   "request-assigned": {
@@ -292,6 +321,42 @@ const KIND_SPECS = {
     namesActor: { requestor: true, "security-analyst": true, "risk-owner": true, "executive-approver": true },
     usesNoteAnchor: false,
   },
+  /* Phase 20 (D-25; 20-UI-SPEC §13): the system's reminders, each to the people the reminder run names. */
+  "treatment-due-soon": {
+    kind: "treatment-due-soon", parts: ["treatment-owner"], subject: "risk", recipients: "explicit", analystReadOperation: null,
+    namesActor: NAMES_NOBODY, usesNoteAnchor: false, actor: "system", email: true,
+  },
+  "treatment-overdue": {
+    kind: "treatment-overdue", parts: ["treatment-owner"], subject: "risk", recipients: "explicit", analystReadOperation: null,
+    namesActor: NAMES_NOBODY, usesNoteAnchor: false, actor: "system", email: true,
+  },
+  /* The analyst's sentence names the treatment owner (facts), whom the register's risk detail shows them. */
+  "treatment-overdue-escalated": {
+    kind: "treatment-overdue-escalated", parts: ["security-analyst", "risk-owner"], subject: "risk", recipients: "explicit",
+    analystReadOperation: RISK_DETAIL_READ, namesActor: { "security-analyst": true }, usesNoteAnchor: false, actor: "system", email: true,
+  },
+  "decision-waiting": {
+    kind: "decision-waiting", parts: ["risk-owner", "executive-approver"], subject: "assessment", recipients: "explicit", analystReadOperation: null,
+    namesActor: NAMES_NOBODY, usesNoteAnchor: false, actor: "system", email: true,
+  },
+  "decision-review-due": {
+    kind: "decision-review-due", parts: ["risk-owner", "executive-approver"], subject: "risk", recipients: "explicit", analystReadOperation: null,
+    namesActor: NAMES_NOBODY, usesNoteAnchor: false, actor: "system", email: true,
+  },
+  "assessment-review-due": {
+    kind: "assessment-review-due", parts: ["security-analyst"], subject: "assessment", recipients: "explicit",
+    analystReadOperation: CSRM_ASSESSMENT_OPERATIONS.findOne, namesActor: NAMES_NOBODY, usesNoteAnchor: false, actor: "system", email: true,
+  },
+  /* Phase 20 (D-12, D-17): the acts' notifications; the release or the change names the new treatment owner. */
+  "treatment-assigned": {
+    kind: "treatment-assigned", parts: ["treatment-owner"], subject: "risk", recipients: "explicit", analystReadOperation: null,
+    namesActor: NAMES_NOBODY, usesNoteAnchor: false,
+  },
+  /* The reviewer is shown on the register's risk detail, so the analyst's sentence names them. */
+  "decision-review-not-confirmed": {
+    kind: "decision-review-not-confirmed", parts: ["security-analyst"], subject: "risk", recipients: "explicit",
+    analystReadOperation: RISK_DETAIL_READ, namesActor: { "security-analyst": true }, usesNoteAnchor: false,
+  },
 } as const satisfies Record<NotificationKind, NotificationKindSpec>;
 
 function freezeSpec(spec: NotificationKindSpec): NotificationKindSpec {
@@ -327,7 +392,7 @@ export type NotificationActingRead = {
   /** The kinds the act reads. */
   readonly kinds: readonly NotificationKind[];
   /** The record they are read about: the notifications whose relation of this name is the act's record. */
-  readonly subject: NotificationSubject;
+  readonly subject: NotificationReadSubject;
   /** Acting reads only the actor's own notifications; a colleague's act never reads someone else's (D-20). */
   readonly recipient: "actor";
 };
@@ -367,7 +432,7 @@ export type NotificationReversalRead = {
   /** The kinds the reversal reads. */
   readonly kinds: readonly NotificationKind[];
   /** The record they are read about: the notifications whose relation of this name is the reversed record. */
-  readonly subject: NotificationSubject;
+  readonly subject: NotificationReadSubject;
   /**
    * Whose notifications: the assignee the change took the request from, the one person the reversing act names (Phase
    * 17.1: the former colleague asked, or the risk's executive approver), or anyone told.
@@ -394,6 +459,8 @@ export const NOTIFICATION_REVERSAL_READS = {
     kinds: [
       "request-assigned", "questionnaire-submitted", "note-added", "response-submitted", "decision-recorded", "peer-approval-requested", "peer-approval-given",
       "contest-point-raised", "contest-point-replied", "assessment-returned",
+      /* Phase 20 (D-25): the three analyst-part kinds, told to the assigned analyst of the risk's request. */
+      "treatment-overdue-escalated", "assessment-review-due", "decision-review-not-confirmed",
     ],
     subject: "request",
     recipient: "former-assignee",

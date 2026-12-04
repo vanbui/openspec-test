@@ -73,6 +73,8 @@ export type RiskHistoryEvent = {
   readonly reason: string | null;
   readonly undo: boolean;
   readonly changes: RiskHistoryChanges | null;
+  /** Phase 20 (P20-E1 F2): the part a person acted in after release, served beside the envelope. */
+  readonly actorPart?: 'treatment-owner' | 'risk-owner' | 'executive-approver' | 'control-owner' | 'security-analyst';
 };
 
 export type RiskHistoryPagination = { readonly page: number; readonly pageSize: number; readonly pageCount: number; readonly total: number };
@@ -700,8 +702,10 @@ export type HistoryEntryIcon =
 export type HistoryEntryPresentation = {
   readonly label: string;
   readonly icon: HistoryEntryIcon;
-  /** Who made the change, for `{instant} by {name}`. */
-  readonly actorName: string;
+  /** Who made the change, for `{instant} by {name}`; null when the risk's people may not see them and no part names them. */
+  readonly actorName: string | null;
+  /** Phase 20 (20-UI-SPEC §12): the part the person acted in, for `{instant} by {name} · {part}`; null when not shown. */
+  readonly actorPart: string | null;
   /** The entry's lines in order: its source, its reason or control, or the unreadable line. */
   readonly lines: readonly string[];
   /** The fields to compare (`Before` and `After`), or the values a removed control held; null when there are none. */
@@ -717,13 +721,46 @@ const UNREADABLE = 'The details of this change couldn’t be read.';
 type EntryBase = { label: string; icon: HistoryEntryIcon; lines: string[]; showInProposals?: boolean; compare: 'compare' | 'values' | null };
 
 /** How a history entry names a treatment status or progress value: the one status mapping's label, passed by the sheet. */
-export type HistoryPresentationOptions = { readonly statusLabelOf?: (value: string) => string };
+export type HistoryPresentationOptions = {
+  readonly statusLabelOf?: (value: string) => string;
+  /** Phase 20 (20-UI-SPEC §12): the risk's people read the part each row was made in; the analyst's history passes none. */
+  readonly partLabelOf?: (part: string) => string | null;
+};
+
+/** The daily run's own attribution (20-UI-SPEC §12): `{instant} by CSRM`. */
+export const SCHEDULED_RUN_ACTOR = 'CSRM';
+
+/*
+ * §12's attribution: a row the daily run wrote names CSRM; a person the reader may not see (served as a null actor with
+ * the part they acted in) is named by that part; anyone else by name, with the part after it when the reader is shown
+ * parts. The analyst's history passes no part labels, so its rows read as before.
+ */
+function attribution(event: RiskHistoryEvent, options: HistoryPresentationOptions): { actorName: string | null; actorPart: string | null } {
+  /*
+   * 20-review item 13 (the pilot's ruling, 2026-12-02; 20-UI-SPEC worker amendment): the release baseline is written by
+   * whichever act came first after release, so no history names anyone for it, the risk's people's or the analyst's. It
+   * reads `Values at release recorded · {instant}`; the stored row keeps its actor.
+   */
+  if (event.kind === 'release-baseline') return { actorName: null, actorPart: null };
+  if (event.actor === null && event.sourceKind === 'scheduled-run') return { actorName: SCHEDULED_RUN_ACTOR, actorPart: null };
+  const part = event.actorPart === undefined ? null : options.partLabelOf?.(event.actorPart) ?? null;
+  if (event.actor === null && part !== null) return { actorName: part, actorPart: null };
+  /*
+   * WR-03 (D-19): the risk's people read a person they may not see with no part (a release baseline's envelope holds
+   * none) by neither a name nor a role they may not have held. The analyst's history keeps 16's `a Security Analyst`.
+   */
+  if (event.actor === null && options.partLabelOf !== undefined) return { actorName: null, actorPart: null };
+  return { actorName: nameOf(event.actor), actorPart: part };
+}
 
 /* X-3: a calendar date as the record shows it, `1 December 2026`; a value that is not a date is shown as stored. */
-const historyDateFormat = new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeZone: 'UTC' });
+/* WR-10: made on first use, so importing this module for its small helpers runs no formatter construction. */
+let historyDateFormat: Intl.DateTimeFormat | null = null;
 function historyDate(value: string): string {
   const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00.000Z`) : Number.NaN;
-  return Number.isFinite(time) ? historyDateFormat.format(new Date(time)) : value;
+  if (!Number.isFinite(time)) return value;
+  historyDateFormat ??= new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeZone: 'UTC' });
+  return historyDateFormat.format(new Date(time));
 }
 
 /* §1: the treatment family's icon for a progress value; §12's `Progress set to {label}` takes the label's icon. */
@@ -758,7 +795,9 @@ function postReleaseEntryBase(event: RiskHistoryEvent, options: HistoryPresentat
       return { label: 'Values at release recorded', icon: 'ShieldCheck', lines: event.changes && event.changes.fields.length > 0 ? ['How this risk stood at release:'] : [], compare: 'values' };
     case 'progress-set': {
       const to = valueText(fieldChange(event, 'treatmentProgress')?.to);
-      return { label: to ? `Progress set to ${labelOf(to)}` : 'Progress set', icon: (to && PROGRESS_ICONS[to]) || 'Clock3', lines: [], compare: null };
+      /* WR-07: only the map's own keys, so a stored value such as `constructor` never reaches the sheet as an icon. */
+      const icon = to !== null && Object.hasOwn(PROGRESS_ICONS, to) ? PROGRESS_ICONS[to]! : 'Clock3';
+      return { label: to ? `Progress set to ${labelOf(to)}` : 'Progress set', icon, lines: [], compare: null };
     }
     case 'progress-noted':
       return { label: 'Progress note added', icon: 'NotebookPen', lines: event.reason ? [event.reason] : [], compare: null };
@@ -767,7 +806,8 @@ function postReleaseEntryBase(event: RiskHistoryEvent, options: HistoryPresentat
     case 'treatment-reopened':
       return { label: 'Treatment reopened', icon: 'RotateCcw', lines: quoted('Reason', event.reason), compare: null };
     case 'treatment-changed': {
-      const [, label, icon] = TREATMENT_CHANGES.find(([field]) => fieldChange(event, field)) ?? TREATMENT_CHANGES[1];
+      /* WR-06: a row naming none of §12's fields reads generically, as an unknown kind does, never as a change it isn't. */
+      const [, label, icon] = TREATMENT_CHANGES.find(([field]) => fieldChange(event, field)) ?? [null, 'Change recorded', 'History'];
       return { label, icon, lines: quoted('Reason', event.reason), compare: 'compare' };
     }
     case 'status-derived': {
@@ -775,7 +815,9 @@ function postReleaseEntryBase(event: RiskHistoryEvent, options: HistoryPresentat
       const from = valueText(change?.from);
       const to = valueText(change?.to);
       if (to === 'Overdue' && from !== 'Overdue') {
-        const date = valueText(fieldChange(event, 'treatmentResolveDate')?.to) ?? valueText(fieldChange(event, 'treatmentResolveDate')?.from);
+        /* P20-E1 F3: every writer stores the governing date; an older row that named the resolve date still reads it. */
+        const dateOf = (field: string): string | null => valueText(fieldChange(event, field)?.to) ?? valueText(fieldChange(event, field)?.from);
+        const date = dateOf('governingDate') ?? dateOf('treatmentResolveDate');
         return { label: 'Became overdue', icon: 'ClockAlert', lines: date ? [`The resolve date, ${historyDate(date)}, passed.`] : [], compare: null };
       }
       if (from === 'Overdue' && to !== 'Overdue') return { label: 'No longer overdue', icon: 'Clock3', lines: [], compare: null };
@@ -887,11 +929,11 @@ export function historyEntryPresentation(event: RiskHistoryEvent, options: Histo
   /* Rulings 8 and 9: the source's line follows the label's own lines, for every kind; no row is left out. */
   const source = historySourceLine(event.sourceKind);
   const base = source ? { ...entry, lines: [...entry.lines, source] } : entry;
-  const actorName = nameOf(event.actor);
+  const { actorName, actorPart } = attribution(event, options);
   const showInProposals = base.showInProposals ?? false;
   if (event.changes === null) {
-    if (event.kind === 'release-baseline') return { label: base.label, icon: base.icon, actorName, lines: base.lines, comparison: null, comparisonKind: null, showInProposals, malformed: false };
-    return { label: base.label, icon: base.icon, actorName, lines: [...base.lines, UNREADABLE], comparison: null, comparisonKind: null, showInProposals, malformed: true };
+    if (event.kind === 'release-baseline') return { label: base.label, icon: base.icon, actorName, actorPart, lines: base.lines, comparison: null, comparisonKind: null, showInProposals, malformed: false };
+    return { label: base.label, icon: base.icon, actorName, actorPart, lines: [...base.lines, UNREADABLE], comparison: null, comparisonKind: null, showInProposals, malformed: true };
   }
   const control = event.changes.control ? [`Control: ${controlLabel(event.changes.control)}`] : [];
   const fields = event.changes.fields;
@@ -900,6 +942,7 @@ export function historyEntryPresentation(event: RiskHistoryEvent, options: Histo
     label: base.label,
     icon: base.icon,
     actorName,
+    actorPart,
     lines: [...base.lines, ...control],
     comparison,
     comparisonKind: comparison === null ? null : base.compare,

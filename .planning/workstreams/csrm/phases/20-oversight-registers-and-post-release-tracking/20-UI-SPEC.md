@@ -306,6 +306,8 @@ The section shows for a released, open risk with a standing Accept decision or a
 
 Success toasts (no Undo): `Acceptance of {risk number} confirmed. Next review by {date}.` · `Exception on {risk number} renewed. Next review by {date}.` · `{risk number} no longer counts as accepted. The Security Analyst has been told.` Analysts never see the form or a disabled one (G-14).
 
+Amended 2026-12-03 (pilot ruling on U20-01): Phase 20 shows the last confirmation only (WT-13); the earlier reviews toggle waits on the follow-up amendment, item 7.
+
 ---
 
 ## 6. The Risk register (`/app/risks`; D-22, D-23)
@@ -316,7 +318,7 @@ The register gains 18's `View: {name}` menu, `Columns` and both densities. Built
 
 | View | Filters | Columns after `Risk number` | Sort |
 |---|---|---|---|
-| `Standard` | none (Phase 11's defaults) | Today's columns, then `Assessment type` | Phase 11's |
+| `Standard` | none (Phase 11's defaults) | Today's columns; `Assessment type` is offered in Columns, off by default (amended 2026-12-02 by the pilot's ruling P20-E6: the register's default view keeps the eight columns lms's frozen visual contract prints; Project, BAU and Accepted risks show the type) | Phase 11's |
 | `Project` | `Assessment type: Project` | `Standard`'s, then `Division`, `Business unit` | `Residual rating` high to low |
 | `BAU` | `Assessment type: BAU` | as `Project` | as `Project` |
 | `Accepted risks` | `Stage: Released`, `Risk state: Open`, `Treatment action: Accept` | `Risk statement`, `Residual rating`, `Decided by`, `Authority`, `Review by`, `Decision review`, `Assessment type` | `Review by` soonest |
@@ -427,6 +429,8 @@ No act controls render; one `Alert` (info) in their place:
 | Treatment performance report | Section and widget descriptions (11 §9.4) read `Tracked treatments` for `Risk treatments` and end `Released Risks only.`; `No target date` reads `No resolve date` |
 | Review queue (`/app/review/requests`) | Filters `Assessment type`, `Division`, `Business unit`, `Information system`, `Information asset` (record pickers); chips by label |
 | Risk assessments lists | Column `Assessment type` and the three filters; division and business unit offered by the column chooser (18 §5.4) |
+
+Amended 2026-12-03 (pilot ruling on U20-10): the reports' filter region is named `Report filters`, its accessible name only (no visible text).
 
 ---
 
@@ -855,4 +859,16 @@ Purpose: the copy and the placements that the pilot's rulings on 20-PLAN-CHECK i
    - `Peer approval`: `All` (no filter) and `Asked of you` (`peer=me`). `Asked of you` is the chip's value.
    - The labels are the chips' labels, and the chips are unchanged. The Requestor's `/app/assessments` gains none of the three, and no other list does.
 
-Pilot amendments status: **approved by the pilot on 2026-11-23** (G-6; 20-PLAN-CHECK, the pilot's rulings on the revision), amendments 1 to 14 as written. The pilot checked each against the design direction, the approved copy it names as its source (18-UI-SPEC amendments 8 and 10, 11-UI-SPEC §8.2 and §9.5, 17.1-UI-SPEC §11.3, 17.2-UI-SPEC §11 and amendment 4, and §1, §2, §6, §9, §10, §12 and §15 here), and the route budgets: amendments 2, 9 and 13 keep the Risks route's first load flat. The new words are only amendment 3's sentence and amendment 4's label, each in an approved form.
+Pilot amendments status: **approved by the pilot on 2026-11-23** (G-6). Source: 20-PLAN-CHECK, the pilot's rulings on the revision; amendments 1 to 14 as written. The pilot checked each against the design direction, the approved copy it names as its source (18-UI-SPEC amendments 8 and 10, 11-UI-SPEC §8.2 and §9.5, 17.1-UI-SPEC §11.3, 17.2-UI-SPEC §11 and amendment 4, and §1, §2, §6, §9, §10, §12 and §15 here), and the route budgets: amendments 2, 9 and 13 keep the Risks route's first load flat. The new words are only amendment 3's sentence and amendment 4's label, each in an approved form.
+
+## Worker amendments after the code review (2026-12-02, pilot rulings)
+
+The pilot's rulings of 2026-12-02 on the Phase 20 code review's routed items, recorded here. Each amends the section it names; the copy is the pilot's.
+
+1. **§9.3, the analyst Home's `High and Critical residual Risks` (item 2; 20-REVIEW WA-07, option b).** The widget's summary serves each row's target date only, so its rows keep `Target date {date}` and `No target date`. UI-D12's `No resolve date` does not apply to this widget: it is never derived from the target date.
+2. **§9.3, `Treatments due`'s empty state (item 3; 20-REVIEW WA-13).** The description reads `Treatments past their resolve date, or due within {window}, appear here.`
+3. **§9.3, `Your own work` (item 3; 20-REVIEW WA-13).** The description stays `Requests you raised yourself, as a Requestor.`
+4. **§9.1, the sidebar's `My risks and treatments` count (item 9; 20-REVIEW BT-09; X-10).** The count is the total of the needs-you list it opens, so it includes the viewer's pending decisions. This replaces §9.1's "Decisions stay counted on `My risk assessments`." The analyst Home's `My risks and treatments` row in `Your own work` reads the same total.
+5. **§12, the `release-baseline` row (item 13).** No history names a person for it, the risk's people's or the analyst's: the row reads `Values at release recorded · {instant}`, the label and its instant with no `by …`. Where the history's view is served the release's own date, it reads `Values as released on {release date}, recorded {instant}` instead; no view is served it today, and no contract field is added for it. The stored row keeps its actor; only the display drops it. §17's journey reads the row so.
+6. **§5, the decision review's `Earlier reviews ({k})` (2026-12-03; 20-UI-REVIEW U20-01).** Amended 2026-12-03 (pilot ruling on U20-01): Phase 20 shows the last confirmation only (WT-13); the earlier reviews toggle waits on the follow-up amendment, item 7 (`docs/contract-gaps/phase-20-followup-amendment.md`).
+7. **§10, the reports' filter region (2026-12-03; 20-UI-REVIEW U20-10).** Amended 2026-12-03 (pilot ruling on U20-10): the filter row's region on the Risk exposure and Assessment throughput reports is named `Report filters`. It is the region's accessible name only, with no visible text.

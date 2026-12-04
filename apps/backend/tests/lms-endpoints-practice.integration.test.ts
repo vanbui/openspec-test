@@ -127,15 +127,18 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
         await strapi.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { connect: [practice.documentId] } } });
       }
     });
-    await t.test("empty reads do not materialise or write", async () => {
+    await t.test("submit already added the stored mistakes (item 6); reads never materialise or write", async () => {
       const before = await snapshot();
-      for (const path of ["question_sets", `practice/${subjectId}`, `practice/${"z".repeat(24)}`]) {
-        const response = await request("GET", path);
-        assert.equal(response.status, 200, await response.clone().text());
-        const result = await response.json() as Result;
-        assert.deepEqual(result.data, []);
-        assert.equal(result.meta.pagination.total, 0);
-      }
+      const sets = await request("GET", "question_sets");
+      assert.equal(sets.status, 200, await sets.clone().text());
+      const owned = (await sets.json() as Result).data;
+      assert.equal(owned.length, 1);
+      assert.deepEqual(owned[0].items.map(item => item.question.documentId).sort(), questions.slice(1, 3).map(q => q.documentId).sort());
+      const empty = await request("GET", `practice/${"z".repeat(24)}`);
+      assert.equal(empty.status, 200, await empty.clone().text());
+      const result = await empty.json() as Result;
+      assert.deepEqual(result.data, []);
+      assert.equal(result.meta.pagination.total, 0);
       assert.deepEqual(await snapshot(), before);
     });
     let setId = "";
@@ -186,6 +189,8 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
       assert.equal(result.data.isCorrect, true);
       assert.deepEqual(result.data.selectedOptionIndices, [0]);
       assert.deepEqual(result.data.selectedOptionTexts, ["right"]);
+      // lms-phase-15-response-shapes: the explanation comes back only with the Student's own stored answer.
+      assert.equal(result.data.explanation, "Private explanation");
       assert.equal(JSON.stringify(result).includes("request"), false);
       await settleEvents();
       assert.equal(attemptEvents, 1);
@@ -280,6 +285,7 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
       assert.equal(response.status, 200, await response.clone().text());
       const wrong = await response.json() as { data: Row };
       assert.equal(wrong.data.isCorrect, false);
+      assert.equal(wrong.data.explanation, "Private explanation");
       const reset = await query(ITEM).findOne({ where: { documentId: item.documentId } });
       assert.equal(reset.masteryStreak, 0);
       assert.equal(reset.resolvedAt, null);
@@ -358,7 +364,9 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
       await refused(() => request("GET", "question_sets?owner=foreign"));
     });
     await t.test("unordered multi-option answers are canonical and compare identically on retry", async () => {
-      const multiTest = await strapi.documents(TEST).create({ data: { title: "Multi-option practice", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId } });
+      // A bank item (no source answer) is practice only while its test is closed (item 2).
+      const multiTest = await strapi.documents(TEST).create({ data: { title: "Multi-option practice", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId,
+        startDate: "2020-01-01T00:00:00.000Z", endDate: "2020-01-02T00:00:00.000Z" } });
       const question = await strapi.documents(QUESTION).create({ data: {
         onlineTest: multiTest.documentId, body: "Choose both", order: 1, points: 2, answerMode: "MULTIPLE",
         options: [{ text: "first", isCorrect: true }, { text: "second", isCorrect: true }, { text: "wrong", isCorrect: false }],
@@ -377,6 +385,112 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
       assert.equal(retry.status, 200, await retry.clone().text());
       assert.deepEqual(await retry.json(), result);
       assert.deepEqual(await snapshot(), before);
+    });
+    // lms-phase-16-student-clarity item 2: topic catalogue, explicit bank selection, practice narrowing, renewed scope.
+    const KNOWLEDGE_POINT = "api::lms-knowledge-point.lms-knowledge-point";
+    const topics = await query(KNOWLEDGE_POINT).findMany({ where: { subjectLevel: { documentId: subjectLevel.documentId } }, orderBy: { code: "asc" }, limit: 2 }) as Row[];
+    const elsewhere = await query(KNOWLEDGE_POINT).findOne({ where: { subjectLevel: { documentId: { $ne: subjectLevel.documentId } } }, populate: { subjectLevel: true } }) as Row;
+    const bank: { documentId: string }[] = [];
+    const closedWindow = { startDate: "2020-01-01T00:00:00.000Z", endDate: "2020-01-02T00:00:00.000Z" };
+    const addQuestion = async (testId: string, order: number, knowledgePoints: string[]) => strapi.documents(QUESTION).create({ data: {
+      onlineTest: testId, body: `Bank ${order}`, order, points: 1, answerMode: "SINGLE", explanation: "Private explanation", knowledgePoints,
+      options: [{ text: "right", isCorrect: true }, { text: "wrong", isCorrect: false }] } });
+    const closedTest = await strapi.documents(TEST).create({ data: { title: "Closed bank", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId, ...closedWindow } });
+    bank.push(await addQuestion(closedTest.documentId, 1, [topics[0].documentId, topics[1].documentId]));
+    bank.push(await addQuestion(closedTest.documentId, 2, [topics[0].documentId]));
+    const liveTest = await strapi.documents(TEST).create({ data: { title: "Live bank", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId,
+      startDate: "2020-01-01T00:00:00.000Z", endDate: "2999-01-01T00:00:00.000Z" } });
+    const live = await addQuestion(liveTest.documentId, 1, [topics[0].documentId]);
+    const unknownEnd = await strapi.documents(TEST).create({ data: { title: "Unknown end", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId } });
+    const open = await addQuestion(unknownEnd.documentId, 1, [topics[0].documentId]);
+    const entranceTest = await strapi.documents(TEST).create({ data: { title: "Entrance bank", testType: "ENTRANCE", deliveryMode: "ONLINE", subjectLevel: subjectLevel.documentId, ...closedWindow } });
+    const entrance = await addQuestion(entranceTest.documentId, 1, [topics[0].documentId]);
+    const excluded = [live, open, entrance].map(row => row.documentId);
+    const catalogue = async (path = "", bearer = token) => {
+      const rows: Row[] = [];
+      for (let page = 1; ; page++) {
+        const response = await request("GET", `practice/${subjectId}/topics?pageSize=100&page=${page}${path}`, undefined, bearer);
+        assert.equal(response.status, 200, await response.clone().text());
+        const result = await response.json() as Result;
+        validateLmsValue(LMS_SCHEMAS.LmsListPracticeTopicsResponse, result);
+        rows.push(...result.data);
+        if (page >= result.meta.pagination.pageCount) return rows;
+      }
+    };
+    await t.test("the topic catalogue lists every enrolled subject-level topic with its eligible closed-question count and writes nothing", async () => {
+      const before = await snapshot();
+      const rows = await catalogue();
+      const count = (id: string) => rows.find(row => row.knowledgePointId === id)?.questionCount;
+      assert.equal(count(topics[0].documentId), 2, "live, unknown-close and entrance questions never count");
+      assert.equal(count(topics[1].documentId), 1);
+      assert.equal(rows.some(row => row.knowledgePointId === elsewhere.documentId), false, "a topic of another subject-level is not listed");
+      assert.ok(rows.some(row => row.questionCount === 0), "topics without eligible questions are listed with zero");
+      for (let index = 1; index < rows.length; index++) {
+        const [a, b] = [rows[index - 1], rows[index]];
+        assert.ok(String(a.title).localeCompare(String(b.title)) < 0 || (a.title === b.title && String(a.knowledgePointId) < String(b.knowledgePointId)), "title then documentId");
+      }
+      assert.equal(JSON.stringify(rows).includes("Private explanation") || JSON.stringify(rows).includes("isCorrect"), false);
+      assert.deepEqual(await catalogue(`&levelId=${"z".repeat(24)}`), []);
+      const foreignSubject = await request("GET", `practice/${"z".repeat(24)}/topics`);
+      assert.deepEqual((await foreignSubject.json() as Result).data, []);
+      assert.deepEqual(await snapshot(), before);
+    });
+    await t.test("explicit bank selection adds closed enrolled questions once, narrows by topic and refuses foreign choices", async () => {
+      const select = (data: Record<string, unknown>, bearer = token) => request("POST", "question_sets/materialize", data, bearer);
+      const first = await select({ subjectLevelId: subjectLevel.documentId, knowledgePointId: topics[1].documentId });
+      assert.equal(first.status, 200, await first.clone().text());
+      const narrowed = (await first.json() as { data: Row }).data;
+      validateLmsValue(LMS_SCHEMAS.LmsQuestionSetSafe, narrowed);
+      assert.equal(narrowed.documentId, setId, "one set per Student and subject-level");
+      assert.ok(narrowed.items.some(item => item.question.documentId === bank[0].documentId));
+      assert.equal(narrowed.items.some(item => item.question.documentId === bank[1].documentId), false, "the topic narrowed the selection");
+      const all = await select({ subjectLevelId: subjectLevel.documentId });
+      assert.equal(all.status, 200, await all.clone().text());
+      const selected = (await all.json() as { data: Row }).data;
+      for (const question of bank) assert.ok(selected.items.some(item => item.question.documentId === question.documentId));
+      for (const id of excluded) assert.equal(selected.items.some(item => item.question.documentId === id), false, `excluded ${id}`);
+      for (const secret of ["isCorrect", "explanation", "sourceAnswer"]) assert.equal(JSON.stringify(selected).includes(secret), false, secret);
+      const state = await snapshot();
+      assert.equal((await select({ subjectLevelId: subjectLevel.documentId })).status, 200);
+      assert.deepEqual(await snapshot(), state, "a repeated selection reuses the keys and keeps review history");
+      const different = await query("api::lms-subject-level.lms-subject-level").findOne({ where: { documentId: { $ne: subjectLevel.documentId } } }) as Row;
+      await refused(() => select({ subjectLevelId: different.documentId }));
+      await refused(() => select({ subjectLevelId: subjectLevel.documentId, knowledgePointId: elsewhere.documentId }));
+      await refused(() => select({ subjectLevelId: subjectLevel.documentId, attemptId }));
+      await refused(() => select({ subjectLevelId: subjectLevel.documentId, owner: foreign.documentId }));
+      await refused(() => select({ subjectLevelId: subjectLevel.documentId }, other));
+      const filtered = await request("GET", `practice/${subjectId}?review=all&knowledgePointId=${topics[1].documentId}`);
+      assert.equal(filtered.status, 200, await filtered.clone().text());
+      const view = (await filtered.json() as Result).data;
+      assert.deepEqual(view.flatMap(set => set.items.map(item => item.question.documentId)), [bank[0].documentId]);
+      assert.deepEqual((await (await request("GET", `practice/${subjectId}?review=all&levelId=${"z".repeat(24)}`)).json() as Result).data, []);
+      await refused(() => request("GET", `practice/${subjectId}?review=everything`));
+    });
+    await t.test("one selection adds at most 25 questions in authored order", async () => {
+      const large = await strapi.documents(TEST).create({ data: { title: "Large bank", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId, ...closedWindow } });
+      const many: string[] = [];
+      for (let order = 101; order <= 130; order++) many.push((await addQuestion(large.documentId, order, [])).documentId);
+      const response = await request("POST", "question_sets/materialize", { subjectLevelId: subjectLevel.documentId });
+      assert.equal(response.status, 200, await response.clone().text());
+      const items = await query(ITEM).findMany({ where: { questionSet: { documentId: setId }, question: { documentId: { $in: many } } } }) as Row[];
+      assert.ok(items.length > 0 && items.length <= 25, `${items.length} items`);
+      const again = await request("POST", "question_sets/materialize", { subjectLevelId: subjectLevel.documentId });
+      assert.equal(again.status, 200);
+      assert.equal(await query(ITEM).count({ where: { questionSet: { documentId: setId }, question: { documentId: { $in: many } } } }), items.length, "deterministic: the same 25 again");
+    });
+    await t.test("a removed enrolment hides that class's practice, refuses answers and replays, and empties the catalogue", async () => {
+      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } });
+      try {
+        assert.deepEqual((await (await request("GET", `practice/${subjectId}?review=all`)).json() as Result).data, []);
+        const sets = (await (await request("GET", "question_sets")).json() as Result).data;
+        assert.ok(sets.every(set => set.items.length === 0));
+        assert.deepEqual(await catalogue(), []);
+        await refused(() => request("POST", `practice/${subjectId}/attempts`, retryBody));
+        await refused(() => request("POST", "question_sets/materialize", { subjectLevelId: subjectLevel.documentId }));
+      } finally {
+        await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } });
+      }
+      assert.equal((await request("POST", `practice/${subjectId}/attempts`, retryBody)).status, 200, "scope restored");
     });
     await t.test("PostgreSQL concurrency evidence", { skip: !postgresGateConfigured() }, () => assert.equal(runtime.dialect, "postgres"));
     await t.test("runtime restart preserves the same attempt and retry has no further effects", async () => {

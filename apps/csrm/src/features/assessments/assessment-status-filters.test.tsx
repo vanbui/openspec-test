@@ -182,6 +182,8 @@ describe('the Released queue', () => {
     assignee: { documentId: 'bob-id', displayName: 'Bob Doe' },
     pickUp: 'not-offered' as const,
     unreadNotes: 0,
+    // 21-07 (D-12): the queue item's time in its current stage, here before the stage history.
+    inStage: null,
   });
   const page = (data: readonly unknown[]) => ({
     data: { data, meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: data.length }, viewer } },

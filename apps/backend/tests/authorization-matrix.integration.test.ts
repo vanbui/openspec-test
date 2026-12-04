@@ -27,7 +27,7 @@ import {
   type MatrixVariant,
 } from "./fixtures/authorization-matrix";
 import { citedTestBody, provenanceFailures, type ProbeProvenance } from "./helpers/matrix-provenance";
-import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { seedReleasedTrackedAssessment, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 import { notify } from "../src/api/csrm-notification/services/notification-service";
 
 /*
@@ -181,7 +181,7 @@ async function seedNotificationsFixture(harness: AuthorizationHttpHarness, notes
   const written = await harness.withBackendFixture((backend) => backend.db.transaction(() => notify(backend as never, {
     kind: "note-added", actorDocumentId: harness.users.analyst, requestDocumentId: notes.request, note, at: new Date("2026-10-02T00:00:00.000Z"),
   })));
-  assert.equal(written, 1, "MATRIX_NOTIFICATION_FIXTURE_NOT_WRITTEN");
+  assert.equal(written.length, 1, "MATRIX_NOTIFICATION_FIXTURE_NOT_WRITTEN");
   const [owner] = await harness.getNotifications(harness.users.owner);
   assert.ok(owner, "MATRIX_NOTIFICATION_FIXTURE_MISSING");
   return { owner: String(owner.documentId) };
@@ -265,7 +265,15 @@ function fixtures(): Promise<MatrixFixtures> {
     const notifications = await seedNotificationsFixture(harness, notes);
     const acceptance = await seedAcceptanceFixture(harness);
     const savedViews = await seedSavedViewsFixture(harness);
-    return { harness, users: harness.users, requests: harness.requests, workflow, questionnaires, governance, assessments, administration, aiDecision, notes, attachments, questionnaireAi, curation, riskAiProposals, notifications, participant, participantQuestionnaire, acceptance, savedViews };
+    // Phase 20 (20-06): a released Treat risk with Jane as treatment owner, for the treatment act rows.
+    const released = await seedReleasedTrackedAssessment(harness, { label: "matrix tracking" });
+    // Phase 20 (20-07): one evidence file of Jane's on that risk, written directly, for the download and removal rows.
+    const evidence = await harness.withBackendFixture(async (backend) => String((await (backend.documents("api::csrm-treatment-evidence.csrm-treatment-evidence" as never) as unknown as { create: (q: unknown) => Promise<{ documentId: string }> }).create({
+      data: { risk: released.treatRiskId, assessment: released.assessmentId, fileName: "matrix-evidence.txt", fileType: "txt", byteSize: 17, sha256: "0".repeat(64),
+        uploadedBy: harness.users.owner, uploaderPart: "treatment-owner", uploadedAt: "2026-11-29T00:00:00.000Z", scanStatus: "clean", scanAttempts: 0 },
+    })).documentId));
+    const tracking = { assessment: released.assessmentId, risk: released.treatRiskId, evidence, acceptRisk: released.acceptRiskId, controlImplementation: released.controlImplementationId, riskNumbers: [released.treatRiskNumber, released.acceptRiskNumber] };
+    return { harness, users: harness.users, requests: harness.requests, workflow, questionnaires, governance, assessments, administration, aiDecision, notes, attachments, questionnaireAi, curation, riskAiProposals, notifications, participant, participantQuestionnaire, acceptance, savedViews, tracking };
   })();
   return fixturesPromise;
 }
@@ -360,7 +368,10 @@ test("every human-analyst-only operation is served and its row denies the owner,
   // (peer approval); 17.1-06 to 52 (executive approver naming); 17.1-07 to 53 (submitting the final assessment) and to 54
   // (recalling an acceptance round); 17.2-04 to 55 (answering a contest point); 18-07 to 56 (saving risk table changes);
   // 18-09 to 60 (importing risk table rows) and to 61 (exporting the risk table view); 18-10 to 65 (managing saved views).
-  assert.equal(HUMAN_ANALYST_ONLY_OPERATIONS.length, 65 + insightOperations.size, "HUMAN_ANALYST_ONLY_COUNT");
+  // 20-08 to 66 (closing a released risk) and to 69 (reopening it, its residual review and control delivery).
+  // 20-12 to 70 (an information system's usage) and to 73 (the asset, control and Risk Type usage reads).
+  // 21-12 to 74 (the Risk register heat map).
+  assert.equal(HUMAN_ANALYST_ONLY_OPERATIONS.length, 74 + insightOperations.size, "HUMAN_ANALYST_ONLY_COUNT");
   for (const operation of HUMAN_ANALYST_ONLY_OPERATIONS) {
     if (!insightOperations.has(operation)) {
       assert.ok(policySource.includes(`"${operation}"`), `HUMAN_ANALYST_GUARD_LITERAL_MISSING_${operation}`);

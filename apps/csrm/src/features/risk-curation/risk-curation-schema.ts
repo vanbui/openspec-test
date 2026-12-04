@@ -70,9 +70,12 @@ export const riskHistoryEventSchema: z.ZodType<RiskHistoryEvent> = z.object({
   sourceKind: z.enum(RISK_HISTORY_SOURCES).catch('unrecognised'),
   aiRunId: z.string().nullable(),
   proposalItem: z.string().max(64).nullable(),
-  reason: z.string().max(500).nullable(),
+  // Phase 20 (P20-E1 F1): progress notes and rationales run to 2,000 characters, as RiskHistoryEvent publishes.
+  reason: z.string().max(2000).nullable(),
   undo: z.boolean(),
   changes: historyChangesSchema.nullable(),
+  // Phase 20 (P20-E1 F2): the part a person acted in after release, served beside the envelope.
+  actorPart: z.enum(['treatment-owner', 'risk-owner', 'executive-approver', 'control-owner', 'security-analyst']).optional(),
 }).strict();
 
 export const riskHistoryResponseSchema = z.object({

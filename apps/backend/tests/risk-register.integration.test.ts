@@ -6,6 +6,9 @@ import test, { after } from "node:test";
 import { ALERT_DUE_SOON_WINDOW_DAYS } from "../src/csrm/insights/insight-constants";
 import { deriveTreatmentDueState, TREATMENT_DUE_STATES } from "../src/csrm/insights/treatment-due-state";
 import { addUtcDays, utcToday } from "../src/csrm/insights/utc-date";
+import { publishedRiskScale } from "../src/csrm/risk-scale";
+import { readExportWorkbook } from "./helpers/export-files";
+import { mountedModule } from "./helpers/insight-fixtures";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 const harnessPromise = startAuthorizationHttpHarness();
@@ -260,10 +263,12 @@ test("mounted Risk Register searches, ANDs filters, avoids mitigation duplicates
   assert.equal(data.length, 1, "RISK_REGISTER_AND_FILTER_OR_DUPLICATE_FAILED");
   assert.equal(data[0].documentId, created.documentId);
   // The nine Phase 5 keys, the server-derived treatment due state (D-26), the parent's stage and the
-  // recorded treatment action (D-44), and the server-derived Accepted marker (D-41).
+  // recorded treatment action (D-44), and the server-derived Accepted marker (D-41). Phase 20 (20-10; D-22, D-23):
+  // the request's type, division and business unit, and the risk's living state after release.
   assert.deepEqual(Object.keys(data[0]).sort(), [
-    "accepted", "assessment", "documentId", "inherentRating", "residualRating", "riskNumber", "riskStatement",
-    "stage", "targetDate", "treatmentAction", "treatmentDueState", "treatmentOwner", "treatmentStatus",
+    "accepted", "assessment", "assessmentType", "businessUnit", "closedOn", "decision", "decisionReview", "division", "documentId",
+    "inherentRating", "residualRating", "resolveDate", "riskNumber", "riskStatement",
+    "stage", "targetDate", "treatmentAction", "treatmentDueState", "treatmentOwner", "treatmentProgress", "treatmentStatus",
   ]);
   assert.deepEqual((body.meta as Record<string, Record<string, unknown>>).pagination, {
     page: 1, pageSize: 10, pageCount: 1, total: 1,
@@ -1259,6 +1264,126 @@ test("mounted Risk detail returns no projection for missing Risks or every parti
   assert.doesNotMatch(await missing.text(), /random-risk|riskNumber|parentLock|mutable|released|invalid/i);
 });
 
+/*
+ * Phase 20 (20-10; D-22 to D-24; ruling 14): the register by assessment type, division and business unit through the
+ * request, the filters the built-in views and the figures open, the rows' new fields, the accepted marker's exclusion
+ * of a decision not confirmed, and the register detail's living state after release.
+ */
+test("mounted Risk Register filters and sorts by the request's type, division and business unit (Phase 20 D-22)", async () => {
+  const harness = await harnessPromise;
+  const marker = "Register scope fixture";
+  const draftOf = async (suffix: string, extra: Record<string, unknown>) => {
+    const requestId = await harness.createAssessmentRequestFixture({
+      requestNumber: `RISK-SCOPE-REQUEST-${suffix}`, title: `Register scope ${suffix}`, requestStatus: "under-review", requestor: "owner", ...extra,
+    } as never);
+    return harness.createAssessmentFixture({ assessmentNumber: `ASM-RISK-SCOPE-${suffix}`, assessmentStatus: "draft", assessmentRequest: requestId });
+  };
+  const project = await createRisk(await draftOf("P", { assessmentType: "Project", division: "Finance ", businessUnit: "Payroll" }), { riskStatement: `${marker} project` });
+  const bau = await createRisk(await draftOf("B", { assessmentType: "BAU", division: "Operations", businessUnit: "Payroll" }), { riskStatement: `${marker} bau` });
+  const other = await createRisk(await draftOf("O", { assessmentType: "Other", division: "finance" }), { riskStatement: `${marker} other` });
+  const untyped = await createRisk(await draftOf("N", {}), { riskStatement: `${marker} untyped` });
+  async function page(extra: Record<string, string>) {
+    const query = new URLSearchParams({ q: marker, sort: "riskNumber:asc", pageSize: "50", ...extra });
+    const response = await request(`/api/v1/risks?${query}`, harness.identities.analyst);
+    assert.equal(response.status, 200, `RISK_SCOPE_PAGE_FAILED_${JSON.stringify(extra)}: ${await response.clone().text()}`);
+    const body = await payload(response);
+    assertServedRegisterShape(body, `RISK_SCOPE_PAGE_${JSON.stringify(extra)}`);
+    const data = rows(body);
+    assert.equal((body.meta as { pagination: { total: number } }).pagination.total, data.length, `RISK_SCOPE_TOTAL_${JSON.stringify(extra)}`);
+    return data;
+  }
+  const ids = async (extra: Record<string, string>) => (await page(extra)).map((row) => row.documentId);
+  const all = await page({});
+  assert.deepEqual(all.map((row) => [row.assessmentType, row.division, row.businessUnit]), [
+    ["Project", "Finance ", "Payroll"], ["BAU", "Operations", "Payroll"], ["Other", "finance", null], [null, null, null],
+  ], "RISK_SCOPE_ROW_FIELDS");
+  assert.deepEqual(await ids({ assessmentType: "Project" }), [project.documentId], "RISK_SCOPE_PROJECT");
+  assert.deepEqual(await ids({ assessmentType: "BAU" }), [bau.documentId], "RISK_SCOPE_BAU");
+  assert.deepEqual(await ids({ assessmentType: "none" }), [untyped.documentId], "RISK_SCOPE_NONE");
+  assert.deepEqual(await ids({ division: "FINANCE" }), [project.documentId, other.documentId], "RISK_SCOPE_DIVISION_TRIM_AND_FOLD");
+  assert.deepEqual(await ids({ businessUnit: "payroll", assessmentType: "BAU" }), [bau.documentId], "RISK_SCOPE_ANDED");
+  assert.deepEqual(await ids({ assessmentType: "Project", stage: "released" }), [], "RISK_SCOPE_ONLY_NARROWS");
+  assert.deepEqual(await ids({ sort: "assessmentType:asc" }), [bau.documentId, other.documentId, project.documentId, untyped.documentId], "RISK_SCOPE_SORT_ASC");
+  assert.deepEqual(await ids({ sort: "assessmentType:desc" }), [project.documentId, other.documentId, bau.documentId, untyped.documentId], "RISK_SCOPE_SORT_DESC");
+  for (const invalid of [{ assessmentType: "project" }, { division: "" }, { division: "x".repeat(201) }, { decisionReview: "due" }, { progress: "Overdue" }, { control: "a b" }] as Array<Record<string, string>>) {
+    const rejected = await request(`/api/v1/risks?${new URLSearchParams(invalid)}`, harness.identities.analyst);
+    assert.equal(rejected.status, 400, `RISK_SCOPE_ACCEPTED_${JSON.stringify(invalid)}`);
+  }
+  const requestor = await request(`/api/v1/risks?${new URLSearchParams({ assessmentType: "Project" })}`, harness.identities.owner);
+  assert.equal(requestor.status, 403, "RISK_SCOPE_REQUESTOR_NOT_REFUSED");
+});
+
+test("mounted Risk Register lists the views' and figures' filters and the rows' living state (Phase 20 D-17, D-23, D-24; ruling 14)", async () => {
+  const harness = await harnessPromise;
+  const fixtures = await harness.seedAssessmentWorkflowFixtures();
+  const released = fixtures.releaseFacts.complete;
+  const control = fixtures.aggregate.control;
+  const today = utcToday(new Date());
+  const marker = "Register view fixture";
+  const started = await createRisk(released, { riskStatement: `${marker} started`, treatmentAction: "Treat", treatmentProgress: "In Progress", treatmentResolveDate: addUtcDays(today, 30) });
+  const fresh = await createRisk(released, { riskStatement: `${marker} fresh`, treatmentAction: "Treat", targetDate: addUtcDays(today, 40) });
+  const overdue = await createRisk(released, { riskStatement: `${marker} review overdue`, treatmentAction: "Accept", decisionReviewDate: addUtcDays(today, -3) });
+  const soon = await createRisk(released, { riskStatement: `${marker} review soon`, treatmentAction: "Accept", decisionReviewDate: addUtcDays(today, 1) });
+  const refused = await createRisk(released, { riskStatement: `${marker} not confirmed`, treatmentAction: "Accept", decisionReviewDate: addUtcDays(today, 60), decisionReviewOutcome: "not-confirmed" });
+  const unreviewed = await createRisk(released, { riskStatement: `${marker} reviewer missing`, treatmentAction: "Accept", residualRating: "High", decisionReviewDate: addUtcDays(today, 60) });
+  const closed = await createRisk(released, { riskStatement: `${marker} closed`, closureDate: "2026-09-01" });
+  const unstated = await createRisk(released, { riskStatement: `${marker} unstated control` });
+  const unstatedImplementation = await harness.createRiskRegisterMitigationFixture(String(unstated.documentId), control, "Existing");
+  await harness.writeStoredValueFixture("csrm_control_implementations", unstatedImplementation, "control_status", null);
+  await harness.createRiskRegisterMitigationFixture(String(started.documentId), control, "Implemented");
+  async function page(extra: Record<string, string>) {
+    const query = new URLSearchParams({ q: marker, sort: "riskNumber:asc", pageSize: "50", ...extra });
+    const response = await request(`/api/v1/risks?${query}`, harness.identities.analyst);
+    assert.equal(response.status, 200, `RISK_VIEW_PAGE_FAILED_${JSON.stringify(extra)}: ${await response.clone().text()}`);
+    const body = await payload(response);
+    assertServedRegisterShape(body, `RISK_VIEW_PAGE_${JSON.stringify(extra)}`);
+    const data = rows(body);
+    assert.equal((body.meta as { pagination: { total: number } }).pagination.total, data.length, `RISK_VIEW_TOTAL_${JSON.stringify(extra)}`);
+    return data;
+  }
+  const ids = async (extra: Record<string, string>) => (await page(extra)).map((row) => row.documentId);
+  const byId = Object.fromEntries((await page({})).map((row) => [row.documentId, row]));
+  assert.deepEqual([byId[String(started.documentId)].treatmentProgress, byId[String(started.documentId)].resolveDate], ["In Progress", addUtcDays(today, 30)], "RISK_VIEW_STARTED_ROW");
+  assert.deepEqual([byId[String(fresh.documentId)].treatmentProgress, byId[String(fresh.documentId)].resolveDate], ["Not Started", addUtcDays(today, 40)], "RISK_VIEW_FRESH_ROW");
+  assert.deepEqual(byId[String(overdue.documentId)].decisionReview, { date: addUtcDays(today, -3), state: "overdue" }, "RISK_VIEW_OVERDUE_ROW");
+  assert.equal(byId[String(overdue.documentId)].accepted, true, "RISK_VIEW_OVERDUE_STILL_ACCEPTED");
+  assert.equal(byId[String(refused.documentId)].accepted, false, "RISK_VIEW_NOT_CONFIRMED_STILL_ACCEPTED");
+  assert.equal(byId[String(closed.documentId)].closedOn, "2026-09-01", "RISK_VIEW_CLOSED_ON");
+  assert.equal(byId[String(closed.documentId)].decisionReview, null, "RISK_VIEW_CLOSED_HAS_NO_REVIEW");
+  assert.deepEqual(await ids({ progress: "In Progress" }), [started.documentId], "RISK_VIEW_PROGRESS_IN_PROGRESS");
+  assert.deepEqual(await ids({ progress: "Not Started" }), [fresh.documentId], "RISK_VIEW_PROGRESS_NOT_STARTED");
+  assert.deepEqual(await ids({ decisionReview: "overdue" }), [overdue.documentId], "RISK_VIEW_REVIEW_OVERDUE");
+  assert.deepEqual(await ids({ decisionReview: "due-soon" }), [soon.documentId], "RISK_VIEW_REVIEW_DUE_SOON");
+  assert.deepEqual(await ids({ decisionReview: "not-confirmed" }), [refused.documentId], "RISK_VIEW_REVIEW_NOT_CONFIRMED");
+  assert.deepEqual(await ids({ decisionReview: "reviewer-missing" }), [unreviewed.documentId], "RISK_VIEW_REVIEW_REVIEWER_MISSING");
+  for (const [filter, state] of [["overdue", "overdue"], ["not-confirmed", "not-confirmed"], ["reviewer-missing", "reviewer-missing"]] as const) {
+    for (const row of await page({ decisionReview: filter })) assert.equal((row.decisionReview as { state: string }).state, state, `RISK_VIEW_REVIEW_PARITY_${filter}`);
+  }
+  assert.deepEqual(await ids({ treatmentAction: "none" }), [closed.documentId, unstated.documentId], "RISK_VIEW_ACTION_NONE");
+  assert.deepEqual(await ids({ control }), [started.documentId, unstated.documentId], "RISK_VIEW_CONTROL");
+  assert.deepEqual(await ids({ mitigationStatus: "not-provided" }), [unstated.documentId], "RISK_VIEW_MITIGATION_NOT_PROVIDED");
+  assert.deepEqual(await ids({ mitigationStatus: "not-provided", state: "closed" }), [], "RISK_VIEW_NOT_PROVIDED_COMPOSES");
+  assert.deepEqual((await ids({ sort: "resolveDate:asc" })).slice(0, 2), [started.documentId, fresh.documentId], "RISK_VIEW_RESOLVE_SORT");
+  assert.deepEqual((await ids({ sort: "reviewBy:asc" })).slice(0, 4), [overdue.documentId, soon.documentId, refused.documentId, unreviewed.documentId], "RISK_VIEW_REVIEW_SORT");
+
+  const detailOf = async (documentId: unknown) => {
+    const response = await request(`/api/v1/risks/${String(documentId)}`, harness.identities.analyst);
+    assert.equal(response.status, 200, `RISK_VIEW_DETAIL_FAILED: ${await response.clone().text()}`);
+    const body = await payload(response) as { data: Record<string, unknown> };
+    assert.deepEqual(Object.keys(body.data).sort(), specKeys("RiskDetail"), "RISK_VIEW_DETAIL_KEYS");
+    return body.data;
+  };
+  const treat = await detailOf(started.documentId);
+  assert.equal((treat.tracking as { progress: string }).progress, "In Progress", "RISK_VIEW_DETAIL_TRACKING");
+  assert.equal(treat.closure, null, "RISK_VIEW_DETAIL_OPEN");
+  assert.equal(treat.withheldReason, null, "RISK_VIEW_DETAIL_NOT_WITHHELD");
+  for (const act of ["close-risk", "record-residual-review"]) assert.ok((treat.allowedActs as string[]).includes(act), `RISK_VIEW_DETAIL_ACT_${act}`);
+  const ended = await detailOf(closed.documentId);
+  assert.equal((ended.closure as { closedOn: string }).closedOn, "2026-09-01", "RISK_VIEW_DETAIL_CLOSURE");
+  const accepted = await detailOf(overdue.documentId);
+  assert.equal((accepted.decisionReview as { state: string }).state, "overdue", "RISK_VIEW_DETAIL_REVIEW");
+});
+
 async function createRisk(assessmentId: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const harness = await harnessPromise;
   fixtureSequence += 1;
@@ -1302,3 +1427,91 @@ async function registerDatePage(
     meta: (body.meta as { pagination: { page: number; pageSize: number; pageCount: number; total: number } }).pagination,
   };
 }
+
+/* Phase 21 (21-12; F-W17; 17.1 D-58): the register serves the published scale, whose labels its position filters take. */
+test("mounted Risk Register serves the published scale on its meta, which its position filters read (21-12; F-W17)", async () => {
+  const harness = await harnessPromise;
+  const response = await request("/api/v1/risks?pageSize=10", harness.identities.analyst);
+  assert.equal(response.status, 200, `RISK_REGISTER_META_FAILED: ${await response.clone().text()}`);
+  const body = await payload(response);
+  assertServedRegisterShape(body, "RISK_REGISTER_META_SCALE");
+  const meta = body.meta as Record<string, unknown>;
+  assert.deepEqual(meta.scale, JSON.parse(JSON.stringify(publishedRiskScale())), "RISK_REGISTER_META_SCALE");
+  for (const [key, levels] of [["residualLikelihood", "likelihoods"], ["inherentConsequence", "consequences"]] as const) {
+    for (const level of (meta.scale as Record<string, Array<{ label: string }>>)[levels]) {
+      const filtered = await request(`/api/v1/risks?${new URLSearchParams({ [key]: level.label, pageSize: "10" })}`, harness.identities.analyst);
+      assert.equal(filtered.status, 200, `RISK_REGISTER_SERVED_LABEL_REFUSED_${key}_${level.label}`);
+    }
+  }
+});
+
+/*
+ * Phase 21 (21-12 Task 3; the Phase 20 follow-up amendment's item 1, option (a); ruling 17): decisionReview=confirmed
+ * lists exactly the acceptances that stand, the rows whose accepted marker is true, never-reviewed ones included; the
+ * repository's count, which the dashboard's and the risk-exposure report's Accepted figures read, equals the list.
+ */
+test("mounted Risk Register lists confirmed acceptances as exactly the rows marked accepted, and its count equals the list for the figures' filters (21-12; ruling 17)", async () => {
+  const harness = await harnessPromise;
+  const fixtures = await harness.seedAssessmentWorkflowFixtures();
+  const released = fixtures.releaseFacts.complete;
+  const today = utcToday(new Date());
+  const marker = "Confirmed acceptance fixture";
+  const neverReviewed = await createRisk(released, { riskStatement: `${marker} never reviewed`, treatmentAction: "Accept", residualRating: "High" });
+  const confirmed = await createRisk(released, { riskStatement: `${marker} confirmed`, treatmentAction: "Accept", residualRating: "High", decisionReviewOutcome: "confirmed", decisionReviewDate: addUtcDays(today, 90), isExempted: true });
+  const notConfirmed = await createRisk(released, { riskStatement: `${marker} not confirmed`, treatmentAction: "Accept", residualRating: "High", decisionReviewOutcome: "not-confirmed", decisionReviewDate: addUtcDays(today, 60) });
+  await createRisk(released, { riskStatement: `${marker} closed`, treatmentAction: "Accept", residualRating: "Low", closureDate: "2026-09-01" });
+  await createRisk(released, { riskStatement: `${marker} withdrawn`, treatmentAction: "Accept", residualRating: "Low", withdrawnAt: "2026-09-01T09:00:00.000Z", withdrawalReason: "Recorded twice" });
+  await createRisk(released, { riskStatement: `${marker} exempt treat`, treatmentAction: "Treat", residualRating: "High", isExempted: true });
+  const requestId = await harness.createAssessmentRequestFixture({ requestNumber: "RISK-CONFIRMED-REQUEST-001", title: "Confirmed acceptance request", requestStatus: "risk-assessment-drafted", requestor: "owner" });
+  const draft = await harness.createAssessmentFixture({ assessmentNumber: "ASM-RISK-CONFIRMED-001", assessmentStatus: "draft", assessmentRequest: requestId });
+  await createRisk(draft, { riskStatement: `${marker} under assessment`, treatmentAction: "Accept", residualRating: "Low" });
+
+  async function page(extra: Record<string, string>) {
+    const query = new URLSearchParams({ q: marker, sort: "riskNumber:asc", pageSize: "50", ...extra });
+    const response = await request(`/api/v1/risks?${query}`, harness.identities.analyst);
+    assert.equal(response.status, 200, `RISK_CONFIRMED_PAGE_FAILED_${JSON.stringify(extra)}: ${await response.clone().text()}`);
+    const body = await payload(response);
+    assertServedRegisterShape(body, `RISK_CONFIRMED_PAGE_${JSON.stringify(extra)}`);
+    const data = rows(body);
+    assert.equal((body.meta as { pagination: { total: number } }).pagination.total, data.length, `RISK_CONFIRMED_TOTAL_${JSON.stringify(extra)}`);
+    return data;
+  }
+  const accepted = (await page({})).filter((row) => row.accepted === true).map((row) => row.documentId);
+  assert.deepEqual(accepted, [neverReviewed.documentId, confirmed.documentId], "RISK_CONFIRMED_FIXTURE_ACCEPTED_ROWS");
+  const listed = await page({ decisionReview: "confirmed" });
+  assert.deepEqual(listed.map((row) => row.documentId), accepted, "RISK_CONFIRMED_NOT_THE_ACCEPTED_ROWS");
+  assert.ok(listed.every((row) => row.accepted === true), "RISK_CONFIRMED_LISTED_A_ROW_NOT_ACCEPTED");
+  assert.deepEqual(await page({ decisionReview: "confirmed", state: "withdrawn" }), [], "RISK_CONFIRMED_WITHDRAWN");
+  assert.deepEqual((await page({ decisionReview: "not-confirmed" })).map((row) => row.documentId), [notConfirmed.documentId], "RISK_CONFIRMED_FOUR_STATES_MOVED");
+  assert.deepEqual((await page({ decisionReview: "confirmed", exception: "yes" })).map((row) => row.documentId), [confirmed.documentId], "RISK_CONFIRMED_WITH_EXCEPTION");
+
+  // The export holds the list's rows, its chip the filter's value; the heat map counts the same set.
+  const exported = await request(`/api/v1/risks/export?${new URLSearchParams({ format: "xlsx", q: marker, decisionReview: "confirmed", sort: "riskNumber:asc" })}`, harness.identities.analyst);
+  assert.equal(exported.status, 200, `RISK_CONFIRMED_EXPORT_FAILED: ${await exported.clone().text()}`);
+  const [sheet, about] = await readExportWorkbook(new Uint8Array(await exported.arrayBuffer()));
+  assert.deepEqual(sheet.rows.slice(1).map((row) => String(row[0])), listed.map((row) => row.riskNumber), "RISK_CONFIRMED_EXPORT_NOT_THE_LIST");
+  assert.ok(String(new Map(about.rows.map((row) => [String(row[0]), String(row[1])])).get("Filters")).split("\n").includes("Decision review: Confirmed"), "RISK_CONFIRMED_EXPORT_CHIP");
+  const heatMap = await request(`/api/v1/risk_heat_map?${new URLSearchParams({ q: marker, decisionReview: "confirmed" })}`, harness.identities.analyst);
+  assert.equal(heatMap.status, 200, `RISK_CONFIRMED_HEAT_MAP_FAILED: ${await heatMap.clone().text()}`);
+  assert.equal(((await payload(heatMap)).data as { total: number }).total, listed.length, "RISK_CONFIRMED_HEAT_MAP_TOTAL");
+
+  // The count 21-15's and 21-16's Accepted figures read: the repository's, equal to the list's total for the same filters.
+  const base = { q: marker, stage: "released", state: "open", treatmentAction: "Accept" } as const;
+  const cases: Array<Record<string, string>> = [
+    { ...base, decisionReview: "confirmed", residualRating: "High" },
+    { ...base, decisionReview: "confirmed", residualRating: "High", exception: "yes" },
+    { ...base, decisionReview: "confirmed", assessmentType: "none" },
+    ...["due-soon", "overdue", "not-confirmed", "reviewer-missing"].map((review) => ({ ...base, decisionReview: review, exception: "yes" })),
+  ];
+  const counts = await harness.withBackendFixture(async (backend) => {
+    const register = mountedModule<{ createStrapiRiskRegisterRepository: (strapi: unknown) => { count: (filters: Record<string, string>, today: string) => Promise<number> } }>("api/csrm-risk/services/risk-register.js");
+    const repository = register.createStrapiRiskRegisterRepository(backend);
+    const result: number[] = [];
+    for (const filters of cases) result.push(await repository.count(filters, today));
+    return result;
+  });
+  for (const [index, filters] of cases.entries()) {
+    assert.equal(counts[index], (await page(filters)).length, `RISK_CONFIRMED_COUNT_NOT_THE_LIST_${JSON.stringify(filters)}`);
+  }
+  assert.equal(counts[0], 2, "RISK_CONFIRMED_COUNT");
+});

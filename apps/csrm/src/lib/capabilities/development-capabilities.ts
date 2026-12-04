@@ -9,9 +9,10 @@ import type { DevelopmentRole } from '@/lib/auth/session-adapter';
  * (19-15) are held as Strapi grants the Administration Functions: by the Security Analyst fixtures only.
  *
  * Phase 19.1 (D-37): notification:read is every development role's, because Strapi grants the Notifications Function
- * to role.requestor and role.security_analyst. The map has no agent role (G-1).
+ * to role.requestor and role.security_analyst. The map has no agent role (G-1). Phase 20 (20-18; D-20): my-risks:read
+ * is every development role's too, through the Requestor birthright Strapi grants My risks and treatments by.
  */
-const requestorGrants: readonly Capability[] = ['assessment-request:create','assessment-request:read','my-requests:export','my-questionnaires:export','my-risk-assessments:export','released-assessment:export','notification:read'];
+const requestorGrants: readonly Capability[] = ['assessment-request:create','assessment-request:read','my-requests:export','my-questionnaires:export','my-risk-assessments:export','released-assessment:export','notification:read','my-risks:read'];
 const securityAnalystGrants: readonly Capability[] = [...requestorGrants,'assessment:review','risk:manage','administration:manage','risk-register:export','reports:export','assessment-requests:export','questionnaires:export','risk-assessments:export','alerts:export','risk-types:export','controls:export','information-systems:export','information-assets:export'];
 const grants: Record<DevelopmentRole, readonly Capability[]> = {
   Requestor: requestorGrants,

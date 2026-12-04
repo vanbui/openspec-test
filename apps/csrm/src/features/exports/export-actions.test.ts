@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  exportMyRisks: vi.fn(),
   exportAlerts: vi.fn(),
   exportMyQuestionnaires: vi.fn(),
   exportMyRequests: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal
   exportMyQuestionnaires: mocks.exportMyQuestionnaires,
   exportQuestionnaires: mocks.exportQuestionnaires,
 }));
+vi.mock('@/features/my-risks/my-risks-service', () => ({ exportMyRisks: mocks.exportMyRisks }));
 vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: mocks.readViewerTimeZone }));
 vi.mock('@/features/administration/administration-service', () => ({ exportReferenceList: mocks.exportReferenceList }));
 
@@ -53,7 +55,7 @@ beforeEach(() => {
   mocks.readViewerTimeZone.mockResolvedValue(null);
   mocks.exportRiskRegister.mockResolvedValue({ data: { fileName: 'risk-register-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 1 }, error: null });
   mocks.exportReport.mockResolvedValue({ data: { fileName: 'risk-exposure-report-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 4 }, error: null });
-  for (const service of [mocks.exportReferenceList, mocks.exportAlerts, mocks.exportMyQuestionnaires, mocks.exportMyRequests, mocks.exportMyRiskAssessments, mocks.exportQuestionnaires, mocks.exportReleasedAssessment, mocks.exportReviewRequests, mocks.exportRiskAssessments]) {
+  for (const service of [mocks.exportReferenceList, mocks.exportMyRisks, mocks.exportAlerts, mocks.exportMyQuestionnaires, mocks.exportMyRequests, mocks.exportMyRiskAssessments, mocks.exportQuestionnaires, mocks.exportReleasedAssessment, mocks.exportReviewRequests, mocks.exportRiskAssessments]) {
     service.mockResolvedValue({ data: { fileName: 'list-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 2 }, error: null });
   }
 });
@@ -169,6 +171,77 @@ describe('exportReportAction', () => {
     expect(mocks.exportReport).toHaveBeenCalledWith('assessment-throughput', { format: 'xlsx', query: { period: '12' } });
   });
 
+  /* Phase 20 review WA-04 and WC-01 (D-22; X-30): a filtered report exports its filtered figures, as Strapi's parser reads them. */
+  it.each([
+    ['risk-exposure', { assessmentType: 'Project', division: 'Retail Banking', businessUnit: 'Cards' }],
+    ['assessment-throughput', { period: '12', assessmentType: 'none', division: 'Retail Banking' }],
+  ] as const)('sends the scope filters of the filtered %s report (WA-04, WC-01)', async (reportKey, query) => {
+    await exportReportAction(reportKey, { query, format: 'xlsx' });
+
+    expect(mocks.exportReport).toHaveBeenCalledWith(reportKey, { format: 'xlsx', query });
+  });
+
+  /* Phase 21 (21-08; F-B16): one parameter table says which report takes a period and which a scope. */
+  it('exports the cycle-times workbook with its period and scope, from the parameter table', async () => {
+    await exportReportAction('cycle-times', { query: { period: '12', assessmentType: 'Project' }, format: 'xlsx' });
+
+    expect(mocks.exportReport).toHaveBeenCalledWith('cycle-times', { format: 'xlsx', query: { period: '12', assessmentType: 'Project' } });
+
+    await exportReportAction('cycle-times', { query: {}, format: 'csv', table: 'queue-ageing' });
+    expect(mocks.exportReport).toHaveBeenLastCalledWith('cycle-times', { format: 'csv', table: 'queue-ageing', query: {} });
+  });
+
+  /* Phase 21 (21-11; D-19; F-B16): the risk trend takes its period and the scope from the same table. */
+  it('exports the risk-trend workbook and its one table with the period and the scope', async () => {
+    await exportReportAction('risk-trend', { query: { period: '6', assessmentType: 'BAU' }, format: 'xlsx' });
+
+    expect(mocks.exportReport).toHaveBeenCalledWith('risk-trend', { format: 'xlsx', query: { period: '6', assessmentType: 'BAU' } });
+
+    await exportReportAction('risk-trend', { query: { division: 'Retail Banking' }, format: 'csv', table: 'residual-trend' });
+    expect(mocks.exportReport).toHaveBeenLastCalledWith('risk-trend', { format: 'csv', table: 'residual-trend', query: { division: 'Retail Banking' } });
+  });
+
+  it('refuses the risk-trend query on treatment performance, and a table or period the trend does not have', async () => {
+    await expect(exportReportAction('treatment-performance', { query: { period: '12', assessmentType: 'BAU' }, format: 'xlsx' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    await expect(exportReportAction('risk-trend', { query: {}, format: 'csv', table: 'queue-ageing' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    await expect(exportReportAction('risk-trend', { query: { period: '9' }, format: 'xlsx' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    await expect(exportReportAction('risk-trend', { query: { point: '2026-03' }, format: 'xlsx' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportReport).not.toHaveBeenCalled();
+  });
+
+  /* Phase 21 (21-14; D-19; F-B16): the AI assistance report takes its period from the same table, and no scope. */
+  it('exports the ai-assistance workbook and each of its four tables with the period', async () => {
+    await exportReportAction('ai-assistance', { query: { period: '12' }, format: 'xlsx' });
+    expect(mocks.exportReport).toHaveBeenCalledWith('ai-assistance', { format: 'xlsx', query: { period: '12' } });
+
+    for (const table of ['failed-runs', 'runs-per-month', 'runs-by-operation-and-provider', 'proposal-outcomes']) {
+      await exportReportAction('ai-assistance', { query: { period: '6' }, format: 'csv', table });
+      expect(mocks.exportReport).toHaveBeenLastCalledWith('ai-assistance', { format: 'csv', table, query: { period: '6' } });
+    }
+  });
+
+  it('refuses a scope, a foreign table or a period the ai-assistance report does not take', async () => {
+    for (const query of [{ assessmentType: 'Project' }, { division: 'Retail Banking' }, { businessUnit: 'Payments' }, { period: '9' }, { outcome: 'failed' }]) {
+      await expect(exportReportAction('ai-assistance', { query, format: 'xlsx' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    }
+    await expect(exportReportAction('ai-assistance', { query: {}, format: 'csv', table: 'residual-trend' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportReport).not.toHaveBeenCalled();
+  });
+
+  it('refuses the cycle-times query on control effectiveness, which takes neither a period nor a scope', async () => {
+    await expect(exportReportAction('control-effectiveness', { query: { period: '12', assessmentType: 'Project' }, format: 'xlsx' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportReport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a scope filter for a report without one', 'treatment-performance', { query: { division: 'Retail Banking' }, format: 'xlsx' }],
+    ['an unknown assessment type', 'risk-exposure', { query: { assessmentType: 'Programme' }, format: 'xlsx' }],
+    ['an empty division', 'risk-exposure', { query: { division: ' ' }, format: 'xlsx' }],
+  ])('refuses %s in a report export (WA-04)', async (_case, reportKey, input) => {
+    await expect(exportReportAction(reportKey, input)).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportReport).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['an unknown report key', 'not-a-report', { query: {}, format: 'xlsx' }],
     ['no report key', undefined, { query: {}, format: 'xlsx' }],
@@ -269,6 +342,15 @@ const listActions: ListActionCase[] = [
     column: 'overallRating',
   },
   {
+    // Phase 20 (20-18; D-20): My risks and treatments' Show choice, search and selects, each closed.
+    name: 'exportMyRisksAction',
+    action: actions.exportMyRisksAction,
+    service: mocks.exportMyRisks,
+    input: { query: { q: 'vendor', show: 'needs-you', part: 'treatment-owner', status: 'Overdue', dueState: 'overdue', stage: 'released', sort: 'resolve-by:asc' }, format: 'xlsx', columns: ['riskNumber', 'treatment'] },
+    expected: { query: { q: 'vendor', show: 'needs-you', part: 'treatment-owner', status: 'Overdue', dueState: 'overdue', stage: 'released', sort: 'resolve-by:asc' }, format: 'xlsx', columns: ['riskNumber', 'treatment'] },
+    column: 'treatment',
+  },
+  {
     name: 'exportAlertsAction',
     action: actions.exportAlertsAction,
     service: mocks.exportAlerts,
@@ -315,6 +397,40 @@ describe('the list export actions', () => {
   ])('exportMyRiskAssessmentsAction refuses %s with the 400 copy without calling the service', async (_case, filter) => {
     await expect(actions.exportMyRiskAssessmentsAction({ query: { sort: 'generatedDate:desc', ...filter }, format: 'csv' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
     expect(mocks.exportMyRiskAssessments).not.toHaveBeenCalled();
+  });
+
+  /* 21-07 (ruling 12; D-12): the queue's Stage and Time in stage travel as closed keys, as the list reads them. */
+  it('exportReviewRequestsAction sends the queue’s stage, time in stage and In stage sort to the service', async () => {
+    mocks.exportReviewRequests.mockResolvedValueOnce({ data: null, error: { message: 'unavailable' } });
+    await actions.exportReviewRequestsAction({ query: { queue: 'open', assignee: 'me', stage: 'rework', ageBand: 'over-10', sort: 'inStage:desc' }, format: 'csv' });
+    expect(mocks.exportReviewRequests).toHaveBeenCalledWith(expect.objectContaining({
+      query: { q: '', queue: 'open', assignee: 'me', stage: 'rework', ageBand: 'over-10', sort: 'inStage:desc' },
+      format: 'csv',
+    }));
+  });
+
+  it.each([
+    ['a stage that is not open', { stage: 'released' }],
+    ['a returned draft', { stage: 'returned-to-draft' }],
+    ['an unknown band', { ageBand: '11' }],
+    ['a band in words', { ageBand: 'Over 10 working days' }],
+  ])('exportReviewRequestsAction refuses %s with the 400 copy without calling the service', async (_case, filter) => {
+    await expect(actions.exportReviewRequestsAction({ query: { queue: 'open', sort: 'submittedDate:desc', ...filter }, format: 'csv' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportReviewRequests).not.toHaveBeenCalled();
+  });
+
+  /* Phase 20 (20-18): My risks and treatments' Show and selects are closed; an unknown value or key is refused. */
+  it.each([
+    ['an unknown Show', { show: 'everything' }],
+    ['an unknown part', { part: 'requestor' }],
+    ['an unknown status', { status: 'Late' }],
+    ['an unknown due state', { dueState: 'soon' }],
+    ['an unknown stage', { stage: 'draft' }],
+    ['an unknown sort', { sort: 'name:asc' }],
+    ['an unknown key', { assessment: 'asm-1' }],
+  ])('exportMyRisksAction refuses %s with the 400 copy without calling the service', async (_case, filter) => {
+    await expect(actions.exportMyRisksAction({ query: { show: 'open', ...filter }, format: 'csv' })).resolves.toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportMyRisks).not.toHaveBeenCalled();
   });
 
   /* 17.2-PLAN-CHECK ruling 21: the analyst list's assigned and contest points filters are closed export keys beside peer. */
@@ -405,6 +521,7 @@ describe('the export actions module', () => {
       'exportMyQuestionnairesAction',
       'exportMyRequestsAction',
       'exportMyRiskAssessmentsAction',
+      'exportMyRisksAction',
       'exportQuestionnairesAction',
       'exportReferenceListAction',
       'exportReleasedAssessmentAction',

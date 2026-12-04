@@ -93,6 +93,8 @@ export type AnalystDashboardUnits = {
   kpi: DashboardUnit<DashboardKpiCounts>;
   reviewQueue: DashboardUnit<DashboardReviewQueue>;
   riskExposure: DashboardUnit<DashboardSummary['riskExposure']>;
+  /** Phase 20 (20-11, 20-19; D-22): released open Risks by assessment type, from the same summary. */
+  exposureByType?: DashboardUnit<DashboardSummary['exposureByAssessmentType']>;
   highCritical: DashboardUnit<DashboardSummary['highCriticalRisks']>;
   treatmentsDue: DashboardUnit<DashboardAlertList>;
   upcomingDueDates: DashboardUnit<DashboardAlertList>;
@@ -179,6 +181,7 @@ export async function getAnalystDashboard(): Promise<AnalystDashboardState> {
           kpi: kpiCounts(figures, alertSummary),
           reviewQueue: ready(figures.reviewQueue),
           riskExposure: ready(figures.riskExposure),
+          exposureByType: ready(figures.exposureByAssessmentType),
           highCritical: ready(figures.highCriticalRisks),
           // The rows are the bounded page; the total is the summary's treatment count (D-34), which
           // the mounted test proves equal to that list's own total.

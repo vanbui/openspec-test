@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { DetailSection } from '@/components/csrm/detail-section';
 import { LocalInstant } from '@/components/csrm/local-time';
+import { OnDemandSkeleton } from '@/components/csrm/on-demand-skeleton';
 import { RecordLink } from '@/components/csrm/record-link';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
 import { StatusBadge } from '@/components/csrm/status-badge';
@@ -17,6 +18,7 @@ import { DecisionRecord } from '@/features/acceptance/decision-record';
 import type { RiskDetailServerActionResult } from './risk-actions';
 import type { RiskDetailsOptions, RiskOwnerSearch } from './risk-detail-editor';
 import { MitigationControlList } from './mitigation-control-list';
+import { analystMayAct, closureActOf, hasPostRelease, treatmentIncomplete, type PostReleaseReads } from './post-release/post-release-domain';
 import { RiskDetailsSkeleton, RiskDetailsState } from './risk-details-states';
 import type { RiskDetail } from './risk-schema';
 
@@ -41,6 +43,18 @@ const RiskHistoryTrigger = dynamic(() => import('@/features/risk-curation/risk-h
   loading: () => <ShowHistoryPending />,
 });
 
+/*
+ * Phase 20 (20-22; D-13 to D-16; 20-UI-SPEC §7): a released risk's post-release panel and the header's close and reopen
+ * confirmations load on demand, so the treatment sections, their forms and the dialogs stay out of this route's first
+ * load (D-29; its 295,000-byte limit, F-W22). The panel renders with the page; the dialogs only once asked for.
+ */
+const PostReleasePanel = dynamic(() => import('./post-release/post-release-panel').then((module) => module.PostReleasePanel), {
+  loading: () => <div aria-label="Loading the risk’s treatment" className="grid gap-3" role="status"><Skeleton className="h-10 w-full" /><Skeleton className="h-24 w-full" /></div>,
+});
+const CloseRiskDialog = dynamic(() => import('./post-release/close-risk-dialog').then((module) => module.CloseRiskDialog), { loading: () => <OnDemandSkeleton surface="dialog" />, ssr: false });
+const ReopenRiskDialog = dynamic(() => import('./post-release/close-risk-dialog').then((module) => module.ReopenRiskDialog), { loading: () => <OnDemandSkeleton surface="dialog" />, ssr: false });
+const ControlDeliverySheet = dynamic(() => import('./post-release/control-delivery-sheet').then((module) => module.ControlDeliverySheet), { loading: () => <OnDemandSkeleton surface="sheet" />, ssr: false });
+
 export type RiskDetailsProps = {
   detail?: RiskDetail;
   options?: RiskDetailsOptions;
@@ -53,6 +67,8 @@ export type RiskDetailsProps = {
    * built by the page on the server so this client module carries none of the risk curation domain.
    */
   withdrawnHref?: string;
+  /** 20-22: what the page read beside a released risk for its post-release panel; absent, no panel is drawn. */
+  postRelease?: PostReleaseReads;
 };
 
 type Conflict = Extract<RiskDetailServerActionResult<never>, { conflict: true }>;
@@ -70,12 +86,17 @@ function scrollToLocationHash() {
   document.getElementById(id)?.scrollIntoView();
 }
 
-export function RiskDetails({ detail, options, ownerKey = null, searchOwners, state = 'ready', withdrawnHref }: RiskDetailsProps) {
+export function RiskDetails({ detail, options, ownerKey = null, postRelease, searchOwners, state = 'ready', withdrawnHref }: RiskDetailsProps) {
   const [current, setCurrent] = useState(detail);
   const [currentState, setCurrentState] = useState(state);
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState('');
+  const [governance, setGovernance] = useState<'close' | 'reopen' | null>(null);
+  const [delivering, setDelivering] = useState<string | null>(null);
   const editRef = useRef<HTMLButtonElement>(null);
+  /* WT-08 (WCAG 2.4.3): the close or reopen confirmation and the delivery sheet open without a trigger, so their openers take focus back. */
+  const closureRef = useRef<HTMLButtonElement>(null);
+  const deliveryOpener = useRef<HTMLButtonElement | null>(null);
   const detailIdentityRef = useRef(detail ? `${detail.documentId}:${detail.parentLock}` : undefined);
   const detailShown = currentState === 'ready' && current !== undefined;
 
@@ -94,9 +115,22 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
     setCurrent(detail);
     setCurrentState(state);
     setEditing(false);
-    if (state !== 'ready' || detailIdentityRef.current !== nextIdentity) setMessage('');
+    /*
+     * WT-04 (§4.5): a stale base refreshes the page, which sends a new detail for the same risk; an open dialog or sheet
+     * stays, with what was typed and its alert. Only another risk (or a changed lock) closes them.
+     */
+    if (state !== 'ready' || detailIdentityRef.current !== nextIdentity) {
+      setGovernance(null);
+      setDelivering(null);
+      setMessage('');
+    }
     detailIdentityRef.current = nextIdentity;
   }, [detail, state]);
+
+  function closeGovernance() {
+    setGovernance(null);
+    requestAnimationFrame(() => closureRef.current?.focus());
+  }
 
   function focusEdit() {
     requestAnimationFrame(() => editRef.current?.focus());
@@ -125,6 +159,10 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
   const mutable = !released && withdrawal === null;
   const canEdit = mutable && options && searchOwners;
   const description = excerpt(current.riskStatement);
+  const panelShown = postRelease !== undefined && hasPostRelease(current);
+  const closureAct = postRelease ? closureActOf(current) : null;
+  const mayDeliver = postRelease !== undefined && analystMayAct(current, 'record-control-delivery');
+  const delivered = delivering ? current.controlImplementations.find((implementation) => implementation.documentId === delivering) : undefined;
   const status = (
     <div className="flex flex-wrap items-center gap-2" aria-label="Risk ratings and status">
       <span className="text-sm font-medium">Inherent</span>{current.inherentRating ? <RiskRatingBadge rating={current.inherentRating} /> : <span className="text-sm">Not provided</span>}
@@ -141,13 +179,22 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
         title={current.riskNumber}
         description={description}
         status={status}
-        action={<RiskHistoryTrigger ownerKey={ownerKey} riskId={current.documentId} riskNumber={current.riskNumber} variant="header" />}
+        action={(
+          <>
+            {/* §7: Close risk or Reopen risk, before Show history, only when the server allows it (D-15). */}
+            {closureAct ? <Button aria-haspopup="dialog" className="max-md:min-h-11" onClick={() => setGovernance(closureAct)} ref={closureRef} size="sm" type="button" variant="outline">{closureAct === 'close' ? 'Close risk' : 'Reopen risk'}</Button> : null}
+            <RiskHistoryTrigger ownerKey={ownerKey} riskId={current.documentId} riskNumber={current.riskNumber} variant="header" />
+          </>
+        )}
       />
+      {governance === 'close' ? <CloseRiskDialog incomplete={treatmentIncomplete(current)} onOpenChange={(open) => { if (!open) closeGovernance(); }} open riskId={current.documentId} riskNumber={current.riskNumber} /> : null}
+      {governance === 'reopen' && current.closure ? <ReopenRiskDialog closureDate={current.closure.closedOn} onOpenChange={(open) => { if (!open) closeGovernance(); }} open riskId={current.documentId} riskNumber={current.riskNumber} /> : null}
       <p aria-atomic="true" aria-live="polite" role="status" className="sr-only">{message}</p>
       <div className="grid gap-8">
         {/* Inside the section grid, the notice keeps the page's section rhythm above the first section (W-12). */}
         {withdrawal ? <WithdrawnRiskNotice detail={current} href={withdrawnHref} released={released} withdrawal={withdrawal} /> : null}
         {released && !withdrawal ? <Alert><LockKeyholeIcon aria-hidden="true" /><AlertTitle>Released assessment - read only</AlertTitle><AlertDescription>This Risk belongs to a released assessment. Risk and mitigation-control information can no longer be changed.</AlertDescription></Alert> : null}
+        {panelShown && postRelease ? <PostReleasePanel detail={current} {...postRelease} /> : null}
         {editing && canEdit ? (
           <DetailSection title="Risk statement and classification" description="Edit this Risk’s details.">
             <RiskDetailEditor detail={current} options={options} searchOwners={searchOwners} onCancel={() => { setEditing(false); setMessage(''); focusEdit(); }} onConflict={handleConflict} onNoChange={() => setMessage('No changes to save.')} onSaved={(updated) => { setCurrent(updated); setEditing(false); setMessage('Risk changes saved.'); focusEdit(); }} />
@@ -166,8 +213,9 @@ export function RiskDetails({ detail, options, ownerKey = null, searchOwners, st
         )}
         {/* The anchor Control Implementation alerts open at (UI-SPEC §9 item 5). */}
         <DetailSection title="Mitigation controls" description="Controls that mitigate this Risk, from the control library." headingId="mitigation-controls">
-          <MitigationControlList implementations={current.controlImplementations} mutable={mutable} options={mutable ? options : undefined} riskId={current.documentId} riskTypeId={current.riskType?.documentId ?? null} searchOwners={mutable ? searchOwners : undefined} onConflict={handleConflict} onChanged={(implementations, nextMessage) => { setCurrent({ ...current, controlImplementations: [...implementations] }); setMessage(nextMessage); }} />
+          <MitigationControlList implementations={current.controlImplementations} mutable={mutable} options={mutable ? options : undefined} riskId={current.documentId} riskTypeId={current.riskType?.documentId ?? null} searchOwners={mutable ? searchOwners : undefined} {...(mayDeliver ? { onRecordDelivery: (implementation: { documentId: string }, opener: HTMLButtonElement) => { deliveryOpener.current = opener; setDelivering(implementation.documentId); } } : {})} onConflict={handleConflict} onChanged={(implementations, nextMessage) => { setCurrent({ ...current, controlImplementations: [...implementations] }); setMessage(nextMessage); }} />
         </DetailSection>
+        {mayDeliver && delivered ? <ControlDeliverySheet implementation={delivered} onClose={() => { setDelivering(null); requestAnimationFrame(() => deliveryOpener.current?.focus()); }} riskId={current.documentId} riskNumber={current.riskNumber} /> : null}
         <DetailSection title="Related records"><DefinitionList rows={relatedRows(current)} /></DetailSection>
       </div>
     </>

@@ -32,12 +32,17 @@ describe('the filter popover applies what it shows (WG-13)', () => {
     expect(onChange).toHaveBeenLastCalledWith({ key: 'riskStatement', kind: 'contains', value: 'vendor' });
   });
 
-  it('holds at most 50 checks, as the filter carries', async () => {
-    const user = userEvent.setup();
+  // 51 real clicks: under the full parallel unit run this needs more than the 20 s default.
+  it('holds at most 50 checks, as the filter carries', { timeout: 60_000 }, async () => {
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     const options = Array.from({ length: 51 }, (_, index) => ({ value: `Value ${index + 1}`, label: `Value ${index + 1}` }));
     render(<ColumnFilterPopover at={null} columnKey="riskCategory" filter={null} header="Risk category" kind="oneOf" onChange={onChange} onClose={vi.fn()} options={options} />);
-    for (const option of options) await user.click(screen.getByRole('checkbox', { name: option.label }));
+    // Find the 51 boxes once: a by-name role query per click scanned the whole checklist each time and, with the clicks,
+    // took 14 s alone and over 60 s under the full parallel run (2026-12-04).
+    const boxes = screen.getAllByText(/^Value \d+$/).map((label) => (label as HTMLLabelElement).control!);
+    expect(boxes.map((box) => box.getAttribute('role'))).toEqual(options.map(() => 'checkbox'));
+    for (const box of boxes) await user.click(box);
     expect(screen.getByRole('checkbox', { name: 'Value 51' })).not.toBeChecked();
     expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(50);
     expect(onChange.mock.lastCall![0].value).toHaveLength(50);

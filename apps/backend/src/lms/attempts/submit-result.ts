@@ -10,7 +10,8 @@ import { resolveLmsMembership, strapiScopeReader } from "../scope/membership";
 import { lmsOperationDescriptor } from "../scope/operations";
 import { decideLmsScope } from "../scope/predicates";
 import { projectForCaller } from "../scope/projection";
-import { appendLmsEvent } from "../audit/event-log";
+import { appendLmsEvent, LMS_EVENT_LOG_UID } from "../audit/event-log";
+import { materializeMistakes } from "../practice/operations";
 import { lockTestDefinitions } from "./definition-lock";
 
 const USER = "api::idambox-user.idambox-user";
@@ -23,6 +24,8 @@ const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment";
 const SUBMIT = "POST:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit";
 type Row = { id: number; documentId: string; [key: string]: unknown };
 const chain = { module: { populate: { lmsClass: true } }, subjectLevel: true };
+const levelPopulate = { populate: { subject: true, level: true } };
+const resultChain = { module: { populate: { lmsClass: { populate: { subjectLevel: levelPopulate } } } }, subjectLevel: levelPopulate };
 const attemptPopulate = { student: true, onlineTest: true, answers: { populate: { question: true } } };
 const relation = (row: Row | null, field: string) => row?.[field] as Row | null | undefined;
 const valid = (row: Row | null | undefined): row is Row => !!row && /^[a-z0-9]{24}$/.test(row.documentId);
@@ -47,6 +50,25 @@ async function lockLinks(host: Core.Strapi, trx: Knex.Transaction, uid: UID.Cont
   }).joinTable;
   if (!join) throw new Error("LMS_ATTEMPT_RELATION_METADATA_MISSING");
   await trx(join.name).where(join.joinColumn.name, row.id).forUpdate().select("*");
+}
+
+const submittedKey = (attemptId: string) => `online-test-attempt:${attemptId}:SUBMITTED`;
+/**
+ * A browser timer and the server clock differ by request latency and small skew; a timer submission up to this long
+ * before the server's own deadline still counts as the time limit being reached. Anything earlier is refused.
+ */
+export const TIMER_GRACE_MILLISECONDS = 5_000;
+export function timeLimitReached(durationSeconds: unknown, startedAt: unknown, now: Date): boolean {
+  const started = startedAt instanceof Date ? startedAt.getTime() : Date.parse(String(startedAt));
+  return typeof durationSeconds === "number" && Number.isSafeInteger(durationSeconds) && durationSeconds > 0 && Number.isFinite(started)
+    && now.getTime() - started >= durationSeconds * 1000 - TIMER_GRACE_MILLISECONDS;
+}
+
+/** The accepted origin stored on the attempt's one SUBMITTED event; a historical event without it is UNKNOWN. */
+async function storedOrigin(host: Core.Strapi, attemptId: string): Promise<"EXPLICIT" | "TIMER_EXPIRED" | "UNKNOWN"> {
+  const event = await host.db.query(LMS_EVENT_LOG_UID as UID.ContentType).findOne({ where: { dedupeKey: submittedKey(attemptId) } }) as Row | null;
+  const payload = event?.payload as { submissionOrigin?: unknown } | null | undefined;
+  return payload?.submissionOrigin === "EXPLICIT" || payload?.submissionOrigin === "TIMER_EXPIRED" ? payload.submissionOrigin : "UNKNOWN";
 }
 
 /** Submit only the last accepted selections against the persistently frozen definition. */
@@ -107,7 +129,7 @@ export async function submitOnlineTestAttempt(host: Core.Strapi, ctx: AcademicCo
       student: { documentId: caller }, onlineTest: { documentId: testId }, revokedAt: { $null: true } }) : null;
     if (!examBinding && (initial.testType === "MODULE" ? !member : !valid(assigned))) return denied();
     const membership = { userDocumentId: caller, studentClassIds: new Set((member || examBinding) && lmsClass ? [lmsClass.documentId] : []),
-      tutorClassIds: new Set<string>(), entranceTestIds: new Set(assigned || examBinding ? [testId] : []) };
+      tutorClassIds: new Set<string>(), entranceTestIds: new Set(assigned || examBinding ? [testId] : []), childStudentIds: new Set<string>() };
     const initialAttempt = await reader.find(ATTEMPT, attemptId, attemptPopulate);
     if (!valid(initialAttempt)) return denied();
     await lockRow(host, trx, ATTEMPT, initialAttempt);
@@ -124,8 +146,24 @@ export async function submitOnlineTestAttempt(host: Core.Strapi, ctx: AcademicCo
     if (!scope) return denied();
     const project = (row: Row) => ({ data: projectForCaller("online-test-attempt",
       { ...row, score: Number(row.score) }, { branches: ["student"], callerDocumentId: caller }) });
-    if (attempt.attemptStatus === "SUBMITTED") return project(attempt);
+    // lms-phase-16-student-clarity item 6: before success is acknowledged, the submitted attempt's stored wrong
+    // answers are in the caller's practice set. The materialiser joins this transaction (Strapi reuses the ambient
+    // transaction) and takes the same locks in the same order; any failure rolls the whole submit back.
+    const ensureMistakes = async (row: Row) => {
+      if (exam || !((row.answers ?? []) as Row[]).some(answer => answer.isCorrect === false)) return;
+      await materializeMistakes(host, caller, attemptId);
+    };
+    if (attempt.attemptStatus === "SUBMITTED") {
+      // A replay keeps the first stored origin; it is never reclassified.
+      await ensureMistakes(attempt);
+      return project(attempt);
+    }
     if (attempt.attemptStatus !== "IN_PROGRESS" || !Number.isFinite(Date.parse(String(attempt.startedAt)))) return denied();
+    // Item 5: TIMER_EXPIRED is accepted only when the server's own start and time limit agree that time ran out.
+    const origin = (input.body as { data: { submissionOrigin?: "EXPLICIT" | "TIMER_EXPIRED" } }).data.submissionOrigin ?? "EXPLICIT";
+    if (origin === "TIMER_EXPIRED" && !timeLimitReached(current.durationSeconds, attempt.startedAt, now)) {
+      throw Object.assign(new Error("Invalid LMS input: body.data.submissionOrigin"), { status: 400, name: "ValidationError", expose: true });
+    }
     // The definition lock also protects component option order and correctness. Numeric IDs stay internal.
     const definition = await reader.find(TEST, testId, { questions: {
       orderBy: [{ order: "asc" }, { documentId: "asc" }], populate: { options: true, knowledgePoints: true },
@@ -166,11 +204,12 @@ export async function submitOnlineTestAttempt(host: Core.Strapi, ctx: AcademicCo
     await appendLmsEvent(host, {
       eventType: "SUBMITTED", occurredAt: submittedAt, userDocumentId: caller, actorDocumentId: caller, actorRole: "Student",
       sourceType: "online-test-attempt", sourceId: attempt.id, sourceDocumentId: attemptId,
-      dedupeKey: `online-test-attempt:${attemptId}:SUBMITTED`, payload: { attemptStatus: "SUBMITTED", score: grading.score },
+      dedupeKey: submittedKey(attemptId), payload: { attemptStatus: "SUBMITTED", score: grading.score, submissionOrigin: origin },
     });
     if (examBinding && exam) await expireExamToken(host, trx, examBinding.assignment.id, exam.tokenId, now);
     const persisted = await reader.find(ATTEMPT, attemptId, attemptPopulate);
     if (!persisted) return denied();
+    await ensureMistakes(persisted);
     return project(persisted);
   });
 }
@@ -217,5 +256,23 @@ export async function readOnlineTestOutcome(host: Core.Strapi, ctx: AcademicCont
     const question = relation(answer, "question");
     if (!valid(question) || relation(question, "onlineTest")?.documentId !== testId) return denied();
   }
-  return { data: projectForCaller("online-test-result", { ...attempt, score: Number(attempt.score) }, decision) };
+  // lms-phase-16-student-clarity item 5: the result carries its own safe definition, so it stays readable after the
+  // test closes. Current scope is rechecked here: a MODULE test's class must be one the caller is enrolled in now and an
+  // ENTRANCE test needs a current assignment; ownership of a historical attempt alone is not enough.
+  const test = await reader.find(TEST, testId, { ...resultChain, passages: { populate: { images: true } },
+    questions: { orderBy: [{ order: "asc" }, { documentId: "asc" }], populate: {
+      images: true, passage: { populate: { images: true } }, options: { populate: { image: true } },
+    } } });
+  const module = relation(test, "module"), lmsClass = relation(module ?? null, "lmsClass");
+  let subjectLevel: Row | null | undefined;
+  if (test?.testType === "MODULE" && !test.subjectLevel && valid(module) && valid(lmsClass) && membership.studentClassIds.has(lmsClass.documentId)) {
+    subjectLevel = relation(lmsClass, "subjectLevel");
+  } else if (test?.testType === "ENTRANCE" && !module && membership.entranceTestIds.has(testId)) subjectLevel = relation(test, "subjectLevel");
+  if (!test || !valid(subjectLevel) || !valid(relation(subjectLevel, "subject")) || !valid(relation(subjectLevel, "level"))
+    || typeof test.title !== "string") return denied();
+  const definition = projectForCaller("online-test-player", test, decision);
+  return { data: { ...projectForCaller("online-test-result", { ...attempt, score: Number(attempt.score) }, decision),
+    definition: { ...definition, questions: Array.isArray(definition.questions) ? definition.questions : [] },
+    subjectLevel: projectForCaller("subject-level", subjectLevel, decision),
+    submissionOrigin: await storedOrigin(host, attempt.documentId) } };
 }

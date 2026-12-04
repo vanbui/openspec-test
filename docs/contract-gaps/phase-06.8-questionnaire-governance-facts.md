@@ -276,3 +276,21 @@ Decided in Phase 17.1 (17.1-CONTEXT D-04 to D-07; decision 17; UAT-040) and writ
 - **Backward compatibility:** csrm only. No schema of this record changes; the assessment edit routes keep their requests and responses, and their 409s gain closed reasons (the review record's assessment-side reasons).
 
 Phase 17.1 amendment status: **approved by the pilot on 2026-11-08** (G-6). The pilot checked that it changes no questionnaire fact, that the legacy regressed rows move to `in-review` on their next edit, and that the shared-backend greps show csrm as the only reader.
+
+## Phase 21 amendment (2026-12-03): releases and returns write their stage transitions
+
+Decided in Phase 21 (21-CONTEXT D-05 to D-07 and its Orchestrator Confirmations; 21-PLAN-CHECK iteration 2, F-I2) and written on 2026-12-03 by plan 21-01, before any code calls the recorder. The stage history is in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **Release writes `questionnaire`.** `releaseQuestionnaire` writes a `questionnaire` row (cause `questionnaire-released`) at `releasedAt`, with the releasing analyst, through `withStageRecording` inside the release's transaction. A re-release after a return to review writes a second `questionnaire` row, and stage samples count both episodes.
+- **The return to review writes `intake`.** `returnQuestionnaireToAnalystReview` writes an `intake` row (cause `questionnaire-returned-to-review`) at the act's instant, with its actor, from `questionnaire` or `drafting`. It needs the request in `submitted` or `questionnaire-in-progress` and no assessment, so it never follows a round.
+- **One lock order.** Both acts keep `lockQuestionnaireAndRequest`'s order, the request row then the questionnaire row (F-I2), and so do the answer submission (`answers-submitted`) and the answers' return to draft. The recorder re-takes the request row the act already holds, so it adds no new order.
+- **The history keeps what the return clears.** The return to review clears `releasedAt`; the stage history keeps each release and return time from deployment on.
+- **What does not change:** this record's governance facts, its operations, their reasons and refusals, and the rule that question edits happen in analyst review only. Questionnaire generation and regeneration never change the stage and do not call the recorder.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application releases or returns a questionnaire, or reads the stage history.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** no attribute, operation or reason of this record changes; the rows are record 1's. lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

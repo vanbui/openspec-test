@@ -11,6 +11,8 @@ archiving or moving the csrm phase directories (`/gsd-cleanup`) cannot break it.
 | `06-UI-SPEC.md` | `phases/06-administration-and-csv-imports/06-UI-SPEC.md` | `5a3c94bf` (2026-10-04) |
 | `17-UI-SPEC.md` | `phases/17-mitigation-response-and-residual-reassessment/17-UI-SPEC.md` | `c0cefe5c` (2026-11-08, review amendment R1, items 1 to 6) |
 | `18-UI-SPEC.md` | `phases/18-risk-table-and-spreadsheet-interoperability/18-UI-SPEC.md` | `444b5dba` (2026-11-22, pilot amendments 19 and 20, execution rulings E-10 and E-11) |
+| `20-UI-SPEC.md` | `phases/20-oversight-registers-and-post-release-tracking/20-UI-SPEC.md` | 2026-12-02, the commit `docs(20-review): items 2, 3, 9 and 13 …` (the worker amendments after the code review, the pilot's rulings; it also carries ruling P20-E6's §6.1 note) |
+| `21-UI-SPEC.md` | `phases/21-management-dashboards-and-metrics/21-UI-SPEC.md` | `c3977132` (2026-12-03, pilot amendments (2026-12-03), items 1 to 11, approved at 21-01's G-6 checkpoint) |
 
 Phase 18 (18-05; 18-UI-SPEC pilot amendment 7) checks in `18-UI-SPEC.md` with the first Phase 18 route title, the Risks
 route's `{assessment number} risks | IdamBox CSRM`, in the commit of the code that ships it.
@@ -47,3 +49,13 @@ release (§6.6, family U7) and U7's sentence in the export dialog (§13).
 These copies are now the guard's source of approved copy. When the pilot approves, rewords or retires a string, change
 the copy here in the same commit as the code it admits (and the phase record too, while that phase is still open).
 Never edit a copy only to make the guard pass: copy that no contract writes goes to `awaitingThePilot` instead.
+
+Phase 20 (20-16; F-W15) checks in `20-UI-SPEC.md` with the owner risk page, its tracking panel and its forms, in the commit
+that ships them. From that commit the guard reads it as `phase20Contract`, whose strings join the approved set, and covers
+every module under `src/features/treatment/`. 20-17 and 20-18 add their modules.
+
+Phase 21 (21-04; F-B14, ruling 19) checks in `21-UI-SPEC.md` with the first Phase 21 copy, the stage, ageing band, run
+outcome and statistics words of `features/reports/metrics-format.ts` and `metrics-status-presentation.ts`, in the commit
+that ships them. From that commit the guard reads it as `phase21Contract`, whose strings join the approved set. The trend
+tile module, the trend chart and the risk matrix join `guardedFiles` with the 21-04 tasks that add them. A later plan that
+changes the phase record refreshes this copy in the commit of the code that ships the change, as the Phase 18 paragraphs do.

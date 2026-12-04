@@ -4,7 +4,10 @@ import {
   releasedMonthRows,
   releasedPerMonthDescription,
   reportEmptyStates,
+  releasedByAssessmentTypeRows,
   reportSectionCopy,
+  scopeReportRows,
+  type ReportScopeFilters,
   requestLifecycleRows,
   singleValueBars,
 } from './report-presentation';
@@ -19,9 +22,9 @@ import { ReportTable } from './report-table';
  * "Current month to date" legend and "(to date)" in its table row, never by colour alone (X-7).
  * The lifecycle section is a current snapshot, not limited to the period.
  */
-export function AssessmentThroughputReportView({ report }: { report: AssessmentThroughputReport }) {
+export function AssessmentThroughputReportView({ filters = {}, report }: { filters?: ReportScopeFilters; report: AssessmentThroughputReport }) {
   const copy = reportSectionCopy;
-  const lifecycle = requestLifecycleRows(report.requestsByStatus);
+  const lifecycle = requestLifecycleRows(report.requestsByStatus, filters);
 
   return (
     <>
@@ -42,7 +45,22 @@ export function AssessmentThroughputReportView({ report }: { report: AssessmentT
             caption={copy.releasedPerMonth.caption}
             columns={copy.releasedPerMonth.columns}
             rowHeader={copy.releasedPerMonth.rowHeader}
-            rows={releasedMonthRows(report.released.months, report.today)}
+            rows={scopeReportRows(releasedMonthRows(report.released.months, report.today), filters)}
+          />
+        )}
+      />
+      {/* Phase 20 (20-20; D-22; 20-UI-SPEC §10): releases in the period by type, in 20-11's words, after Released per month. */}
+      <ReportSection
+        caption={copy.releasedByAssessmentType.caption}
+        description={copy.releasedByAssessmentType.description}
+        id="assessment-throughput-by-type"
+        table={(
+          <ReportTable
+            caption={copy.releasedByAssessmentType.caption}
+            cardsBelowMd
+            columns={copy.releasedByAssessmentType.columns}
+            rowHeader={copy.releasedByAssessmentType.rowHeader}
+            rows={releasedByAssessmentTypeRows(report.releasedByAssessmentType, report.periodStart, report.today, filters)}
           />
         )}
       />

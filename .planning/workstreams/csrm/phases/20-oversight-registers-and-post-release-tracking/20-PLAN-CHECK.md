@@ -679,3 +679,116 @@ The pilot approves all twelve as written: records R1 (`phase-20-treatment-tracki
   - **The earlier plans:** 20-04's verifies stand, because the failing test was outside their lists. 20-05 to 20-15 add `analyst-insights-seed.integration` to their targeted Strapi lists only once 20-16's step has landed. Until then its failure is this known, ruled one.
 - **The executor decisions pending from 20-01 to 20-04** (1, 14, 14 and 8) are confirmed at the phase's close, except any that the code review disputes. This is Phase 18's practice (E-10).
 - **Process note:** a Phase 20 plan cost about 2 to 3% of the weekly limit, against the brief's 1.1%, so the next session should expect about 30 to 45 plans per week.
+
+**P20-E3. The lms merges after 20-04, form 5's segment check and the shared-backend re-check (2026-11-29).**
+- **What arrived.** After 20-04 (`823aea04`), the operator merged lms PRs #60 to #68 into `csrm` (through `41d3e3ba`; lms Phases 10 to 20). That is 174 commits, 121 backend files and a large `specification.json` change, all of it lms surface. No rebase is possible under the no-history-rewrite rule.
+- **Form 5 as written refuses the tree.** `git rev-list --merges "$BASE"..HEAD` also walks the lms side of those PRs. Three lms-internal merges there (`75d374ce`, `5432756c`, `1505fffd`, each `Merge branch 'lms' … into lms`) are not no-op segments. Every merge on `csrm`'s own first-parent line is one: PRs #59 to #68 and `24db04e6` each equal a parent that descends from the base (`SEGMENTS_OK 10`).
+- **Ruling.** From 20-05 on, form 5's merge walk reads `git rev-list --merges --first-parent "$BASE"..HEAD`. Every other part of form 5 is unchanged: the base line, its ancestry checks and the per-merge test. Each remaining verify runs with that one substitution, written into its `$S` copy. The SUMMARY records the substitution, as E-5 did in Phase 18. `PHASE_20_BASE` stays `482463e9`.
+- **The shared-backend re-check (hard constraint 3).** I intersected the files changed since `823aea04` with every path that 20-05 to 20-23 name. No plan's source file is touched, apart from:
+  - the contract chain (`specification.json`, `served-operations.json`, `contract-catalogue.integration.test.ts`, the web's `schema.d.ts`), shared by 20-06 to 20-13;
+  - `apps/backend/src/index.ts`, for 20-07, 20-14 and 20-15;
+  - `apps/backend/package.json`, for 20-15;
+  - `request-attachments.integration.test.ts` and `served-operations.integration.test.ts`, for 20-07 and 20-08.
+
+  The lms additions to those files are lms operations only. The csrm pins still held in the full run of 2026-11-29 at `2f995569`: `USER_BEARER_OPERATION_COUNT` 129, and contract-catalogue green. Each of those plans re-reads its file at execution, per "Written ahead".
+- **Figures.** The base's whole-suite totals (Strapi 6,974; Playwright 399) no longer describe the tree, because lms added tests. Targeted runs are judged per selected file. 20-23's gate records the new totals.
+- **The failures already known at this tree,** from the full local CI runs of 2026-11-28 and 2026-11-29:
+  - P20-E2's F-1 (20-16);
+  - the export `not-tracked` label (20-20);
+  - the risk-table-performance "Redid" announcer at 1440, which passed at `1d894484` and is unexplained; 20-23's gate triages it.
+
+**P20-E4. The Risks route's floor (2026-12-01, the operator's ruling at 20-21's D-24 stops).**
+- **What happened.** Twice in 20-21 (Task 1 GREEN `18f8b560`, and Task 2's verify on `43f18a66`) form 14 read the Risks route (`/app/review/assessments/{documentId}/risks`, Security Analyst) over its 299,850 floor: 299,904, then 299,993. Neither time did the plan's code reach the route. Both times Turbopack moved about 1.5 KB between two chunks every route loads (20,266 + 11,819 bytes to 21,803 + 10,622), adding about 340 bytes to every route (`/app` moved by the same amount). The route measures about 299,560 under one layout and about 299,900 under the other, so the floor sat between them.
+- **Ruling.** For the rest of Phase 20 (20-21 to 20-23 and the gate), the Risks route's floor in form 14's check is 300,000, its limit: in each remaining verify's `$S` copy the entry's `299850` reads `300000`, so the route passes at or under 300,000 and `FLOOR_STOP` cannot occur. No other route's limit changes. Each SUMMARY records the substitution and the route's figure.
+- **Still a stop.** A Risks route over 300,000 is `HEADROOM_FAIL`, a D-24 stop as before.
+
+**P20-E5. The Risks route's inherent-cost budget (pilot ruling, 2026-12-02, amended the same day; a budget change for the operator's review).**
+- **What happened.** 20-21 Task 3's full run (`6de5bd9f`) measured the Risks route (`/app/review/assessments/{documentId}/risks`, Security Analyst) at 300,175 bytes, over its 300,000 limit (`HEADROOM_FAIL`).
+  - Every route grew by about 115 to 140 bytes since Task 2 (`/app` 234,424 → 234,539).
+  - The D-24 triage found no Task 3 module reachable from a shared module through a static import: `usage-panel.tsx` loads only on the admin detail page, `administration-workspace.tsx` only on the admin pages, and `administration-service.ts` gained a type import.
+  - Reverting the operator's `68bc72bf` measured 300,180.
+  - The growth is Turbopack's shared chunk layout, and the route carries Phase 18's risk table on the ceiling.
+- **What the pilot checked.** `20-gate-static.sh`'s `route-budgets`, `lms-fixed-inputs` and `pinned-specs` groups, and lms's `phase2-visual.manifest.json`. `apps/csrm/e2e/performance.spec.ts` is no lms `fixed` or `token` input; lms's phase-9 gate only runs it.
+- **Ruling.** Follow the written D-24 policy:
+  - `ROUTE_BUDGET_OVERRIDES` gains exactly one entry, the Risks route at 1.5 × 300,175 rounded up, 460,000 bytes. It carries its one-line `// Inherent:` reason (Phase 18's risk table) and the same line in `docs/performance/phase-08-baseline.md` (`7500d8aa`).
+  - `PERFORMANCE_BUDGETS` and the other overrides are byte-identical.
+  - The frozen gate is amended once (`b887a37b`, below): its `route-budgets` group still requires the base's budgets and overrides and admits only that entry. No other group changed.
+  - 20-23 Task 2's and Task 3's verifies compare the script with this copy, recorded in `20-23-PLAN.md`.
+  - Form 14's Risks-route entry reads `460000,460000` in every remaining verify (20-21's and 20-22's `$S` copies, and 20-23's plan text).
+
+PHASE_20_GATE=d72e7cd0db6614c6abf5795b725c6dc4d01ceecc
+
+(The first amendment, P20-E5's, was `b887a37b`; P20-E7's second, `e77992b2`; P20-E7b's third, `d72e7cd0`, carries both and is the copy every remaining check reads.)
+
+**P20-E6. The register's Standard view keeps Phase 11's eight columns (pilot ruling, 2026-12-02, amended the same day).**
+- **What happened.** The pinned `design-system-conformance.spec.ts` (print) expects the register to print eight column headers, and 20-21 Task 1's Standard view had nine. The spec is a `fixed` input of lms's `phase2-visual.manifest.json` (sha256 `eda10a0b…`), and the gate's `lms-fixed-inputs` and `pinned-specs` groups refuse any diff.
+- **Ruling (B-ii).** No lms-pinned input is touched. Standard keeps Phase 11's eight columns. `Assessment type` is offered in Columns, off by default in Standard, and shown by Project, BAU and Accepted risks (`b1856e08` RED, `1774226f` GREEN).
+  - This departs from 20-UI-SPEC §6.1's Standard row ("Today's columns, then `Assessment type`").
+  - The row carries a dated note naming this ruling; no gate freezes that row.
+  - Basis: the register's default view must not break another workstream's frozen visual contract. The type stays one click away, and it is on by default in the type views, where risk managers use it.
+
+**P20-E7. The frozen gate reads csrm's own change set and every before-image kind (pilot ruling, 2026-12-02).**
+- **What happened.** At 20-23 the gate script failed six groups, each run alone with P20-E3's walk (`23-gate-static-old-form.log` in the worker's scratchpad).
+  - `freeze`, `keycloak-paths`, `dependencies`, `owned-tests` and `protected-paths` diff `BASE..HEAD`, so they counted the operator's lms PR merges #61 to #68 and #71, with their lms content types, keycloak paths, manifests, lms tests and lms paths.
+  - `before-images` (`PHASE20_BEFORE_DRIFT` ×6) knew only `functionApiId` entries, while 20-08 (`c270c805`) had legitimately added `functionId` and `designNoteIndex` before-images.
+  - On csrm's own change set all five path groups pass exactly as intended, and all six before-images equal the base's values at their keys.
+- **Ruling.**
+  - The five path groups compute over csrm's own change set.
+  - `segments` walks the first-parent line permanently.
+  - `before-images` checks the `functionId` and `designNoteIndex` kinds itself against the base.
+  - No other group changes.
+  - The amended script is the new `PHASE_20_GATE`, and 20-23 Task 3's wrapper reads `GREF` as before.
+- **Basis.** The gate guards csrm's own changes. The lms merges are the operator's integration of another workstream, which this phase may not touch or re-judge (the shared-backend rule). P20-E3 settled the same scoping question for `segments`.
+
+**P20-E7a. How the excluded merges are chosen (pilot ruling, 2026-12-02; replaces P20-E7's structural selection).**
+- **Why not ancestry.** An ancestry test cannot separate the merges. Every first-parent merge's second parent is an ancestor of `origin/lms` (and of `origin/iam` and `origin/demo` from #59 to #69), because those branches have merged csrm, and every one is an ancestor of `origin/csrm`.
+- **Selection.** On the first-parent walk, a merge is excluded when its subject reads `Merge pull request #N from vanbui/lms`, `…/iam` or `…/demo`. The script prints each excluded merge (`EXCLUDED_MERGE`).
+- **Assertion.** No commit an excluded merge brings (`M^1..M^2`) may touch a csrm-owned path: `apps/csrm`, `.planning/workstreams/csrm` or `docs/contract-gaps/phase-*`.
+  - Exactly two paths are left out of the assertion: `apps/csrm/src/lib/api/generated/schema.d.ts` (the shared contract's generated mirror, which `contract-pins` and `closed-deltas` judge) and `.planning/workstreams/csrm/.verification-ledger.json` (a GSD side file).
+  - The one reviewed exception is pinned by SHA and its three csrm files: `d53602b7`, the operator's test-only timing fix (`request-attachments.spec.ts`, `column-filter-popover.test.tsx`, `risk-table-views.test.tsx`), printed as `REVIEWED_EXCEPTION`. Any other such commit prints `FOREIGN_CSRM_CHANGE` and fails the new `own-change-set` group.
+- **Landed.** `e77992b2`.
+  - The whole script prints `GATE_STATIC_PASSED`, with nine excluded merges and the one exception (`23-gate-static-new-form.log`).
+  - Negative checks fail as they should: a changed exception SHA gives `FOREIGN_CSRM_CHANGE`, and dropping the lms selection gives `GATE_STATIC freeze`.
+  - `20-UI-SPEC.md`'s pilot-amendments status line was reworded (`aeaafd65`, accepted), because `ui-spec-amendments` required `(G-6)` and failed at the base too.
+
+**P20-E8. The pilot's rulings on Phase 20's code review (2026-12-02).** Thirteen rulings settle the open items of `20-REVIEW.md`; `20-REVIEW-DISPOSITION.md` records each one.
+- **Ruling 1, WA-05, option (b): a REVERSAL of 20-11's executor decision 4.** The Accepted figures (risk exposure, the dashboard and Home) now count what their link `treatmentAction=Accept` lists. An acceptance that was not confirmed counts too, and the list shows its review state. Basis: X-10's equal totals.
+- **Routed to the open record `docs/contract-gaps/phase-20-followup-amendment.md`, which the pilot places at Phase 21's plan check:**
+  - the confirmed-acceptance filter;
+  - the High and Critical row's governing date;
+  - a nullable `base.completedAt`;
+  - serving `reviewerPart` and `reviewerName`;
+  - the catalogue's suggestion-scope wording;
+  - the owner read's unserved fields.
+- **Built in Phase 20, not deferred:** WT-11's owner-form parts and the test-coverage findings.
+- **The release baseline names no person on any history surface** (ruling 13). It is recorded as a 20-UI-SPEC amendment, with the WA-13 copy and the §9.1 sentence.
+
+**P20-E7b. csrm's backend paths in the own-change-set assertion (pilot ruling, 2026-12-03; from the security audit's R-4).**
+- The `own-change-set` group now also asserts that no excluded merge's commits touch any of:
+  - `apps/backend/src/csrm`;
+  - `apps/backend/src/api/csrm-*`;
+  - the backend tests, other than lms's (`lms-*`, `helpers/lms-*`), iam's (`iam-*`) and the two shared contract tests (`served-operations.integration`, `contract-catalogue.integration`), which lms extends with its own operations.
+- **The worker's check found one such commit:** `97fed8ee`, "test(csrm): fix two stale and flaky backend checks". It is the operator's test-only fix to `acceptance-schema.integration` and `request-attachments.integration`, carried by lms PR #68. It becomes the second reviewed exception beside `d53602b7`, pinned by SHA and its two files.
+  - This exception is the worker's, pending the pilot's confirmation.
+- **Landed:** `d72e7cd0`, the new `PHASE_20_GATE`. The script prints `GATE_STATIC_PASSED`.
+  - **Negative check:** with the exception's SHA changed, the run prints `FOREIGN_CSRM_CHANGE 97fed8ee…` and exits 1.
+  - That group's `exit 1` ends the script before `fail` can print the group's name. The failure is still a non-zero exit with no `GATE_STATIC_PASSED`.
+
+**P20-E9. The pilot's rulings on verify:post (2026-12-03).**
+- **(A) U20-01.** The pilot asked for a check before routing. The check found that the earlier decision reviews need a new served field, for three reasons:
+  - the decision review's projection serves only `lastConfirmation` (`owner-risk-read.ts`, `limit: 1`);
+  - the history reads are paged, so they cannot give `{k}` when the toggle first draws;
+  - neither page makes a history read on its first load for a standing Accept.
+
+  So the toggle is the follow-up amendment's item 7, and 20-UI-SPEC §5 carries the dated note (`715f20ad`).
+- **(B) P20-E7b,** above.
+- **(C) BT-18 is approved.** A unit test proves the shipped default rule parses with Strapi's own cron parser in `Etc/UTC`, and fires within 25 hours from five fixed instants (`3788d76f`). T-20-35 stays accepted for an operator-supplied custom rule only. The `.env.example` value is behind the secret-read guard, so it is not tested; the worker left it to the operator.
+- **(D) S3-U-3 is accepted as a residual** and flagged for the operator: a showcase stack must keep the `stub` provider (RC2-B1).
+
+**P20-E10. The pilot's rulings on the security and UI records' pending items (2026-12-03).**
+- 97fed8ee is confirmed as P20-E7b's second exception.
+- D-1 is approved.
+- D-2 is approved, with the free-text cap built (`665c0c65`, `c75bd76c`).
+- U20-10 is approved (`cb3987a5`).
+- BT-18's `.env.example` half is accepted as not done, listed for the operator.
+- U20-11 goes to the operator: `text-body` and `text-caption` produce no CSS, and the fix is in lms-owned token inputs.

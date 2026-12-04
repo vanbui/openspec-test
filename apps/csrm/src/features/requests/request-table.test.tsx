@@ -290,6 +290,26 @@ describe('RequestTable', () => {
     expect(updatedCell('Payroll platform answers')).toHaveTextContent(/^No update date$/);
   });
 
+  /* 21-07 (D-17; 21-UI-SPEC §9): the time in the current stage, from the stage history, as a caption under the next step. */
+  it('adds For {n} days, since {date} under the next step in the cell and on the card, and nothing before the history (21-07)', async () => {
+    const RequestTable = await loadRequestTable();
+    const unfiltered = { ...query, q: '', status: undefined, page: 1 };
+    const staged: MyRequestItem = { ...request, inStage: { stage: 'intake', enteredAt: '2026-11-30T09:00:00.000Z', workingDays: 3, calendarDays: 3 } };
+    const today: MyRequestItem = { ...answering, inStage: { stage: 'questionnaire', enteredAt: '2026-12-03T01:00:00.000Z', workingDays: 1, calendarDays: 1 } };
+    const before: MyRequestItem = { ...released, inStage: null };
+    render(<RequestTable requests={[staged, today, before]} query={unfiltered} pagination={{ page: 1, pageSize: 20, pageCount: 1, total: 3 }} densityUserId="requestor" />);
+
+    const table = screen.getByRole('table', { name: 'My assessment requests' });
+    const nextStepCell = (title: string) => within(within(table).getByRole('link', { name: title }).closest('tr')!).getAllByRole('cell')[4]!;
+    expect(within(nextStepCell('Customer portal review')).getByText('For 3 days, since 30 Nov 2026')).toHaveClass('text-xs', 'text-foreground-secondary');
+    expect(within(nextStepCell('Payroll platform answers')).getByText('For 1 day, since 3 Dec 2026')).toBeInTheDocument();
+    expect(nextStepCell('Vendor onboarding review')).not.toHaveTextContent(/since/);
+
+    const [card, , bare] = within(screen.getByRole('list', { name: 'My assessment requests' })).getAllByRole('listitem');
+    expect(within(card!).getByText('For 3 days, since 30 Nov 2026')).toBeInTheDocument();
+    expect(bare).not.toHaveTextContent(/since/);
+  });
+
   it('shows the holder line and the sentence on the phone card, then the due and update dates (UI-SPEC §7.3)', async () => {
     const RequestTable = await loadRequestTable();
     const unfiltered = { ...query, q: '', status: undefined, page: 1 };

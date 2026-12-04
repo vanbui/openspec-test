@@ -105,6 +105,13 @@ const summary = {
   highCriticalRisks: { rows: [criticalRow, undatedHighRow], total: 3, truncated: false },
   treatmentsDue: { overdue: 1, dueSoon: 1, total: 2 },
   recentActivity: { rows: [releasedActivity, numberlessActivity, generatedActivity], truncated: true },
+  // Phase 20 (20-11; D-22): the Home's exposure by type.
+  exposureByAssessmentType: [
+    { assessmentType: 'Project', critical: 1, high: 1, all: 3 },
+    { assessmentType: 'BAU', critical: 0, high: 1, all: 1 },
+    { assessmentType: 'Other', critical: 0, high: 0, all: 0 },
+    { assessmentType: null, critical: 0, high: 0, all: 1 },
+  ],
 };
 
 const payload = { data: summary };
@@ -292,6 +299,8 @@ const readyUnits = {
   kpi: { status: 'ready', data: { needsYourAction: 2, overdue: 3, dueSoon: 5, attention: 2 } },
   reviewQueue: { status: 'ready', data: summary.reviewQueue },
   riskExposure: { status: 'ready', data: summary.riskExposure },
+  // Phase 20 (20-19; D-22): exposure by assessment type, from the same summary.
+  exposureByType: { status: 'ready', data: summary.exposureByAssessmentType },
   highCritical: { status: 'ready', data: summary.highCriticalRisks },
   treatmentsDue: { status: 'ready', data: { rows: [overdueTreatment, dueSoonTreatment], total: 2 } },
   upcomingDueDates: { status: 'ready', data: { rows: [dueSoonTreatment, dueSoonRequest], total: 7 } },

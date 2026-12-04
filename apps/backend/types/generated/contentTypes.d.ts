@@ -2083,6 +2083,66 @@ export interface ApiCsrmSavedViewCsrmSavedView
   };
 }
 
+export interface ApiCsrmStageTransitionCsrmStageTransition
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_stage_transitions';
+  info: {
+    description: "One immutable row per stage a request enters (Phase 21, docs/contract-gaps/phase-21-stage-history.md): the stage, when and by whom it was entered, the act that caused it and its round. Written only by the stage recorder inside the act's transaction.";
+    displayName: 'CSRM Stage Transition';
+    pluralName: 'csrm-stage-transitions';
+    singularName: 'csrm-stage-transition';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    cause: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    enteredAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    enteredBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-stage-transition.csrm-stage-transition'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    request: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-assessment-request.csrm-assessment-request'
+    >;
+    round: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-assessment-round.csrm-assessment-round'
+    >;
+    sequence: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      >;
+    stage: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiCsrmTreatmentEvidenceCsrmTreatmentEvidence
   extends Struct.CollectionTypeSchema {
   collectionName: 'csrm_treatment_evidence';
@@ -2581,6 +2641,63 @@ export interface ApiLmsAnnouncementLmsAnnouncement
   };
 }
 
+export interface ApiLmsAttendanceLmsAttendance
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'lms_attendances';
+  info: {
+    description: "A Student's attendance at one session";
+    displayName: 'LMS Attendance';
+    pluralName: 'lms-attendances';
+    singularName: 'lms-attendance';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    absenceReason: Schema.Attribute.Enumeration<
+      ['SICK', 'FAMILY', 'APPOINTMENT', 'TRAVEL', 'OTHER']
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-attendance.lms-attendance'
+    > &
+      Schema.Attribute.Private;
+    note: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 200;
+      }>;
+    publishedAt: Schema.Attribute.DateTime;
+    recordedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    recordedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Private;
+    session: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-session.lms-session'
+    > &
+      Schema.Attribute.Required;
+    status: Schema.Attribute.Enumeration<
+      ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED']
+    > &
+      Schema.Attribute.Required;
+    student: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiLmsCampusLmsCampus extends Struct.CollectionTypeSchema {
   collectionName: 'lms_campuses';
   info: {
@@ -2709,6 +2826,10 @@ export interface ApiLmsClassLmsClass extends Struct.CollectionTypeSchema {
       'api::lms-module.lms-module'
     >;
     publishedAt: Schema.Attribute.DateTime;
+    sessions: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-session.lms-session'
+    >;
     startDate: Schema.Attribute.DateTime;
     students: Schema.Attribute.Relation<
       'manyToMany',
@@ -2784,6 +2905,7 @@ export interface ApiLmsEnrolmentLmsEnrolment
       'manyToOne',
       'api::lms-campus.lms-campus'
     >;
+    childHasOwnEmail: Schema.Attribute.Boolean & Schema.Attribute.Private;
     contactEmail: Schema.Attribute.Email &
       Schema.Attribute.Required &
       Schema.Attribute.Private;
@@ -2791,11 +2913,21 @@ export interface ApiLmsEnrolmentLmsEnrolment
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    dateOfBirth: Schema.Attribute.Date & Schema.Attribute.Private;
+    daySchool: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
     enrolmentStatus: Schema.Attribute.Enumeration<
       ['PENDING', 'APPROVED', 'REJECTED']
     > &
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<'PENDING'>;
+    familyEnrolment: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-family-enrolment.lms-family-enrolment'
+    >;
     firstName: Schema.Attribute.String &
       Schema.Attribute.Required &
       Schema.Attribute.Private;
@@ -2817,9 +2949,30 @@ export interface ApiLmsEnrolmentLmsEnrolment
     > &
       Schema.Attribute.Private;
     publishedAt: Schema.Attribute.DateTime;
+    requestedConsents: Schema.Attribute.JSON & Schema.Attribute.Private;
+    subjects: Schema.Attribute.Relation<
+      'manyToMany',
+      'api::lms-subject.lms-subject'
+    >;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    yearLevel: Schema.Attribute.Enumeration<
+      [
+        'Y1',
+        'Y2',
+        'Y3',
+        'Y4',
+        'Y5',
+        'Y6',
+        'Y7',
+        'Y8',
+        'Y9',
+        'Y10',
+        'Y11',
+        'Y12',
+      ]
+    >;
   };
 }
 
@@ -2926,6 +3079,129 @@ export interface ApiLmsExamAttemptTokenLmsExamAttemptToken
   };
 }
 
+export interface ApiLmsFamilyEnrolmentLmsFamilyEnrolment
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'lms_family_enrolments';
+  info: {
+    description: "One family's enrolment application for one or more children; administrator only";
+    displayName: 'LMS Family Enrolment';
+    pluralName: 'lms-family-enrolments';
+    singularName: 'lms-family-enrolment';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    campus: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-campus.lms-campus'
+    > &
+      Schema.Attribute.Required;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    enrolments: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-enrolment.lms-enrolment'
+    >;
+    guardianEmail: Schema.Attribute.Email &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 254;
+      }>;
+    guardianFirstName: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    guardianLastName: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    guardianPhone: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 40;
+      }>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-family-enrolment.lms-family-enrolment'
+    > &
+      Schema.Attribute.Private;
+    privacyNoticeVersion: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 40;
+      }>;
+    publishedAt: Schema.Attribute.DateTime;
+    relationship: Schema.Attribute.Enumeration<
+      ['PARENT', 'GUARDIAN', 'CARER']
+    > &
+      Schema.Attribute.Required;
+    submittedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiLmsGuardianLinkLmsGuardianLink
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'lms_guardian_links';
+  info: {
+    description: "A guardian's link to one Student; admits the Parent's family reads while ACTIVE";
+    displayName: 'LMS Guardian Link';
+    pluralName: 'lms-guardian-links';
+    singularName: 'lms-guardian-link';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    guardian: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    linkedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-guardian-link.lms-guardian-link'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    relationship: Schema.Attribute.Enumeration<
+      ['PARENT', 'GUARDIAN', 'CARER']
+    > &
+      Schema.Attribute.Required;
+    revokedAt: Schema.Attribute.DateTime;
+    source: Schema.Attribute.Enumeration<['ENROLMENT', 'CENTRE']> &
+      Schema.Attribute.Required;
+    status: Schema.Attribute.Enumeration<['ACTIVE', 'REVOKED']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'ACTIVE'>;
+    student: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiLmsHomeworkVideoLmsHomeworkVideo
   extends Struct.CollectionTypeSchema {
   collectionName: 'lms_homework_videos';
@@ -3019,6 +3295,57 @@ export interface ApiLmsKnowledgePointLmsKnowledgePoint
     > &
       Schema.Attribute.Required;
     title: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiLmsLearnerConsentLmsLearnerConsent
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'lms_learner_consents';
+  info: {
+    description: 'The current guardian consent of one learner for one kind; history is in the event log';
+    displayName: 'LMS Learner Consent';
+    pluralName: 'lms-learner-consents';
+    singularName: 'lms-learner-consent';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    kind: Schema.Attribute.Enumeration<
+      ['AI_MARKING', 'MEDIA', 'COMMUNICATION']
+    > &
+      Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-learner-consent.lms-learner-consent'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    recordedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    recordedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Private;
+    recordedVia: Schema.Attribute.Enumeration<
+      ['PARENT', 'ENROLMENT', 'CENTRE']
+    > &
+      Schema.Attribute.Required;
+    status: Schema.Attribute.Enumeration<['GIVEN', 'WITHDRAWN']> &
+      Schema.Attribute.Required;
+    student: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -3850,6 +4177,73 @@ export interface ApiLmsQuestionSetLmsQuestionSet
   };
 }
 
+export interface ApiLmsSessionLmsSession extends Struct.CollectionTypeSchema {
+  collectionName: 'lms_sessions';
+  info: {
+    description: 'One dated meeting of a class';
+    displayName: 'LMS Session';
+    pluralName: 'lms-sessions';
+    singularName: 'lms-session';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    attendances: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-attendance.lms-attendance'
+    >;
+    campus: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-campus.lms-campus'
+    >;
+    changeNote: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 200;
+      }>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    endsAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    kind: Schema.Attribute.Enumeration<['REGULAR', 'MAKE_UP']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'REGULAR'>;
+    lmsClass: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-class.lms-class'
+    > &
+      Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-session.lms-session'
+    > &
+      Schema.Attribute.Private;
+    makeUpFor: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-session.lms-session'
+    >;
+    onlineLink: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
+      }>;
+    originalStartsAt: Schema.Attribute.DateTime;
+    publishedAt: Schema.Attribute.DateTime;
+    room: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 100;
+      }>;
+    startsAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    status: Schema.Attribute.Enumeration<['SCHEDULED', 'CANCELLED']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'SCHEDULED'>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiLmsStrandLmsStrand extends Struct.CollectionTypeSchema {
   collectionName: 'lms_strands';
   info: {
@@ -4085,6 +4479,8 @@ export interface ApiLmsWritingSubmissionLmsWritingSubmission
       Schema.Attribute.Private;
     aiDraftRubric: Schema.Attribute.Text & Schema.Attribute.Private;
     aiRequestedAt: Schema.Attribute.DateTime & Schema.Attribute.Private;
+    amendedAt: Schema.Attribute.DateTime & Schema.Attribute.Private;
+    amendmentNote: Schema.Attribute.Text & Schema.Attribute.Private;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -4103,6 +4499,14 @@ export interface ApiLmsWritingSubmissionLmsWritingSubmission
     > &
       Schema.Attribute.Private;
     markedAt: Schema.Attribute.DateTime;
+    markVersion: Schema.Attribute.Integer &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      >;
     published: Schema.Attribute.Boolean &
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<false>;
@@ -4724,6 +5128,7 @@ declare module '@strapi/strapi' {
       'api::csrm-risk.csrm-risk': ApiCsrmRiskCsrmRisk;
       'api::csrm-round-response.csrm-round-response': ApiCsrmRoundResponseCsrmRoundResponse;
       'api::csrm-saved-view.csrm-saved-view': ApiCsrmSavedViewCsrmSavedView;
+      'api::csrm-stage-transition.csrm-stage-transition': ApiCsrmStageTransitionCsrmStageTransition;
       'api::csrm-treatment-evidence.csrm-treatment-evidence': ApiCsrmTreatmentEvidenceCsrmTreatmentEvidence;
       'api::function-api.function-api': ApiFunctionApiFunctionApi;
       'api::function.function': ApiFunctionFunction;
@@ -4732,6 +5137,7 @@ declare module '@strapi/strapi' {
       'api::identity-source.identity-source': ApiIdentitySourceIdentitySource;
       'api::lms-academic-period.lms-academic-period': ApiLmsAcademicPeriodLmsAcademicPeriod;
       'api::lms-announcement.lms-announcement': ApiLmsAnnouncementLmsAnnouncement;
+      'api::lms-attendance.lms-attendance': ApiLmsAttendanceLmsAttendance;
       'api::lms-campus.lms-campus': ApiLmsCampusLmsCampus;
       'api::lms-class-recording.lms-class-recording': ApiLmsClassRecordingLmsClassRecording;
       'api::lms-class.lms-class': ApiLmsClassLmsClass;
@@ -4739,8 +5145,11 @@ declare module '@strapi/strapi' {
       'api::lms-enrolment.lms-enrolment': ApiLmsEnrolmentLmsEnrolment;
       'api::lms-event-log.lms-event-log': ApiLmsEventLogLmsEventLog;
       'api::lms-exam-attempt-token.lms-exam-attempt-token': ApiLmsExamAttemptTokenLmsExamAttemptToken;
+      'api::lms-family-enrolment.lms-family-enrolment': ApiLmsFamilyEnrolmentLmsFamilyEnrolment;
+      'api::lms-guardian-link.lms-guardian-link': ApiLmsGuardianLinkLmsGuardianLink;
       'api::lms-homework-video.lms-homework-video': ApiLmsHomeworkVideoLmsHomeworkVideo;
       'api::lms-knowledge-point.lms-knowledge-point': ApiLmsKnowledgePointLmsKnowledgePoint;
+      'api::lms-learner-consent.lms-learner-consent': ApiLmsLearnerConsentLmsLearnerConsent;
       'api::lms-learner-profile.lms-learner-profile': ApiLmsLearnerProfileLmsLearnerProfile;
       'api::lms-level.lms-level': ApiLmsLevelLmsLevel;
       'api::lms-material.lms-material': ApiLmsMaterialLmsMaterial;
@@ -4755,6 +5164,7 @@ declare module '@strapi/strapi' {
       'api::lms-question-attempt.lms-question-attempt': ApiLmsQuestionAttemptLmsQuestionAttempt;
       'api::lms-question-set-item.lms-question-set-item': ApiLmsQuestionSetItemLmsQuestionSetItem;
       'api::lms-question-set.lms-question-set': ApiLmsQuestionSetLmsQuestionSet;
+      'api::lms-session.lms-session': ApiLmsSessionLmsSession;
       'api::lms-strand.lms-strand': ApiLmsStrandLmsStrand;
       'api::lms-subject-level.lms-subject-level': ApiLmsSubjectLevelLmsSubjectLevel;
       'api::lms-subject.lms-subject': ApiLmsSubjectLmsSubject;

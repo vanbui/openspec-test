@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parseAdministrationListPayload } from '../administration/administration-schema';
 import { registerRiskDecisionSchema } from '../acceptance/decision-schema';
 import { riskWithdrawalSchema } from '../assessments/assessment-schema';
+import { riskPostReleaseShape } from './risk-post-release-schema';
 import {
   calendarDate,
   riskRegisterEffectivenessValues,
@@ -15,6 +16,12 @@ import {
   riskRegisterStates,
   riskRegisterTreatmentStatusFilterValues,
   riskRegisterTreatmentStatuses,
+  riskRegisterAssessmentTypes,
+  riskRegisterDecisionReviewFilters,
+  riskRegisterExceptionValues,
+  registerPositionValue,
+  riskRegisterProgressValues,
+  riskRegisterTreatmentActionFilters,
   riskTreatmentActions,
   riskTreatmentDueStates,
   type RiskPickerOption,
@@ -59,6 +66,10 @@ const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
   z.preprocess(firstValue, z.enum(values).optional().catch(undefined));
 const optionalOpaqueId = z.preprocess(firstValue, z.string().trim().min(1).max(200)
   .regex(/^[A-Za-z0-9_-]+$/).optional().catch(undefined));
+/** Phase 20 (D-22): a division or business unit, trimmed, 1 to 200 characters; anything else is absent. */
+const optionalScopeText = z.preprocess(firstValue, z.string().trim().min(1).max(200).optional().catch(undefined));
+/** Phase 21 (21-12; D-03 item 5): a position filter, read by the domain's one reader so the loading state reads alike. */
+const optionalPosition = z.preprocess(registerPositionValue, z.string().optional());
 const queryPage = z.preprocess((value) => {
   const parsed = Number(firstValue(value));
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 1_000_000 ? parsed : 1;
@@ -83,8 +94,21 @@ export const riskRegisterQuerySchema = z.object({
   system: optionalOpaqueId,
   asset: optionalOpaqueId,
   stage: optionalEnum(riskRegisterStages),
-  treatmentAction: optionalEnum(riskTreatmentActions),
+  treatmentAction: optionalEnum(riskRegisterTreatmentActionFilters),
   dueState: optionalEnum(riskRegisterDueStates),
+  assessmentType: optionalEnum(riskRegisterAssessmentTypes),
+  division: optionalScopeText,
+  businessUnit: optionalScopeText,
+  control: optionalOpaqueId,
+  riskType: optionalOpaqueId,
+  progress: optionalEnum(riskRegisterProgressValues),
+  decisionReview: optionalEnum(riskRegisterDecisionReviewFilters),
+  // Phase 21 (21-12; D-03 item 5; rulings 12 and 14): the positions and the recorded exemption.
+  inherentLikelihood: optionalPosition,
+  inherentConsequence: optionalPosition,
+  residualLikelihood: optionalPosition,
+  residualConsequence: optionalPosition,
+  exception: optionalEnum(riskRegisterExceptionValues),
   mitigationEffectiveness: optionalEnum(riskRegisterEffectivenessValues),
   impactedSystem: optionalEnum(riskRegisterImpactedSystemValues),
   mitigationStatus: optionalEnum(riskRegisterMitigationStatuses),
@@ -135,6 +159,18 @@ export function serializeRiskRegisterQuery(query: RiskRegisterQuery): RiskRegist
     ...(parsed.stage ? { stage: parsed.stage } : {}),
     ...(parsed.treatmentAction ? { treatmentAction: parsed.treatmentAction } : {}),
     ...(parsed.dueState ? { dueState: parsed.dueState } : {}),
+    ...(parsed.assessmentType ? { assessmentType: parsed.assessmentType } : {}),
+    ...(parsed.division ? { division: parsed.division } : {}),
+    ...(parsed.businessUnit ? { businessUnit: parsed.businessUnit } : {}),
+    ...(parsed.control ? { control: parsed.control } : {}),
+    ...(parsed.riskType ? { riskType: parsed.riskType } : {}),
+    ...(parsed.progress ? { progress: parsed.progress } : {}),
+    ...(parsed.decisionReview ? { decisionReview: parsed.decisionReview } : {}),
+    ...(parsed.inherentLikelihood ? { inherentLikelihood: parsed.inherentLikelihood } : {}),
+    ...(parsed.inherentConsequence ? { inherentConsequence: parsed.inherentConsequence } : {}),
+    ...(parsed.residualLikelihood ? { residualLikelihood: parsed.residualLikelihood } : {}),
+    ...(parsed.residualConsequence ? { residualConsequence: parsed.residualConsequence } : {}),
+    ...(parsed.exception ? { exception: parsed.exception } : {}),
     ...(parsed.mitigationEffectiveness ? { mitigationEffectiveness: parsed.mitigationEffectiveness } : {}),
     ...(parsed.impactedSystem ? { impactedSystem: parsed.impactedSystem } : {}),
     ...(parsed.mitigationStatus ? { mitigationStatus: parsed.mitigationStatus } : {}),
@@ -183,6 +219,51 @@ export const riskRegisterItemSchema = z.object({
   stage: z.enum(riskRegisterStages),
   treatmentAction: z.enum(riskTreatmentActions).nullable(),
   accepted: z.boolean(),
+  // Phase 20 (D-22, D-23): through the request, and the living state after release.
+  assessmentType: z.enum(['Project', 'BAU', 'Other']).nullable(),
+  division: z.string().nullable(),
+  businessUnit: z.string().nullable(),
+  treatmentProgress: z.enum(riskRegisterProgressValues).nullable(),
+  resolveDate: z.iso.date().nullable(),
+  decisionReview: z.object({
+    date: z.iso.date().nullable(),
+    state: z.enum(['not-confirmed', 'reviewer-missing', 'overdue', 'due', 'due-soon', 'later']),
+  }).strict().nullable(),
+  closedOn: z.iso.date().nullable(),
+  decision: z.object({
+    decidedBy: z.object({ documentId: documentIdSchema, displayName: z.string() }).strict(),
+    authority: z.enum(['risk-owner', 'executive-approver']),
+  }).strict().nullable(),
+}).strict();
+
+/*
+ * The served scale (RiskScale), as the register and its heat map read it. The analyst detail's parser is server-only
+ * (assessment-server-schema.ts), so the register's closed copy lives here, bounded from above as that one is, its labels
+ * free text of the served scale.
+ */
+const scaleTextSchema = z.string().min(1).max(500);
+/** A level's label, read from the served scale: no label is spelled here (Phase 22 configures them; 17.1 D-58). */
+const scaleLabelSchema = z.string().min(1).max(64);
+export const registerRiskScaleSchema = z.object({
+  schemaVersion: z.literal(1),
+  likelihoods: z.array(z.object({
+    label: scaleLabelSchema,
+    score: z.number().int().min(1).max(5),
+    description: scaleTextSchema,
+  }).strict()).max(5),
+  consequences: z.array(z.object({
+    label: scaleLabelSchema,
+    score: z.number().int().min(1).max(5),
+    descriptions: z.object({
+      financial: scaleTextSchema, operational: scaleTextSchema, regulatoryLegal: scaleTextSchema,
+      reputational: scaleTextSchema, privacy: scaleTextSchema, safety: scaleTextSchema,
+    }).strict(),
+  }).strict()).max(5),
+  bands: z.array(z.object({
+    rating: ratingSchema,
+    minScore: z.number().int().min(1).max(25),
+    maxScore: z.number().int().min(1).max(25),
+  }).strict()).max(4),
 }).strict();
 
 export const riskRegisterPayloadSchema = z.object({
@@ -201,10 +282,43 @@ export const riskRegisterPayloadSchema = z.object({
       system: selectedLabelSchema.optional(),
       asset: selectedLabelSchema.optional(),
     }).strict(),
+    // Phase 21 (21-12; F-W17; 17.1 D-58): the served scale, whose labels the position filters take.
+    scale: registerRiskScaleSchema,
   }).strict(),
 }).strict();
 
 export type RiskRegisterPayload = z.infer<typeof riskRegisterPayloadSchema>;
+
+/*
+ * Phase 21 (21-12; D-03 item 4, D-15, D-16; RiskHeatMapResponse): the register's heat map for one query, closed. Each
+ * side is the 25 cells of the served scale with their band and count, and the axes' counts off the scale; both sides are
+ * present when the map is available, and the matched total is served either way. The cells are bounded from above only,
+ * as the contract-instance generator the parity test uses does not honour minItems.
+ */
+const heatMapCountSchema = z.number().int().nonnegative();
+const riskMatrixCountsSchema = z.object({
+  cells: z.array(z.object({
+    likelihood: z.string().min(1).max(64),
+    consequence: z.string().min(1).max(64),
+    band: ratingSchema,
+    count: heatMapCountSchema,
+  }).strict()).max(25),
+  offScale: z.object({ likelihood: heatMapCountSchema, consequence: heatMapCountSchema, total: heatMapCountSchema }).strict(),
+}).strict();
+
+export const riskHeatMapSchema = z.object({
+  available: z.boolean(),
+  total: heatMapCountSchema,
+  scale: registerRiskScaleSchema,
+  inherent: riskMatrixCountsSchema.optional(),
+  residual: riskMatrixCountsSchema.optional(),
+}).strict();
+export const riskHeatMapResponseSchema = z.object({ data: riskHeatMapSchema }).strict();
+export type RiskHeatMap = z.infer<typeof riskHeatMapSchema>;
+
+export function parseRiskHeatMapPayload(payload: unknown): RiskHeatMap {
+  return riskHeatMapResponseSchema.parse(payload).data;
+}
 export type RiskRegisterItem = z.infer<typeof riskRegisterItemSchema>;
 
 export function parseRiskRegisterPayload(payload: unknown): RiskRegisterPayload {
@@ -285,6 +399,7 @@ export const riskDetailSchema = z.object({
    * under assessment and for a Risk released before risk owners recorded decisions in CSRM.
    */
   decision: registerRiskDecisionSchema.nullable(),
+  ...riskPostReleaseShape,
 }).strict();
 
 export const riskDetailPayloadSchema = z.object({ data: riskDetailSchema }).strict();
@@ -328,6 +443,10 @@ const assessmentSummarySchema = z.object({
   readyToReleaseAndClose: z.boolean(),
   // Phase 17.2 (17.2-07; D-16): the assessment's open contest points.
   openContestPointCount: z.number().int().nonnegative(),
+  // Phase 20 (20-10; D-22): the request's type, division and business unit.
+  assessmentType: z.enum(['Project', 'BAU', 'Other']).nullable().optional(),
+  division: z.string().nullable().optional(),
+  businessUnit: z.string().nullable().optional(),
 }).strict();
 
 const pickerSchemas = {
@@ -376,6 +495,9 @@ export const responseParserModule = {
   parsers: riskPickerContractParsers,
 };
 
+/** A control's picker label, `{control number} — {name}`, which the register's Control chip reads its number from. */
+export const controlPickerLabel = (controlNumber: string, name: string): string => `${controlNumber} — ${name}`;
+
 export function parseRiskPickerPayload(kind: RiskPickerKind, payload: unknown): RiskPickerOption[] {
   const data = kind === 'systems' || kind === 'assets'
     ? parseAdministrationListPayload(kind === 'systems' ? 'information-systems' : 'information-assets', payload).data
@@ -385,7 +507,7 @@ export function parseRiskPickerPayload(kind: RiskPickerKind, payload: unknown): 
     // X-4: an assessment reads `{assessment number} · {request title}`, or its number alone without a title (D-32).
     const label = kind === 'owners' ? value.displayName
       : kind === 'assessments' ? (value.requestTitle ? `${String(value.assessmentNumber)} · ${String(value.requestTitle)}` : value.assessmentNumber)
-        : kind === 'controls' ? `${String(value.controlNumber)} — ${String(value.name)}`
+        : kind === 'controls' ? controlPickerLabel(String(value.controlNumber), String(value.name))
           : value.name;
     return { documentId: String(value.documentId), label: String(label) };
   });

@@ -32,6 +32,8 @@ const QUEUE_STATUSES: Readonly<Record<Bucket, readonly string[]>> = {
 };
 const ITEM_KEYS = [
   "assessmentType", "assignee", "businessCriticality", "daysSinceSubmission", "documentId", "dueDate",
+  // Phase 21 (21-07; D-12): each row's time in its current recorded stage.
+  "inStage",
   "pickUp", "requestNumber", "requestStatus", "requestorName", "submittedDate", "title", "unreadNotes",
 ];
 const DAY_MS = 86_400_000;
@@ -546,6 +548,8 @@ test("the queue orders, pages and projects exactly as published", async () => {
     assignee: null,
     pickUp: "allowed",
     unreadNotes: 0,
+    // Phase 21 (21-07): a request written without its stage history is Not recorded.
+    inStage: null,
   }, "REVIEW_QUEUE_ITEM_VALUES_CHANGED");
   const rowB = byDefault.rows.find((row) => row.documentId === B);
   assert.equal(rowB?.submittedDate, null, "MISSING_SUBMISSION_DATE_NOT_NULL");
@@ -607,6 +611,8 @@ test("a submitted request reads with its triage facts, and no more of its reques
     assignee: null,
     pickUp: "allowed",
     unreadNotes: 0,
+    // Phase 21 (21-07): a request written without its stage history is Not recorded.
+    inStage: null,
   }, "TRIAGE_FIELDS_WRONG");
 
   const served = JSON.stringify(row);
@@ -1052,4 +1058,213 @@ test("the awaiting-requestor and released counts ignore active generation jobs",
   assert.equal(awaitingPage.pagination.total, awaiting, "AWAITING_REQUESTOR_COUNT_DISAGREES");
   const released = await harness.countReviewQueueBucketFixture("released", []);
   assert.equal(await harness.countReviewQueueBucketFixture("released", [await lifecycleId("09")]), released, "RELEASED_EXCLUDES_ACTIVE_JOBS");
+});
+
+/*
+ * Phase 20 (20-10; D-22, D-24): the queue filters by the request's type, division and business unit and by a system or
+ * asset it names, each only narrowing the selected queue; the analyst Risk assessments list shows and filters by the
+ * request's type, division and business unit.
+ */
+test("the queue and the analyst assessment list filter by the request's type, division, business unit, system and asset (Phase 20 D-22, D-24)", async () => {
+  const harness = await harnessPromise;
+  const { relations } = await harness.seedRequestWorkflowFixtures();
+  const submitted = (requestNumber: string, extra: Record<string, unknown>) => harness.createAssessmentRequestFixture({
+    requestNumber, title: `Scope probe ${requestNumber}`, requestStatus: "submitted", requestor: "owner", submittedDate: "2026-05-01T00:00:00.000Z", ...extra,
+  } as never);
+  const project = await submitted("RQB-SCOPE-P", { assessmentType: "Project", division: " Finance", businessUnit: "Payroll", informationSystems: [relations.informationSystem] });
+  const bau = await submitted("RQB-SCOPE-B", { assessmentType: "BAU", division: "Operations", informationAssets: [relations.informationAsset] });
+  const untyped = await submitted("RQB-SCOPE-N", {});
+  const scoped = async (extra: Array<[string, string]>) => idsOf(await readQueue([["filters[requestNumber]", "RQB-SCOPE-"], ["filters[queue]", "all"], ["pagination[pageSize]", "100"], ...extra])).sort();
+  assert.deepEqual(await scoped([]), [project, bau, untyped].sort(), "SCOPE_ALL");
+  assert.deepEqual(await scoped([["filters[assessmentType]", "Project"]]), [project], "SCOPE_TYPE");
+  assert.deepEqual(await scoped([["filters[assessmentType]", "none"]]), [untyped], "SCOPE_TYPE_NONE");
+  assert.deepEqual(await scoped([["filters[division]", "finance"]]), [project], "SCOPE_DIVISION");
+  assert.deepEqual(await scoped([["filters[businessUnit]", "PAYROLL"]]), [project], "SCOPE_BUSINESS_UNIT");
+  assert.deepEqual(await scoped([["filters[informationSystem]", relations.informationSystem]]), [project], "SCOPE_SYSTEM");
+  assert.deepEqual(await scoped([["filters[informationAsset]", relations.informationAsset]]), [bau], "SCOPE_ASSET");
+  assert.deepEqual(await scoped([["filters[assessmentType]", "BAU"]]), [bau], "SCOPE_BAU");
+  for (const invalid of [["filters[assessmentType]", "bau"], ["filters[division]", " "], ["filters[informationSystem]", "a b"]] as Array<[string, string]>) {
+    const response = await harness.request({ path: `/api/v1/assessment_requests?${queueQuery([invalid])}`, identity: harness.identities.analyst });
+    assert.equal(response.status, 400, `SCOPE_ACCEPTED_${invalid.join("=")}`);
+  }
+
+  const assessment = await harness.createAssessmentFixture({ assessmentNumber: "ASM-RQB-SCOPE-P", assessmentStatus: "draft", assessmentRequest: project });
+  const list = async (query: string) => {
+    const response = await harness.request({ path: `/api/v1/risk_assessments?pageSize=100&q=ASM-RQB-SCOPE&${query}`, identity: harness.identities.analyst });
+    assert.equal(response.status, 200, `SCOPE_LIST_FAILED_${query}: ${await response.clone().text()}`);
+    return (await response.json() as { data: Array<Record<string, unknown>> }).data;
+  };
+  const listed = await list("");
+  assert.deepEqual(listed.map((item) => [item.documentId, item.assessmentType, item.division, item.businessUnit]), [[assessment, "Project", " Finance", "Payroll"]], "SCOPE_LIST_FIELDS");
+  assert.equal((await list("assessmentType=Project")).length, 1, "SCOPE_LIST_TYPE");
+  assert.equal((await list("assessmentType=BAU")).length, 0, "SCOPE_LIST_TYPE_NARROWS");
+  assert.equal((await list("businessUnit=payroll")).length, 1, "SCOPE_LIST_BUSINESS_UNIT");
+  // 20-review BA-04 (D-22): the list matches the stored " Finance" exactly after trim and case-fold, as the queue, the
+  // register and the reports do, so a filter chosen from a suggestion finds the same requests everywhere.
+  assert.equal((await list("division=finance")).length, 1, "SCOPE_LIST_DIVISION_NOT_TRIMMED");
+  assert.equal((await list("division=Finance&businessUnit=PAYROLL")).length, 1, "SCOPE_LIST_BOTH_NOT_TRIMMED");
+  assert.equal((await list("division=Operations")).length, 0, "SCOPE_LIST_DIVISION_NARROWS");
+  const exported = await harness.request({ path: "/api/v1/risk_assessments/export?format=csv&q=ASM-RQB-SCOPE&division=finance", identity: harness.identities.analyst });
+  assert.equal(exported.status, 200, "SCOPE_LIST_EXPORT_STATUS");
+  assert.ok((await exported.text()).includes("ASM-RQB-SCOPE-P"), "SCOPE_LIST_EXPORT_NOT_THE_LIST");
+  const refusedList = await harness.request({ path: "/api/v1/risk_assessments?assessmentType=project", identity: harness.identities.analyst });
+  assert.equal(refusedList.status, 400, "SCOPE_LIST_ACCEPTED_LOWER_CASE_TYPE");
+});
+
+/*
+ * Phase 20 security audit S2-U-2 (20-review BA-04): the analyst assessment list's division and business unit filter is
+ * bounded by the distinct stored spellings that match, never by the number of matching requests. More matching requests
+ * than SQLite binds in one statement (32,766) still list exactly the assessment whose request matches, in the list, its
+ * count and its export.
+ */
+test("the analyst assessment list's division filter holds beyond the database's bound-parameter limit (S2-U-2)", async () => {
+  const harness = await harnessPromise;
+  await harness.seedRequestWorkflowFixtures();
+  const BULK = 33_000;
+  const spellings = ["Bulk Scope", " bulk scope", "BULK SCOPE  "];
+  type Connection = ((table: string) => { insert: (rows: unknown[]) => Promise<unknown>; where: (column: string, operator: string, value: string) => { delete: () => Promise<unknown> } });
+  const connection = () => harness.withBackendFixture(async (backend) => (backend as unknown as { db: { connection: Connection } }).db.connection);
+  const now = new Date().toISOString();
+  const knex = await connection();
+  // 250 rows an insert: under SQLite's 500 terms in one compound SELECT, which knex's multi-row insert builds.
+  for (let start = 0; start < BULK; start += 250) {
+    const rows = [];
+    for (let index = start; index < Math.min(start + 250, BULK); index += 1) {
+      rows.push({ document_id: `rqbbulk${String(index).padStart(6, "0")}`, request_number: `RQB-BULK-${index}`, title: `Bulk ${index}`, request_status: "submitted", division: spellings[index % spellings.length], business_unit: "Bulk unit", created_at: now, updated_at: now, published_at: now });
+    }
+    try {
+      await knex("csrm_assessment_requests").insert(rows);
+    } catch (error) {
+      throw new Error(`BULK_INSERT_FAILED_AT_${start}: ${(error as Error).message}`);
+    }
+  }
+  try {
+    const matched = await harness.createAssessmentRequestFixture({
+      requestNumber: "RQB-BULK-MATCH", title: "Bulk scope match", requestStatus: "submitted", requestor: "owner", submittedDate: "2026-05-01T00:00:00.000Z",
+      division: "  bULK Scope ", businessUnit: "Bulk Unit",
+    } as never);
+    const other = await harness.createAssessmentRequestFixture({
+      requestNumber: "RQB-BULK-OTHER", title: "Bulk scope other", requestStatus: "submitted", requestor: "owner", submittedDate: "2026-05-01T00:00:00.000Z",
+      division: "Bulk Scoped", businessUnit: "Bulk Unit",
+    } as never);
+    const assessment = await harness.createAssessmentFixture({ assessmentNumber: "ASM-RQB-BULK-1", assessmentStatus: "draft", assessmentRequest: matched });
+    await harness.createAssessmentFixture({ assessmentNumber: "ASM-RQB-BULK-2", assessmentStatus: "draft", assessmentRequest: other });
+    for (const query of ["division=bulk%20scope", "division=BULK%20SCOPE&businessUnit=bulk%20unit"]) {
+      const response = await harness.request({ path: `/api/v1/risk_assessments?pageSize=100&q=ASM-RQB-BULK&${query}`, identity: harness.identities.analyst });
+      assert.equal(response.status, 200, `BULK_LIST_FAILED_${query}: ${(await response.clone().text()).slice(0, 300)}`);
+      const body = await response.json() as { data: Array<Record<string, unknown>>; meta: { pagination: { total: number } } };
+      assert.deepEqual(body.data.map((item) => item.documentId), [assessment], `BULK_LIST_ROWS_${query}`);
+      assert.equal(body.meta.pagination.total, 1, `BULK_LIST_TOTAL_${query}`);
+      const exported = await harness.request({ path: `/api/v1/risk_assessments/export?format=csv&q=ASM-RQB-BULK&${query}`, identity: harness.identities.analyst });
+      assert.equal(exported.status, 200, `BULK_EXPORT_FAILED_${query}: ${(await exported.clone().text()).slice(0, 300)}`);
+      const file = await exported.text();
+      assert.ok(file.includes("ASM-RQB-BULK-1") && !file.includes("ASM-RQB-BULK-2"), `BULK_EXPORT_NOT_THE_LIST_${query}`);
+    }
+  } finally {
+    await (await connection())("csrm_assessment_requests").where("request_number", "like", "RQB-BULK-%").delete();
+  }
+});
+
+/*
+ * The pilot's ruling D-2 on S2-U-2 (2026-12-03): division and business unit are free text (the request's attributes are
+ * plain strings, and the suggestion field keeps whatever is typed), so their stored spellings are an open set. More
+ * than 200 distinct spellings of one division, varying case and padding, must still never put more than 200 of them in
+ * one statement, while the list, its total, its paging, its order and its export stay exactly the oracle's.
+ */
+test("the analyst assessment list's division and business unit filters bind at most 200 stored spellings a statement, beyond 200 spellings (S2-U-2, ruling D-2)", async () => {
+  const harness = await harnessPromise;
+  await harness.seedRequestWorkflowFixtures();
+  const SPELLING_BOUND = 200;
+  // Case from the index's bits, padding from its remainder: distinct for every index used here.
+  const variant = (base: string, index: number) => {
+    let bit = 0;
+    const cased = [...base].map((character) => (/[a-z]/.test(character) ? (((index >> bit++) & 1) === 1 ? character.toUpperCase() : character) : character)).join("");
+    return `${" ".repeat(index % 3)}${cased}${" ".repeat(Math.floor(index / 3) % 2)}`;
+  };
+  const SPELLINGS = 265;
+  const divisions = Array.from({ length: SPELLINGS }, (_, index) => variant("wide scope", index));
+  const units = Array.from({ length: SPELLINGS }, (_, index) => variant("wide business unit", index));
+  assert.equal(new Set(divisions).size, SPELLINGS, "WIDE_DIVISION_SPELLINGS_NOT_DISTINCT");
+  assert.equal(new Set(units).size, SPELLINGS, "WIDE_UNIT_SPELLINGS_NOT_DISTINCT");
+  type QueryEvent = { sql?: string; bindings?: readonly unknown[] };
+  type Knex = ((table: string) => { insert: (rows: unknown[]) => Promise<unknown>; where: (column: string, operator: string, value: string) => { delete: () => Promise<unknown> } })
+    & { on: (event: "query", listener: (event: QueryEvent) => void) => unknown; removeListener: (event: "query", listener: (event: QueryEvent) => void) => unknown };
+  const knex = await harness.withBackendFixture(async (backend) => (backend as unknown as { db: { connection: Knex } }).db.connection);
+  const now = new Date().toISOString();
+  // Spellings 6 and up are requests without an assessment; 0 to 5 are the fixtures' own below.
+  for (let start = 6; start < SPELLINGS; start += 250) {
+    const rows = [];
+    for (let index = start; index < Math.min(start + 250, SPELLINGS); index += 1) {
+      rows.push({ document_id: `rqbwide${String(index).padStart(6, "0")}`, request_number: `RQB-WIDE-${index}`, title: `Wide ${index}`, request_status: "submitted", division: divisions[index], business_unit: units[index], created_at: now, updated_at: now, published_at: now });
+    }
+    await knex("csrm_assessment_requests").insert(rows);
+  }
+  const bound = { statements: 0, most: 0, sql: "" };
+  const spellingSet = new Set([...divisions, ...units]);
+  const listener = (event: QueryEvent) => {
+    bound.statements += 1;
+    const spellings = (event.bindings ?? []).filter((value) => typeof value === "string" && spellingSet.has(value)).length;
+    if (spellings > bound.most) Object.assign(bound, { most: spellings, sql: String(event.sql ?? "").slice(0, 160) });
+  };
+  try {
+    // The oracle, restated: each fixture's number, generated date and request's spellings (X matches no division).
+    const fixtures = [
+      { key: "1", date: "2026-03-02", division: divisions[0], unit: units[0] },
+      { key: "2", date: "2026-03-05", division: divisions[1], unit: units[1] },
+      { key: "3", date: "2026-03-01", division: divisions[2], unit: units[2] },
+      { key: "4", date: "2026-03-05", division: divisions[3], unit: units[3] },
+      { key: "5", date: "2026-03-04", division: divisions[4], unit: units[4] },
+      { key: "6", date: "2026-03-03", division: divisions[5], unit: "Other unit" },
+      { key: "X", date: "2026-03-06", division: "Wide Scoped", unit: units[5] },
+    ];
+    const numberOf = (key: string) => `ASM-RQB-WIDE-${key}`;
+    const idOf = new Map<string, string>();
+    for (const fixture of fixtures) {
+      const request = await harness.createAssessmentRequestFixture({
+        requestNumber: `RQB-WIDE-F${fixture.key}`, title: `Wide fixture ${fixture.key}`, requestStatus: "submitted", requestor: "owner", submittedDate: "2026-05-01T00:00:00.000Z",
+        division: fixture.division, businessUnit: fixture.unit,
+      } as never);
+      idOf.set(fixture.key, await harness.createAssessmentFixture({ assessmentNumber: numberOf(fixture.key), assessmentStatus: "draft", assessmentRequest: request, generatedDate: `${fixture.date}T00:00:00.000Z` } as never));
+    }
+    const divisionKeys = ["1", "2", "3", "4", "5", "6"];
+    const bothKeys = ["1", "2", "3", "4", "5"];
+    const unitKeys = ["1", "2", "3", "4", "5", "X"];
+    const byDefault = (keys: string[]) => keys.map((key) => fixtures.find((fixture) => fixture.key === key)!)
+      .sort((a, b) => (a.date === b.date ? numberOf(a.key).localeCompare(numberOf(b.key)) : b.date.localeCompare(a.date))).map((fixture) => fixture.key);
+    const byNumberDesc = (keys: string[]) => [...keys].sort((a, b) => numberOf(b).localeCompare(numberOf(a)));
+    const cases: Array<{ query: string; expected: string[] }> = [
+      { query: "division=wide%20scope", expected: byDefault(divisionKeys) },
+      { query: "division=WIDE%20SCOPE&sort=assessmentNumber:desc", expected: byNumberDesc(divisionKeys) },
+      { query: "division=Wide%20Scope&businessUnit=wide%20business%20unit", expected: byDefault(bothKeys) },
+      { query: "businessUnit=WIDE%20BUSINESS%20UNIT&sort=assessmentNumber:asc", expected: [...unitKeys].sort((a, b) => numberOf(a).localeCompare(numberOf(b))) },
+    ];
+    assert.deepEqual(cases[0].expected, ["2", "4", "5", "6", "1", "3"], "WIDE_ORACLE_DEFAULT_ORDER");
+    knex.on("query", listener);
+    for (const { query, expected } of cases) {
+      const served: string[] = [];
+      const pageCount = Math.ceil(expected.length / 2);
+      // Every page and one past the end: each with the exact total and page count.
+      for (let page = 1; page <= pageCount + 1; page += 1) {
+        const response = await harness.request({ path: `/api/v1/risk_assessments?pageSize=2&page=${page}&q=ASM-RQB-WIDE&${query}`, identity: harness.identities.analyst });
+        assert.equal(response.status, 200, `WIDE_LIST_FAILED_${query}_${page}: ${(await response.clone().text()).slice(0, 300)}`);
+        const body = await response.json() as { data: Array<Record<string, unknown>>; meta: { pagination: Pagination } };
+        assert.equal(body.meta.pagination.total, expected.length, `WIDE_LIST_TOTAL_${query}_${page}`);
+        assert.equal(body.meta.pagination.pageCount, pageCount, `WIDE_LIST_PAGE_COUNT_${query}_${page}`);
+        assert.equal(body.data.length, page <= pageCount ? Math.min(2, expected.length - (page - 1) * 2) : 0, `WIDE_LIST_PAGE_SIZE_${query}_${page}`);
+        served.push(...body.data.map((item) => String(item.documentId)));
+      }
+      assert.deepEqual(served, expected.map((key) => idOf.get(key)), `WIDE_LIST_ROWS_${query}`);
+      const exported = await harness.request({ path: `/api/v1/risk_assessments/export?format=csv&q=ASM-RQB-WIDE&${query}`, identity: harness.identities.analyst });
+      assert.equal(exported.status, 200, `WIDE_EXPORT_FAILED_${query}: ${(await exported.clone().text()).slice(0, 300)}`);
+      const file = await exported.text();
+      const written = fixtures.map((fixture) => fixture.key).filter((key) => file.includes(numberOf(key)))
+        .sort((a, b) => file.indexOf(numberOf(a)) - file.indexOf(numberOf(b)));
+      assert.deepEqual(written, expected, `WIDE_EXPORT_ROWS_${query}`);
+    }
+    assert.ok(bound.statements > 0, "WIDE_NO_STATEMENT_OBSERVED");
+    assert.ok(bound.most <= SPELLING_BOUND, `WIDE_SPELLINGS_BOUND_EXCEEDED: ${bound.most} in ${bound.sql}`);
+  } finally {
+    knex.removeListener("query", listener);
+    await knex("csrm_assessment_requests").where("request_number", "like", "RQB-WIDE-%").delete();
+  }
 });

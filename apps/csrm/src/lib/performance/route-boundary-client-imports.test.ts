@@ -30,10 +30,9 @@ const knownBoundaryImports: ReadonlyArray<readonly [boundary: string, module: st
    * Phase 17.2 (Phase 11, 19-12 and quick-261018-1al): the reports through report-detail.tsx and assessment-report.tsx,
    * and My requests and the Risk Register through app-shell.tsx's PageHeader, which imports the file store provider. They
    * join the operator's backlog on the same terms; app-shell.tsx loads on every route, so its fix needs its own measures.
+   * 21-08 took the report route's loading boundary off it: its skeletons now live in report-detail-skeleton.tsx.
    */
   ['app/(app)/app/assessments/[documentId]/report/loading.tsx', 'src/features/assessments/report-toolbar.tsx'],
-  ['app/(app)/app/reports/[reportKey]/loading.tsx', 'src/features/reports/report-period-control.tsx'],
-  ['app/(app)/app/reports/[reportKey]/loading.tsx', 'src/features/reports/report-table.tsx'],
   ['app/(app)/app/requests/(my-requests)/loading.tsx', 'src/features/attachments/file-store.tsx'],
   ['app/(app)/app/review/assessments/[documentId]/report/loading.tsx', 'src/features/assessments/report-toolbar.tsx'],
   ['app/(app)/app/risks/(register)/loading.tsx', 'src/features/attachments/file-store.tsx'],
@@ -56,6 +55,15 @@ const PHASE18_SERVER_BOUNDARIES: readonly string[] = [
   'app/(app)/app/review/assigned/loading.tsx',
   'app/(app)/app/review/questionnaires/loading.tsx',
   'app/(app)/app/review/requests/loading.tsx',
+];
+
+/*
+ * Phase 21 (21-10; F-B23; ruling 22's form): every loading boundary Phase 21 adds reaches no 'use client' module at all,
+ * as Phase 18's do. knownBoundaryImports gains nothing. 21-10: the figure drill-down's boundary renders
+ * ReportDrillDownSkeleton, a server module, never the drill-down's view or its table island.
+ */
+const PHASE21_SERVER_BOUNDARIES: readonly string[] = [
+  'app/(app)/app/reports/[reportKey]/records/loading.tsx',
 ];
 
 const webRoot = process.cwd();
@@ -169,6 +177,22 @@ describe('route boundaries and client feature modules (17.2-PLAN-CHECK ruling 22
       expect(existsSync(path), boundary).toBe(true);
       expect(firstClientModules(path).map(display), boundary).toEqual([]);
     }
+  });
+
+  it('reaches no client module at all from any boundary Phase 21 adds, and renders the drill-down’s server skeleton (21-10)', () => {
+    for (const boundary of PHASE21_SERVER_BOUNDARIES) {
+      const path = resolve(webRoot, boundary);
+      expect(existsSync(path), boundary).toBe(true);
+      expect(firstClientModules(path).map(display), boundary).toEqual([]);
+    }
+    for (const [boundary, server, client] of [
+      ['app/(app)/app/reports/[reportKey]/records/loading.tsx', '@/features/reports/report-drill-down-skeleton', '@/features/reports/report-drill-down'],
+    ] as const) {
+      const source = readFileSync(resolve(webRoot, boundary), 'utf8');
+      expect(source, boundary).toContain(`'${server}'`);
+      expect(source, boundary).not.toContain(`'${client}'`);
+    }
+    expect(isClientModule(resolve(webRoot, 'src/features/reports/report-drill-down-skeleton.tsx'))).toBe(false);
   });
 
   it('renders the review lists’ loading boundaries from server modules (18-PLAN-CHECK ruling 14)', () => {

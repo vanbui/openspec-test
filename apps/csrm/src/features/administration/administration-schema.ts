@@ -231,20 +231,25 @@ const administrationPaginationSchema = z.object({
   total: z.number().int().nonnegative(),
 }).strict();
 
+/* Phase 20 (20-12; D-24; F-W8): a list row's usage, on the administration list only; a record read never carries it. */
+const usageCount = z.number().int().nonnegative();
+const referenceUsageCountsSchema = z.object({ requests: usageCount.optional(), openRisks: usageCount }).strict();
+const withUsage = <T extends z.ZodObject>(record: T) => record.extend({ usage: referenceUsageCountsSchema.nullable().optional() });
+
 const riskTypeListPayloadSchema = z.object({
-  data: z.array(riskTypeAdministrationRecordSchema).max(100),
+  data: z.array(withUsage(riskTypeAdministrationRecordSchema)).max(100),
   meta: z.object({ pagination: administrationPaginationSchema }).strict(),
 }).strict();
-const riskTypeDetailPayloadSchema = z.object({ data: riskTypeAdministrationRecordSchema }).strict();
+const riskTypeDetailPayloadSchema = z.object({ data: withUsage(riskTypeAdministrationRecordSchema) }).strict();
 const controlListPayloadSchema = z.object({
-  data: z.array(controlAdministrationRecordSchema).max(100),
+  data: z.array(withUsage(controlAdministrationRecordSchema)).max(100),
   meta: z.object({ pagination: administrationPaginationSchema }).strict(),
 }).strict();
-const controlDetailPayloadSchema = z.object({ data: controlAdministrationRecordSchema }).strict();
-const informationSystemListPayloadSchema = z.object({ data: z.array(informationSystemAdministrationRecordSchema).max(100), meta: z.object({ pagination: administrationPaginationSchema }).strict() }).strict();
-const informationSystemDetailPayloadSchema = z.object({ data: informationSystemAdministrationRecordSchema }).strict();
-const informationAssetListPayloadSchema = z.object({ data: z.array(informationAssetAdministrationRecordSchema).max(100), meta: z.object({ pagination: administrationPaginationSchema }).strict() }).strict();
-const informationAssetDetailPayloadSchema = z.object({ data: informationAssetAdministrationRecordSchema }).strict();
+const controlDetailPayloadSchema = z.object({ data: withUsage(controlAdministrationRecordSchema) }).strict();
+const informationSystemListPayloadSchema = z.object({ data: z.array(withUsage(informationSystemAdministrationRecordSchema)).max(100), meta: z.object({ pagination: administrationPaginationSchema }).strict() }).strict();
+const informationSystemDetailPayloadSchema = z.object({ data: withUsage(informationSystemAdministrationRecordSchema) }).strict();
+const informationAssetListPayloadSchema = z.object({ data: z.array(withUsage(informationAssetAdministrationRecordSchema)).max(100), meta: z.object({ pagination: administrationPaginationSchema }).strict() }).strict();
+const informationAssetDetailPayloadSchema = z.object({ data: withUsage(informationAssetAdministrationRecordSchema) }).strict();
 
 export type RiskTypeAdministrationRecord = z.infer<typeof riskTypeAdministrationRecordSchema>;
 export type ControlAdministrationRecord = z.infer<typeof controlAdministrationRecordSchema>;
@@ -276,3 +281,18 @@ export function parseAdministrationDetailPayload(
 ): { data: AdministrationRecord } {
   return administrationDetailPayloadSchema(kind).parse(payload) as { data: AdministrationRecord };
 }
+
+/* Phase 20 (20-12; D-24; 20-UI-SPEC §11.1): each reference record's Used in read, closed. */
+const usageRatingsSchema = z.object({ critical: usageCount, high: usageCount, moderate: usageCount, low: usageCount, notRated: usageCount }).strict();
+const inventoryUsageSchema = z.object({ requests: usageCount, openRisksByResidualRating: usageRatingsSchema, underAssessment: usageCount }).strict();
+export const referenceUsagePayloadSchemas = {
+  'information-systems': z.object({ data: inventoryUsageSchema }).strict(),
+  'information-assets': z.object({ data: inventoryUsageSchema }).strict(),
+  controls: z.object({
+    data: z.object({
+      controlImplementationsByStatus: z.object({ existing: usageCount, planned: usageCount, implemented: usageCount, retired: usageCount }).strict(),
+      openRisksHoldingControl: usageCount,
+    }).strict(),
+  }).strict(),
+  'risk-types': z.object({ data: z.object({ openRisksByResidualRating: usageRatingsSchema, underAssessment: usageCount }).strict() }).strict(),
+} as const;

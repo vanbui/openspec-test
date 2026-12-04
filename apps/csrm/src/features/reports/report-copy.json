@@ -22,5 +22,23 @@
     "title": "Control effectiveness",
     "description": "Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.",
     "metadataTitle": "Control Effectiveness Report | IdamBox CSRM"
+  },
+  {
+    "key": "risk-trend",
+    "title": "Risk trend",
+    "description": "Released open Risks by residual rating at the end of each month, with the Risks behind each point.",
+    "metadataTitle": "Risk Trend Report | IdamBox CSRM"
+  },
+  {
+    "key": "cycle-times",
+    "title": "Cycle times",
+    "description": "How long requests spend in each stage, the slowest items, rounds and queue ageing.",
+    "metadataTitle": "Cycle Times Report | IdamBox CSRM"
+  },
+  {
+    "key": "ai-assistance",
+    "title": "AI assistance",
+    "description": "AI runs by outcome, failed runs, and how analysts used what the AI proposed.",
+    "metadataTitle": "AI Assistance Report | IdamBox CSRM"
   }
 ]

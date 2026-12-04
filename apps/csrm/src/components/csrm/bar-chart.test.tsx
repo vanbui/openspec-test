@@ -364,7 +364,8 @@ describe('BarChart figure with table', () => {
     expect(figure).toHaveClass('@container');
 
     const columns = figure.querySelector('[data-slot="bar-chart-columns"]');
-    expect(columns).toHaveClass('hidden', '@md:flex');
+    // Amendment 2: columns from 768px, and only where the chart's container has room for them.
+    expect(columns).toHaveClass('hidden', 'md:@md:flex');
     const columnItems = Array.from(columns?.querySelectorAll<HTMLElement>('[data-slot="bar-chart-column"]') ?? []);
     expect(columnItems).toHaveLength(2);
 
@@ -401,7 +402,7 @@ describe('BarChart figure with table', () => {
     );
 
     const bars = container.querySelector('[data-slot="bar-chart-bars"]');
-    expect(bars).toHaveClass('@md:hidden');
+    expect(bars).toHaveClass('md:@md:hidden');
     expect(marksIn(bars as Element).map((mark) => mark.style.inlineSize)).toEqual(['100%', '33.33%']);
   });
 
@@ -432,5 +433,59 @@ describe('BarChart figure with table', () => {
       />,
     );
     expect(complete.container.querySelector('[data-slot="bar-chart-legend"]')).toBeNull();
+  });
+});
+
+/* Phase 21 (21-04; 21-UI-SPEC orchestrator amendment 2): below 768px every bar chart is a list of labelled rows. */
+describe('BarChart on phones', () => {
+  const months: FigureDatum[] = [
+    { key: '2026-08', label: 'Aug', labelText: 'August 2026', value: 4, tone: 'risk-high' },
+    { key: '2026-09', label: 'Sept', labelText: 'September 2026', value: 1, tone: 'risk-high' },
+    { key: '2026-10', label: 'Oct', labelText: 'October 2026', value: 2, tone: 'risk-high' },
+  ];
+
+  it('draws a column chart as labelled rows below 768px, each with its label, value and a proportional bar in the chart’s tone', () => {
+    const { container } = render(<BarChart data={months} orientation="column" presentation="figure-with-table" scaleMax={8} />);
+
+    const rows = container.querySelector('[data-slot="bar-chart-bars"]') as HTMLElement;
+    expect(rows).toHaveClass('md:@md:hidden');
+    expect(rows.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    const items = Array.from(rows.querySelectorAll('li'));
+    expect(items.map((item) => item.textContent)).toEqual(['Aug 4', 'Sept 1', 'Oct 2']);
+    for (const item of items) expect(item.querySelector('[data-slot="bar-chart-value"]')).toHaveClass('tabular-nums');
+    expect(marksIn(rows).map((mark) => mark.style.inlineSize)).toEqual(['50%', '12.5%', '25%']);
+    for (const mark of marksIn(rows)) expect(mark).toHaveClass('bg-risk-high');
+  });
+
+  it('keeps the column form for 768px and above, on the same scale', () => {
+    const { container } = render(<BarChart data={months} orientation="column" presentation="figure-with-table" scaleMax={8} />);
+
+    const columns = container.querySelector('[data-slot="bar-chart-columns"]') as HTMLElement;
+    expect(columns).toHaveClass('hidden', 'md:@md:flex');
+    expect(marksIn(columns).map((mark) => mark.style.blockSize)).toEqual(['50%', '12.5%', '25%']);
+  });
+
+  it('draws a figure once, as rows and columns, and leaves its table to the section', () => {
+    const { container } = render(<BarChart data={months} orientation="column" presentation="figure-with-table" />);
+
+    expect(container.querySelectorAll('[data-slot="bar-chart"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-slot="bar-chart-bars"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-slot="bar-chart-columns"]')).toHaveLength(1);
+    expect(container.querySelector('table')).toBeNull();
+  });
+
+  it('keeps bar and labelled-value charts as rows at every width', () => {
+    const { container } = render(
+      <>
+        <BarChart data={months} presentation="figure-with-table" />
+        <BarChart ariaLabel="Risks by month" data={months} presentation="labelled-values" unit={openRisks} />
+      </>,
+    );
+
+    for (const rows of Array.from(container.querySelectorAll('[data-slot="bar-chart-bars"]'))) {
+      expect(rows.className).not.toMatch(/hidden/);
+      expect(rows.querySelectorAll('li')).toHaveLength(3);
+    }
+    expect(container.querySelector('[data-slot="bar-chart-columns"]')).toBeNull();
   });
 });

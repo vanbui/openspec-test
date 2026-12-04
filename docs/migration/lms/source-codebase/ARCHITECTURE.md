@@ -1,315 +1,330 @@
 ---
-last_mapped_commit: 9fb528b72f969161ff0c7fd6715e1e594358ad0a
-last_mapped_at: 2026-10-20
+last_mapped_commit: e1ca480b57442d4df54e0baf82848292f97a35b9
+last_mapped_at: 2026-11-26
 ---
 
-<!-- refreshed: 2026-10-20 -->
+<!-- refreshed: 2026-11-26 -->
 
 # Architecture
 
-**Analysis Date:** 2026-10-20
+**Analysis Date:** 2026-11-26
 
 ## System Overview
 
 ```text
-┌─────────────────────────────────────────────────────────────────────┐
-│        Browser (students, tutors, staff)                             │
-└───────────────┬─────────────────────────────────────┬───────────────┘
-                │ HTTPS                               │ HTTPS (admin)
-                ▼                                     ▼
-┌───────────────────────────────────┐   ┌─────────────────────────────┐
-│ Edge proxy (Cloudflare Worker)    │   │ Strapi admin panel          │
-│ `scripts/edbright-proxy.js`       │   │ `apps/backend` (/admin)     │
-└───────────────┬───────────────────┘   └──────────────┬──────────────┘
-                │ proxy                                │
-                ▼                                      │
-┌───────────────────────────────────┐                  │
-│ Next.js BFF + UI                  │                  │
-│ `apps/web/src/app`                │                  │
-│  pages · `api/**/route.ts`        │                  │
-│  auth wrappers `src/lib/`         │                  │
-└───────────────┬───────────────────┘                  │
-                │ REST + STRAPI_API_TOKEN              │
-                │ + x-actor-* headers                  │
+┌──────────────────────────────────────────────────────────────────────────┐
+│                 Browser (learner, tutor, admin impersonation)             │
+│        Next.js App Router pages in `apps/web/src/app/`                    │
+└───────────────┬──────────────────────────────────────┬───────────────────┘
+                │ page requests (cookie)               │ /api/* (BFF calls)
                 ▼                                      ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│ Strapi 5 API + Better Auth  `apps/backend/src`                       │
-│  `api/<type>/{content-types,routes,controllers,services}`           │
-│  `documents/` middlewares · `lib/` feature modules · `services/`    │
-└───────┬──────────────────────┬──────────────────────┬───────────────┘
-        │ SQL                  │ enqueue              │ upload/email
-        ▼                      ▼                      ▼
-┌──────────────────┐  ┌────────────────────┐  ┌────────────────────────┐
-│ PostgreSQL       │  │ pg-boss queue      │  │ Vimeo · Resend · GCS   │
-│ content + auth + │◄─│ (AI-marking jobs)  │  │ (`services/vimeo-*`,   │
-│ queue tables     │  └─────────▲──────────┘  │  `services/email`)     │
-└──────────────────┘            │ drain      └────────────────────────┘
-                     ┌──────────┴─────────────────────────┐
-                     │ AI-marking Cloud Run Job           │
-                     │ `apps/backend/src/scripts/worker-drain.ts` │
-                     │ → OpenAI (`services/openai.ts`)    │
-                     └────────────────────────────────────┘
+┌──────────────────────────────┐      ┌─────────────────────────────────────┐
+│ Edge/Node middleware          │      │ Next.js BFF route handlers           │
+│ `apps/web/src/middleware.ts`  │      │ `apps/web/src/app/api/**/route.ts`   │
+│ optimistic cookie gate only   │      │ wrapped by `lib/auth-wrapper.ts`     │
+└──────────────────────────────┘      └───────┬──────────────────┬──────────┘
+                                              │ STRAPI_API_TOKEN │ user cookie
+                                              ▼                  ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ Strapi 5 backend — `apps/backend` (Service process role)                     │
+│  REST `/api/*` · Admin panel `src/admin` · custom admin routes               │
+│  Document Service middleware · Better Auth (`/api/auth`, Koa bridge)         │
+└───────┬──────────────────────────┬──────────────────────────┬───────────────┘
+        │ SQL (knex / pg)          │ pg-boss jobs             │ HTTP
+        ▼                          ▼                          ▼
+┌──────────────────┐   ┌─────────────────────────┐   ┌──────────────────────────┐
+│ PostgreSQL       │   │ Cloud Run Job worker     │   │ External: OpenAI, Vimeo, │
+│ (Strapi tables + │   │ `src/scripts/worker-     │   │ GCS, Resend email,       │
+│  Better Auth +   │   │  drain.ts` (role=worker) │   │ Telegram                 │
+│  pg-boss schema) │   └─────────────────────────┘   └──────────────────────────┘
+└──────────────────┘
 ```
 
-Shared TypeScript packages under `packages/*` (`@repo/observability`, `@repo/media-storage`, `@repo/online-test-grading`, `@repo/math-markdown`, `@repo/ui`) are consumed by both apps.
+The system is a two-application monorepo. `apps/web` never talks to Strapi with
+the static API token from the browser. All Strapi reads and writes for portal
+pages go through Next.js BFF route handlers, which resolve the Better Auth
+session first and then call Strapi server-side.
 
 ## Pattern Overview
 
-**Overall:** Layered backend-for-frontend (BFF) in front of a headless content API (Strapi 5), with a durable background worker for AI marking.
+**Overall:** Monorepo with a headless CMS-style backend (Strapi 5) and a
+server-rendered React frontend (Next.js 15 App Router) that uses a
+Backend-for-Frontend (BFF) layer. Long-running AI work is moved off the request
+path into a Postgres-backed queue (pg-boss) drained by a scale-to-zero Cloud Run
+Job.
 
 **Key Characteristics:**
 
-- Browsers never call Strapi directly. Every data call goes through a Next.js route handler in `apps/web/src/app/api/**/route.ts` that authenticates the session and calls Strapi with a single shared `STRAPI_API_TOKEN`.
-- Authorization is enforced in two places: the BFF wrappers (role, active flag, impersonation read-only guard) and Strapi controllers/policies/document middlewares. Edge middleware only checks that a session cookie is present.
-- Actor attribution is passed as trusted headers (`x-actor-lmsuser-id`, `x-actor-role`) built from the BFF's own session, because Strapi sees only the shared token.
-- Each Strapi content type is a self-contained module under `apps/backend/src/api/<name>/` using Strapi's `factories.createCore*` pattern, with custom behaviour layered on top.
-- Long-running AI marking is moved off the request path onto a `pg-boss` queue drained by a scale-to-zero Cloud Run Job.
-- The web app is a Next.js App Router application with route groups for public, auth and protected pages.
+- Turborepo + Yarn 1 workspaces: `apps/*` and `packages/*` (root `package.json`, `turbo.json`).
+- Strapi content types are the domain model. Each lives in `apps/backend/src/api/<name>/` with `content-types/`, `controllers/`, `routes/`, `services/`.
+- Two backend process roles from one codebase: `service` (API/admin) and `worker` (Cloud Run Job). The role is set by `EDBRIGHT_PROCESS_ROLE` (`apps/backend/src/lib/private-media/config.ts`) and is asserted at boot (`assertRuntimeMatchesProcessRole`).
+- Authorization is enforced server-side in two places: BFF wrappers in the web app and policies/guards in the backend. Middleware in the web app is a UX gate and is explicitly not a security boundary.
+- Cross-cutting invariants are enforced in the Strapi Document Service layer, not in database constraints (see Architectural Constraints).
+- Shared logic lives in `packages/*` and is imported by both apps via `@repo/*` workspace names.
 
 ## Layers
 
-**Edge proxy (Cloudflare Worker):**
+**Shared packages (`packages/*`):**
 
-- Purpose: Hostname routing, KV-backed rate limiting on abuse-prone paths.
-- Location: `scripts/edbright-proxy.js`, `scripts/wrangler.toml`
-- Contains: Routing and rate-limit rules.
-- Depends on: Cloud Run origins for frontend and backoffice.
-- Used by: All browser traffic.
+- Purpose: Framework-neutral logic reused by backend and/or web.
+- Location: `packages/math-markdown/src/`, `packages/online-test-grading/src/`, `packages/media-storage/src/`, `packages/observability/src/`, `packages/ui/src/`, `packages/eslint-config/`, `packages/typescript-config/`.
+- Contains: Markdown/math rendering, online test grading and selection logic, media canonicalisation/digest/storage, OpenTelemetry and log setup, UI primitives (`button.tsx`, `card.tsx`, `code.tsx`).
+- Depends on: Nothing in the apps.
+- Used by: `apps/backend` (`@repo/online-test-grading`, `@repo/media-storage`, `@repo/observability`, `@repo/math-markdown`) and `apps/web` (`@repo/ui`, `@repo/math-markdown`, `@repo/media-storage`, `@repo/observability`, `@repo/online-test-grading`).
+- Note: `observability`, `online-test-grading`, and `media-storage` are built to `dist/` and must be built before the apps (`prebuild` scripts in both `apps/*/package.json`).
 
-**Edge middleware (Next.js):**
+**Backend content API layer (`apps/backend/src/api/*`):**
 
-- Purpose: Optimistic gating. Presence of the Better Auth session cookie means "logged in". Unauthenticated `/api/*` requests get `401`, except for listed public routes and `OPTIONS`.
-- Location: `apps/web/src/middleware.ts`, route lists in `apps/web/src/lib/constants/routers.ts`
-- Contains: `getSessionCookie` checks, redirect logic for pages.
-- Depends on: `better-auth/cookies`, `apps/web/src/lib/constants/paths.ts`.
-- Used by: Every request to `apps/web`. It deliberately performs no role or active checks.
+- Purpose: Strapi collection types and their REST surface.
+- Location: `apps/backend/src/api/<name>/` (29 content types with `content-types/<name>/schema.json`).
+- Contains: Schema JSON, Strapi core controllers/services/routers created via `factories.createCoreController('api::<name>.<name>')` (example: `apps/backend/src/api/class/controllers/class.ts`), plus hand-written controllers where needed.
+- Depends on: Strapi Document Service, components in `apps/backend/src/components/`, and cross-cutting middleware in `apps/backend/src/documents/`.
+- Used by: `apps/web` BFF routes (through `STRAPI_API_URL` with `STRAPI_API_TOKEN`) and the Strapi admin panel.
 
-**BFF route handlers and auth wrappers:**
+**Backend custom API surfaces (non-CRUD):**
 
-- Purpose: Authenticate, authorise, shape queries, call Strapi, shape responses.
-- Location: `apps/web/src/app/api/**/route.ts` (38 route handlers), wrappers in `apps/web/src/lib/auth-wrapper.ts`, session resolution in `apps/web/src/lib/better-auth-session.ts`, permissions in `apps/web/src/lib/user-permissions.ts`.
-- Contains: Route handlers using `withAuth`, `withRole`, `withFreshPermissions`, `withAssignedOnlineTestAccess`, `withImpersonationResetAuth`.
-- Depends on: Strapi REST API, `apps/web/src/lib/actor-headers.ts`, `apps/web/src/lib/time-window.ts`.
-- Used by: Browser client code in `apps/web/src/lib/api/` and components.
+- Purpose: Endpoints that do not fit the generic core router.
+- Location: `apps/backend/src/api/online-test-authoring/` (composite test create/list/get), `apps/backend/src/api/offline-exam-import/`, and `apps/backend/src/lib/*/register-route.ts`.
+- Contains: Route handlers registered in `apps/backend/src/index.ts` (`register()`), guarded by `adminOrEditorPolicy` (`apps/backend/src/api/online-test-authoring/policies/admin-or-editor.ts`).
+- Depends on: Strapi Document Service with transactions, OpenAI/Vimeo services.
+- Used by: The Strapi admin panel (`apps/backend/src/admin/pages/*`).
 
-**Web UI (App Router pages and components):**
+**Backend domain services and libs (`apps/backend/src/services/*`, `apps/backend/src/lib/*`):**
 
-- Purpose: Render student, tutor and staff screens.
-- Location: `apps/web/src/app/` (31 `page.tsx` files), `apps/web/src/components/`, `apps/web/src/hooks/`
-- Contains: Server and client components, data hooks.
-- Depends on: BFF endpoints through the typed client in `apps/web/src/lib/api/` (Axios, `client.ts`).
-- Used by: Browsers.
+- Purpose: Business logic, external integrations, and feature modules.
+- Location: `apps/backend/src/services/` (`ai-job-queue.ts`, `openai.ts`, `vimeo-upload.ts`, `moderation.ts`, `email/`, `docx-test-import/`, `offline-exam-omr/`, `event-log/`) and `apps/backend/src/lib/` (`better-auth/`, `private-media/`, `apply-window/`, `online-test/`, `admin-branding/`, `admin-media/`, `backoffice-edge-proof/`, `test-assignment-admin/`).
+- Contains: Feature folders that typically expose `register.ts` (wires routes or services at boot) and `register-route.ts` or a core module with pure logic and a `*.test.ts` next to it.
+- Depends on: Strapi, pg, knex, pg-boss, external SDKs.
+- Used by: `apps/backend/src/index.ts`, controllers, and subscribers.
 
-**Strapi API modules:**
+**Backend lifecycle hooks (`apps/backend/src/subscribers/`, `apps/backend/src/extensions/`):**
 
-- Purpose: Content types, REST routes, controllers, services for each domain entity.
-- Location: `apps/backend/src/api/<content-type>/` (86 content-type-related directories across 31 API modules, for example `apps/backend/src/api/class/`).
-- Contains: `content-types/<name>/schema.json`, `routes/<name>.ts`, `controllers/<name>.ts`, `services/<name>.ts`.
-- Depends on: Strapi Document Service, `apps/backend/src/services/`, `apps/backend/src/lib/`.
-- Used by: BFF route handlers, admin panel, the AI worker.
+- Purpose: React to model events and extend Strapi's built-in plugins.
+- Location: `apps/backend/src/subscribers/{classrecording,homeworkvideo,lmsuser}.ts`, `apps/backend/src/extensions/content-manager/strapi-server.ts`, `apps/backend/src/extensions/users-permissions/strapi-server.ts`.
+- Contains: Lifecycle subscriptions registered via `registerXSubscriber` from `apps/backend/src/subscribers/index.ts`; Vimeo lifecycle and staging logic in `vimeo-lifecycle.ts` and `vimeo-staging.ts`.
+- Depends on: Strapi event bus and services.
+- Used by: Strapi runtime.
 
-**Document middlewares:**
+**Web BFF layer (`apps/web/src/app/api/*`):**
 
-- Purpose: Invariants applied to every document write, regardless of caller.
-- Location: `apps/backend/src/documents/` (`required-relation-middleware.ts`, `onlinetestquestion-content-middleware.ts`, `effective-relation.ts`, `single-row-target.ts`).
-- Contains: Required-relation enforcement, online-test question content shape checks.
-- Depends on: Strapi document service middleware hooks, registered in `apps/backend/src/index.ts`.
-- Used by: All content writes.
+- Purpose: The only path from the portal UI to Strapi data, plus proxies for auth, media, and PDFs.
+- Location: `apps/web/src/app/api/strapi/**/route.ts` (about 40 routes), `apps/web/src/app/api/auth/[...all]/route.ts`, `apps/web/src/app/api/me/route.ts`, `apps/web/src/app/api/{image-proxy,video-proxy,pdf-proxy,image-grant}/`.
+- Contains: Next.js route handlers wrapped by `withAuth`, `withRole`, `withFreshPermissions`, or `withAssignedOnlineTestAccess` from `apps/web/src/lib/auth-wrapper.ts`.
+- Depends on: `apps/web/src/lib/better-auth-session.ts`, `apps/web/src/lib/user-permissions.ts`, `apps/web/src/lib/time-window.ts`, `apps/web/src/lib/private-media/`, `qs`, and `STRAPI_API_URL`/`STRAPI_API_TOKEN` env.
+- Used by: Client-side API modules in `apps/web/src/lib/api/`.
 
-**Backend feature libraries:**
+**Web client/data layer (`apps/web/src/lib/api/`, `apps/web/src/lib/query/`, `apps/web/src/lib/better-auth/`):**
 
-- Purpose: Cross-cutting features that are not a single content type.
-- Location: `apps/backend/src/lib/` (`better-auth/`, `private-media/`, `admin-branding/`, `admin-media/`, `apply-window/`, `online-test/`, `online-test-authoring-admin/`, `test-assignment-admin/`).
-- Contains: Route registrations (`register-route.ts`), Koa bridges, config guards.
-- Depends on: Strapi server, `services/`.
-- Used by: `apps/backend/src/index.ts` `register`/`bootstrap`.
+- Purpose: Typed fetch wrappers and React Query hooks used by pages and components.
+- Location: `apps/web/src/lib/api/client.ts` (axios instance with error normalisation, `ApiError`), `apps/web/src/lib/api/<resource>.ts` (one module per resource), `apps/web/src/lib/query/` (`client.ts`, `keys.ts`, `provider.tsx`, `hooks/`), `apps/web/src/lib/better-auth/use-user.ts`.
+- Contains: Query key factories, Strapi response typing (`@/types/strapi`, generated OpenAPI types in `apps/web/src/types/openapi-strapi.d.ts`).
+- Depends on: BFF routes only (relative URLs; `baseURL: ''`).
+- Used by: Page and component code in `apps/web/src/app` and `apps/web/src/components`.
 
-**Backend services:**
+**Web presentation layer (`apps/web/src/app/*`, `apps/web/src/components/*`):**
 
-- Purpose: Integrations and reusable logic.
-- Location: `apps/backend/src/services/` (for example `ai-job-queue.ts`, `cloud-run-job-trigger.ts`, `openai.ts`, `vimeo-upload.ts`, `telegram.ts`, `email/`, `event-log/`, `docx-test-import/`, `offline-exam-omr/`).
-- Contains: Queue client, external API clients, parsers.
-- Depends on: Third-party SDKs, PostgreSQL via Strapi.
-- Used by: Controllers, subscribers, the worker entrypoint.
+- Purpose: Pages, layouts, and feature components.
+- Location: Route groups `apps/web/src/app/(public)/`, `(auth)/`, `(protected)/`, plus top-level `exam/[documentId]/` and `exam-entry/`. Components grouped by domain in `apps/web/src/components/{auth,classes,dashboard,homework,layout,online-test,submissions,viewers,shared,ui}/`.
+- Contains: Client and server components. Feature folders for the learner portal.
+- Depends on: `apps/web/src/lib/*`, `@repo/ui`.
+- Used by: Browser.
 
-**Subscribers (lifecycle hooks):**
+**AI-marking worker (`apps/backend/src/services/ai-job-queue.ts`, `apps/backend/src/scripts/worker-drain*.ts`, `terraform/stacks/ai-marking/`):**
 
-- Purpose: React to content-type lifecycle events.
-- Location: `apps/backend/src/subscribers/` (`classrecording.ts`, `homeworkvideo.ts`, `lmsuser.ts`, with Vimeo and alert helpers).
-- Contains: Registration functions called from `apps/backend/src/index.ts`.
-- Used by: Strapi lifecycle events.
-
-**Worker (scripts):**
-
-- Purpose: Drain the AI-marking queue in a Cloud Run Job, plus maintenance and seed tooling.
-- Location: `apps/backend/src/scripts/` (`worker-drain.ts` entrypoint, `worker-drain-core.ts`, `seed-*`, `verify-*`, `backfill-ba-users*`).
-- Contains: Headless Strapi boot plus queue drain loop with a 29-minute soft deadline.
-- Depends on: `services/ai-job-queue.ts`, `services/openai.ts`.
-- Used by: Cloud Run Job and CLI operators.
-
-**Shared packages:**
-
-- Purpose: Reuse across apps.
-- Location: `packages/observability`, `packages/media-storage`, `packages/online-test-grading`, `packages/math-markdown`, `packages/ui`, `packages/eslint-config`, `packages/typescript-config`.
-- Depends on: Nothing app-specific.
-- Used by: `apps/web`, `apps/backend`.
+- Purpose: Asynchronous AI marking of writing-homework submissions.
+- Location: Queue in `ai-job-queue.ts` (`JOB_NAME = 'ai-generation'`), drain logic in `apps/backend/src/scripts/worker-drain-core.ts`, entry in `apps/backend/src/scripts/worker-drain.ts` (`node dist/src/scripts/worker-drain.js`).
+- Contains: pg-boss queue on the same Postgres, retry budget (`AI_CRON_MAX_ATTEMPTS = 3`), heartbeat touch loop, a 29-minute soft deadline inside a 30-minute Cloud Run task timeout.
+- Depends on: `services/openai.ts`, `services/cloud-run-job-trigger.ts` (`@google-cloud/run`), `lib/private-media/config.ts` (worker role).
+- Used by: The Service process (enqueue on demand or nightly scan), Cloud Scheduler (nightly trigger). Design: `docs/design/ai-marking-queue.md`.
 
 ## Data Flow
 
-### Primary Request Path (authenticated read, e.g. student class list)
+### Primary Request Path (learner page loads class data)
 
-1. Browser request reaches the edge proxy (`scripts/edbright-proxy.js`), which forwards it to the Cloud Run origin.
-2. `apps/web/src/middleware.ts` checks the session cookie and returns `401` for `/api/*` without one.
-3. The route handler `apps/web/src/app/api/strapi/classes/route.ts` is wrapped by `withAuth` (`apps/web/src/lib/auth-wrapper.ts`). It resolves the session through Better Auth `get-session` in `apps/web/src/lib/better-auth-session.ts` and fails closed on error.
-4. The handler fetches role and active state through `fetchUserPermissions` (`apps/web/src/lib/user-permissions.ts`) and selects a student or tutor populate shape.
-5. The handler calls Strapi `GET /api/classes` with `Authorization: Bearer ${STRAPI_API_TOKEN}`, paginating in 100-row pages and applying time-window filters from `apps/web/src/lib/time-window.ts`.
-6. Strapi routes to `apps/backend/src/api/class/routes/class.ts`, then the core controller and service from `apps/backend/src/api/class/`, which read PostgreSQL through the Document Service.
-7. The BFF returns JSON. Private media references are rewritten into signed grants by `apps/web/src/lib/private-media/serialize.ts`.
-
-### Authenticated Mutation Path
-
-1. A client calls a mutating BFF route, for example `POST` under `apps/web/src/app/api/strapi/writing-homework-submissions/`.
-2. `withAuth` blocks `POST`, `PUT`, `PATCH`, `DELETE` for read-only impersonation sessions (`apps/web/src/lib/read-only-access.ts`).
-3. The handler attaches `x-actor-lmsuser-id` and `x-actor-role` from `apps/web/src/lib/actor-headers.ts`. These are built only from the BFF session, never from request bodies.
-4. The Strapi controller reads the headers to attribute the action in the event log (`apps/backend/src/services/event-log/`).
-
-### AI Marking (asynchronous)
-
-1. A tutor triggers marking through the BFF route `.../writing-homework-submissions/[submissionId]/generate-ai`, which calls Strapi's `generate-ai` endpoint.
-2. The controller in `apps/backend/src/api/writinghomeworksubmission/` checks the submission state and enqueues a job via `apps/backend/src/services/ai-job-queue.ts`. The API service runs with `STRAPI_AI_QUEUE_MODE=enqueue-only`.
-3. `apps/backend/src/services/cloud-run-job-trigger.ts` starts the Cloud Run Job.
-4. `apps/backend/src/scripts/worker-drain.ts` boots Strapi headlessly, drains the queue (29-minute soft deadline), calls OpenAI through `apps/backend/src/services/openai.ts`, writes results, and exits. A nightly Cloud Scheduler run drains and re-enqueues recoverable work.
-
-See `docs/design/ai-marking-queue.md` for the full design.
+1. Browser requests a protected page, for example `/my-classes`. `apps/web/src/middleware.ts` checks only that the Better Auth session cookie exists (`getSessionCookie`). It does not validate roles.
+2. The route-group layout `apps/web/src/app/(protected)/layout.tsx` wraps children in `ProtectedPortalGate` (`apps/web/src/components/auth/ProtectedPortalGate.tsx`). This is the UX gate for pending-activation accounts.
+3. The page component calls a function in `apps/web/src/lib/api/classes.ts`, which calls axios through `apps/web/src/lib/api/client.ts` against a relative `/api/strapi/classes` URL.
+4. The BFF handler `apps/web/src/app/api/strapi/classes/route.ts` is wrapped by `withAuth`/`withRole`. `resolveBetterAuthSession` validates the session with Strapi. Unauthenticated gives 401, upstream session failure gives 503, and impersonation sessions are read-only (mutations return 403 in `apps/web/src/lib/auth-wrapper.ts`).
+5. The handler fetches the role fresh via `fetchUserPermissions` (`apps/web/src/lib/user-permissions.ts`), builds a `qs`-encoded query with paging (`STRAPI_PAGE_SIZE = 100`), applies time-window filters (`apps/web/src/lib/time-window.ts`), and calls `STRAPI_API_URL` with `STRAPI_API_TOKEN` on the server.
+6. Strapi core router `apps/backend/src/api/class/routes/class.ts` → core controller/service → Document Service. Global middleware in `apps/backend/src/index.ts` (`requiredRelationMiddleware`) runs on every create/update.
+7. The handler post-processes the response (media serialisation via `apps/web/src/lib/private-media/serialize.ts`, role-specific populate shapes) and returns JSON. React Query caches it (`apps/web/src/lib/query/`).
 
 ### Authentication Flow
 
-1. Login uses Better Auth mounted on Strapi at `/api/auth` by `apps/backend/src/lib/better-auth/koa-bridge.ts` and `apps/backend/src/lib/better-auth/index.ts`.
-2. The web app proxies the auth catch-all at `apps/web/src/app/api/auth/[...all]/route.ts`.
-3. Admin-only routes for impersonation, password set and email, and exam magic links are registered in `apps/backend/src/index.ts` (`lib/better-auth/admin-*.ts`).
+1. Login UI posts to the BFF auth proxy `apps/web/src/app/api/auth/[...all]/route.ts`. It forwards the browser's own auth cookies to Strapi `${STRAPI_API_URL}/auth` and must not attach `STRAPI_API_TOKEN`.
+2. Strapi mounts Better Auth at `/api/auth` through the Koa bridge `apps/backend/src/lib/better-auth/koa-bridge.ts`, configured in `apps/backend/src/lib/better-auth/index.ts` with a dedicated small `pg` pool (max 3) on the shared Postgres.
+3. Login side-effects run through `apps/backend/src/lib/better-auth/login-event.ts`. Password reset and email flows are in `reset-completion.ts`, `email.ts`, and `admin-*.ts`.
+4. Admin impersonation (`apps/backend/src/lib/better-auth/admin-impersonate.ts`) produces read-only sessions that the web wrappers enforce.
+
+### AI Marking (asynchronous)
+
+1. An enqueue call (controller or nightly cron scan) goes through `apps/backend/src/services/ai-job-queue.ts` to pg-boss on Postgres.
+2. Cloud Scheduler triggers the Cloud Run Job (`terraform/stacks/ai-marking/`); `apps/backend/src/services/cloud-run-job-trigger.ts` can also start it on demand.
+3. The Job runs `apps/backend/src/scripts/worker-drain.ts` with `EDBRIGHT_PROCESS_ROLE=worker`. It fetches jobs, calls OpenAI via `services/openai.ts`, writes results via the Document Service, and completes or fails jobs.
+4. Terminal failures move the submission to `failed_permanent`. Successful generation resets the attempt counter.
+
+### Strapi Boot Sequence
+
+1. `apps/backend/config/server.ts`, `config/database.ts`, `config/middlewares.ts`, `config/plugins.ts` supply runtime config.
+2. `apps/backend/src/index.ts` `register({ strapi })` swaps services (`vimeo-upload`, `openai`), registers the `math-markdown` custom fields, installs Document Service middleware, and registers custom admin routes (`strapi.server.routes({ type: 'admin' })`).
+3. Migrations in `apps/backend/database/migrations/` run explicitly before Strapi's auto schema-sync (see `docs/design/strapi-schema-migrations.md`).
+4. `bootstrap()` in `apps/backend/src/index.ts` runs `ensureIndexes` (`apps/backend/src/bootstrap/ensure-indexes.ts`), registers subscribers, and starts the AI job queue on Service role.
 
 **State Management:**
 
-- Server state lives in PostgreSQL. The BFF is stateless apart from the signed session cookie (`apps/web/src/lib/session.ts`) and an in-process rate limiter (`apps/web/src/lib/rate-limit.ts`).
-- Client state uses React hooks and query helpers (`apps/web/src/lib/query/`, `apps/web/src/hooks/`).
+- Server state: Postgres (Strapi tables, Better Auth tables, pg-boss schema). Strapi `documents` API is the write path.
+- Client state: React Query for server data (`apps/web/src/lib/query/`); `apps/web/src/lib/local-draft.ts` and `marking-draft.ts` persist unsaved tutor edits locally.
+- Session state: Better Auth cookie; role is never stored in the session and is refetched per request.
 
 ## Key Abstractions
 
-**Auth wrappers:**
+**Strapi content type (API module):**
 
-- Purpose: Turn a plain handler into an authenticated, authorised one.
-- Examples: `apps/web/src/lib/auth-wrapper.ts`
-- Pattern: Higher-order functions, `export const GET = withAuth(async (request, session) => {...})`.
+- Purpose: One domain entity with REST, schema, and service.
+- Examples: `apps/backend/src/api/class/`, `apps/backend/src/api/writinghomeworksubmission/`, `apps/backend/src/api/onlinetestsubmission/`.
+- Pattern: `api::<name>.<name>` UID; schema JSON; core factory controller/service/router. Documents are addressed by `documentId`.
 
-**Strapi module triplet:**
+**Document Service middleware:**
 
-- Purpose: Each content type exposes core router, controller and service through Strapi factories.
-- Examples: `apps/backend/src/api/class/routes/class.ts`, `apps/backend/src/api/class/controllers/class.ts`, `apps/backend/src/api/class/services/class.ts`
-- Pattern: `factories.createCoreRouter('api::class.class')`, with overrides added per module (for example `apps/backend/src/api/online-test-authoring/controllers/online-test-authoring.ts`).
+- Purpose: Enforce invariants that Strapi does not check on its own.
+- Examples: `apps/backend/src/documents/required-relation-middleware.ts` (required relations; Strapi 5 does not validate `required` on relations; controlled by `REQUIRED_RELATION_ENFORCEMENT`), `apps/backend/src/documents/onlinetestquestion-content-middleware.ts` (single vs. multiple correct options), `apps/backend/src/documents/effective-relation.ts`, `single-row-target.ts`.
+- Pattern: `strapi.documents.use(middleware)` in `register()`.
+
+**Composite transactional authoring:**
+
+- Purpose: Create a whole online test (questions, passages, options) atomically.
+- Examples: `apps/backend/src/api/online-test-authoring/controllers/online-test-authoring.ts`, `build-question-data.ts`, `normalize-test.ts`.
+- Pattern: Strapi v5 AsyncLocalStorage transaction around `strapi.documents(...)` calls; server re-validates correctness and KP scope and never trusts client authority facts.
+
+**BFF auth wrapper:**
+
+- Purpose: Uniform authentication, role gating, impersonation read-only enforcement.
+- Examples: `apps/web/src/lib/auth-wrapper.ts` (`withAuth`, `withRole`, `withFreshPermissions`, `withAssignedOnlineTestAccess`, `withImpersonationResetAuth`).
+- Pattern: Higher-order function around `(request, session, ...args) => NextResponse`. Fail closed: fetch errors give 500 or 503, missing user gives 404.
+
+**Process-role split:**
+
+- Purpose: Keep Better Auth, the admin panel, and the job queue on the right process.
+- Examples: `apps/backend/src/lib/private-media/config.ts` (`PROCESS_ROLE_ENV`, `markWorkerProcessRole`, `assertRuntimeMatchesProcessRole`), `apps/backend/src/lib/better-auth/index.ts` (lazy instance so the worker builds no Better Auth pool).
+- Pattern: Env marker set by the entrypoint, checked at boot; mismatches abort startup.
 
 **Time-window visibility:**
 
-- Purpose: Decide when classes, modules, homework and announcements are visible.
-- Examples: `apps/web/src/lib/time-window.ts`, `apps/web/src/lib/time-window-order.ts`, `docs/design/time-window-model.md`
-- Pattern: Filters applied on list queries, with populate read-back rules.
+- Purpose: Control when class, module, homework, and announcement content is visible.
+- Examples: `apps/web/src/lib/time-window.ts`, `apps/web/src/lib/time-window-order.ts`, `apps/backend/src/lib/apply-window/`.
+- Pattern: Filter on list queries and re-check on populate read-back. See `docs/design/time-window-model.md`.
 
 **Private media:**
 
-- Purpose: Serve uploads through short-lived signed grants.
-- Examples: `apps/backend/src/lib/private-media/config.ts`, `apps/web/src/lib/private-media/`, `packages/media-storage/src/`
-- Pattern: Backend stores canonical media, BFF issues grants and proxies at `apps/web/src/app/api/image-grant/` and `apps/web/src/app/api/image-proxy/`.
+- Purpose: Serve uploaded images, PDFs, and video without public URLs.
+- Examples: `apps/backend/src/lib/private-media/` (`upload-contract.ts`, `upload-provider-options.ts`), `apps/backend/src/lib/admin-media/`, `apps/web/src/lib/private-media/`, `apps/web/src/app/api/image-grant/refresh/route.ts`, `packages/media-storage/src/`.
+- Pattern: Signed grants issued by the backend and verified by BFF proxy routes (`image-proxy`, `pdf-proxy`, `video-proxy`).
 
-**Online test grading:**
+**Import pipelines:**
 
-- Purpose: Score online tests and selections.
-- Examples: `packages/online-test-grading/src/grading.ts`, `packages/online-test-grading/src/selection.ts`
-- Pattern: Pure functions consumed by both apps.
+- Purpose: Build tests from `.docx` and offline exam scans.
+- Examples: `apps/backend/src/services/docx-test-import/` (`extract.ts`, `structure.ts`, `enrich/`, `docx-writer.ts`), `apps/backend/src/services/offline-exam-omr/`, `apps/backend/src/services/memory-intensive-import-admission.ts`.
+- Pattern: Pipeline with an injected enricher (`createDocxEnricher`) bound at `register()` time; a shared per-process admission permit limits memory use for DOCX and OMR work.
 
 ## Entry Points
 
-**Strapi bootstrap:**
+**Backend runtime:**
 
-- Location: `apps/backend/src/index.ts`
-- Triggers: `strapi start` or `develop` (`apps/backend/package.json`).
-- Responsibilities: `register` (service registration, Better Auth env validation, admin routes), `bootstrap` (`ensure-indexes`, boot schema guard, subscribers, queue startup).
+- Location: `apps/backend/src/index.ts` (`register`, `bootstrap`), `apps/backend/config/server.ts`, `apps/backend/package.json` (`strapi develop` / `strapi start`).
+- Triggers: Cloud Run Service container (`apps/backend/Dockerfile`), local `yarn dev`.
+- Responsibilities: Boot Strapi, register services, middleware, custom routes, subscribers, job queue client on Service role.
 
-**Strapi config:**
+**Backend worker:**
 
-- Location: `apps/backend/config/server.ts`, `apps/backend/config/database.ts`, `apps/backend/config/middlewares.ts`, `apps/backend/config/plugins.ts`, `apps/backend/config/api.ts`, `apps/backend/config/admin.ts`, `apps/backend/config/logger.ts`.
-- Triggers: Strapi loader.
+- Location: `apps/backend/src/scripts/worker-drain.ts` (`yarn worker:drain`).
+- Triggers: Cloud Run Job execution from Cloud Scheduler (nightly) or `cloud-run-job-trigger.ts` (on demand).
+- Responsibilities: Boot Strapi in worker role, drain the AI queue, run maintenance and nightly digest, and exit before the Job timeout.
 
-**Web root layout and pages:**
+**Backend admin panel:**
 
-- Location: `apps/web/src/app/layout.tsx`, route groups `apps/web/src/app/(public)/`, `(auth)/`, `(protected)/`.
-- Triggers: Next.js App Router.
-- Responsibilities: Global layout and providers. `(protected)/layout.tsx` gates pages.
+- Location: `apps/backend/src/admin/app.tsx` and `apps/backend/src/admin/pages/{offline-exam-import,online-test-authoring,test-assignments}/`.
+- Triggers: Admin users in the Strapi admin origin.
+- Responsibilities: Custom admin UI for authoring, imports, and test assignments.
 
-**Edge middleware:**
+**Web middleware:**
 
-- Location: `apps/web/src/middleware.ts`
-- Triggers: Every request matching the middleware matcher.
+- Location: `apps/web/src/middleware.ts` (Node runtime, self-hosted standalone via `node apps/web/server.js`).
+- Triggers: Every request matched by its `config`.
+- Responsibilities: Route classification (`apps/web/src/lib/constants/routers.ts`), edge-proof gate (`apps/web/src/lib/edge-proof-gate.ts`), and optimistic redirect for unauthenticated users. No role decisions.
 
-**AI-marking worker:**
+**Web instrumentation:**
 
-- Location: `apps/backend/src/scripts/worker-drain.ts`
-- Triggers: Cloud Run Job execution and Cloud Scheduler.
+- Location: `apps/web/src/instrumentation.ts`.
+- Triggers: Next.js server start.
+- Responsibilities: Observability initialisation and boot logging (including `EDGE_PROOF_MODE`).
 
-**Instrumentation:**
+**Web pages:**
 
-- Location: `apps/web/src/instrumentation.ts`, `apps/backend/src/otel-preload.ts`, `packages/observability/src/init.ts`
-- Triggers: Process start.
+- Location: `apps/web/src/app/(public)/page.tsx`, `apps/web/src/app/(auth)/login/page.tsx`, `apps/web/src/app/(protected)/dashboard/page.tsx`, `apps/web/src/app/exam/[documentId]/page.tsx`, `apps/web/src/app/exam-entry/page.tsx`.
+- Triggers: Browser navigation.
+- Responsibilities: Render portal and exam-taking UI.
 
 ## Architectural Constraints
 
-- **Threading:** Node.js single-threaded event loop for both apps. The AI worker runs as a separate process in a Cloud Run Job, not in the API process.
-- **Global state:** Module-level singletons include the Axios instance in `apps/web/src/lib/api/client.ts`, the rate limiter in `apps/web/src/lib/rate-limit.ts`, and the queue client in `apps/backend/src/services/ai-job-queue.ts`. Strapi services are registered on the `services` registry in `apps/backend/src/index.ts`.
-- **Circular imports:** Not detected in the surveyed modules. Keep `services/` free of imports from `api/` controllers.
-- **Shared token:** All BFF-to-Strapi calls use one `STRAPI_API_TOKEN`. Strapi cannot distinguish users without actor headers, so every new mutating route must send them.
-- **Edge middleware limits:** `apps/web/src/middleware.ts` must not enforce roles. Role checks belong in wrappers.
-- **Boot-time guards:** Better Auth env (`apps/backend/src/lib/better-auth/boot-validation.ts`), private media role (`apps/backend/src/lib/private-media/config.ts`) and upload contract (`apps/backend/src/lib/private-media/upload-contract.ts`) are validated at startup.
+- **Threading:** Node.js single-threaded event loop for both apps. The AI worker is a separate Cloud Run Job process with a soft 29-minute deadline (`DRAIN_DEADLINE_MS` in `apps/backend/src/scripts/worker-drain.ts`).
+- **Global state:** Module-level singletons. `apps/backend/src/services/ai-job-queue.ts` holds the pg-boss client (`initAIJobQueueClient`, `getActiveBoss`). `apps/backend/src/lib/better-auth/index.ts` builds its instance lazily to avoid a second pool. `apps/backend/src/services/memory-intensive-import-admission.ts` holds a per-process permit counter shared by DOCX and OMR.
+- **Circular imports:** No cycles are documented. Keep `apps/backend/src/index.ts` as the only file that wires services and routes together.
+- **Single database:** Strapi, Better Auth, and pg-boss share one Postgres. Connection pools are deliberately small. `apps/backend/config/database.ts` sets server-side `statement_timeout` and `idle_in_transaction_session_timeout` on every pooled connection.
+- **Schema changes are two-step:** Explicit migrations in `apps/backend/database/migrations/` must run before auto schema-sync (`docs/design/strapi-schema-migrations.md`).
+- **Strapi custom routes:** Strapi forces `type: 'content-api'` on routers under `apps/backend/src/api/*/routes/`. Admin-only custom routes must be registered in `apps/backend/src/index.ts` with `strapi.server.routes({ type: 'admin' })`.
+- **Strapi token visibility:** A populated relation the API token cannot read is silently stripped. `apps/web/src/app/api/strapi/classes/route.ts` pins populate shapes with tests for this reason.
+- **Student identity:** `lmsuser.username` is the canonical student number (`docs/design/student-number.md`).
 
 ## Anti-Patterns
 
-### Calling Strapi directly from the browser
+### Relying on the web middleware for authorisation
 
-**What happens:** Client components would call the Strapi origin with the shared token.
-**Why it's wrong:** The token would leak and there would be no session or role enforcement.
-**Do this instead:** Add a route handler under `apps/web/src/app/api/strapi/<resource>/route.ts` wrapped by a wrapper from `apps/web/src/lib/auth-wrapper.ts`, then call it through `apps/web/src/lib/api/`.
+**What happens:** Role or active-state checks added to `apps/web/src/middleware.ts`.
+**Why it's wrong:** The middleware only checks cookie presence and deliberately has no DB or secret access. Role and active checks there would be bypassed by any direct API call.
+**Do this instead:** Add the check to the BFF route with `withRole` or `withFreshPermissions` from `apps/web/src/lib/auth-wrapper.ts`, and keep the page gate in `apps/web/src/app/(protected)/layout.tsx` as UX only.
 
-### Role checks in edge middleware
+### Calling Strapi from the browser
 
-**What happens:** Adding role or active redirects to `apps/web/src/middleware.ts`.
-**Why it's wrong:** The middleware only sees a cookie and cannot validate it. Its comments state this is intentional.
-**Do this instead:** Use `withRole` or `withFreshPermissions` in the route handler, and page-level guards in `apps/web/src/app/(protected)/layout.tsx`.
+**What happens:** Client components calling `STRAPI_API_URL` or passing `STRAPI_API_TOKEN` to the client.
+**Why it's wrong:** Exposes the static API token and skips session, role, and impersonation checks.
+**Do this instead:** Add a route under `apps/web/src/app/api/strapi/<resource>/route.ts` and a client function in `apps/web/src/lib/api/<resource>.ts`.
 
-### Mutating Strapi without actor headers
+### Putting admin-only routes under `src/api/*/routes`
 
-**What happens:** A BFF mutation omits `x-actor-*` headers.
-**Why it's wrong:** The event log attributes the action to the system, not the user.
-**Do this instead:** Build headers with `apps/web/src/lib/actor-headers.ts` for every mutating call.
+**What happens:** Adding `type: 'admin'` in a router file under `apps/backend/src/api/*/routes/`.
+**Why it's wrong:** Strapi silently downgrades it to `content-api`, so it mounts under `/api` and rejects admin JWTs.
+**Do this instead:** Register it in `apps/backend/src/index.ts` with `strapi.server.routes({ type: 'admin', ... })` and apply `adminOrEditorPolicy` inside the handler.
 
-### Putting AI calls on the request path
+### Trusting client authority fields in authoring
 
-**What happens:** A controller calls OpenAI synchronously.
-**Why it's wrong:** Requests time out and the work is not durable.
-**Do this instead:** Enqueue through `apps/backend/src/services/ai-job-queue.ts` and let the worker in `apps/backend/src/scripts/worker-drain.ts` process it.
+**What happens:** Accepting `subjectLevel`, KP IDs, or answer correctness from the request body unchanged.
+**Why it's wrong:** The client can forge ownership or scope.
+**Do this instead:** Resolve these server-side, as `apps/backend/src/api/online-test-authoring/controllers/online-test-authoring.ts` does for `subjectLevel` (module → class → subjectLevel), `assertKpScope`, and `validateQuestionContent`.
+
+### Adding a worker-side dependency to the Service role (or the reverse)
+
+**What happens:** Importing Better Auth or the admin panel into the worker path, or running queue handlers in the Service.
+**Why it's wrong:** The worker has no Better Auth pool by design. Mixed roles break boot checks and blow the Cloud Run memory and connection budget.
+**Do this instead:** Keep worker code in `apps/backend/src/scripts/worker-drain-core.ts` and gate Service-only setup behind the role check in `apps/backend/src/lib/private-media/config.ts`.
 
 ## Error Handling
 
-**Strategy:** Fail closed at the BFF. Session resolution errors are treated as unauthenticated. Strapi errors are mapped to HTTP responses by the wrappers.
+**Strategy:** Fail closed at boundaries, typed errors inside services.
 
 **Patterns:**
 
-- BFF handlers return `NextResponse.json({ error: ... }, { status })`. Client errors are wrapped as `ApiError` in `apps/web/src/lib/api/client.ts`.
-- Strapi uses `strapi::errors` middleware (`apps/backend/config/middlewares.ts`).
-- Document middlewares throw on invariant violations (`apps/backend/src/documents/required-relation-middleware.ts`).
+- BFF: 401 for unauthenticated, 503 with `Retry-After` for transient session failures, 403 for impersonation mutations, 404 for missing users, 500 for permission-fetch failures. Errors normalised by `ApiError` in `apps/web/src/lib/api/client.ts`.
+- Backend: Guard functions return a denial sentinel or call `ctx.forbidden(...)`. Strapi `ValidationError` and `ApplicationError` for domain failures. Transactions roll back on throw.
+- Import and OMR pipelines return structured results with diagnostics rather than throwing for content problems.
 
 ## Cross-Cutting Concerns
 
-**Logging:** Backend logger in `apps/backend/config/logger.ts`. Web logger in `apps/web/src/lib/logger.ts`. Traces via OpenTelemetry in `packages/observability/`.
-**Validation:** Strapi schemas in `apps/backend/src/api/*/content-types/*/schema.json`, payload validation in `apps/backend/src/api/online-test-authoring/validate-payload.ts`, and request shaping in the BFF handlers.
-**Authentication:** Better Auth on both sides. Session cookie in the web app, bridge on the Strapi side. See `docs/design/student-number.md` for the identity model.
+**Logging:** `apps/web/src/lib/logger.ts` and `apps/backend/config/logger.ts` on top of `@repo/observability` (`packages/observability/src/`). Auth header propagation in `auth-headers.ts` and `bff-root-propagator.ts`.
+**Validation:** Zod (`apps/web`, backend `zod`), Yup via Strapi schemas, and Document Service middleware for cross-field invariants.
+**Authentication:** Better Auth (backend `apps/backend/src/lib/better-auth/`, web `apps/web/src/lib/better-auth/`). Legacy Strapi `users-permissions` is extended in `apps/backend/src/extensions/users-permissions/`.
+**Edge proof:** Optional header-based gate for backoffice requests (`apps/backend/src/lib/backoffice-edge-proof/`, `apps/web/src/lib/edge-proof-gate.ts`, mode from `EDGE_PROOF_MODE`).
+**Infrastructure as code:** Terraform in `terraform/stacks/{ai-marking,cold-start-scheduler,observability}/` and `terraform/ci/`.
 
 ---
 
-_Architecture analysis: 2026-10-20_
+_Architecture analysis: 2026-11-26_

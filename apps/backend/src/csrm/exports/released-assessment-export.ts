@@ -141,7 +141,11 @@ export function releasedAssessmentExportTables(reads: ReleasedAssessmentReads): 
     riskNumber: text(risk.riskNumber),
     riskStatement: text(risk.riskStatement),
     inherentRating: text(risk.inherentRating),
+    // Phase 20 (ruling 11): each override's reason after its rating, from the released read (the baseline's for the
+    // residual one), so no released record ships an override without its reason; empty when the rating was not overridden.
+    inherentRatingOverrideReason: text(risk.inherentRatingOverrideReason),
     residualRating: text(risk.residualRating),
+    residualRatingOverrideReason: text(risk.residualRatingOverrideReason),
     treatmentAction: text(risk.treatmentAction),
     treatmentPlan: text(risk.treatmentPlan),
     riskOwner: personName(risk.riskOwner),

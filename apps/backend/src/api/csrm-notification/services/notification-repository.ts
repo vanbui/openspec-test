@@ -2,6 +2,7 @@ import type { Knex } from "knex";
 
 import { whereAssessmentReadable, whereReleasedAssessmentReadable } from "../../csrm-assessment/services/released-assessment-read";
 import { parseNotificationFacts } from "../notification-facts";
+import { activeRiskSql } from "../../../csrm/active-risk";
 import {
   NOTIFICATION_ACTING_READS,
   NOTIFICATION_REVERSAL_READS,
@@ -12,7 +13,7 @@ import {
   type NotificationPart,
   type NotificationReversal,
   type NotificationReversalRead,
-  type NotificationSubject,
+  type NotificationReadSubject,
 } from "../notification-kinds";
 import type { NotificationRow } from "./notification-projection";
 
@@ -106,6 +107,9 @@ const ROW_COLUMNS = Object.freeze([
   "q.title as questionnaireTitle",
   "a.document_id as assessmentDocumentId",
   "a.assessment_number as assessmentNumber",
+  /* Phase 20 (D-25): the risk a risk-subject kind names. */
+  "rk.document_id as riskDocumentId",
+  "rk.risk_number as riskNumber",
 ]);
 
 function isRecord(value: unknown): value is RecordValue {
@@ -252,7 +256,43 @@ function whereRequestorPartReadable(query: QueryBuilder, callerRowId: number): v
 const READ_NOW_PARTICIPANT_KINDS: readonly NotificationKind[] = Object.freeze([
   "response-requested", "acceptance-requested", "decision-voided", "executive-approval-requested", "acceptance-round-recalled",
   "contest-point-answered", "contest-point-replied", "assessment-returned",
+  /* Phase 20 (D-25): a decision still waiting on the recipient, readable only while they can read the assessment. */
+  "decision-waiting",
 ]);
+
+/*
+ * Phase 20 (D-25; the authorisation table): the risk row `rk` a risk-subject notification names is released (its
+ * assessment approved, with an approval date and an approver) and active, and the recipient holds `part` on it now,
+ * through that part's link table. A risk the recipient no longer holds that part on, or may no longer read, is never
+ * listed or counted.
+ */
+const RISK_PART_LINKS = {
+  "treatment-owner": "csrm_risks_treatment_owner_lnk",
+  "risk-owner": "csrm_risks_risk_owner_lnk",
+  "executive-approver": "csrm_risks_executive_approver_lnk",
+} as const;
+const RELEASED_ACTIVE_RISK_SQL = `(${activeRiskSql("rk")} AND EXISTS (SELECT 1 FROM csrm_risks_assessment_lnk AS nrk_assessment`
+  + " JOIN csrm_assessments AS nrk_parent ON nrk_parent.id = nrk_assessment.csrm_assessment_id"
+  + " WHERE nrk_assessment.csrm_risk_id = rk.id AND nrk_parent.assessment_status = 'approved' AND nrk_parent.approval_date IS NOT NULL"
+  + " AND EXISTS (SELECT 1 FROM csrm_assessments_approved_by_lnk AS nrk_approver WHERE nrk_approver.csrm_assessment_id = nrk_parent.id)))";
+
+function whereRiskPartHeld(query: QueryBuilder, part: keyof typeof RISK_PART_LINKS, callerRowId: number): void {
+  query.whereNotNull("rk.id")
+    .whereRaw(RELEASED_ACTIVE_RISK_SQL)
+    .whereRaw(`EXISTS (SELECT 1 FROM ${RISK_PART_LINKS[part]} AS nrk_part WHERE nrk_part.csrm_risk_id = rk.id AND nrk_part.idambox_user_id = ?)`, [callerRowId]);
+}
+
+/* Phase 20 (D-25): the risk kinds told in each part held on a risk. */
+const RISK_PART_KINDS = {
+  "treatment-owner": ["treatment-due-soon", "treatment-overdue", "treatment-assigned"],
+  "risk-owner": ["treatment-overdue-escalated", "decision-review-due"],
+  "executive-approver": ["decision-review-due"],
+} as const satisfies Record<keyof typeof RISK_PART_LINKS, readonly NotificationKind[]>;
+
+function whereRiskKindReadable(query: QueryBuilder, part: keyof typeof RISK_PART_LINKS, callerRowId: number): void {
+  query.whereIn("n.kind", [...RISK_PART_KINDS[part]]);
+  whereRiskPartHeld(query, part, callerRowId);
+}
 
 /*
  * Phase 17 (D-22, D-24, D-57) and Phase 17.1 (D-55): a participant kind read before release while the assessment it
@@ -282,7 +322,9 @@ function whereRiskOwnerPartReadable(query: QueryBuilder, callerRowId: number, pa
         .orWhere((released) => {
           released.where("n.kind", "assessment-released").whereExists(assessmentOfRequest);
           whereReleasedAssessmentReadable(released, { assessmentAlias: "a", requestAlias: "r", viewerId: callerRowId });
-        });
+        })
+        // Phase 20 (D-25): a risk kind while the recipient still holds this part on the released risk.
+        .orWhere((risk) => whereRiskKindReadable(risk, part, callerRowId));
     });
 }
 
@@ -313,6 +355,8 @@ function whereAnalystPartReadable(query: QueryBuilder, kinds: readonly Notificat
         told.where("n.kind", kind);
         if (spec?.subject === "questionnaire") told.whereExists(questionnaireOfRequest);
         if (spec?.subject === "assessment") told.whereExists(assessmentOfRequest);
+        // Phase 20 (D-25): a risk kind needs its risk, active; the policy's analystKinds held the register's risk read.
+        if (spec?.subject === "risk") told.whereNotNull("rk.id").whereRaw(activeRiskSql("rk"));
       });
     }
   });
@@ -334,11 +378,20 @@ function readableQuery(db: Db, recipientRowId: number, scope: NotificationReadSc
     .leftJoin("csrm_questionnaires as q", "q.id", "nq.csrm_questionnaire_id")
     .leftJoin("csrm_notifications_assessment_lnk as na", "na.csrm_notification_id", "n.id")
     .leftJoin("csrm_assessments as a", "a.id", "na.csrm_assessment_id")
+    // Phase 20 (D-25): the risk a risk-subject kind names; each branch that reads it applies the active-risk rule.
+    .leftJoin("csrm_notifications_risk_lnk as nrk", "nrk.csrm_notification_id", "n.id")
+    // Joined only while active (activeRiskSql), so a withdrawn risk's notification reads as one without its risk.
+    .leftJoin("csrm_risks as rk", (join) => { join.on("rk.id", "=", "nrk.csrm_risk_id").andOn(db.raw(activeRiskSql("rk"))); })
     .where("n.notified_at", "<=", scope.asOf)
     .where((readable) => {
       readable.where((requestorPart) => whereRequestorPartReadable(requestorPart, recipientRowId))
         .orWhere((riskOwnerPart) => whereRiskOwnerPartReadable(riskOwnerPart, recipientRowId))
-        .orWhere((executivePart) => whereRiskOwnerPartReadable(executivePart, recipientRowId, "executive-approver"));
+        .orWhere((executivePart) => whereRiskOwnerPartReadable(executivePart, recipientRowId, "executive-approver"))
+        // Phase 20 (D-25): the treatment owner's part, only while they still own the released risk's treatment.
+        .orWhere((treatmentPart) => {
+          treatmentPart.where("n.recipient_part", "treatment-owner");
+          whereRiskKindReadable(treatmentPart, "treatment-owner", recipientRowId);
+        });
       // An empty analyst list adds no branch, so the analyst part matches nothing.
       if (analystKinds.length > 0) readable.orWhere((analystPart) => whereAnalystPartReadable(analystPart, analystKinds));
     });
@@ -405,6 +458,10 @@ function toNotificationRow(row: RecordValue): NotificationRow {
       documentId: text(row.assessmentDocumentId),
       assessmentNumber: text(row.assessmentNumber),
     },
+    risk: row.riskDocumentId === null || row.riskDocumentId === undefined ? null : {
+      documentId: text(row.riskDocumentId),
+      riskNumber: text(row.riskNumber),
+    },
   };
 }
 
@@ -419,6 +476,19 @@ export async function readableNotifications(db: Db, scope: NotificationReadScope
   if (recipientRowId === null) return [];
   const rows = await newestFirst(readableQuery(db, recipientRowId, scope).select("n.document_id as documentId")) as RecordValue[];
   return rows.map((row) => text(row.documentId));
+}
+
+/**
+ * Whether the caller may read the one notification `notificationDocumentId` now, by the same predicate as
+ * readableNotifications, as one bounded existence read (20-review BT-12: the email sender's send-time check).
+ */
+export async function isNotificationReadable(db: Db, scope: NotificationReadScope, notificationDocumentId: string): Promise<boolean> {
+  assertScope(scope);
+  if (typeof notificationDocumentId !== "string" || notificationDocumentId.length === 0) return false;
+  const recipientRowId = await recipientRowIdOf(db, scope.recipientDocumentId);
+  if (recipientRowId === null) return false;
+  const row = await readableQuery(db, recipientRowId, scope).where("n.document_id", notificationDocumentId).select("n.id as id").first() as RecordValue | undefined;
+  return row !== undefined && row !== null;
 }
 
 /** The caller's readable total and unread figure, from the one aggregate statement. */
@@ -476,7 +546,7 @@ const SUBJECT_LINKS = {
   request: { table: "csrm_notifications_assessment_request_lnk", column: "csrm_assessment_request_id", rows: "requests" },
   questionnaire: { table: "csrm_notifications_questionnaire_lnk", column: "csrm_questionnaire_id", rows: "questionnaires" },
   assessment: { table: "csrm_notifications_assessment_lnk", column: "csrm_assessment_id", rows: "assessments" },
-} as const satisfies Record<NotificationSubject, { table: string; column: string; rows: RowIdTable }>;
+} as const satisfies Record<NotificationReadSubject, { table: string; column: string; rows: RowIdTable }>;
 
 /* Maps, not object lookups, so a caller's value such as "constructor" never names a read. */
 const ACTING_READS: ReadonlyMap<string, NotificationActingRead> = new Map(Object.entries(NOTIFICATION_ACTING_READS));
@@ -511,7 +581,7 @@ function rowIdsOf(rows: readonly RecordValue[]): number[] {
  * reversal and note reads, which read by subject.
  */
 function unreadAbout(trx: Knex.Transaction, input: {
-  subject: NotificationSubject;
+  subject: NotificationReadSubject;
   subjectRowId: number;
   kinds: readonly NotificationKind[];
   recipientRowId?: number;
@@ -534,7 +604,7 @@ function unreadAbout(trx: Knex.Transaction, input: {
 }
 
 /** The subject row id of `subjectDocumentId`, resolved with `users` in one `resolveRowIds` call. */
-async function resolveSubjectAndUser(trx: Knex.Transaction, subject: NotificationSubject, subjectDocumentId: string, userDocumentId?: string) {
+async function resolveSubjectAndUser(trx: Knex.Transaction, subject: NotificationReadSubject, subjectDocumentId: string, userDocumentId?: string) {
   const rows = SUBJECT_LINKS[subject].rows;
   const resolved = await resolveRowIds(trx, { [rows]: [subjectDocumentId], ...(userDocumentId === undefined ? {} : { users: [userDocumentId] }) });
   return {

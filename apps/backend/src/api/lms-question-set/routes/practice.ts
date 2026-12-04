@@ -37,6 +37,17 @@ const router: Core.RouterConfig = {
       },
     },
     {
+      method: "GET", path: "/v1/lms/practice/:subjectId/topics", handler: "practice.listPracticeTopics",
+      config: {
+        auth: { strategies: ["idambox-keycloak"] },
+        policies: [
+          { name: "global::idambox-app-enabled", config: { application: "lms" } },
+          { name: "global::idambox-function-api", config: { application: "lms", operation: "GET:/api/v1/lms/practice/{subjectId}/topics" } },
+          { name: "global::lms-record-scope", config: { operation: "GET:/api/v1/lms/practice/{subjectId}/topics" } },
+        ],
+      },
+    },
+    {
       method: "GET", path: "/v1/lms/practice/:subjectId", handler: "practice.getPractice",
       config: {
         auth: { strategies: ["idambox-keycloak"] },

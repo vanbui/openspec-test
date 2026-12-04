@@ -421,3 +421,22 @@ Decided by the pilot's ruling 16 (20-PLAN-CHECK iteration 2, 2026-11-23), from 2
 - **This amendment's reach:** the review is one Phase 20 operation (`POST /api/v1/risks/{riskId}/decision_reviews`, `function.risk_register.decision_review_api`; lms's served count to 185 at 20-08) and two `CsrmRisk` columns (`decisionReviewDate`, `decisionReviewOutcome`), both record 1's. `CsrmRiskDecision` and every operation of this record are unchanged.
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 21 amendment (2026-12-03): submission and recall write stage transitions
+
+Decided in Phase 21 (21-CONTEXT D-05, D-07 and D-10; 21-PLAN-CHECK iteration 2, F-I4) and written on 2026-12-03 by plan 21-01, before any code calls the recorder. The stage history is in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **Submit final assessment** (`submitFinalAssessment`) writes an `acceptance` row (cause `final-assessment-submitted`) at the acceptance round's `openedAt`, with the submitting analyst and the round, from `drafting` or `rework`.
+- **Recall** (`recallAcceptanceRound`) writes a `rework` row (cause `acceptance-round-recalled`) at the round's `closedAt`, with the recalling analyst and the round, through the shared close `closeAcceptanceRoundAndReopen`, which takes the cause and the actor from its caller. Send back's `acceptance-round-returned` goes through the same close (the Phase 21 amendment to `phase-17.2-contest-points.md`).
+- **In the act's transaction, request row first.** Both run in `withAssignedAnalystAct`: the request lock, then the assessment lock. The recorder re-takes the held request row; a refused or rolled-back act writes no row.
+- **An acceptance round in which every risk is decided** stays `acceptance` until it is recalled, returned or completed: holder changes within a stage are not recorded (17.1 D-49).
+- **The round measures** read this record's rounds and decisions directly: acceptance rounds per release with recalled and returned counts, and the time from a round's opening to each risk's completing decision (17.1 D-36).
+- **What does not change:** the rounds, the decisions, the approvals, their operations and refusals, and decision reviews after release. Decisions and approvals never change the stage.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application submits, recalls or decides an acceptance round, or reads the stage history.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** none on the contract; the rows are record 1's. lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

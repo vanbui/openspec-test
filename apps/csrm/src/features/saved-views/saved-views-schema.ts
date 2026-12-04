@@ -8,7 +8,8 @@ import { z } from 'zod';
  * Server-side only: client modules stay zod-free.
  */
 
-export const SAVED_VIEW_KEYS = ['assessment-risks'] as const;
+// Phase 20 (20-10; D-23): the Risk register's views.
+export const SAVED_VIEW_KEYS = ['assessment-risks', 'risk-register'] as const;
 export const SAVED_VIEW_VISIBILITIES = ['personal', 'analysts'] as const;
 export const SAVED_VIEW_NAME_MAX_LENGTH = 80;
 /** 18-10's bound: a person keeps at most 50 views of a table. */

@@ -516,6 +516,18 @@ describe('the A4 report document', () => {
     expect(container.querySelector('[data-report-section="risks-in-detail"]')).not.toBeNull();
   });
 
+  it('prints each overridden rating’s reason under its risk, and no row for a rating that was not overridden (ruling 11)', async () => {
+    const { AssessmentReport } = await loadReport();
+    const overridden = { ...riskOne, inherentRatingOverrideReason: 'Regulator scrutiny of payroll.', residualRatingOverrideReason: 'Restore tested quarterly.' };
+    const plain = { ...riskTwo, inherentRatingOverrideReason: null, residualRatingOverrideReason: '' };
+    const { container } = render(<AssessmentReport generatedAt={generatedAt} model={await releasedModel({ risks: [overridden, plain] })} timeZone="Australia/Sydney" />);
+
+    const [first, second] = [...container.querySelectorAll<HTMLElement>('[data-report-risk]')];
+    expect(within(first!).getByText('Reason for overriding the inherent rating').nextElementSibling).toHaveTextContent('Regulator scrutiny of payroll.');
+    expect(within(first!).getByText('Reason for overriding the residual rating').nextElementSibling).toHaveTextContent('Restore tested quarterly.');
+    expect(within(second!).queryByText(/Reason for overriding/)).toBeNull();
+  });
+
   it('prints a long statement whole: never clamped', async () => {
     const { AssessmentReport } = await loadReport();
     const statement = 'A privileged session could be replayed. '.repeat(50).slice(0, 2_000);

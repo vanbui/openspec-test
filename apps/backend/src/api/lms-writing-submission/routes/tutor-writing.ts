@@ -69,6 +69,17 @@ const router: Core.RouterConfig = {
         ],
       },
     },
+    {
+      method: "POST", path: "/v1/lms/writing_submissions/:submissionId/amend", handler: "tutor-writing.amendWritingMark",
+      config: {
+        auth: { strategies: ["idambox-keycloak"] },
+        policies: [
+          { name: "global::idambox-app-enabled", config: { application: "lms" } },
+          { name: "global::idambox-function-api", config: { application: "lms", operation: "POST:/api/v1/lms/writing_submissions/{submissionId}/amend" } },
+          { name: "global::lms-record-scope", config: { operation: "POST:/api/v1/lms/writing_submissions/{submissionId}/amend" } },
+        ],
+      },
+    },
   ],
 };
 export default router;

@@ -57,9 +57,9 @@ export function isReleased(record: Row): boolean {
 }
 
 const SUBMISSION_DRAFT = ["documentId", "submissionText", "submissionStatus", "submittedAt", "createdAt", "updatedAt"] as const;
-const SUBMISSION_RELEASE = ["tutorFeedback", "tutorCorrection", "tutorRubric", "finalScore", "markedAt", "releasedAt"] as const;
+const SUBMISSION_RELEASE = ["tutorFeedback", "tutorCorrection", "tutorRubric", "finalScore", "markedAt", "releasedAt", "markVersion", "amendedAt", "amendmentNote"] as const;
 const SUBMISSION_TUTOR = ["aiDraftFeedback", "aiDraftCorrection", "aiDraftRubric", "aiRequestedAt", "tutorFeedback", "tutorCorrection", "tutorRubric",
-  "finalScore", "markedAt", "published", "releasedAt"] as const;
+  "finalScore", "markedAt", "published", "releasedAt", "markVersion", "amendedAt", "amendmentNote"] as const;
 
 const writingSubmission: Projector = (record, decision) => {
   // The owner always gets the Student view of their own submission, even when they also tutor its class.

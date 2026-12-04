@@ -1,54 +1,31 @@
 import Link from 'next/link';
+import type { ReportScopeFilters } from './report-presentation';
 import type { ReactNode } from 'react';
 
-import { KpiTile, KpiTileSkeleton, KpiTileStrip } from '@/components/csrm/kpi-tile';
+import { KpiTile, KpiTileStrip } from '@/components/csrm/kpi-tile';
+import { KpiTileDelta } from '@/components/csrm/kpi-tile-trend';
 import { PageHeader } from '@/components/csrm/page-header';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
 import { buttonVariants } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { AssessmentThroughputReportView } from './assessment-throughput-report';
 import { ControlEffectivenessReportView } from './control-effectiveness-report';
-import type { ReportCopy, ReportKey } from './report-copy';
+import { CycleTimesReportView } from './cycle-times-report';
+import type { ReportCopy } from './report-copy';
+import { kpiStripClassName, readingPageClassName, ReportBreadcrumb } from './report-detail-skeleton';
 import { ReportBody, ReportTransitionProvider } from './report-period-control';
 import { asAtLabel, reportKpiTiles } from './report-presentation';
 import type { Report } from './report-schema';
-import { ReportSectionSkeleton } from './report-section';
 import { RiskExposureReportView } from './risk-exposure-report';
+import { RiskTrendReportView } from './risk-trend-report';
+import { AiAssistanceReportView } from './ai-assistance-report';
 import { TreatmentPerformanceReportView } from './treatment-performance-report';
+
+export { ReportBreadcrumb, ReportDetailLoading, ReportDetailSkeleton } from './report-detail-skeleton';
 
 /*
  * The report detail frame (UI-SPEC §4.2): breadcrumb, header, the as-at line, the Summary strip and
  * the sections. A report is a reading page, so the whole frame is capped at the container width
  * (UI-D15); at 1440 and below the cap has no effect.
  */
-
-const readingPageClassName = 'w-full max-w-container-max';
-
-/** "Reports" then the report's title, or a title bar while the report is not yet known. */
-export function ReportBreadcrumb({ title }: { title?: string }) {
-  return (
-    <Breadcrumb className="mb-4">
-      <BreadcrumbList>
-        <BreadcrumbItem>
-          <BreadcrumbLink asChild>
-            <Link href="/app/reports">Reports</Link>
-          </BreadcrumbLink>
-        </BreadcrumbItem>
-        <BreadcrumbSeparator />
-        <BreadcrumbItem>
-          {title ? <BreadcrumbPage>{title}</BreadcrumbPage> : <Skeleton className="h-4 w-32" />}
-        </BreadcrumbItem>
-      </BreadcrumbList>
-    </Breadcrumb>
-  );
-}
 
 /**
  * A report's page: the breadcrumb and the header from the copy map, which render before any data
@@ -67,38 +44,36 @@ export function ReportDetailLayout({ action, children, copy }: { action?: ReactN
   );
 }
 
-function ReportSections({ report }: { report: Report }) {
+function ReportSections({ filters, report }: { filters: ReportScopeFilters; report: Report }) {
   switch (report.key) {
     case 'risk-exposure':
-      return <RiskExposureReportView report={report} />;
+      return <RiskExposureReportView filters={filters} report={report} />;
     case 'treatment-performance':
       return <TreatmentPerformanceReportView report={report} />;
     case 'assessment-throughput':
-      return <AssessmentThroughputReportView report={report} />;
+      return <AssessmentThroughputReportView filters={filters} report={report} />;
     case 'control-effectiveness':
       return <ControlEffectivenessReportView report={report} />;
+    case 'cycle-times':
+      return <CycleTimesReportView filters={filters} report={report} />;
+    case 'risk-trend':
+      return <RiskTrendReportView filters={filters} report={report} />;
+    case 'ai-assistance':
+      return <AiAssistanceReportView report={report} />;
   }
 }
 
 const summaryHeadingId = 'report-summary-heading';
 
-/**
- * The Summary strip's columns for a number of tiles: two or three tiles share one row from sm; five
- * tiles take two columns below sm, three from sm and five from xl, so no caption, value or supporting
- * line is squeezed at 1024 or 1280 (UI-D38).
- */
-function kpiStripClassName(tiles: number): string {
-  if (tiles > 3) return 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-5';
-  return tiles > 2 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';
-}
-
 /** A report as the server computed it: the as-at line, the Summary tiles, then the sections. */
-export function ReportDetailFrame({ report }: { report: Report }) {
+export function ReportDetailFrame({ filterRow, filters = {}, report }: { /** Phase 20 (20-20): the page's filter row, a client module the loading boundary must not import. */ filterRow?: ReactNode; filters?: ReportScopeFilters; report: Report }) {
   const asAt = asAtLabel(report.today);
-  const tiles = reportKpiTiles(report);
+  const tiles = reportKpiTiles(report, filters);
 
   return (
     <div className="space-y-8" data-slot="report-detail">
+      {/* Phase 20 (20-20; D-22; 20-UI-SPEC §10): the scope filters of risk exposure and throughput, under the description (review WA-13). */}
+      {filterRow}
       <div className="space-y-4">
         <p className="text-xs text-foreground-secondary">
           {asAt.lead}
@@ -109,58 +84,22 @@ export function ReportDetailFrame({ report }: { report: Report }) {
           <h2 className="sr-only" id={summaryHeadingId}>Summary</h2>
           <KpiTileStrip className={kpiStripClassName(tiles.length)}>
             {tiles.map((tile) => (
-              <KpiTile caption={tile.caption} href={tile.href} key={tile.key} supportingText={tile.supportingText} value={tile.value} />
+              <KpiTile
+                caption={tile.caption}
+                href={tile.href}
+                key={tile.key}
+                supportingText={tile.supportingText}
+                // Phase 21 (21-11; UI-D5): the Risk trend's deltas, in the tile's reserved delta position.
+                trend={tile.delta ? <KpiTileDelta change={tile.delta.change} since={tile.delta.since} /> : undefined}
+                value={tile.value}
+                // Phase 21 (21-14; §4.3): a rate tile, `4.2%`.
+                {...(tile.unit === 'percent' ? { valueFormat: 'percent' as const } : {})}
+              />
             ))}
           </KpiTileStrip>
         </section>
       </div>
-      <ReportSections report={report} />
-    </div>
-  );
-}
-
-/** The skeleton shape of each report: its tiles, whether they carry a supporting line, and its sections. */
-const reportSkeletonShapes = {
-  'risk-exposure': { tiles: 5, supportingText: true, sections: 4 },
-  'treatment-performance': { tiles: 3, supportingText: false, sections: 3 },
-  'assessment-throughput': { tiles: 2, supportingText: true, sections: 2 },
-  'control-effectiveness': { tiles: 2, supportingText: true, sections: 2 },
-} as const satisfies Record<ReportKey, { tiles: number; supportingText: boolean; sections: number }>;
-
-const genericSkeletonShape = { tiles: 3, supportingText: false, sections: 2 } as const;
-
-/**
- * A loading report body in its final layout: the as-at line, one tile skeleton per tile, and one
- * section skeleton per section. Without a key (the route's own loading boundary) it draws a
- * generic report.
- */
-export function ReportDetailSkeleton({ reportKey }: { reportKey?: ReportKey }) {
-  const shape = reportKey ? reportSkeletonShapes[reportKey] : genericSkeletonShape;
-
-  return (
-    <div aria-label="Loading report" aria-live="polite" className="space-y-8" role="status">
-      <span className="sr-only">Loading report</span>
-      <div className="space-y-4">
-        <Skeleton className="h-4 w-64 max-w-full" />
-        <KpiTileStrip className={kpiStripClassName(shape.tiles)}>
-          {Array.from({ length: shape.tiles }, (_, index) => <KpiTileSkeleton hasSupportingText={shape.supportingText} key={index} />)}
-        </KpiTileStrip>
-      </div>
-      {Array.from({ length: shape.sections }, (_, index) => <ReportSectionSkeleton key={index} />)}
-    </div>
-  );
-}
-
-/** The report route's loading boundary, which cannot know the key: the Reports root, a title bar and a generic body. */
-export function ReportDetailLoading() {
-  return (
-    <div className={readingPageClassName} data-slot="report-page">
-      <ReportBreadcrumb />
-      <div className="mb-6 space-y-2">
-        <Skeleton className="h-8 w-56 max-w-full" />
-        <Skeleton className="h-5 w-full max-w-xl" />
-      </div>
-      <ReportDetailSkeleton />
+      <ReportSections filters={filters} report={report} />
     </div>
   );
 }

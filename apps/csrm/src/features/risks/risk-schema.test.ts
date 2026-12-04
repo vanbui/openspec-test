@@ -36,12 +36,26 @@ const item = {
   accepted: false,
   stage: 'released',
   treatmentAction: 'Accept',
+  assessmentType: null, division: null, businessUnit: null, treatmentProgress: null, resolveDate: null,
+  decisionReview: null, closedOn: null, decision: null,
 } as const;
+
+/* Phase 21 (21-12; F-W17): the served scale on the register's meta. */
+const servedScale = {
+  schemaVersion: 1,
+  likelihoods: [{ label: 'Likely', score: 4, description: 'Likely.' }],
+  consequences: [{
+    label: 'Major', score: 4,
+    descriptions: { financial: 'f', operational: 'o', regulatoryLegal: 'r', reputational: 'p', privacy: 'v', safety: 's' },
+  }],
+  bands: [{ rating: 'High', minScore: 10, maxScore: 16 }],
+};
 
 const payload = {
   data: [item],
   meta: {
     pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 },
+    scale: servedScale,
     selectedLabels: {
       riskOwner: { documentId: 'user-2', label: 'Risk Owner' },
       assessment: { documentId: 'assessment-1', label: 'ASM-0001' },
@@ -50,6 +64,34 @@ const payload = {
 };
 
 describe('Risk Register canonical schemas', () => {
+  /* Phase 21 (21-12; D-03 item 5; rulings 12 and 14): the position and exception filters. */
+  it('keeps a position label or not-on-scale and exception=yes, drops anything else before a read, and sends the five', () => {
+    const parsed = parseRiskRegisterQuery({
+      inherentLikelihood: '  Almost certain ', inherentConsequence: 'not-on-scale', residualLikelihood: ['Likely', 'Rare'],
+      residualConsequence: 'Major', exception: 'yes',
+    });
+    expect(parsed).toMatchObject({
+      inherentLikelihood: 'Almost certain', inherentConsequence: 'not-on-scale', residualLikelihood: 'Likely', residualConsequence: 'Major', exception: 'yes',
+    });
+    expect(serializeRiskRegisterQuery(parsed)).toMatchObject({
+      inherentLikelihood: 'Almost certain', inherentConsequence: 'not-on-scale', residualLikelihood: 'Likely', residualConsequence: 'Major', exception: 'yes',
+    });
+    const dropped = parseRiskRegisterQuery({
+      inherentLikelihood: 'Likely; drop', inherentConsequence: 'x'.repeat(65), residualLikelihood: '', residualConsequence: '4', exception: 'no',
+    });
+    for (const key of ['inherentLikelihood', 'inherentConsequence', 'residualLikelihood', 'residualConsequence', 'exception']) {
+      expect((dropped as Record<string, unknown>)[key]).toBeUndefined();
+      expect(serializeRiskRegisterQuery(dropped)).not.toHaveProperty(key);
+    }
+    expect(serializeRiskRegisterQuery(parseRiskRegisterQuery({ exception: 'YES', display: 'heat-map' }))).toEqual({ sort: 'targetDate:asc', page: 1, pageSize: 25 });
+  });
+
+  it('parses the served scale on the register meta and refuses a payload without it', () => {
+    expect(parseRiskRegisterPayload(payload).meta.scale).toEqual(servedScale);
+    const { scale: _scale, ...withoutScale } = payload.meta;
+    expect(() => parseRiskRegisterPayload({ ...payload, meta: withoutScale })).toThrow();
+  });
+
   it('parses normalized no-value rows and rejects off-vocabulary legacy values', () => {
     const normalized = {
       ...item,
@@ -95,7 +137,8 @@ describe('Risk Register canonical schemas', () => {
     const stageParameter = operation.parameters.find((parameter: { name: string }) => parameter.name === 'stage');
     expect(stageParameter?.schema.enum).toEqual([...riskRegisterStages]);
     const actionParameter = operation.parameters.find((parameter: { name: string }) => parameter.name === 'treatmentAction');
-    expect(actionParameter?.schema.enum).toEqual([...riskTreatmentActions]);
+    // Phase 20 (D-23): the filter gains none; the row's recorded action stays Accept or Treat.
+    expect(actionParameter?.schema.enum).toEqual([...riskTreatmentActions, 'none']);
     // D-35, G-16: the due state filter publishes the one rule's vocabulary, the row's own.
     const dueStateParameter = operation.parameters.find((parameter: { name: string }) => parameter.name === 'dueState');
     expect(dueStateParameter?.schema.enum).toEqual([...riskTreatmentDueStates]);
@@ -139,7 +182,8 @@ describe('Risk Register canonical schemas', () => {
       overdue: 'Overdue',
       'due-soon': 'Due soon',
       later: 'Due later',
-      'no-target-date': 'No target date',
+      // 20-UI-SPEC §6.2 (UI-D12): the family reads the resolve date, `No resolve date` (the ruling carried to 20-23).
+      'no-target-date': 'No resolve date',
       'complete-or-closed': 'Complete or closed',
       'not-tracked': 'Not tracked',
     });
@@ -164,7 +208,8 @@ describe('Risk Register canonical schemas', () => {
     const vocabulary = riskSchemaModule as Record<string, unknown>;
     expect(vocabulary.riskRegisterRatingFilterValues).toEqual(['Low', 'Moderate', 'High', 'Critical', 'none']);
     expect(vocabulary.riskRegisterTreatmentStatusFilterValues).toEqual(['Not Started', 'In Progress', 'Overdue', 'Complete', 'none']);
-    expect(riskRegisterMitigationStatuses).toEqual(['Existing', 'Planned', 'Implemented', 'Retired', 'none', 'any']);
+    // Phase 20 (ruling 14): not-provided, a mitigation control with no recorded status.
+    expect(riskRegisterMitigationStatuses).toEqual(['Existing', 'Planned', 'Implemented', 'Retired', 'none', 'any', 'not-provided']);
     expect(vocabulary.riskRegisterEffectivenessValues).toEqual(['Effective', 'Partially Effective', 'Ineffective', 'Not Assessed', 'none']);
     expect(vocabulary.riskRegisterEffectivenessLabels).toEqual({
       Effective: 'Effective',
@@ -175,7 +220,7 @@ describe('Risk Register canonical schemas', () => {
     });
     expect(vocabulary.riskRegisterMitigationStatusLabels).toEqual({
       Existing: 'Existing', Planned: 'Planned', Implemented: 'Implemented', Retired: 'Retired',
-      none: 'No mitigation controls', any: 'Any mitigation control',
+      none: 'No mitigation controls', any: 'Any mitigation control', 'not-provided': 'Not provided',
     });
 
     const parsed = parseRiskRegisterQuery({
@@ -337,6 +382,7 @@ describe('Risk Register canonical schemas', () => {
       meta: {
         pagination: { page: 1, pageSize: 25, pageCount: empty ? 0 : 1, total: empty ? 0 : 1 },
         selectedLabels: { assessment: { documentId: 'assessment-1', label: `${assessmentNumber} · ${title}` } },
+        scale: servedScale,
       },
     };
     const parsed = parseRiskRegisterPayload(response);

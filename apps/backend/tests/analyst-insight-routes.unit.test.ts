@@ -7,6 +7,7 @@ import { CSRM_ANALYST_INSIGHT_EXPORT_OPERATIONS, CSRM_ANALYST_INSIGHT_OPERATIONS
 import alertRoutes from "../src/api/csrm-analyst-insight/routes/alerts";
 import dashboardRoutes from "../src/api/csrm-analyst-insight/routes/dashboard";
 import reportRoutes from "../src/api/csrm-analyst-insight/routes/reports";
+import reportRecordsRoutes from "../src/api/csrm-analyst-insight/routes/report-records";
 
 /*
  * The static inventory of every served analyst insight route (D-05, D-07).
@@ -32,6 +33,8 @@ const INSIGHT_ROUTERS: ReadonlyArray<readonly [string, { type?: string; routes: 
   ["routes/alerts.ts", alertRoutes as unknown as { type?: string; routes: RouteDefinition[] }],
   ["routes/dashboard.ts", dashboardRoutes as unknown as { type?: string; routes: RouteDefinition[] }],
   ["routes/reports.ts", reportRoutes as unknown as { type?: string; routes: RouteDefinition[] }],
+  // Phase 21 (21-09; ruling 5): the drill-down read, in a route file of its own outside lms's counted twenty.
+  ["routes/report-records.ts", reportRecordsRoutes as unknown as { type?: string; routes: RouteDefinition[] }],
 ];
 
 /** The served insight operations, each with its one method, path, handler and declaring router. */
@@ -88,6 +91,14 @@ const SERVED_INSIGHT_ROUTES = [
     handler: "api::csrm-analyst-insight.reports.export",
     file: "csrm-analyst-insight/routes/reports.ts",
     underlyingRead: CSRM_ANALYST_INSIGHT_OPERATIONS.getReport,
+  },
+  {
+    // Phase 21 (21-09; D-03 item 2; ruling 5): the records behind a report figure.
+    operation: CSRM_ANALYST_INSIGHT_OPERATIONS.listReportRecords,
+    method: "GET",
+    path: "/v1/reports/:reportKey/records",
+    handler: "api::csrm-analyst-insight.reports.records",
+    file: "csrm-analyst-insight/routes/report-records.ts",
   },
 ] as const;
 

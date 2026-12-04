@@ -33,6 +33,7 @@ import { validDecisionOf, type DecisionRowFacts, type ValidDecision } from "../.
 import { projectReleaseAndCloseReadiness, type ProjectedReadiness, type ReadinessContestPointFacts, type ReadinessRequirement, type ReleaseAndCloseRiskFacts } from "../../../csrm/acceptance/readiness";
 import { newestRoundDecisionId } from "./acceptance-projection";
 import type { StoredDecisionRow } from "./acceptance-rounds";
+import type { StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 
 type RecordValue = Record<string, unknown>;
 
@@ -1160,11 +1161,13 @@ export async function releaseAssessment(input: {
    * Read at call time: assessment-review.ts and acceptance-rounds.ts import this module, and assessment-review.ts's
    * error class extends this module's at load, so a static import here would load them before this module's classes.
    */
-  const [{ withAssignedAnalystAct }, { loadAcceptanceReadFacts, releaseAndCloseRiskFactsOf }, { loadContestPointsForAssessment, readinessContestPointsOf }] = await Promise.all([
+  const [{ withAssignedAnalystAct }, { loadAcceptanceReadFacts, releaseAndCloseRiskFactsOf }, { loadContestPointsForAssessment, readinessContestPointsOf }, { withStageRecording }] = await Promise.all([
     import("./assessment-review"),
     import("./acceptance-rounds"),
     // Phase 17.2: the contest service imports this module, so it is read at call time too.
     import("../../csrm-contest-point/services/contest-points"),
+    // Phase 21 (D-07): and the stage history's recorder, whose fact reader imports this module.
+    import("../../../csrm/stage-history/stage-recorder"),
   ]);
   await withAssignedAnalystAct(input.strapi as never, {
     assessmentDocumentId: input.assessmentDocumentId,
@@ -1220,55 +1223,79 @@ export async function releaseAssessment(input: {
 
       // 8. The writes, in one transaction with sequential awaits (research Pitfall 16).
       const releasedAt = now.toISOString();
-      await input.strapi.documents("api::csrm-assessment.csrm-assessment").update({
-        documentId: input.assessmentDocumentId,
-        data: {
-          assessmentStatus: "approved",
-          approvedBy: analystDocumentId,
-          approvalDate: releasedAt,
-          assessmentDate: releasedAt,
-          nextReviewDate: nextReviewDateAtRelease({
-            analystNextReviewDate: calendarDateOf(assessment.nextReviewDate),
-            reviewDates: decided.map((risk) => risk.valid.reviewDate),
-          }),
-        },
-      });
-      // G-13: release closes the request; `approved` stays only on requests released before this flow (D-46).
-      await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
-        documentId: requestDocumentId,
-        data: { requestStatus: "closed" },
-      });
-      await input.strapi.documents("api::csrm-assessment-round.csrm-assessment-round").update({
-        documentId: open.documentId,
-        data: { outcome: "completed", closedAt: releasedAt, closedBy: analystDocumentId },
-      });
-      for (const risk of decided) {
-        await applyDecisionToRiskInRelease(input.strapi, {
-          riskDocumentId: risk.riskId,
-          assessmentDocumentId: input.assessmentDocumentId,
+      /*
+       * Phase 21 (D-07, D-11; Orchestrator Confirmation): the writes are the request's entry to released, recorded at
+       * approvalDate with the completed round, under the request lock withAssignedAnalystAct took first.
+       */
+      await withStageRecording(input.strapi as unknown as StageRecordingStrapi, {
+        requestDocumentId, cause: "released-and-closed", actorDocumentId: analystDocumentId, at: now, roundDocumentId: open.documentId,
+      }, async () => {
+        await input.strapi.documents("api::csrm-assessment.csrm-assessment").update({
+          documentId: input.assessmentDocumentId,
+          data: {
+            assessmentStatus: "approved",
+            approvedBy: analystDocumentId,
+            approvalDate: releasedAt,
+            assessmentDate: releasedAt,
+            nextReviewDate: nextReviewDateAtRelease({
+              analystNextReviewDate: calendarDateOf(assessment.nextReviewDate),
+              reviewDates: decided.map((risk) => risk.valid.reviewDate),
+            }),
+          },
+        });
+        // G-13: release closes the request; `approved` stays only on requests released before this flow (D-46).
+        await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
+          documentId: requestDocumentId,
+          data: { requestStatus: "closed" },
+        });
+        await input.strapi.documents("api::csrm-assessment-round.csrm-assessment-round").update({
+          documentId: open.documentId,
+          data: { outcome: "completed", closedAt: releasedAt, closedBy: analystDocumentId },
+        });
+        for (const risk of decided) {
+          await applyDecisionToRiskInRelease(input.strapi, {
+            riskDocumentId: risk.riskId,
+            assessmentDocumentId: input.assessmentDocumentId,
+            actorDocumentId: analystDocumentId,
+            fields: risk.fields,
+            at: now,
+          });
+        }
+        // D-55: releasing is the act the analyst's recorded-decision notices asked for.
+        await readNotificationsOnActing(transaction as Knex.Transaction, {
+          act: "release-and-close",
+          recipientDocumentId: analystDocumentId,
+          subjectDocumentId: input.assessmentDocumentId,
+          now,
+        });
+        /*
+         * Phase 19.1 (D-05, D-11) and 17.1 (D-54): every participant is told in the release's transaction, at its own
+         * instant, worded at read time with the closed lead; a failed write fails the release. `notify` never tells the
+         * releasing analyst and skips the service identity (G-1).
+         */
+        await notify(input.strapi as unknown as NotifyStrapi, {
+          kind: "assessment-released",
           actorDocumentId: analystDocumentId,
-          fields: risk.fields,
+          requestDocumentId,
+          assessmentDocumentId: input.assessmentDocumentId,
           at: now,
         });
-      }
-      // D-55: releasing is the act the analyst's recorded-decision notices asked for.
-      await readNotificationsOnActing(transaction as Knex.Transaction, {
-        act: "release-and-close",
-        recipientDocumentId: analystDocumentId,
-        subjectDocumentId: input.assessmentDocumentId,
-        now,
-      });
-      /*
-       * Phase 19.1 (D-05, D-11) and 17.1 (D-54): every participant is told in the release's transaction, at its own
-       * instant, worded at read time with the closed lead; a failed write fails the release. `notify` never tells the
-       * releasing analyst and skips the service identity (G-1).
-       */
-      await notify(input.strapi as unknown as NotifyStrapi, {
-        kind: "assessment-released",
-        actorDocumentId: analystDocumentId,
-        requestDocumentId,
-        assessmentDocumentId: input.assessmentDocumentId,
-        at: now,
+        /*
+         * Phase 20 (D-03 item 9, D-12, D-25): each Treat risk's treatment owner is told their treatment is theirs, in the
+         * release's transaction, in the app only. notify drops the releasing analyst, the service identity and anyone
+         * inactive.
+         */
+        for (const risk of decided) {
+          if (risk.fields.treatmentAction !== "Treat" || typeof risk.fields.treatmentOwner !== "string") continue;
+          await notify(input.strapi as unknown as NotifyStrapi, {
+            kind: "treatment-assigned",
+            actorDocumentId: analystDocumentId,
+            requestDocumentId,
+            riskDocumentId: risk.riskId,
+            recipients: [{ userDocumentId: risk.fields.treatmentOwner, part: "treatment-owner" }],
+            at: now,
+          });
+        }
       });
     },
   });
@@ -1491,105 +1518,119 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
   // WR-104 (D-06): a proposal the run record cannot keep (over 1 MB) is invalid provider output, refused before anything is saved.
   const envelope = runProposalEnvelope(proposal as unknown as RecordValue, proposal.adjustments);
   if (!envelope) throw new AssessmentDraftJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+  /*
+   * Phase 21 (ruling 10; F-B10): the draft persist records the request's move to drafting, at the assessment's
+   * generatedDate and as the initiating analyst. Read at call time: the stage history's fact reader imports this module.
+   */
+  const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
   outcome = await strapi.db.transaction(async ({ trx }) => {
     await lockAssessmentRequest(strapi, String(target.request.documentId), trx);
-    const authoritativeRequest = await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({
-      documentId: String(target.request.documentId),
-      populate: { assessment: true },
-    });
-    const existingAssessmentId = relationDocumentId(authoritativeRequest?.assessment);
-    if (existingAssessmentId) return { assessmentId: existingAssessmentId, saved: false };
-    if (!authoritativeRequest || authoritativeRequest.requestStatus !== "questionnaire-in-progress") {
-      throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft state changed.");
-    }
-    // Phase 15 D-08, again inside the transaction: an item reopened while the job ran fails it before anything is saved.
-    // The draft path keeps locking only the request row (15-RESEARCH §M).
-    await assertNoOpenProposals(strapi as never, questionnaireDocumentId, (reason) => {
-      throw new AssessmentDraftJobFailure(reason, AI_PROPOSALS_OPEN_MESSAGE);
-    });
-
-    const assessment = await createWithAssessmentNumber((assessmentNumber) =>
-      strapi.documents("api::csrm-assessment.csrm-assessment").create({ data: {
-        assessmentNumber,
-        assessmentStatus: "draft",
-        generatedDate: generatedAt,
-        generatedBy: initiatingAnalystDocumentId,
-        providerName: provider.name,
-        providerVersion: provider.version,
-        summary: proposal.summary,
-        overallRating: proposal.overallRating,
-        recommendationsSummary: proposal.recommendationsSummary,
-        overallRiskRationale: proposal.overallRiskRationale,
-        aiProvenance: initialAssessmentAiProvenance(proposal, run.documentId),
-        assessmentRequest: String(target.request.documentId),
-      } }));
-    if (typeof assessment.documentId !== "string") throw new Error("Assessment draft persistence failed.");
-
-    for (const risk of proposal.risks) {
-      const riskType = risk.riskTypeName === null ? null : built.context.allowed.riskTypes[risk.riskTypeName];
-      if (risk.riskTypeName !== null && !riskType) throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft reference data changed.");
-      const created = await createWithRiskNumber((riskNumber) =>
-        strapi.documents("api::csrm-risk.csrm-risk").create({ data: {
-          riskNumber,
-          assessment: assessment.documentId,
-          riskType,
-          informationSystemImpacted: risk.informationSystem,
-          informationAssetImpacted: risk.informationAsset,
-          dataClassification: risk.dataClassification,
-          issueStatement: risk.issueStatement,
-          riskStatement: risk.riskStatement,
-          riskCategory: risk.riskCategory,
-          riskSubCategory: risk.riskSubCategory,
-          riskCause: risk.riskCause,
-          potentialImpact: risk.potentialImpact,
-          inherentLikelihood: risk.inherentLikelihood,
-          highestInherentConsequence: risk.highestInherentConsequence,
-          inherentRating: risk.inherentRating,
-          inherentRatingRationale: risk.inherentRatingRationale,
-          residualLikelihood: risk.residualLikelihood,
-          highestResidualConsequence: risk.highestResidualConsequence,
-          residualRating: risk.residualRating,
-          residualRatingRationale: risk.residualRatingRationale,
-          treatmentAction: risk.treatmentAction,
-          treatmentPlan: risk.treatmentPlan,
-          treatmentStatus: "Not Started",
-          aiProvenance: initialRiskAiProvenance(risk, run.documentId),
-        } }));
-      if (typeof created.documentId !== "string") throw new Error("Assessment draft persistence failed.");
-      // Phase 16 D-19: a drafted Risk's history starts with its creation by the draft run, in the draft's transaction,
-      // listing each starting value with `from: null` (the approved record).
-      const stored = await strapi.documents("api::csrm-risk.csrm-risk").findOne({ documentId: created.documentId, populate: RISK_HISTORY_RELATIONS_POPULATE });
-      if (!stored) throw new Error("Assessment draft persistence failed.");
-      await recordRiskHistory(strapi, {
-        kind: "created",
-        riskDocumentId: created.documentId,
-        assessmentDocumentId: assessment.documentId,
-        actorDocumentId: initiatingAnalystDocumentId,
-        sourceKind: "ai-run",
-        aiRunDocumentId: run.documentId,
-        changes: { fields: riskChanges(null, stored, RISK_HISTORY_FIELDS) },
+    // After the request row lock, as every act: a persist on submitted answers leaves the stage at drafting and writes
+    // no row; one after the answers were returned to draft while the job ran moves it from the questionnaire stage.
+    return withStageRecording(strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId: String(target.request.documentId),
+      cause: "assessment-drafted",
+      actorDocumentId: initiatingAnalystDocumentId,
+      at: new Date(generatedAt),
+    }, async () => {
+      const authoritativeRequest = await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({
+        documentId: String(target.request.documentId),
+        populate: { assessment: true },
       });
-    }
-    await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
-      documentId: String(target.request.documentId),
-      data: { requestStatus: "risk-assessment-drafted" },
+      const existingAssessmentId = relationDocumentId(authoritativeRequest?.assessment);
+      if (existingAssessmentId) return { assessmentId: existingAssessmentId, saved: false };
+      if (!authoritativeRequest || authoritativeRequest.requestStatus !== "questionnaire-in-progress") {
+        throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft state changed.");
+      }
+      // Phase 15 D-08, again inside the transaction: an item reopened while the job ran fails it before anything is saved.
+      // The draft path keeps locking only the request row (15-RESEARCH §M).
+      await assertNoOpenProposals(strapi as never, questionnaireDocumentId, (reason) => {
+        throw new AssessmentDraftJobFailure(reason, AI_PROPOSALS_OPEN_MESSAGE);
+      });
+
+      const assessment = await createWithAssessmentNumber((assessmentNumber) =>
+        strapi.documents("api::csrm-assessment.csrm-assessment").create({ data: {
+          assessmentNumber,
+          assessmentStatus: "draft",
+          generatedDate: generatedAt,
+          generatedBy: initiatingAnalystDocumentId,
+          providerName: provider.name,
+          providerVersion: provider.version,
+          summary: proposal.summary,
+          overallRating: proposal.overallRating,
+          recommendationsSummary: proposal.recommendationsSummary,
+          overallRiskRationale: proposal.overallRiskRationale,
+          aiProvenance: initialAssessmentAiProvenance(proposal, run.documentId),
+          assessmentRequest: String(target.request.documentId),
+        } }));
+      if (typeof assessment.documentId !== "string") throw new Error("Assessment draft persistence failed.");
+
+      for (const risk of proposal.risks) {
+        const riskType = risk.riskTypeName === null ? null : built.context.allowed.riskTypes[risk.riskTypeName];
+        if (risk.riskTypeName !== null && !riskType) throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft reference data changed.");
+        const created = await createWithRiskNumber((riskNumber) =>
+          strapi.documents("api::csrm-risk.csrm-risk").create({ data: {
+            riskNumber,
+            assessment: assessment.documentId,
+            riskType,
+            informationSystemImpacted: risk.informationSystem,
+            informationAssetImpacted: risk.informationAsset,
+            dataClassification: risk.dataClassification,
+            issueStatement: risk.issueStatement,
+            riskStatement: risk.riskStatement,
+            riskCategory: risk.riskCategory,
+            riskSubCategory: risk.riskSubCategory,
+            riskCause: risk.riskCause,
+            potentialImpact: risk.potentialImpact,
+            inherentLikelihood: risk.inherentLikelihood,
+            highestInherentConsequence: risk.highestInherentConsequence,
+            inherentRating: risk.inherentRating,
+            inherentRatingRationale: risk.inherentRatingRationale,
+            residualLikelihood: risk.residualLikelihood,
+            highestResidualConsequence: risk.highestResidualConsequence,
+            residualRating: risk.residualRating,
+            residualRatingRationale: risk.residualRatingRationale,
+            treatmentAction: risk.treatmentAction,
+            treatmentPlan: risk.treatmentPlan,
+            treatmentStatus: "Not Started",
+            aiProvenance: initialRiskAiProvenance(risk, run.documentId),
+          } }));
+        if (typeof created.documentId !== "string") throw new Error("Assessment draft persistence failed.");
+        // Phase 16 D-19: a drafted Risk's history starts with its creation by the draft run, in the draft's transaction,
+        // listing each starting value with `from: null` (the approved record).
+        const stored = await strapi.documents("api::csrm-risk.csrm-risk").findOne({ documentId: created.documentId, populate: RISK_HISTORY_RELATIONS_POPULATE });
+        if (!stored) throw new Error("Assessment draft persistence failed.");
+        await recordRiskHistory(strapi, {
+          kind: "created",
+          riskDocumentId: created.documentId,
+          assessmentDocumentId: assessment.documentId,
+          actorDocumentId: initiatingAnalystDocumentId,
+          sourceKind: "ai-run",
+          aiRunDocumentId: run.documentId,
+          changes: { fields: riskChanges(null, stored, RISK_HISTORY_FIELDS) },
+        });
+      }
+      await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
+        documentId: String(target.request.documentId),
+        data: { requestStatus: "risk-assessment-drafted" },
+      });
+      /*
+       * Phase 19.1 (D-18, D-20): the draft is real, so the submission notification of the analyst who started it no
+       * longer waits for them. It is read on this transaction, at this transaction's own instant, and only when it was
+       * notified by the time the draft's context was taken: answers returned and submitted again while the job ran are not
+       * the answers this draft was built from, so their notification stays unread. A colleague's notification is never
+       * read, and the enqueue, a failed job and the early return for an existing assessment read nothing.
+       */
+      await readNotificationsOnActing(trx as Knex.Transaction, {
+        act: "persist-assessment-draft",
+        recipientDocumentId: initiatingAnalystDocumentId,
+        subjectDocumentId: questionnaireDocumentId,
+        notifiedThrough: contextAt,
+        now: new Date(),
+      });
+      await completeAiRun(core, run.documentId, { proposal: envelope, assessment: assessment.documentId });
+      return { assessmentId: assessment.documentId, saved: true };
     });
-    /*
-     * Phase 19.1 (D-18, D-20): the draft is real, so the submission notification of the analyst who started it no
-     * longer waits for them. It is read on this transaction, at this transaction's own instant, and only when it was
-     * notified by the time the draft's context was taken: answers returned and submitted again while the job ran are not
-     * the answers this draft was built from, so their notification stays unread. A colleague's notification is never
-     * read, and the enqueue, a failed job and the early return for an existing assessment read nothing.
-     */
-    await readNotificationsOnActing(trx as Knex.Transaction, {
-      act: "persist-assessment-draft",
-      recipientDocumentId: initiatingAnalystDocumentId,
-      subjectDocumentId: questionnaireDocumentId,
-      notifiedThrough: contextAt,
-      now: new Date(),
-    });
-    await completeAiRun(core, run.documentId, { proposal: envelope, assessment: assessment.documentId });
-    return { assessmentId: assessment.documentId, saved: true };
   });
   } catch (error) {
     // IN-102: the run records the code and message the job records for the same failure.

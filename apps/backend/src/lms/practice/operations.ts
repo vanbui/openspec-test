@@ -8,6 +8,8 @@ import { materializeTarget } from "../scope/predicates";
 import { projectForCaller } from "../scope/projection";
 import { questionSetKey, questionSetItemKey, practiceRequestKey, isPracticeRequestId } from "../model/practice";
 import { lockTestDefinitions } from "../attempts/definition-lock";
+import { BANK_SELECTION_LIMIT, currentPracticeScope, eligibleBankQuestions, enrolledSubjectLevels, itemInScope,
+  questionTopics, type PracticeScope } from "./eligibility";
 
 const USER = "api::idambox-user.idambox-user";
 const CLASS = "api::lms-class.lms-class";
@@ -23,7 +25,9 @@ const PRACTICE = "GET:/api/v1/lms/practice/{subjectId}";
 const CREATE = "POST:/api/v1/lms/practice/{subjectId}/attempts";
 const QUESTION = "api::lms-online-test-question.lms-online-test-question";
 const PRACTICE_ATTEMPT = "api::lms-question-attempt.lms-question-attempt";
-type Action = "create-practice-attempt" | "materialize-question-set" | "list-question-sets" | "get-practice";
+const KNOWLEDGE_POINT = "api::lms-knowledge-point.lms-knowledge-point";
+const TOPICS = "GET:/api/v1/lms/practice/{subjectId}/topics";
+type Action = "create-practice-attempt" | "materialize-question-set" | "list-question-sets" | "get-practice" | "list-practice-topics";
 type Row = { id: number; documentId: string; [key: string]: unknown };
 const relation = (row: Row | null | undefined, field: string) => row?.[field] as Row | null | undefined;
 const valid = (row: Row | null | undefined): row is Row => !!row && /^[a-z0-9]{24}$/.test(row.documentId);
@@ -36,7 +40,7 @@ const testPopulate = { subjectLevel: { populate: subjectPopulate }, module: { po
 } } };
 const questionPopulate = {
   onlineTest: { populate: testPopulate }, images: true, options: { populate: { image: true } },
-  passage: { populate: { onlineTest: true, images: true } },
+  passage: { populate: { onlineTest: true, images: true } }, knowledgePoints: { populate: { subjectLevel: true } },
 };
 const setPopulate = {
   owner: true, subjectLevel: { populate: subjectPopulate }, items: { populate: {
@@ -102,14 +106,23 @@ function safeQuestionShape(item: Row): Row {
   return { ...item, question: shaped };
 }
 
-function scopedSet(row: Row, caller: string, subjectId?: string, now?: number): Row | null {
+type SetView = { subjectId?: string; levelId?: string; knowledgePointId?: string; due?: boolean; practice?: boolean };
+/**
+ * The caller's view of one set: every item agrees with its set and is in scope now (item 2's renewed eligibility),
+ * then the optional topic narrowing and the due filter apply. A narrowed or due view with no items is no set.
+ */
+function scopedSet(row: Row, caller: string, scope: PracticeScope, cutoff: Date, view: SetView = {}): Row | null {
   const subjectLevel = relation(row, "subjectLevel");
   if (!valid(row) || relation(row, "owner")?.documentId !== caller || !valid(subjectLevel)
     || !valid(relation(subjectLevel, "subject")) || !valid(relation(subjectLevel, "level"))
-    || (subjectId && relation(subjectLevel, "subject")?.documentId !== subjectId)) return null;
-  const agreed = ((row.items ?? []) as Row[]).filter(item => itemAgrees(item, row, caller));
-  const items = now === undefined ? agreed.sort(itemOrder) : duePracticeItems(agreed, now);
-  if (now !== undefined && items.length === 0) return null;
+    || (view.subjectId && relation(subjectLevel, "subject")?.documentId !== view.subjectId)
+    || (view.levelId && relation(subjectLevel, "level")?.documentId !== view.levelId)) return null;
+  const agreed = ((row.items ?? []) as Row[]).filter(item => itemAgrees(item, row, caller) && itemInScope(item, row, scope, cutoff)
+    && (!view.knowledgePointId || questionTopics(relation(item, "question")!, subjectLevel.documentId)
+      .some(point => point.documentId === view.knowledgePointId)));
+  const items = view.due ? duePracticeItems(agreed, cutoff.getTime()) : agreed.sort(itemOrder);
+  // A practice view (due or all, any narrowing) shows no set that has no item in scope; the set list keeps its rows.
+  if ((view.practice || view.due || view.knowledgePointId) && items.length === 0) return null;
   return { ...row, items: items.map(safeQuestionShape) };
 }
 
@@ -192,7 +205,7 @@ async function materialize(host: Core.Strapi, caller: string, attemptId: string)
           student: { documentId: caller }, onlineTest: { documentId: testId }, revokedAt: { $null: true },
         });
         const membership = { userDocumentId: caller, studentClassIds: new Set(member && lmsClass ? [lmsClass.documentId] : []),
-          tutorClassIds: new Set<string>(), entranceTestIds: new Set(assigned ? [testId] : []) };
+          tutorClassIds: new Set<string>(), entranceTestIds: new Set(assigned ? [testId] : []), childStudentIds: new Set<string>() };
         const target = await materializeTarget({ membership, reader, params: {}, body: { attemptId }, now: new Date() });
         if (!target) return denied();
         const attempt = await reader.find(ATTEMPT, attemptId, { student: true, onlineTest: true, answers: { populate: {
@@ -228,7 +241,7 @@ async function materialize(host: Core.Strapi, caller: string, attemptId: string)
             sourceAnswer: answer.documentId, order: order++, addedAt } });
         }
         const persisted = await reader.find(SET, set.documentId, setPopulate);
-        const scoped = persisted && scopedSet(persisted, caller);
+        const scoped = persisted && scopedSet(persisted, caller, await currentPracticeScope(host, caller), new Date());
         if (!scoped) return denied();
         return scoped;
       });
@@ -237,6 +250,102 @@ async function materialize(host: Core.Strapi, caller: string, attemptId: string)
       if (retry >= 2 || !uniqueRace(error)) throw error;
     }
   }
+}
+
+/**
+ * Explicit bank selection (item 2): at most 25 eligible questions of one enrolled subject-level, optionally one of its
+ * topics, in authored order then documentId. The same selection reuses the set and item keys, so a retry adds nothing
+ * and keeps review history; with no eligible question the scoped set is returned empty. Never reached by a GET.
+ */
+async function materializeSelection(host: Core.Strapi, caller: string, subjectLevelId: string, knowledgePointId?: string) {
+  const reader = strapiScopeReader(host);
+  for (let retry = 0; ; retry++) {
+    try {
+      return await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
+        if (host.db.dialect.client === "sqlite") {
+          await trx(host.db.metadata.get(USER).tableName).where({ document_id: caller }).update({ id: trx.ref("id") });
+        }
+        const user = await reader.find(USER, caller);
+        if (!valid(user)) return denied();
+        await lockRow(host, trx, USER, user);
+        const scope = await currentPracticeScope(host, caller);
+        if (!enrolledSubjectLevels(scope).some(level => level.documentId === subjectLevelId)) return denied();
+        if (knowledgePointId) {
+          const point = await reader.find(KNOWLEDGE_POINT, knowledgePointId, { subjectLevel: true });
+          if (!valid(point) || relation(point, "subjectLevel")?.documentId !== subjectLevelId) return denied();
+        }
+        const cutoff = new Date();
+        const selected = (await eligibleBankQuestions(host, scope, subjectLevelId, knowledgePointId, cutoff, questionPopulate))
+          .slice(0, BANK_SELECTION_LIMIT);
+        const tests = [...new Set(selected.map(question => relation(question, "onlineTest")!.id))];
+        if (tests.length) await lockTestDefinitions(host, trx, tests);
+        const key = questionSetKey(caller, subjectLevelId);
+        let set = await reader.findFirst(SET, { setKey: key }, { owner: true, subjectLevel: true });
+        if (!set) {
+          const created = await host.documents(SET).create({ data: { owner: caller, subjectLevel: subjectLevelId, name: "Practice" } });
+          set = await reader.find(SET, created.documentId, { owner: true, subjectLevel: true });
+        }
+        if (!set || relation(set, "owner")?.documentId !== caller || relation(set, "subjectLevel")?.documentId !== subjectLevelId) return denied();
+        let order = await host.db.query(ITEM).count({ where: { questionSet: { documentId: set.documentId } } });
+        const addedAt = cutoff.toISOString();
+        for (const question of selected) {
+          const itemKey = questionSetItemKey(set.documentId, question.documentId);
+          const existing = await reader.findFirst(ITEM, { itemKey }, { questionSet: true, question: true });
+          if (existing) {
+            if (relation(existing, "questionSet")?.documentId !== set.documentId || relation(existing, "question")?.documentId !== question.documentId) return denied();
+          } else await host.documents(ITEM).create({ data: { questionSet: set.documentId, question: question.documentId, order: order++, addedAt } });
+        }
+        const persisted = await reader.find(SET, set.documentId, setPopulate);
+        const scoped = persisted && scopedSet(persisted, caller, scope, cutoff);
+        if (!scoped) return denied();
+        return scoped;
+      });
+    } catch (error) {
+      if (retry >= 2 || !uniqueRace(error)) throw error;
+    }
+  }
+}
+
+/**
+ * The topic catalogue (item 2): every topic of the caller's enrolled subject-levels of one subject, including topics
+ * with no eligible question, each with its count of distinct eligible bank questions. Title then documentId order is
+ * applied before pagination. It returns no question, answer key or history, and writes nothing.
+ */
+async function listPracticeTopics(host: Core.Strapi, caller: string, subjectId: string, query: { levelId?: string; page: number; pageSize: number }) {
+  const scope = await currentPracticeScope(host, caller);
+  const cutoff = new Date();
+  const levels = enrolledSubjectLevels(scope, subjectId, query.levelId);
+  const topics: Row[] = [];
+  for (const level of levels) {
+    const counts = new Map<string, Set<string>>();
+    for (const question of await eligibleBankQuestions(host, scope, level.documentId, undefined, cutoff, { onlineTest: { populate: testPopulate },
+      passage: { populate: { onlineTest: true } } })) {
+      for (const point of questionTopics(question, level.documentId)) {
+        counts.set(point.documentId, (counts.get(point.documentId) ?? new Set()).add(question.documentId));
+      }
+    }
+    const points = await host.db.query(KNOWLEDGE_POINT).findMany({ where: { subjectLevel: { documentId: level.documentId } },
+      select: ["documentId", "title", "code"] }) as Row[];
+    for (const point of points.filter(valid)) topics.push({ id: 0, documentId: point.documentId, title: typeof point.title === "string" ? point.title : "",
+      code: typeof point.code === "string" ? point.code : null, subjectLevel: level, questionCount: counts.get(point.documentId)?.size ?? 0 });
+  }
+  topics.sort((a, b) => String(a.title).localeCompare(String(b.title)) || a.documentId.localeCompare(b.documentId));
+  const { page, pageSize } = query;
+  const offset = (page - 1) * pageSize;
+  const selected = Number.isSafeInteger(offset) ? topics.slice(offset, offset + pageSize) : [];
+  const decision = { branches: ["student"] as const, callerDocumentId: caller };
+  return { data: selected.map(topic => ({ knowledgePointId: topic.documentId, title: topic.title, code: topic.code,
+    subjectLevel: projectForCaller("subject-level", topic.subjectLevel, decision), questionCount: topic.questionCount })),
+    meta: { pagination: { page, pageSize, pageCount: Math.ceil(topics.length / pageSize), total: topics.length } } };
+}
+
+/**
+ * The submit postcondition (lms-phase-16-student-clarity item 6): the caller's own submitted attempt's stored wrong
+ * answers become practice items, reusing the set/item keys so a retry or a later manual repair adds nothing twice.
+ * Called inside the submit transaction, which this joins; it takes the same locks in the same order.
+ */
+export async function materializeMistakes(host: Core.Strapi, caller: string, attemptId: string) {
+  return materialize(host, caller, attemptId);
 }
 
 type PracticeInput = { questionSetId: string; itemId: string; questionId: string; selectedOptionIndices: number[]; requestId: string };
@@ -276,9 +385,13 @@ async function createPracticeAttempt(host: Core.Strapi, caller: string, subjectI
         await lockTestDefinitions(host, trx, [test.id]);
         // Recheck the whole parent chain inside the write transaction, after definition locks.
         const set = await reader.find(SET, data.questionSetId, { owner: true, subjectLevel: { populate: subjectPopulate } });
-        const item = await reader.find(ITEM, data.itemId, { questionSet: true, question: { populate: questionPopulate } });
-        if (!set || !item || !scopedSet({ ...set, items: [] }, caller, subjectId)
-          || !itemAgrees(item, set, caller) || relation(item, "question")?.documentId !== data.questionId) return denied();
+        const item = await reader.find(ITEM, data.itemId, { questionSet: true, question: { populate: questionPopulate },
+          sourceAnswer: { populate: { question: true, attempt: { populate: { student: true, onlineTest: true } } } } });
+        // Item 2: renewed eligibility precedes the replay lookup, so a removed enrolment refuses even a replay.
+        const scope = await currentPracticeScope(host, caller);
+        if (!set || !item || !scopedSet({ ...set, items: [] }, caller, scope, new Date(), { subjectId })
+          || !itemAgrees(item, set, caller) || !itemInScope(item, set, scope, new Date())
+          || relation(item, "question")?.documentId !== data.questionId) return denied();
         const existing = await reader.findFirst(PRACTICE_ATTEMPT, { requestKey }, attemptPopulate);
         if (existing) return replay(existing, caller, data);
         const question = relation(item, "question")!;
@@ -321,7 +434,8 @@ export async function servePractice(host: Core.Strapi, ctx: AcademicContext, act
     && Object.keys(rawBody).length === 0 ? undefined : rawBody;
   const params = ctx.params && Object.fromEntries(Object.entries(ctx.params).filter(([key]) => !/^\d+$/.test(key)));
   const input = validateLmsInput(`lms/${action}`, { params, query: ctx.query, querystring: ctx.querystring, body });
-  const operation = action === "create-practice-attempt" ? CREATE : action === "materialize-question-set" ? MATERIALIZE : action === "get-practice" ? PRACTICE : LIST;
+  const operation = action === "create-practice-attempt" ? CREATE : action === "materialize-question-set" ? MATERIALIZE
+    : action === "get-practice" ? PRACTICE : action === "list-practice-topics" ? TOPICS : LIST;
   const admitted = lmsScopeDecision(ctx.state);
   if (!admitted || admitted.operation !== operation || !admitted.projection || !admitted.branches.includes("student")) return denied();
   const caller = admitted.projection.decision.callerDocumentId;
@@ -330,18 +444,30 @@ export async function servePractice(host: Core.Strapi, ctx: AcademicContext, act
   if (action === "create-practice-attempt") {
     const data = (input.body as { data: PracticeInput }).data;
     const attempt = await createPracticeAttempt(host, caller, admitted.params.subjectId, data);
-    return { data: projectForCaller("question-attempt", attempt, decision) };
+    // lms-phase-15-response-shapes: the answered question's explanation, only in the response to the Student's own
+    // stored answer. The practice read keeps withholding it; online tests and exams are unchanged.
+    const explanation = relation(attempt, "question")?.explanation;
+    return { data: { ...projectForCaller("question-attempt", attempt, decision),
+      explanation: typeof explanation === "string" && explanation.trim() !== "" ? explanation : null } };
   }
   if (action === "materialize-question-set") {
-    const { attemptId } = (input.body as { data: { attemptId: string } }).data;
-    return { data: projectForCaller("question-set", await materialize(host, caller, attemptId), decision) };
+    const data = (input.body as { data: { attemptId: string } | { subjectLevelId: string; knowledgePointId?: string } }).data;
+    const set = "attemptId" in data ? await materialize(host, caller, data.attemptId)
+      : await materializeSelection(host, caller, data.subjectLevelId, data.knowledgePointId);
+    return { data: projectForCaller("question-set", set, decision) };
+  }
+  if (action === "list-practice-topics") {
+    return listPracticeTopics(host, caller, admitted.params.subjectId, input.query as { levelId?: string; page: number; pageSize: number });
   }
   const subjectId = action === "get-practice" ? admitted.params.subjectId : undefined;
   const where = { owner: { documentId: caller }, ...(subjectId ? { subjectLevel: { subject: { documentId: subjectId } } } : {}) };
   const rows = await host.db.query(SET).findMany({ where, populate: setPopulate, orderBy: lmsStableOrder() }) as Row[];
-  const now = action === "get-practice" ? Date.now() : undefined;
-  // Apply complete-chain validation before both the count and the page; reads never create practice rows.
-  const scoped = rows.map(row => scopedSet(row, caller, subjectId, now)).filter((row): row is Row => !!row);
+  const filters = input.query as { knowledgePointId?: string; levelId?: string; review?: "due" | "all" };
+  const view: SetView = action === "get-practice" ? { subjectId, levelId: filters.levelId, knowledgePointId: filters.knowledgePointId,
+    due: (filters.review ?? "due") === "due", practice: true } : {};
+  const scope = await currentPracticeScope(host, caller);
+  // Apply complete-chain validation and renewed scope before both the count and the page; reads never create rows.
+  const scoped = rows.map(row => scopedSet(row, caller, scope, new Date(), view)).filter((row): row is Row => !!row);
   const { page, pageSize } = input.query as { page: number; pageSize: number };
   const total = scoped.length, offset = (page - 1) * pageSize;
   const selected = Number.isSafeInteger(offset) ? scoped.slice(offset, offset + pageSize) : [];

@@ -3,6 +3,8 @@ import 'server-only';
 import type { DataTableFilter } from '@/components/csrm/data-table';
 import { statusLabel } from '@/components/csrm/status-badge';
 import { formatRequestDate } from '@/features/requests/request-domain';
+import { ageBandLabel } from '@/features/reports/metrics-format';
+import { requestStageLabel } from '@/features/reports/metrics-status-presentation';
 import { partLabel } from '@/features/responses/response-domain';
 
 import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery, MyRiskAssessmentQuery } from './assessment-service';
@@ -17,19 +19,35 @@ import type { AssessmentCollectionQuery, AssessmentRequestReviewQuery, MyRiskAss
 /* The Assigned to filter's words: the queue's unassigned reads Not picked up (Voice). */
 const assigneeFilterLabels: Readonly<Record<NonNullable<AssessmentRequestReviewQuery['assignee']>, string>> = { me: 'Me', unassigned: 'Not picked up' };
 
-type ReviewQueueChipQuery = Pick<AssessmentRequestReviewQuery, 'q' | 'status' | 'assignee' | 'notes'>;
-type CollectionChipQuery = Pick<AssessmentCollectionQuery, 'q' | 'status' | 'overallRating' | 'approvedFrom' | 'approvedTo'> & Partial<Pick<AssessmentCollectionQuery, 'peer' | 'assigned' | 'contestPoints'>>;
+type ReviewQueueChipQuery = Pick<AssessmentRequestReviewQuery, 'q' | 'status' | 'assignee' | 'notes'> & Partial<Pick<AssessmentRequestReviewQuery, 'assessmentType' | 'division' | 'businessUnit' | 'informationSystem' | 'informationAsset' | 'stage' | 'ageBand'>>;
+type CollectionChipQuery = Pick<AssessmentCollectionQuery, 'q' | 'status' | 'overallRating' | 'approvedFrom' | 'approvedTo'> & Partial<Pick<AssessmentCollectionQuery, 'peer' | 'assigned' | 'contestPoints' | 'assessmentType' | 'division' | 'businessUnit'>>;
+
+/* 20-21 (D-22; 20-UI-SPEC §10): the request's type, division and business unit chips, as the lists show them. */
+const assessmentTypeLabels = { Project: 'Project', BAU: 'BAU', Other: 'Other', none: 'Not set' } as const;
+function scopeChips(query: Partial<Pick<AssessmentCollectionQuery, 'assessmentType' | 'division' | 'businessUnit'>>): DataTableFilter[] {
+  return [
+    ...(query.assessmentType ? [{ id: 'assessmentType', label: 'Assessment type', value: assessmentTypeLabels[query.assessmentType] }] : []),
+    ...(query.division ? [{ id: 'division', label: 'Division', value: query.division }] : []),
+    ...(query.businessUnit ? [{ id: 'businessUnit', label: 'Business unit', value: query.businessUnit }] : []),
+  ];
+}
 
 /**
  * The review queue's chips: the search, the status by the shared mapping, who holds a request and new notes
  * (13-UI-SPEC §2.2). The queue is not a chip: it has its own line above the list.
  */
-export function reviewQueueFilterChips(query: ReviewQueueChipQuery): DataTableFilter[] {
+export function reviewQueueFilterChips(query: ReviewQueueChipQuery, labels: { informationSystem?: string; informationAsset?: string } = {}): DataTableFilter[] {
   return [
     ...(query.q ? [{ id: 'q', label: 'Search', value: query.q }] : []),
     ...(query.status ? [{ id: 'status', label: 'Status', value: statusLabel('request', query.status) }] : []),
     ...(query.assignee ? [{ id: 'assignee', label: 'Assigned to', value: assigneeFilterLabels[query.assignee] }] : []),
     ...(query.notes ? [{ id: 'notes', label: 'Notes', value: 'New notes' }] : []),
+    // 21-07 (ruling 12; 21-UI-SPEC §7): the current stage and the working days in it, as the queue's chips read them.
+    ...(query.stage ? [{ id: 'stage', label: 'Stage', value: requestStageLabel(query.stage) }] : []),
+    ...(query.ageBand ? [{ id: 'ageBand', label: 'Time in stage', value: ageBandLabel(query.ageBand) }] : []),
+    ...scopeChips(query),
+    ...(query.informationSystem ? [{ id: 'informationSystem', label: 'Information system', value: labels.informationSystem ?? query.informationSystem }] : []),
+    ...(query.informationAsset ? [{ id: 'informationAsset', label: 'Information asset', value: labels.informationAsset ?? query.informationAsset }] : []),
   ];
 }
 
@@ -50,6 +68,7 @@ export function assessmentCollectionFilterChips(query: CollectionChipQuery): Dat
     ...(query.contestPoints ? [{ id: 'contestPoints', label: 'Contest points', value: 'Open' }] : []),
     // 17.1-UI-SPEC §11.3 (17.1-16): the analyst list's peer=me, which has no control and shows only as its chip.
     ...(query.peer ? [{ id: 'peer', label: 'Peer approval', value: 'Asked of you' }] : []),
+    ...scopeChips(query),
   ];
 }
 

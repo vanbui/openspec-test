@@ -22,7 +22,7 @@
     "The JDL does not contain persisted Alert, ReportDefinition, Attachment, Comment, or Activity/Audit entities. The proposed report and alert endpoints may initially be computed services; persisted workflow collaboration, file uploads, alerts, and audit history require model extensions. Phase 13 records the request note as the recorded collaboration entity of an assessment request: CsrmRequestNote, an attributed, append-only, plain-text note by the request's requestor or a Security Analyst, and CsrmRequestNoteReadState, each person's read state of a request's notes (docs/contract-gaps/phase-13-request-notes.md), reached only through function.risk_assessment_requests.notes_api. Phase 14 records the request attachment as the recorded file entity of an assessment request: CsrmRequestAttachment, a supporting file added by the request's requestor or a Security Analyst, checked by content, scanned for malware and stored privately (docs/contract-gaps/phase-14-request-attachments.md), reached only through function.risk_assessment_requests.attachments_api, granted to role.requestor and role.security_analyst and never to role.security_analyst_agent. A human Security Analyst's choice of which attachment text the AI may read, and the preview of that text, are reached only through function.risk_assessment_requests.attachment_ai_input_api, granted to role.security_analyst alone and listed among the human analyst-only operations, so neither the Requestor nor the Security Analyst Agent steers the AI inputs. Comments on questionnaires, questions, assessments and Risks stay future work (COLLAB-03).",
     "Phase 3 serves only the eight questionnaire workflow operations represented in the authoritative OpenAPI contract. Review-comment, complete-review, and assessment-generation FunctionApi entries remain future catalogue intents and are not Phase 3 served routes.",
     "Phase 7 serves GET /api/v1/dashboard/summary, GET /api/v1/alerts, GET /api/v1/alerts/summary, GET /api/v1/reports and GET /api/v1/reports/{reportKey} through five human Security Analyst-only API Functions, computed on read from existing records; their reserved FunctionApi entries moved from the Dashboard, Reports and Alerts menu Functions with their names, URLs and descriptions unchanged. GET /api/v1/dashboard/reports and GET /api/v1/dashboard/alerts stay unserved because the dedicated report and alert operations serve them. GET /api/v1/alerts/{alertId} stays unserved because a derived alert links straight to its source record. PATCH /api/v1/alerts/{alertId}/acknowledge stays unserved because acknowledgement needs persisted per-analyst state, a datamodel change deferred beyond this milestone. POST /api/v1/reports/{reportKey}/export, deferred here, is served by Phase 19 (note 14). GET /api/v1/my_requests/status_summary is served as reserved, under the Requestor's My Requests Function.",
-    "Phase 8 records every catalogued FunctionApi no router serves in docs/references/served-operations.json with its reason, regenerated from the mounted Strapi by the served-operations test and read by the web chain guard: the five Phase 7 D-06 entries of note 8; the review-comment and complete-review intents of note 7 and the Phase 4 approve, submit_for_approval, regenerate_draft and due_for_review intents, superseded by the served release triple, the draft jobs and the analyst review list; the /api/v1 request aliases (assessment_requests create, get, patch and submit, form_metadata, overdue, status_summary and the per-request information_systems and information_assets reads and writes), served through the core /api/csrm-assessment-requests routes, the /api/v1/information_* selectors and GET /api/v1/my_requests/status_summary; the control_implementations collection, detail, overdue and status_summary intents, served under their Risk; and the Risk close intent, deferred beyond this milestone (the Risk export intent is served by Phase 19, note 14), with the Risk overdue and status_summary intents superseded by the Phase 7 alerts and dashboard. The IAM content types (application, function, function-api, idambox-user and role) and the generic GET /api/csrm-information-systems and GET /api/csrm-information-assets reads are administered by IdamBox and unmounted from this API surface (D-36, D-44); their grants and OpenAPI entries stay for traceability, the served /api/v1/information_* selectors are the only reference-data read surface, and GET /api/applications is an intentionally unserved OpenAPI operation with no caller. Users & Permissions registration is disabled at bootstrap, while POST /api/auth/local and GET /api/users/me remain plugin routes recorded as an accepted residual until INT-02 (D-37). Phase 11 serves GET /api/v1/my_requests as reserved, under the Requestor's My Requests Function, owner-scoped by the policy; it lists the caller's own requests with their lifecycle holder.",
+    "Phase 8 records every catalogued FunctionApi no router serves in docs/references/served-operations.json with its reason, regenerated from the mounted Strapi by the served-operations test and read by the web chain guard: the five Phase 7 D-06 entries of note 8; the review-comment and complete-review intents of note 7 and the Phase 4 approve, submit_for_approval, regenerate_draft and due_for_review intents, superseded by the served release triple, the draft jobs and the analyst review list; the /api/v1 request aliases (assessment_requests create, get, patch and submit, form_metadata, overdue, status_summary and the per-request information_systems and information_assets reads and writes), served through the core /api/csrm-assessment-requests routes, the /api/v1/information_* selectors and GET /api/v1/my_requests/status_summary; the control_implementations collection, detail, overdue and status_summary intents, served under their Risk; and the Risk overdue and status_summary intents, superseded by the Phase 7 alerts and dashboard (the Risk export intent is served by Phase 19, note 14, and the Risk close intent by Phase 20, note 19). The IAM content types (application, function, function-api, idambox-user and role) and the generic GET /api/csrm-information-systems and GET /api/csrm-information-assets reads are administered by IdamBox and unmounted from this API surface (D-36, D-44); their grants and OpenAPI entries stay for traceability, the served /api/v1/information_* selectors are the only reference-data read surface, and GET /api/applications is an intentionally unserved OpenAPI operation with no caller. Users & Permissions registration is disabled at bootstrap, while POST /api/auth/local and GET /api/users/me remain plugin routes recorded as an accepted residual until INT-02 (D-37). Phase 11 serves GET /api/v1/my_requests as reserved, under the Requestor's My Requests Function, owner-scoped by the policy; it lists the caller's own requests with their lifecycle holder.",
     "Phase 12 makes every AI run name an accountable human: draft generation, its job read and its retry move from the Questionnaire Details and Risk Assessment Details Functions into three human Security Analyst-only API Functions (function.assessment_draft.generate_api, .job_read_api and .retry_api) with their names, URLs and descriptions unchanged, as Phase 7 moved its insight operations. GET /api/v1/ai_runs/{runId} is served through the human Security Analyst-only function.ai_runs.read_api, and POST /api/v1/risk_assessments/{assessmentId}/ai_proposal_decisions through the human Security Analyst-only function.ai_proposals.decide_api, which plan 12-12 added. The Security Analyst Agent role no longer holds the assessment-request core, delete or reference-data Functions, which no agent workflow needs (R-08-42); the role itself stays for the Phase 22 role review.",
     "Phase 13 serves PUT /api/v1/assessment_requests/{requestId}/assignee, the only writer of a request's assignment (the assigned analyst, when and by whom, and an append-only history), through the human Security Analyst-only function.risk_assessment_requests.assignment_api, granted to role.security_analyst alone and listed among the human analyst-only operations, so the Security Analyst Agent can never pick up, assign or hold a request (G-1). The same Function serves GET /api/v1/assessment_requests/{requestId}/assignable_analysts, the eligible-analyst read, which is human analyst-only too. The request notes are reached through function.risk_assessment_requests.notes_api (the collaboration note above), and PUT /api/v1/assessment_requests/{requestId}/notes/{noteId}/ai_input, the AI-input mark on a note, is served through function.risk_assessment_requests.note_ai_input_api, granted to role.security_analyst alone and listed among the human analyst-only operations, so only a human Security Analyst chooses which note text reaches the AI provider. The Security Analyst Agent role holds none of Phase 13's Functions.",
     "Phase 15 serves the questionnaire AI operations: starting a questionnaire-wide proposal and a question rewrite (function.questionnaire_ai.propose_api), reading and retrying a proposal job (function.questionnaire_ai.job_read_api and function.questionnaire_ai.retry_api), reading a questionnaire's proposals (function.questionnaire_ai.proposals_read_api) and deciding them (function.questionnaire_ai.decide_api). Each is an API-only Function granted to role.security_analyst alone, through its roleIds and the role's functionIds, and listed among the human analyst-only operations, so the Security Analyst Agent can never steer the AI or decide its proposals. A Security Analyst on a request they raised is refused by record with OWN_REQUEST (G-1).",
@@ -32,7 +32,9 @@
     "Phase 17 serves the risk assessment response operations (docs/contract-gaps/phase-17-response-rounds.md, docs/contract-gaps/phase-17-participant-read.md). PUT /api/v1/risk_assessments/{assessmentId}/risk_owners names, or clears, the risk owner of 1 to 200 Risks of one editable assessment in one transaction, in the API-only Function function.risk_owners.nomination_api, granted to role.security_analyst only and never to role.security_analyst_agent; the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). A risk owner is an eligible person who is not the request's assigned Security Analyst, and every owner change is recorded in the Risk's history with its source. POST /api/v1/risk_assessments/{assessmentId}/response_rounds releases a ready assessment for response, opening its next numbered round, and POST /api/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close closes that round, both in the API-only Function function.response_rounds.manage_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst opens and closes a round, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). GET /api/v1/risk_assessments/{assessmentId}/response_rounds lists every round with its submitted responses, in the API-only Function function.response_rounds.read_api, granted to role.security_analyst and role.requestor, and GET and PUT /api/v1/risk_assessments/{assessmentId}/my_response and POST /api/v1/risk_assessments/{assessmentId}/my_response/submit let each participant read, save and submit their own response in the open round, in the API-only Function function.response_rounds.my_response_api, granted to role.requestor (the birthright) only; neither is ever granted to role.security_analyst_agent, and the policy refuses the service identity on all four operations whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/response_decisions decides the participants' proposals once a round is closed, accepting a proposed control into a control implementation, accepting a proposed owner or rejecting with a reason, and undoing a decision while nothing has changed since, in the API-only Function function.response_rounds.decide_api, granted to role.security_analyst only and never to role.security_analyst_agent; the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/residual_reassessments asks the AI to reassess the residual risk of 1 to 50 named risks or every eligible risk from their recorded mitigation controls, a job in the risk AI proposal family whose proposals change nothing until an analyst confirms them through the AI proposal decisions, in the API-only Function function.risk_ai_proposals.residual_reassessment_api, granted to role.security_analyst only and never to role.security_analyst_agent; the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS).",
     "Phase 17.1 serves the explicit review of a risk assessment (docs/contract-gaps/phase-17.1-review-and-peer-approval.md). POST /api/v1/risk_assessments/{assessmentId}/review marks a ready assessment reviewed, recording who reviewed it, when and the reviewed content's fingerprints, and POST /api/v1/risk_assessments/{assessmentId}/review/undo withdraws that review, bound to its time, both in the API-only Function function.assessment_review.review_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst marks the assessment reviewed or undoes it, a review changes no status and any later content edit withdraws it,, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). When the review policy needs a second Security Analyst's approval, GET /api/v1/risk_assessments/{assessmentId}/peer_approvers lists the eligible colleagues, PUT /api/v1/risk_assessments/{assessmentId}/peer_approver asks a named one (or nobody) and POST /api/v1/risk_assessments/{assessmentId}/peer_approval records the named colleague's approval of the current review, all three in the API-only Function function.assessment_review.peer_approval_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the assigned analyst asks, only the named colleague approves, neither the assignee, the reviewer, the requestor nor a risk owner or executive approver of the assessment can approve it, an approval counts only for the review it approved, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Executive approver naming (docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): PUT /api/v1/risk_assessments/{assessmentId}/executive_approvers names, or clears, the executive approver of 1 to 200 High or Critical Risks of one editable assessment in one batch, in the API-only Function function.risk_owners.executive_approvers_api, granted to role.security_analyst only and never to role.security_analyst_agent; PATCH /api/v1/risks/{riskId} and the risk create name one under the same validation; the person is never the risk's owner, the request's assigned analyst, the reviewer, the named peer approver, inactive or the service identity, a Risk below High has none, a named executive approver is refused every analyst act on that assessment, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Acceptance rounds (docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md): POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds submits the final assessment, opening the next numbered acceptance round, and POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall recalls the open round with a reason every participant sees, both in the API-only Function function.acceptance_rounds.manage_api, granted to role.security_analyst only and never to role.security_analyst_agent; only the request's assigned analyst submits or recalls, a recall changes no decision and the next submission needs a fresh review; a submission needs every submission requirement is met, the review current and any peer approval given; the round voids each recorded decision whose risk changed, sets each risk's decision state, tells each decider and locks every analyst content change by any route until it is recalled or the assessment is released and closed, and the policy refuses automation again (HUMAN_ANALYST_ONLY_OPERATIONS). GET /api/v1/risk_assessments/{assessmentId}/acceptance_rounds reads every acceptance round and risk decision of the assessment, in the API-only Function function.acceptance_rounds.read_api, granted to role.security_analyst and the role.requestor birthright and never to role.security_analyst_agent; a human Security Analyst reads every assessment's, a participant reads their assessment's once it is shared with them, without a withdrawn risk's decisions, anyone else is told it does not exist, no reader is given a decision's fingerprint or snapshot, and the policy refuses the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). POST /api/v1/risk_assessments/{assessmentId}/risk_decisions records the decisions of an open acceptance round, in the API-only Function function.risk_decisions.record_api, granted to the role.requestor birthright only and never to role.security_analyst or role.security_analyst_agent; only the person named on a risk decides it (its risk owner, then for a High risk its executive approver approves that decision, and for a Critical risk the executive approver decides on the risk owner's proposal as a time-limited exception), within the authority its rating needs, every act is a new decision record that nothing changes or deletes, a Security Analyst named on no risk is refused as not taking part, and the policy refuses the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS).",
     "Phase 17.2 serves contest points on a risk assessment (docs/contract-gaps/phase-17.2-contest-points.md). While an acceptance round is open, a current participant raises a contest point on an assessment field, a whole risk, a risk field or a control implementation they can read, with a reason and the round they saw, and only its raiser resolves it once answered, withdraws it or undoes their last resolution or withdrawal within two minutes: POST /api/v1/risk_assessments/{assessmentId}/contest_points and its resolve, withdraw and undo operations, and a current risk owner or executive approver with an open contest point of their own sends the assessment back: POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return, in the API-only Function function.contest_points.raise_api, granted to role.requestor only, the birthright every person holds, and never to role.security_analyst_agent. Participants and human Security Analysts list the points, read one with its thread, its snapshot and its comparison with the content now, reply to it, and read the assessment's history round by round, without the review log, a withdrawn risk's decisions or the risk history for participants: GET /api/v1/risk_assessments/{assessmentId}/contest_points, GET /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}, POST /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies and GET /api/v1/risk_assessments/{assessmentId}/history, in the API-only Function function.contest_points.read_api, granted to role.security_analyst and role.requestor and never to role.security_analyst_agent. A human Security Analyst who may act on the assessment, never the request's requestor nor a named risk owner or executive approver of it, answers a point changed or kept: POST /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers, in the API-only Function function.contest_points.answer_api, granted to role.security_analyst only and never to role.security_analyst_agent, and refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Every operation of the first two Functions is refused to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS), and Strapi enforces every participation, separation-of-duties and record-level rule against the resolved IdamBox User. CsrmContestPoint and CsrmContestEntry have no core route, controller or service: their only routes are these operations, a point's thread is append-only and nothing about a point is ever edited or deleted.",
-    "Phase 18 (D-25): the risk table's Functions are API-only and human-only: function.risk_table.changes_api, function.risk_table.import_api, function.risk_table.export_api, function.saved_views.manage_api."
+    "Phase 18 (D-25): the risk table's Functions are API-only and human-only: function.risk_table.changes_api, function.risk_table.import_api, function.risk_table.export_api, function.saved_views.manage_api.",
+    "Phase 20 (D-02): the post-release Functions are API-only, granted to role.requestor and role.security_analyst unless stated and never to role.security_analyst_agent, with record rules deciding each act: function.risk_register.treatment_api, function.risk_register.treatment_evidence_api, function.risk_register.decision_review_api, function.risk_register.my_risks_api, function.risk_assessment_requests.field_suggestions_api, and the human-only function.risk_register.post_release_api, which holds the Close Risk FunctionApi moved from function.risk_register.risk_details.",
+    "Phase 21 (D-02, D-25): the records behind a report figure are served through the API-only Function function.reports.records_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/reports/{reportKey}/records lists the records behind one figure of a report that has a drill-down, their total equal to the figure, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). Like every analyst insight it requires each underlying read the report discloses. The register's heat map is served through the API-only Function function.risk_register.heat_map_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/risk_heat_map counts the Risks the register lists for its filters by likelihood and consequence, inherent and residual, its total equal to the register's, requires the register read GET /api/v1/risks, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS)."
   ],
   "roles": [
     {
@@ -124,7 +126,15 @@
         "function.risk_table.changes_api",
         "function.risk_table.import_api",
         "function.risk_table.export_api",
-        "function.saved_views.manage_api"
+        "function.saved_views.manage_api",
+        "function.risk_register.treatment_api",
+        "function.risk_register.treatment_evidence_api",
+        "function.risk_register.post_release_api",
+        "function.risk_register.decision_review_api",
+        "function.risk_register.my_risks_api",
+        "function.risk_assessment_requests.field_suggestions_api",
+        "function.reports.records_api",
+        "function.risk_register.heat_map_api"
       ]
     },
     {
@@ -180,7 +190,12 @@
         "function.acceptance_rounds.read_api",
         "function.risk_decisions.record_api",
         "function.contest_points.raise_api",
-        "function.contest_points.read_api"
+        "function.contest_points.read_api",
+        "function.risk_register.treatment_api",
+        "function.risk_register.treatment_evidence_api",
+        "function.risk_register.decision_review_api",
+        "function.risk_register.my_risks_api",
+        "function.risk_assessment_requests.field_suggestions_api"
       ]
     },
     {
@@ -1252,8 +1267,7 @@
         "function.risk_register.risk_details.api.01",
         "function.risk_register.risk_details.api.02",
         "function.risk_register.risk_details.api.03",
-        "function.risk_register.risk_details.api.04",
-        "function.risk_register.risk_details.api.05"
+        "function.risk_register.risk_details.api.04"
       ],
       "sourceEntities": [
         "CsrmRisk",
@@ -1338,7 +1352,8 @@
       ],
       "functionApiIds": [
         "function.administration.risk_type_details.api.01",
-        "function.administration.risk_type_details.api.02"
+        "function.administration.risk_type_details.api.02",
+        "function.administration.risk_type_details.api.03"
       ],
       "sourceEntities": [
         "CsrmRiskType",
@@ -1376,7 +1391,8 @@
       ],
       "functionApiIds": [
         "function.administration.control_details.api.01",
-        "function.administration.control_details.api.02"
+        "function.administration.control_details.api.02",
+        "function.administration.control_details.api.03"
       ],
       "sourceEntities": [
         "CsrmControl",
@@ -1415,7 +1431,8 @@
       ],
       "functionApiIds": [
         "function.administration.information_system_details.api.01",
-        "function.administration.information_system_details.api.02"
+        "function.administration.information_system_details.api.02",
+        "function.administration.information_system_details.api.03"
       ],
       "sourceEntities": [
         "CsrmInformationSystem",
@@ -1453,7 +1470,8 @@
       ],
       "functionApiIds": [
         "function.administration.information_asset_details.api.01",
-        "function.administration.information_asset_details.api.02"
+        "function.administration.information_asset_details.api.02",
+        "function.administration.information_asset_details.api.03"
       ],
       "sourceEntities": [
         "CsrmInformationAsset",
@@ -1900,6 +1918,144 @@
       "sourceEntities": [
         "CsrmSavedView",
         "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_api",
+      "name": "Treatment Tracking API",
+      "description": "Lets a released risk's treatment owner, risk owner or a human Security Analyst track its treatment; record rules decide each act. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_register.treatment_api.api.01",
+        "function.risk_register.treatment_api.api.02",
+        "function.risk_register.treatment_api.api.03",
+        "function.risk_register.treatment_api.api.04",
+        "function.risk_register.treatment_api.api.05"
+      ],
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_evidence_api",
+      "name": "Treatment Evidence API",
+      "description": "Lets the people of a released risk and human Security Analysts read its treatment evidence, and its treatment owner, risk owner or a human Security Analyst add, remove and restore it; record rules decide each act. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_register.treatment_evidence_api.api.01",
+        "function.risk_register.treatment_evidence_api.api.02",
+        "function.risk_register.treatment_evidence_api.api.03",
+        "function.risk_register.treatment_evidence_api.api.04"
+      ],
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmTreatmentEvidence"
+      ]
+    },
+    {
+      "id": "function.risk_register.post_release_api",
+      "name": "Post-Release Risk Review API",
+      "description": "Lets a human Security Analyst review, close, reopen and record control delivery on a released risk. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_register.post_release_api.api.01",
+        "function.risk_register.post_release_api.api.02",
+        "function.risk_register.post_release_api.api.03",
+        "function.risk_register.post_release_api.api.04"
+      ],
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.decision_review_api",
+      "name": "Decision Review API",
+      "description": "Lets a released risk's reviewer confirm or not confirm its standing acceptance; record rules decide who reviews. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_register.decision_review_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.my_risks_api",
+      "name": "My Risks and Treatments API",
+      "description": "Lets a person read the released risks they hold a part on and the shared ones awaiting their decision; record rules decide every row. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_register.my_risks_api.api.01",
+        "function.risk_register.my_risks_api.api.02",
+        "function.risk_register.my_risks_api.api.03",
+        "function.risk_register.my_risks_api.api.04",
+        "function.risk_register.my_risks_api.api.05"
+      ],
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_assessment_requests.field_suggestions_api",
+      "name": "Request Field Suggestions API",
+      "description": "Suggests division and business-unit values already in use as a request is written: every value for a human Security Analyst, and otherwise only values on the requests the caller raised. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_assessment_requests.field_suggestions_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmAssessmentRequest"
+      ]
+    },
+    {
+      "id": "function.reports.records_api",
+      "name": "Report Records API",
+      "description": "Human analyst-only drill-down of a report figure. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.reports.records_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmAssessmentRequest",
+        "CsrmAssessment",
+        "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.risk_register.heat_map_api",
+      "name": "Risk Heat Map API",
+      "description": "Human analyst-only likelihood and consequence counts over the register's filters. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.risk_register.heat_map_api.api.01"
+      ],
+      "sourceEntities": [
+        "CsrmRisk"
       ]
     }
   ],
@@ -3133,16 +3289,6 @@
       ]
     },
     {
-      "id": "function.risk_register.risk_details.api.05",
-      "name": "Close Risk",
-      "description": "Closes a completed risk and records its closure date subject to validation of treatment state.",
-      "url": "POST:/api/v1/risks/{riskId}/close",
-      "functionId": "function.risk_register.risk_details",
-      "sourceEntities": [
-        "CsrmRisk"
-      ]
-    },
-    {
       "id": "function.risk_register.mitigation_controls.api.01",
       "name": "List Control Implementations",
       "description": "Returns contextual mitigation controls with related risk, reusable control, owner, status, effectiveness, and dates.",
@@ -3332,6 +3478,17 @@
       ]
     },
     {
+      "id": "function.administration.risk_type_details.api.03",
+      "name": "Get Risk Type Usage",
+      "description": "Returns where the Risk Type is used: its released open risks by residual rating and those under assessment, each figure equal to the list it opens.",
+      "url": "GET:/api/v1/risk_types/{riskTypeId}/usage",
+      "functionId": "function.administration.risk_type_details",
+      "sourceEntities": [
+        "CsrmRiskType",
+        "CsrmRisk"
+      ]
+    },
+    {
       "id": "function.administration.controls.api.01",
       "name": "List Controls",
       "description": "Returns reusable controls with filtering, search, sorting, and pagination.",
@@ -3419,6 +3576,17 @@
       "functionId": "function.administration.control_details",
       "sourceEntities": [
         "CsrmControl"
+      ]
+    },
+    {
+      "id": "function.administration.control_details.api.03",
+      "name": "Get Control Usage",
+      "description": "Returns where the control is used: the open risks holding it by mitigation status, each figure equal to the list it opens.",
+      "url": "GET:/api/v1/controls/{controlId}/usage",
+      "functionId": "function.administration.control_details",
+      "sourceEntities": [
+        "CsrmControl",
+        "CsrmRisk"
       ]
     },
     {
@@ -3514,6 +3682,18 @@
       ]
     },
     {
+      "id": "function.administration.information_system_details.api.03",
+      "name": "Get Information System Usage",
+      "description": "Returns where the information system is used: the requests naming it, its released open risks by residual rating and those under assessment, each figure equal to the list it opens.",
+      "url": "GET:/api/v1/information_systems/{informationSystemId}/usage",
+      "functionId": "function.administration.information_system_details",
+      "sourceEntities": [
+        "CsrmInformationSystem",
+        "CsrmAssessmentRequest",
+        "CsrmRisk"
+      ]
+    },
+    {
       "id": "function.administration.information_assets.api.01",
       "name": "List Information Assets",
       "description": "Returns information assets with filtering, search, sorting, and pagination.",
@@ -3603,6 +3783,18 @@
       "functionId": "function.administration.information_asset_details",
       "sourceEntities": [
         "CsrmInformationAsset"
+      ]
+    },
+    {
+      "id": "function.administration.information_asset_details.api.03",
+      "name": "Get Information Asset Usage",
+      "description": "Returns where the information asset is used: the requests naming it, its released open risks by residual rating and those under assessment, each figure equal to the list it opens.",
+      "url": "GET:/api/v1/information_assets/{informationAssetId}/usage",
+      "functionId": "function.administration.information_asset_details",
+      "sourceEntities": [
+        "CsrmInformationAsset",
+        "CsrmAssessmentRequest",
+        "CsrmRisk"
       ]
     },
     {
@@ -4528,6 +4720,247 @@
       "sourceEntities": [
         "CsrmSavedView",
         "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_api.api.01",
+      "name": "Set Treatment Progress",
+      "description": "Sets a released, tracked risk's treatment progress to Not Started or In Progress, recorded with who, when and the part they acted in, and re-derives its status; for its treatment owner, its risk owner or a human Security Analyst.",
+      "url": "PUT:/api/v1/risks/{riskId}/treatment/progress",
+      "functionId": "function.risk_register.treatment_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_api.api.02",
+      "name": "Add Progress Note",
+      "description": "Adds a plain-text progress note of 1 to 2,000 characters to a released, tracked risk's treatment, append-only and attributed with the author's part; for its treatment owner, its risk owner or a human Security Analyst.",
+      "url": "POST:/api/v1/risks/{riskId}/treatment/notes",
+      "functionId": "function.risk_register.treatment_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_api.api.03",
+      "name": "Complete Treatment",
+      "description": "Completes a released, tracked risk's treatment on an evidence statement, recording who completed it and when; for its treatment owner, its risk owner or a human Security Analyst.",
+      "url": "POST:/api/v1/risks/{riskId}/treatment/completion",
+      "functionId": "function.risk_register.treatment_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_api.api.04",
+      "name": "Reopen Treatment",
+      "description": "Reopens a completed treatment with a reason, clearing the completion facts the history keeps, or undoes the caller's own completion within 120 seconds without one; for its treatment owner, its risk owner or a human Security Analyst.",
+      "url": "POST:/api/v1/risks/{riskId}/treatment/reopening",
+      "functionId": "function.risk_register.treatment_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_api.api.05",
+      "name": "Change Treatment",
+      "description": "Changes a released, tracked risk's resolve date, plan or treatment owner with a reason, recorded with the old and new values, and re-derives its status; for its risk owner or a human Security Analyst, never its treatment owner.",
+      "url": "PATCH:/api/v1/risks/{riskId}/treatment",
+      "functionId": "function.risk_register.treatment_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_evidence_api.api.01",
+      "name": "List Treatment Evidence",
+      "description": "Lists a released risk's evidence files, newest first, with the limits and what the reader may do; for anyone holding a part on the risk and for human Security Analysts.",
+      "url": "GET:/api/v1/risks/{riskId}/evidence",
+      "functionId": "function.risk_register.treatment_evidence_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmTreatmentEvidence"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_evidence_api.api.02",
+      "name": "Upload Treatment Evidence",
+      "description": "Adds one evidence file to a released, open, tracked risk through the request attachment pipeline (content checks, limits, malware scan and quarantine), optionally linked to a progress note; for its treatment owner, its risk owner or a human Security Analyst.",
+      "url": "POST:/api/v1/risks/{riskId}/evidence",
+      "functionId": "function.risk_register.treatment_evidence_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmTreatmentEvidence"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_evidence_api.api.03",
+      "name": "Download Treatment Evidence",
+      "description": "Downloads one available evidence file after its integrity check; for anyone holding a part on the risk and for human Security Analysts.",
+      "url": "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+      "functionId": "function.risk_register.treatment_evidence_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmTreatmentEvidence"
+      ]
+    },
+    {
+      "id": "function.risk_register.treatment_evidence_api.api.04",
+      "name": "Remove or Restore Treatment Evidence",
+      "description": "Removes an evidence file softly, by its uploader or a human Security Analyst, or restores it, by the person who removed it; refused once the risk is closed.",
+      "url": "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+      "functionId": "function.risk_register.treatment_evidence_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmTreatmentEvidence"
+      ]
+    },
+    {
+      "id": "function.risk_register.post_release_api.api.01",
+      "name": "Close Risk",
+      "description": "Closes a released risk with a reason, recording who closed it and when; closure needs no completed treatment and ends tracking, reminders and decision reviews.",
+      "url": "POST:/api/v1/risks/{riskId}/close",
+      "functionId": "function.risk_register.post_release_api",
+      "sourceEntities": [
+        "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.risk_register.post_release_api.api.02",
+      "name": "Reopen Risk",
+      "description": "Reopens a closed released risk with a reason, clearing the closure facts the history keeps, so tracking, decision reviews and reminders resume.",
+      "url": "POST:/api/v1/risks/{riskId}/reopen",
+      "functionId": "function.risk_register.post_release_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.post_release_api.api.03",
+      "name": "Record Residual Review",
+      "description": "Records a released risk's residual review: its residual likelihood, consequence and rating through the one rating rule, with the rationale and control effectiveness; only for a human Security Analyst.",
+      "url": "POST:/api/v1/risks/{riskId}/residual_reviews",
+      "functionId": "function.risk_register.post_release_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.post_release_api.api.04",
+      "name": "Record Control Delivery",
+      "description": "Records a released risk's control implementation delivery facts: its status from Planned to Implemented or Retired, its implemented date, effectiveness, evidence and review date; only for a human Security Analyst.",
+      "url": "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+      "functionId": "function.risk_register.post_release_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmControlImplementation",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.decision_review_api.api.01",
+      "name": "Review Decision",
+      "description": "Confirms or does not confirm a released risk's standing acceptance or exception with a rationale, as its reviewer, once the review is open.",
+      "url": "POST:/api/v1/risks/{riskId}/decision_reviews",
+      "functionId": "function.risk_register.decision_review_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.my_risks_api.api.01",
+      "name": "List My Risks and Treatments",
+      "description": "Lists the risks the signed-in person holds a part on, released ones with their treatment and review state and, before release, the shared ones they own or approve, with the next step each needs; never anybody else's.",
+      "url": "GET:/api/v1/my_risks",
+      "functionId": "function.risk_register.my_risks_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.my_risks_api.api.02",
+      "name": "My Risks and Treatments Summary",
+      "description": "Counts what needs the signed-in person on their own risks: overdue and due-soon treatments they own and the acceptance reviews due to them.",
+      "url": "GET:/api/v1/my_risks/summary",
+      "functionId": "function.risk_register.my_risks_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.my_risks_api.api.03",
+      "name": "Export My Risks and Treatments",
+      "description": "Exports the signed-in person's own risks and treatments list as it reads it, with the list's columns and words.",
+      "url": "GET:/api/v1/my_risks/export",
+      "functionId": "function.risk_register.my_risks_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.my_risks_api.api.04",
+      "name": "Get My Risk",
+      "description": "Reads one released risk the signed-in person holds a part on, with its treatment, notes, evidence state, decision review and the acts they may take.",
+      "url": "GET:/api/v1/my_risks/{riskId}",
+      "functionId": "function.risk_register.my_risks_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_register.my_risks_api.api.05",
+      "name": "Get My Risk History",
+      "description": "Reads one released risk's history after release for a person holding a part on it, each actor named where the reader may see them.",
+      "url": "GET:/api/v1/my_risks/{riskId}/history",
+      "functionId": "function.risk_register.my_risks_api",
+      "sourceEntities": [
+        "CsrmRisk",
+        "CsrmRiskHistoryEvent"
+      ]
+    },
+    {
+      "id": "function.risk_assessment_requests.field_suggestions_api.api.01",
+      "name": "List Request Field Suggestions",
+      "description": "Lists at most eight division or business-unit values in use that contain the typed text: every value for a human Security Analyst, and otherwise only values on the requests the caller raised.",
+      "url": "GET:/api/v1/request_field_suggestions",
+      "functionId": "function.risk_assessment_requests.field_suggestions_api",
+      "sourceEntities": [
+        "CsrmAssessmentRequest"
+      ]
+    },
+    {
+      "id": "function.reports.records_api.api.01",
+      "name": "List Report Records",
+      "description": "Lists the records behind one figure of a report, a page at a time, their total equal to the figure; only the human Security Analyst holding each underlying read the report discloses may list them.",
+      "url": "GET:/api/v1/reports/{reportKey}/records",
+      "functionId": "function.reports.records_api",
+      "sourceEntities": [
+        "CsrmAssessmentRequest",
+        "CsrmAssessment",
+        "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.risk_register.heat_map_api.api.01",
+      "name": "Get Risk Heat Map",
+      "description": "Counts the Risks the register lists for its filters by likelihood and consequence, inherent and residual, with their total; only the human Security Analyst holding the register read may read it.",
+      "url": "GET:/api/v1/risk_heat_map",
+      "functionId": "function.risk_register.heat_map_api",
+      "sourceEntities": [
+        "CsrmRisk"
       ]
     }
   ]

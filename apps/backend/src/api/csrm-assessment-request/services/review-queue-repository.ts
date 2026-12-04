@@ -3,6 +3,7 @@ import type { Database } from "@strapi/database";
 import {
   reviewQueueStatuses,
   type AnalystReviewRead,
+  type RequestScopeFilters,
   type ReviewAssigneeFilter,
   type ReviewQueueBucket,
   type ReviewQueueSort,
@@ -11,6 +12,8 @@ import {
 import { pendingAcceptanceActOf } from "../../csrm-assessment/services/assessment-participation";
 import { assertActiveGenerationCapacity } from "../../csrm-questionnaire/services/questionnaire-generation-workflow";
 import { PERSON_FIELDS } from "./request-people";
+import { joinLatestStage, projectInStage, whereAgeBand, whereCurrentStage } from "../../../csrm/stage-history/stage-history-read";
+import { utcToday } from "../../../csrm/insights/utc-date";
 
 /*
  * The analyst review queues as database predicates (D-21). Each queue is the
@@ -50,8 +53,8 @@ const REVIEW_QUEUE_ITEM_FIELDS = Object.freeze([
   "dueDate",
 ] as const);
 
-/** A parsed sort field names a column only through this closed map. */
-const SORT_COLUMNS: Readonly<Record<ReviewQueueSortField, string>> = Object.freeze({
+/** A parsed sort field names a column only through this closed map; inStage orders by the latest stage row (applyOrder). */
+const SORT_COLUMNS: Readonly<Record<Exclude<ReviewQueueSortField, "inStage">, string>> = Object.freeze({
   dueDate: "r.due_date",
   submittedDate: "r.submitted_date",
   requestNumber: "r.request_number",
@@ -64,12 +67,19 @@ const SORT_COLUMNS: Readonly<Record<ReviewQueueSortField, string>> = Object.free
 export type ReviewQueueCriteria = Pick<
   AnalystReviewRead,
   "bucket" | "statuses" | "q" | "title" | "requestNumber" | "dueDate" | "assignee" | "notesUnread" | "viewerId" | "humanAnalyst"
+  | "assessmentType" | "division" | "businessUnit" | "informationSystem" | "informationAsset" | "stage" | "ageBand"
 >;
 
+/*
+ * Phase 21 (21-07; D-12, D-26): `today` is the UTC date the stage and age band filters, the inStage order and each row's
+ * time in stage count to. A caller that already read its clock passes it (the export pipeline's one today, G-16);
+ * otherwise each call reads the repository's clock once.
+ */
 export type ReviewQueueRepository = {
-  count: (criteria: ReviewQueueCriteria, activeIds: readonly string[]) => Promise<number>;
-  selectPage: (read: AnalystReviewRead, activeIds: readonly string[]) => Promise<string[]>;
-  hydrate: (documentIds: readonly string[]) => Promise<RecordValue[]>;
+  count: (criteria: ReviewQueueCriteria, activeIds: readonly string[], today?: string) => Promise<number>;
+  selectPage: (read: AnalystReviewRead, activeIds: readonly string[], today?: string) => Promise<string[]>;
+  /** The page's documents, each with `inStage`: its time in its current recorded stage (RequestInStage), or null. */
+  hydrate: (documentIds: readonly string[], today?: string) => Promise<RecordValue[]>;
   /** The viewer's unread note count per request of one page, in one grouped read (D-24; T-13-43). */
   countUnreadNotes: (documentIds: readonly string[], viewer: UnreadNotesViewer) => Promise<Map<string, number>>;
 };
@@ -79,6 +89,9 @@ export type ReviewQueueRepository = {
  * through the human Security Analyst role. Both are facts of the resolved user, never of the query (T-13-40).
  */
 export type UnreadNotesViewer = { id: number; humanAnalyst: boolean };
+
+/** The repository's clock (tests inject one); the server's own otherwise. */
+export type ReviewQueueRepositoryOptions = { now?: () => Date };
 
 export class ReviewQueueRepositoryError extends Error {
   constructor(message: string) {
@@ -186,8 +199,8 @@ export type AwaitedDecider = "requestor" | "any";
 
 /**
  * Phase 17.1 (D-49): the EXISTS body "the open acceptance round of the request row `r`'s assessment waits on `decider`":
- * an active risk awaiting its owner or its executive approver (assessment-participation.ts's pendingAcceptanceActOf, the
- * twin of request-lifecycle.ts's acceptanceFactsOf). For the Requestor, the awaited person is the one the request's
+ * an active risk awaiting its owner or its executive approver, as assessment-participation.ts's pendingAcceptanceActOf
+ * reads it (the twin of request-lifecycle.ts's acceptanceFactsOf). For the Requestor, the awaited person is the one the request's
  * requestor link names, as the pure rule reads it; for anybody, the risk's decision state alone decides.
  */
 export function acceptanceActAwaited(decider: AwaitedDecider): (query: QueryBuilder) => void {
@@ -202,7 +215,7 @@ export function acceptanceActAwaited(decider: AwaitedDecider): (query: QueryBuil
   };
 }
 
-/** Released means the complete triple: approved, an approval date and an approver (isReleased). */
+/** Released means the complete triple: approved, an approval date and an approver, as isReleased reads it. */
 function assessmentReleased(query: QueryBuilder): void {
   query.from("csrm_assessments_assessment_request_lnk as al")
     .join("csrm_assessments as a", "a.id", "al.csrm_assessment_id")
@@ -384,6 +397,23 @@ export function literalContains(term: string): string {
   return `%${term.replace(/[!%_]/g, "!$&")}%`;
 }
 
+/*
+ * Phase 21 (21-07; D-12, D-26): the stage and age band filters, over 21-06's one latest-row join and band predicate, the
+ * same definitions the queue ageing figure counts with, so each ageing cell's list totals exactly its figure. A request
+ * with no stage row is in no stage (21-06 executor decision 1) and in the not-recorded band. The join is made once, when a
+ * filter or the inStage order reads it.
+ */
+function readsStage(criteria: ReviewQueueCriteria, sort: readonly ReviewQueueSort[] = []): boolean {
+  return criteria.stage !== undefined || criteria.ageBand !== undefined || sort.some((key) => key.field === "inStage");
+}
+
+function applyStageFilters(connection: Knex, query: QueryBuilder, criteria: ReviewQueueCriteria, sort: readonly ReviewQueueSort[], today: string): void {
+  if (!readsStage(criteria, sort)) return;
+  joinLatestStage(connection, query, "r.id");
+  if (criteria.stage !== undefined) whereCurrentStage(query, criteria.stage);
+  if (criteria.ageBand !== undefined) whereAgeBand(query, criteria.ageBand, today);
+}
+
 function applyCriteria(query: QueryBuilder, criteria: ReviewQueueCriteria, activeIds: readonly string[]): QueryBuilder {
   query.whereIn("r.request_status", [...criteria.statuses]);
   // Lower-casing both sides in the database matches Strapi's $containsi.
@@ -399,8 +429,33 @@ function applyCriteria(query: QueryBuilder, criteria: ReviewQueueCriteria, activ
     query.whereRaw("LOWER(r.request_number) LIKE LOWER(?) ESCAPE '!'", [literalContains(criteria.requestNumber)]);
   }
   if (criteria.dueDate !== undefined) query.where("r.due_date", criteria.dueDate);
+  applyRequestScopeFilters(query, criteria);
   applyBucket(query, criteria.bucket, activeIds);
   applyViewerFilters(query, criteria);
+  return query;
+}
+
+/*
+ * Phase 20 (D-22, D-24): the request's type (`none`: unset or off the vocabulary), division and business unit (exact
+ * after trim and case-fold), and a system or asset the request names. Each only narrows the queue's own buckets. The
+ * outer query aliases csrm_assessment_requests as `r`; every value binds.
+ */
+export function applyRequestScopeFilters(query: QueryBuilder, criteria: RequestScopeFilters, alias = "r"): QueryBuilder {
+  if (criteria.assessmentType === "none") {
+    query.whereRaw(`(${alias}.assessment_type IS NULL OR ${alias}.assessment_type NOT IN (?, ?, ?))`, ["Project", "BAU", "Other"]);
+  } else if (criteria.assessmentType !== undefined) {
+    query.whereRaw(`${alias}.assessment_type = ?`, [criteria.assessmentType]);
+  }
+  if (criteria.division !== undefined) query.whereRaw(`LOWER(TRIM(${alias}.division)) = ?`, [criteria.division.toLowerCase()]);
+  if (criteria.businessUnit !== undefined) query.whereRaw(`LOWER(TRIM(${alias}.business_unit)) = ?`, [criteria.businessUnit.toLowerCase()]);
+  for (const [documentId, table, target, foreign] of [
+    [criteria.informationSystem, "csrm_assessment_requests_information_systems_lnk", "csrm_information_systems", "csrm_information_system_id"],
+    [criteria.informationAsset, "csrm_assessment_requests_information_assets_lnk", "csrm_information_assets", "csrm_information_asset_id"],
+  ] as const) {
+    if (documentId === undefined) continue;
+    query.whereRaw(`EXISTS (SELECT 1 FROM ${table} AS scope_link JOIN ${target} AS scope_target ON scope_target.id = scope_link.${foreign}`
+      + ` WHERE scope_link.csrm_assessment_request_id = ${alias}.id AND scope_target.document_id = ?)`, [documentId]);
+  }
   return query;
 }
 
@@ -440,6 +495,15 @@ function applyViewerFilters(query: QueryBuilder, criteria: ReviewQueueCriteria):
  */
 function applyOrder(query: QueryBuilder, sort: readonly ReviewQueueSort[]): void {
   for (const { field, direction } of sort) {
+    if (field === "inStage") {
+      /*
+       * Phase 21 (21-07; D-12): inStage:desc is the longest in its stage first (the entry instant ascending), inStage:asc
+       * the shortest first; a request with no stage row comes last in both directions. The joined alias is bound.
+       */
+      query.orderByRaw("CASE WHEN ?? IS NULL THEN 1 ELSE 0 END ASC", ["ls.request_id"])
+        .orderBy("ls.entered_at", direction === "desc" ? "asc" : "desc");
+      continue;
+    }
     const column = SORT_COLUMNS[field];
     query.orderByRaw(`CASE WHEN ${column} IS NULL THEN 0 ELSE 1 END ${direction === "desc" ? "DESC" : "ASC"}`)
       .orderBy(column, direction);
@@ -452,7 +516,7 @@ function selectsNothing(bucket: ReviewQueueBucket, activeIds: readonly string[])
   return bucket === "generation-in-progress" && activeIds.length === 0;
 }
 
-export function createReviewQueueRepository(strapi: unknown): ReviewQueueRepository {
+export function createReviewQueueRepository(strapi: unknown, options: ReviewQueueRepositoryOptions = {}): ReviewQueueRepository {
   if (!isRecord(strapi) || !isRecord(strapi.db) || typeof strapi.db.connection !== "function"
     || typeof strapi.documents !== "function") {
     throw new ReviewQueueRepositoryError("CSRM review queue repository is unavailable.");
@@ -460,28 +524,44 @@ export function createReviewQueueRepository(strapi: unknown): ReviewQueueReposit
   const connection = strapi.db.connection as Knex;
   const documents = (strapi.documents as (uid: string) => Documents)(UID);
   const requests = () => connection.queryBuilder().from("csrm_assessment_requests as r");
+  // One clock reading per call (D-12): every band and row of the call counts to the same UTC today.
+  const todayOf = (today: string | undefined): string => today ?? utcToday(options.now?.() ?? new Date());
+  /** The latest stage row of each of `documentIds` (D-12), projected for `today`; a request with no row is absent. */
+  const inStageOf = async (documentIds: readonly string[], today: string): Promise<Map<string, ReturnType<typeof projectInStage>>> => {
+    const query = connection.queryBuilder().from("csrm_assessment_requests as r").whereIn("r.document_id", [...documentIds]);
+    joinLatestStage(connection, query, "r.id");
+    const rows = await query.whereNotNull("ls.request_id")
+      .select("r.document_id as document_id", "ls.stage as stage", "ls.entered_at as entered_at") as RecordValue[];
+    return new Map(rows.flatMap((row) => (typeof row.document_id === "string" ? [[row.document_id, projectInStage(row as { stage: unknown; entered_at: unknown }, today)] as const] : [])));
+  };
   return {
-    async count(criteria, activeIds) {
+    async count(criteria, activeIds, today) {
       const ids = assertActiveGenerationCapacity(activeIds);
       if (selectsNothing(criteria.bucket, ids)) return 0;
-      const row = await applyCriteria(requests(), criteria, ids).countDistinct({ total: "r.id" }).first() as RecordValue | undefined;
+      const query = applyCriteria(requests(), criteria, ids);
+      applyStageFilters(connection, query, criteria, [], todayOf(today));
+      const row = await query.countDistinct({ total: "r.id" }).first() as RecordValue | undefined;
       // PostgreSQL returns COUNT as a string.
       return Number(row?.total ?? 0);
     },
-    async selectPage(read, activeIds) {
+    async selectPage(read, activeIds, today) {
       const ids = assertActiveGenerationCapacity(activeIds);
       if (selectsNothing(read.bucket, ids)) return [];
-      const query = applyCriteria(requests(), read, ids).select("r.document_id");
+      const query = applyCriteria(requests(), read, ids);
+      applyStageFilters(connection, query, read, read.sort, todayOf(today));
+      query.select("r.document_id");
       applyOrder(query, read.sort);
       const { page, pageSize } = read.pagination;
       const rows = await query.offset((page - 1) * pageSize).limit(pageSize) as RecordValue[];
       return rows.map((row) => row.document_id).filter((documentId): documentId is string => typeof documentId === "string");
     },
-    async hydrate(documentIds) {
+    async hydrate(documentIds, today) {
       if (documentIds.length === 0) return [];
       if (documentIds.length > MAX_REVIEW_QUEUE_HYDRATION) {
         throw new ReviewQueueRepositoryError("CSRM review queue page is too large.");
       }
+      // Phase 21 (21-07; D-12): each row's time in its current recorded stage, from one read of the page's latest rows.
+      const inStage = await inStageOf(documentIds, todayOf(today));
       const found = await documents.findMany({
         filters: { documentId: { $in: [...documentIds] } },
         fields: [...REVIEW_QUEUE_ITEM_FIELDS],
@@ -496,7 +576,7 @@ export function createReviewQueueRepository(strapi: unknown): ReviewQueueReposit
       // Restore the page order. A request removed between the two reads is not shown.
       return documentIds.flatMap((documentId) => {
         const document = byId.get(documentId);
-        return document ? [document] : [];
+        return document ? [{ ...document, inStage: inStage.get(documentId) ?? null }] : [];
       });
     },
     countUnreadNotes(documentIds, viewer) {

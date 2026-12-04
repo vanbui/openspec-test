@@ -61,7 +61,7 @@ No repository-specific branch naming convention is documented in the contributio
 
 - Describe the user-visible behaviour and relevant contract changes.
 - Follow the [Issue tracker conventions](../agents/issue-tracker.md) and [Triage labels](../agents/triage-labels.md).
-- Include meaningful validation evidence; [CI](../../.github/workflows/ci.yml) checks the contract and runs the finite quality suite on pull requests and pushes to main.
+- Include meaningful validation evidence; [CI](../../.github/workflows/ci.yml) checks the contract and runs lint, typecheck, build and unit tests on every pull request; start the end-to-end and backend suites ([full suites](../../.github/workflows/ci-full.yml)) by hand when the change needs them.
 - Preserve human-controlled assessment release, record access and semantic styling.
 - Keep secrets out of commits and generated browser code.
 

@@ -12,6 +12,9 @@
  * Pure: the caller passes the environment and the development identity.
  */
 
+import { readCsrmEmailConfig, type CsrmEmailConfig } from "../email/email-config";
+import { createEmailSender } from "../email/email-sender";
+
 export const REMINDER_SCHEDULE_SETTING = "CSRM_REMINDER_SCHEDULE";
 export const REMINDER_SCHEDULE_DEFAULT = "5 0 * * *";
 export const REMINDER_TIME_ZONE = "Etc/UTC";
@@ -78,4 +81,54 @@ export function readReminderSchedule(
     throw new ReminderScheduleError();
   }
   return Object.freeze({ enabled: true, rule: fields.join(" ") });
+}
+
+/* ---- Phase 20 (20-14, 20-15; D-26, D-28; ruling 7; F-B13): starting the run and the email, only where CSRM is enabled ---- */
+
+/** What register() keeps for bootstrap(): the schedule and the email mode, or null when CSRM is not enabled. */
+export type CsrmReminderSettings = Readonly<{ schedule: ReminderSchedule; email: CsrmEmailConfig }> | null;
+
+/**
+ * The CSRM gate first: a backend serving only lms or iam reads no CSRM reminder or email setting, so a malformed one
+ * cannot stop it. On a CSRM boot an invalid schedule, web origin or mail setting fails boot here (20-15; RC2-B1).
+ */
+export function readCsrmReminderSettings(
+  env: ReminderScheduleEnvironment,
+  options: Readonly<{ developmentIdentity: boolean; csrmEnabled: boolean; appRoot: string }>,
+): CsrmReminderSettings {
+  if (!options.csrmEnabled) return null;
+  return Object.freeze({
+    schedule: readReminderSchedule(env, { developmentIdentity: options.developmentIdentity }),
+    email: readCsrmEmailConfig(env, { developmentIdentity: options.developmentIdentity, appRoot: options.appRoot }),
+  });
+}
+
+type CronStrapi = { cron?: { add: (jobs: Record<string, unknown>) => void } };
+
+/**
+ * The daily job on Strapi's cron in Etc/UTC (F-W12: beside the leased job runner, not through it; every write is
+ * idempotent through the reminder key and the row locks, so two processes running it write nothing twice). The rule was
+ * validated when it was read (readReminderSchedule), which fails boot; Strapi schedules its jobs only when cron starts,
+ * after bootstrap, so no next invocation can be read here.
+ */
+export function registerReminderJob(strapi: unknown, schedule: ReminderSchedule, task: (context: { strapi: unknown }) => Promise<unknown>): boolean {
+  if (!schedule.enabled) return false;
+  const cron = (strapi as CronStrapi).cron;
+  if (!cron) throw new ReminderScheduleError();
+  cron.add({ [REMINDER_JOB_NAME]: { task, options: { rule: schedule.rule, tz: REMINDER_TIME_ZONE } } });
+  return true;
+}
+
+/** Bootstrap's one call: nothing when CSRM is off; otherwise the email sender, the start-up run, then the daily job. */
+export async function startCsrmReminders(
+  strapi: unknown,
+  settings: CsrmReminderSettings,
+  now: Date,
+  run: Readonly<{ startup: (strapi: unknown, now: Date) => Promise<unknown>; daily: (strapi: unknown) => Promise<unknown> }>,
+): Promise<void> {
+  if (settings === null) return;
+  // 20-15 (D-28): the one sender, before the start-up run, so the run's first claims are sent after they commit.
+  createEmailSender(strapi, { config: settings.email });
+  await run.startup(strapi, now);
+  registerReminderJob(strapi, settings.schedule, ({ strapi: current }) => run.daily(current));
 }

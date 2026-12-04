@@ -156,11 +156,17 @@ const routesWithoutClientValidation = [
   ['/app/review/assessments/{documentId}/history', '(app)/app/review/assessments/[documentId]/history'],
   ['/app/risks', '(app)/app/risks/(register)'],
   ['/app/risks/{documentId}', '(app)/app/risks/[documentId]'],
+  // Phase 20 (20-18): My risks and treatments; its query is closed by the zod-free domain module.
+  ['/app/my-risks', '(app)/app/my-risks/(list)'],
+  // Phase 20 (20-16, 20-17): the owner risk page; its forms validate on the server.
+  ['/app/my-risks/{documentId}', '(app)/app/my-risks/[documentId]'],
   ['/app/alerts', '(app)/app/alerts'],
   // Phase 19.1 (D-27, D-32; plan 19.1-10): the Notifications page parses its URL on the server; its list is zod-free.
   ['/app/notifications', '(app)/app/notifications'],
   ['/app/reports', '(app)/app/reports/(report-index)'],
   ['/app/reports/risk-exposure', '(app)/app/reports/[reportKey]'],
+  // Phase 21 (21-10; X-72): the figure drill-down parses its address on the server; its table island imports types only.
+  ['/app/reports/{reportKey}/records', '(app)/app/reports/[reportKey]/records'],
   ['/app/admin/controls', '(app)/app/admin/[collection]'],
 ] as const;
 

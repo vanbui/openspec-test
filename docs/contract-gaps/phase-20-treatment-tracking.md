@@ -209,7 +209,8 @@ This renews or ends a standing Accept or a time-limited exception after release 
 
 - **Upload:** the treatment owner, the risk owner and Security Analysts, while the risk is released and open; the uploader's part is recorded.
 - **List and download:** the risk's people and Security Analysts. A blocked or pending file is listed without a download, as Phase 14 serves it.
-- **Removal** is soft, by the uploader or a Security Analyst, with Undo (`PUT …/removal` with `{ removed: true }`); restore (`{ removed: false }`) is by the remover. Each is a history row (`evidence-removed`, `evidence-restored`).
+- **Removal** is soft, by the uploader or a Security Analyst, with Undo (`PUT …/removal` with `{ data: { removed: true } }`); restore (`{ data: { removed: false } }`) is by the remover. Each is a history row (`evidence-removed`, `evidence-restored`).
+  - **Amended 2026-12-03 (Phase 20 security audit, S1-U-3), recording an edit made in place after approval:** on 2026-12-02 the code review's fix `82dc2ba39` (finding BA-07) changed this bullet and the `setRemoval` row under "Operations, Functions, Reasons and Bounds". Both named the body `{ removed: boolean }`; both now name `{ data: { removed: boolean } }`. Why: that is the body the approved specification publishes (`TreatmentEvidenceRemovalRequest`, required and closed), and the one the controller and the authorization matrix send. The server refuses `{ removed }` alone with 400. The edit aligns the record with its own contract, and no behaviour changed. It is recorded here because the edit was made without a dated amendment.
 - **After closure** evidence is read-only: an upload, removal or restore is refused with Phase 14's 409 `ATTACHMENTS_CLOSED`, so the evidence panel reuses Phase 14's copy.
 - **Retention** follows the risk record: decision 2's seven years after closure, in Phase 14's one configuration point. Nothing deletes a file while its risk is open.
 
@@ -286,7 +287,7 @@ Every figure opens its filtered list with an equal total (X-10); control impleme
 | Evidence (`CSRM_TREATMENT_EVIDENCE_OPERATIONS`, `apps/backend/src/api/csrm-treatment-evidence/operations.ts`) | `list` | `GET:/api/v1/risks/{riskId}/evidence` |
 | | `upload` | `POST:/api/v1/risks/{riskId}/evidence` |
 | | `download` | `GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content` |
-| | `setRemoval` | `PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal` (`{ removed: boolean }`) |
+| | `setRemoval` | `PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal` (`{ data: { removed: boolean } }`, `TreatmentEvidenceRemovalRequest`) |
 | Analyst acts | `closeRisk` | `POST:/api/v1/risks/{riskId}/close` (catalogued, served from 20-08) |
 | | `reopenRisk` | `POST:/api/v1/risks/{riskId}/reopen` |
 | | `recordResidualReview` | `POST:/api/v1/risks/{riskId}/residual_reviews` |
@@ -434,3 +435,21 @@ Found by 20-03's executor (its findings F1 and F2) and ruled by the pilot during
 - **Affected workstreams:** csrm only, because history is read only by csrm's web. lms's generated client drifts with the schema until lms regenerates it, and its counts are unchanged.
 
 Pilot amendment status: **approved by the pilot on 2026-11-23** (G-6). Written and approved by the pilot in one act, as a narrowing of record 1's own surface.
+
+## Phase 21 amendment (2026-12-03): report scope filters on the new keys, the trend's reads and the follow-up placement
+
+Decided in Phase 21 (21-CONTEXT D-03, D-13 and D-20; 21-PLAN-CHECK iteration 2, F-B8 and ruling 17) and written on 2026-12-03 by plan 21-01, before any code reads Phase 20's facts for a Phase 21 figure. Record 1 is `docs/contract-gaps/phase-21-stage-history.md`.
+
+- **The report scope filters on the new keys.** Phase 20's report filters (`assessmentType`, `division`, `businessUnit`) apply to `cycle-times`, `risk-trend` and the queue's stage filters, through the request join, and never to `ai-assistance`. Division and business unit stay filters until Phase 22's lists (20 D-22).
+- **The trend reads this record's history read-only.** The residual-rating trend reads the `residual-reviewed`, `risk-closed` and `risk-reopened` rows, and `closureDate`, read-only: the rating as at a month end is the `to` of the latest residual review before it, otherwise the `from` of the first later one, otherwise the live value. The development fixture's write exception for the rows it creates is the Phase 21 amendment to `phase-16-risk-withdrawal-and-history.md`.
+- **Report additions on this record's facts.** `treatment-performance` gains overdue and due-soon tracked treatments by treatment owner through the one due rule (`treatment-due-state.ts`; G-16); `risk-exposure` gains accepted risks and exceptions by review state, opening the register's `Accepted risks` view.
+- **The follow-up placement** (ruling 17). Of `docs/contract-gaps/phase-20-followup-amendment.md`, items 1, 2, 5 and 9 are built in Phase 21 (21-12, 21-15 and 21-16 for item 1; 21-15 for item 2; 21-09 for items 5 and 9), and items 3, 4, 6 and 7 go to Phase 22's fresh plan check; there is no item 8. Item 1 (option (a), confirmed acceptances) supersedes P20-E8's interim. Record 1's "The Phase 20 Follow-up Amendment" states the placement.
+- **What does not change:** the treatment lifecycle, the one due rule, decision reviews, closure, evidence, the history's kinds and its append-only rule for every other writer.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application reads the treatment facts, the history or the reports.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** the new keys' scope parameters and the follow-up items' contract changes, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)); `PHASE20_CONTRACT_DELTA` and its fixtures are never edited.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

@@ -3,7 +3,7 @@
 ## Milestones
 
 - ✅ **v1.0 Controlled Cyber Risk Assessment Workflow** — Phases 1–9 with 06.1–06.10 (shipped to `main` 2026-09-26; closed 2026-09-28). Full detail: `.planning/workstreams/csrm/milestones/v1.0-ROADMAP.md`.
-- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08, Phase 17.1 complete 2026-11-15, Phase 17.2 complete 2026-11-18, Phase 18 complete 2026-11-23).
+- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08, Phase 17.1 complete 2026-11-15, Phase 17.2 complete 2026-11-18, Phase 18 complete 2026-11-23, Phase 20 complete 2026-12-03).
 
 ## Phases
 
@@ -74,6 +74,8 @@ Phase 19 runs before Phase 18, because the risk table's import and export reuse 
 6. Every refusal this UAT met (UAT-016, UAT-036, UAT-062) is either not offered or states its real reason, and revision timelines show local times and question text.
 
 **Plans:** 23/23 plans complete (one per wave; serialised by shared files and Playwright, D-40)
+
+**Status:** Complete (2026-12-03). Verification passed (`20-VERIFICATION.md`, 173/175): 7/7 success criteria and no gaps. The four Manual-only checks (Outlook and Gmail, NVDA, production `resend`, PostgreSQL) are residuals for the operator's UAT (`20-UAT.md`). The code review's 125 findings are all dispositioned (`20-REVIEW-DISPOSITION.md`), and the contract items are routed to the open `docs/contract-gaps/phase-20-followup-amendment.md` for Phase 21's plan check. Final gate green at `434ee158`: web 10,106; Strapi 7,594 passed, 0 failed, 63 skipped; Playwright 370 passed, 0 failed, 0 flaky, 40 skipped.
 **Status:** Complete (2026-10-03). Verification passed: 6/6 success criteria and no gaps, with three manual checks accepted by the pilot as residuals for the operator's UAT (`10-UAT.md`). ADMIN-05 is partial by decision: its Information Asset owner moves to Phase 22.
 
 Plans:
@@ -1073,7 +1075,7 @@ Plans:
 6. An unrelated user gets the refusal a missing record gets for another person's treatment, by any route; a treatment owner cannot change a risk field, the plan or the due date; completing without evidence is refused.
 7. Playwright, final slice: the whole post-demo journey passes end to end, from a Requestor raising a request through release for response, responses from the Requestor and a different risk owner, submission, two contest points and a resubmission, an accepted risk and a treated risk, and release and closure, to the treatment tracked to Complete; an unrelated Requestor is refused at every step, in the UI and the API, and the analyst cannot accept.
 
-**Plans:** 4/23 plans executed (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright; kept whole by the pilot's decision, with a named seam in its PLAN-CHECK)
+**Plans:** 23/23 plans complete (wave 1 pairs the contract records with the pure modules; then one per wave, serialised by the contract files, the Strapi build and Playwright; kept whole by the pilot's decision, with a named seam in its PLAN-CHECK)
 
 Plans:
 **Wave 1**
@@ -1087,61 +1089,61 @@ Plans:
 - [x] 20-04-PLAN.md — Switch Phase 11's one rule (plans 11-15 and 11-17) in `treatment-due-state.ts` per D-09: applicability, the governing date `COALESCE(treatmentResolveDate, targetDate)` (G-16), the order with `not-trac
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 20-05-PLAN.md — Build `withReleasedRiskMutation`, the release baseline and its overlay (D-05, D-06): the lock order of research §R3, one `release-baseline` history row before a risk's first post-release change, and t
+- [x] 20-05-PLAN.md — Build `withReleasedRiskMutation`, the release baseline and its overlay (D-05, D-06): the lock order of research §R3, one `release-baseline` history row before a risk's first post-release change, and t
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 20-06-PLAN.md — Serve the treatment acts (D-03 item 2): set progress, add a note, complete with evidence, reopen (with the completer's Undo), and change the resolve date, plan or treatment owner with a reason, per D-
+- [x] 20-06-PLAN.md — Serve the treatment acts (D-03 item 2): set progress, add a note, complete with evidence, reopen (with the completer's Undo), and change the resolve date, plan or treatment owner with a reason, per D-
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 20-07-PLAN.md — Serve evidence files on a released risk's treatment (D-03 item 3) in Phase 14 D-04's family shape, as Phase 14's pipeline's second holder (D-18): list, upload (with an optional progress note link), do
+- [x] 20-07-PLAN.md — Serve evidence files on a released risk's treatment (D-03 item 3) in Phase 14 D-04's family shape, as Phase 14's pipeline's second holder (D-18): list, upload (with an optional progress note link), do
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 20-08-PLAN.md — Serve the analyst's post-release acts (D-03 item 4): close and reopen (the catalogued close, D-15), the residual review (D-14), and control implementation delivery (D-16), human-only with G-1 and G-11
+- [x] 20-08-PLAN.md — Serve the analyst's post-release acts (D-03 item 4): close and reopen (the catalogued close, D-15), the residual review (D-14), and control implementation delivery (D-16), human-only with G-1 and G-11
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 20-09-PLAN.md — Serve the owner reads (D-03 item 1): "My risks and treatments" with its summary and export, the owner risk read, and the owner history read (D-19, D-20), scoped by Strapi through 20-05's repository an
+- [x] 20-09-PLAN.md — Serve the owner reads (D-03 item 1): "My risks and treatments" with its summary and export, the owner risk read, and the owner history read (D-19, D-20), scoped by Strapi through 20-05's repository an
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 20-10-PLAN.md — Add type, division and business unit through the request to the Risk register's rows, filters and sort, and the control, Risk Type, progress, decision review and treatment action filters the views and
+- [x] 20-10-PLAN.md — Add type, division and business unit through the request to the Risk register's rows, filters and sort, and the control, Risk Type, progress, decision review and treatment action filters the views and
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 20-11-PLAN.md — Add the type breakdowns and filters to the risk-exposure and assessment-throughput reports and the analyst Home's exposure figures (D-22), keep their accepted counts consistent with a not-confirmed re
+- [x] 20-11-PLAN.md — Add the type breakdowns and filters to the risk-exposure and assessment-throughput reports and the analyst Home's exposure figures (D-22), keep their accepted counts consistent with a not-confirmed re
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 20-12-PLAN.md — Serve the four "Used in" reads and the usage counts on the four reference lists (D-24), counted with the register's and queue's own predicates so every figure equals its list (X-10), in the records' A
+- [x] 20-12-PLAN.md — Serve the four "Used in" reads and the usage counts on the four reference lists (D-24), counted with the register's and queue's own predicates so every figure equals its list (X-10), in the records' A
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 20-13-PLAN.md — Extend Phase 19.1's notification service by the approved amendment (D-25; Orchestrator Confirmation: the plan that adds reminders extends it, with tests): a system actor, explicit recipients, the risk
+- [x] 20-13-PLAN.md — Extend Phase 19.1's notification service by the approved amendment (D-25; Orchestrator Confirmation: the plan that adds reminders extends it, with tests): a system actor, explicit recipients, the risk
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 20-14-PLAN.md — Build the reminder run (D-26): the server-written status first (D-08), then every kind's candidates from 20-02's rules, claimed exactly once in `CsrmReminderDelivery` (D-27) and written through 20-13'
+- [x] 20-14-PLAN.md — Build the reminder run (D-26): the server-written status first (D-08), then every kind's candidates from 20-02's rules, claimed exactly once in `CsrmReminderDelivery` (D-27) and written through 20-13'
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 20-15-PLAN.md — Add the email channel (D-28): install the official nodemailer provider after the pilot's verification, configure the plugin always with it, swap in the capture provider under the double development ke
+- [x] 20-15-PLAN.md — Add the email channel (D-28): install the official nodemailer provider after the pilot's verification, configure the plugin always with it, swap in the capture provider under the double development ke
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 20-16-PLAN.md — Build the owner risk page (D-20, D-29; 20-UI-SPEC §3) and its tracking panel (X-62): progress with optimistic Undo (D-08), completion on evidence with Undo and reopen (D-10), the refusal and stale sta
+- [x] 20-16-PLAN.md — Build the owner risk page (D-20, D-29; 20-UI-SPEC §3) and its tracking panel (X-62): progress with optimistic Undo (D-08), completion on evidence with Undo and reopen (D-10), the refusal and stale sta
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 20-17-PLAN.md — Complete the owner page (D-29; 20-UI-SPEC §3.3 to §5, §12): the change sheets (D-12), progress notes (D-11), evidence on Phase 14's components (D-18), the decision review (D-17; X-64) and the post-rel
+- [x] 20-17-PLAN.md — Complete the owner page (D-29; 20-UI-SPEC §3.3 to §5, §12): the change sheets (D-12), progress notes (D-11), evidence on Phase 14's components (D-18), the decision review (D-17; X-64) and the post-rel
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 20-18-PLAN.md — Build "My risks and treatments" (D-20; 20-UI-SPEC §2): the Server Component page, the list with filters, sort, pagination, cards and states, the export through Phase 19's dialog (CSV-01), the `my-risk
+- [x] 20-18-PLAN.md — Build "My risks and treatments" (D-20; 20-UI-SPEC §2): the Server Component page, the list with filters, sort, pagination, cards and states, the export through Phase 19's dialog (CSV-01), the `my-risk
 
 **Wave 18** *(blocked on Wave 17 completion)*
-- [ ] 20-19-PLAN.md — Add "My risks and treatments" to the sidebar with its count (D-20; UI-D10), the treatment and review items to the Requestor Home (D-20), and the analyst Home's tracked "Treatments due", exposure by ty
+- [x] 20-19-PLAN.md — Add "My risks and treatments" to the sidebar with its count (D-20; UI-D10), the treatment and review items to the Requestor Home (D-20), and the analyst Home's tracked "Treatments due", exposure by ty
 
 **Wave 19** *(blocked on Wave 18 completion)*
-- [ ] 20-20-PLAN.md — Build the suggestion field (X-67) on the scoped suggestions read and use it in the request form (D-22); add the reports' filter row, the two type sections with phone card lists, and the copy the switc
+- [x] 20-20-PLAN.md — Build the suggestion field (X-67) on the scoped suggestions read and use it in the request form (D-22); add the reports' filter row, the two type sections with phone card lists, and the copy the switc
 
 **Wave 20** *(blocked on Wave 19 completion)*
-- [ ] 20-21-PLAN.md — Build the register's views, columns and new filters (D-22, D-23; X-59, X-61), the queue's and assessment list's type filters and column (D-22), and the "Used in" panels and list counts (D-24; X-65), w
+- [x] 20-21-PLAN.md — Build the register's views, columns and new filters (D-22, D-23; X-59, X-61), the queue's and assessment list's type filters and column (D-22), and the "Used in" panels and list counts (D-24; X-65), w
 
 **Wave 21** *(blocked on Wave 20 completion)*
-- [ ] 20-22-PLAN.md — Build the register risk detail's post-release panel (D-13 to D-16; 20-UI-SPEC §7): the shared treatment sections for analysts, the residual review sheet, close and reopen confirmations, control delive
+- [x] 20-22-PLAN.md — Build the register risk detail's post-release panel (D-13 to D-16; 20-UI-SPEC §7): the shared treatment sections for analysts, the residual review sheet, close and reopen confirmations, control delive
 
 **Wave 22** *(blocked on Wave 21 completion)*
-- [ ] 20-23-PLAN.md — Append the post-demo journey's final slice, `sliceTrackTreatment`, to `apps/csrm/e2e/risk-owner-journey.spec.ts` with its negatives at every step (D-30; SC7; orchestrator constraint), write `post-rele
+- [x] 20-23-PLAN.md — Append the post-demo journey's final slice, `sliceTrackTreatment`, to `apps/csrm/e2e/risk-owner-journey.spec.ts` with its negatives at every step (D-30; SC7; orchestrator constraint), write `post-rele
 
 ### Phase 21: Management dashboards and metrics
 
@@ -1163,55 +1165,57 @@ Plans:
 3. Median and 90th-percentile time per stage are shown and link to the slowest items.
 4. Failed AI jobs in the last seven days are visible to analysts.
 
-**Plans:** 18 plans (waves 1, 2 and 11 pair independent work; otherwise one per wave)
+**Plans:** 18 plans (waves 1 and 2 pair independent work; otherwise one per wave; re-waved by 21-PLAN-CHECK iteration 2, 2026-12-03: 21-13 after 21-14)
 
 Plans:
 **Wave 1**
-- [ ] 21-01-PLAN.md — Record the 21-UI-SPEC's extensions X-68 to X-73 in the design direction before any implementing task (orchestrator constraint; D-27). Write `docs/contract-gaps/phase-21-stage-history.md` (D-01, D-03 t
-- [ ] 21-02-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Build, RED
+- [x] 21-01-PLAN.md — Record the 21-UI-SPEC's extensions X-68 to X-73 in the design direction before any implementing task (orchestrator constraint; D-27). Write `docs/contract-gaps/phase-21-stage-history.md` (D-01, D-03 t
+- [x] 21-02-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Build, RED
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 21-03-PLAN.md — Create the approved CsrmStageTransition (D-01) and the one recorder (D-07): the facts loader, before-and-after derivation, append-on-change against the latest row or the stage before the act, the act'
-- [ ] 21-04-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Build, RED
+- [x] 21-03-PLAN.md — Create the approved CsrmStageTransition (D-01) and the one recorder (D-07): the facts loader, before-and-after derivation, append-on-change against the latest row or the stage before the act, the act'
+- [x] 21-04-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Build, RED
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 21-05-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Call the o
+- [x] 21-05-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Call the o
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 21-06-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Build the 
+- [x] 21-06-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Build the 
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 21-07-PLAN.md — Add the review queue's closed `stage` and `ageBand` filters, the `inStage` sort and projection (D-03 items 5 and 7, D-12) over 21-06's shared latest-row join and band predicate, so the queue's totals 
+- [x] 21-07-PLAN.md — Add the review queue's closed `stage` and `ageBand` filters, the `inStage` sort and projection (D-03 items 5 and 7, D-12) over 21-06's shared latest-row join and band predicate, so the queue's totals 
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 21-08-PLAN.md — Publish the `cycle-times` report key end to end (D-03): its closed parser with the period and Phase 20's filters, its computation through 21-06's `cycleTimes`, its specification schema, its export tab
+- [x] 21-08-PLAN.md — Publish the `cycle-times` report key end to end (D-03): its closed parser with the period and Phase 20's filters, its computation through 21-06's `cycleTimes`, its specification schema, its export tab
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 21-09-PLAN.md — Serve `GET /api/v1/reports/{reportKey}/records` (D-03 item 2; 21-RESEARCH R10) with its closed parser (D-03 item 7), one `{ figure, rows }` function per kind (D-26), the cycle-times kinds `stage-episo
+- [x] 21-09-PLAN.md — Serve `GET /api/v1/reports/{reportKey}/records` (D-03 item 2; 21-RESEARCH R10) with its closed parser (D-03 item 7), one `{ figure, rows }` function per kind (D-26), the cycle-times kinds `stage-episo
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 21-10-PLAN.md — Render the figure drill-down page `/app/reports/{reportKey}/records` (X-72; D-26), for the cycle-times kinds (D-10, D-12), reading 21-09's typed layer from a Server Component, with its five states, it
+- [x] 21-10-PLAN.md — Render the figure drill-down page `/app/reports/{reportKey}/records` (X-72; D-26), for the cycle-times kinds (D-10, D-12), reading 21-09's typed layer from a Server Component, with its five states, it
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 21-11-PLAN.md — Publish the `risk-trend` report key end to end (D-03, D-13): its parameters (period 12 by default, Phase 20's filters), its computation through 21-06's `riskTrend`, its specification, its export (D-19
+- [x] 21-11-PLAN.md — Publish the `risk-trend` report key end to end (D-03, D-13): its parameters (period 12 by default, Phase 20's filters), its computation through 21-06's `riskTrend`, its specification, its export (D-19
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 21-12-PLAN.md — Serve `GET /api/v1/risks/heat_map` (D-03 item 4, D-15) as a sibling of the register list over its closed query, folding positions through the published scale (18 D-21; 17.1 D-58) with withdrawn risks 
+- [x] 21-12-PLAN.md — Serve `GET /api/v1/risk_heat_map` (D-03 item 4, D-15) as a sibling of the register list over its closed query, folding positions through the published scale (18 D-21; 17.1 D-58) with withdrawn risks 
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 21-13-PLAN.md — Draw the register's `Show as: Heat map` display (D-15; UI-SPEC §6) from 21-12's typed layer with 21-04's `RiskMatrixPair` (X-69; D-16), with links from every cell and off-scale axis to the equal regis
-- [ ] 21-14-PLAN.md — Publish the `ai-assistance` report key end to end (D-03, D-21 to D-23) with the `ai-runs` drill-down kind on the shared records route and page (D-22, D-26), its export (D-19), and the run read the pol
+- [x] 21-14-PLAN.md — Publish the `ai-assistance` report key end to end (D-03, D-21 to D-23) with the `ai-runs` drill-down kind on the shared records route and page (D-22, D-26), its export (D-19), and the run read the pol
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 21-15-PLAN.md — Extend the dashboard summary (D-18) with failed AI runs, computed only for a viewer holding the run read (D-02, D-21; 07 D-34), queue ageing for the team and the viewer (D-12), and reviews due (D-20's
+- [ ] 21-13-PLAN.md — Draw the register's `Show as: Heat map` display (D-15; UI-SPEC §6) from 21-12's typed layer with 21-04's `RiskMatrixPair` (X-69; D-16), with links from every cell and off-scale axis to the equal regis
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 21-16-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Add D-20's
+- [ ] 21-15-PLAN.md — Extend the dashboard summary (D-18) with failed AI runs, computed only for a viewer holding the run read (D-02, D-21; 07 D-34), queue ageing for the team and the viewer (D-12), and reviews due (D-20's
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 21-17-PLAN.md — Lead the Reports index with the leadership view (D-19; UI-SPEC §3), composed from the risk-trend, risk-exposure, cycle-times and AI assistance reads with each section failing alone (07 D-34), every fi
+- [ ] 21-16-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Add D-20's
 
 **Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 21-17-PLAN.md — Lead the Reports index with the leadership view (D-19; UI-SPEC §3), composed from the risk-trend, risk-exposure, cycle-times and AI assistance reads with each section failing alone (07 D-34), every fi
+
+**Wave 16** *(blocked on Wave 15 completion)*
 - [ ] 21-18-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Seed the t
 
 ### Phase 22: Admin role and configurable lists

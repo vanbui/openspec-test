@@ -6,8 +6,12 @@ import { statusPresentation } from '@/components/csrm/status-badge';
 import { alertKindLabels, alertUrgencyLabels } from '@/features/alerts/alert-presentation';
 import { reportCopy, reportKeys } from '@/features/reports/report-copy';
 import { reportSectionCopy, treatmentStatusColumns } from '@/features/reports/report-presentation';
+import { ageBandLabel, ageBands, requestStages } from '@/features/reports/metrics-format';
+import { aiRunOutcomes } from '@/features/reports/metrics-format';
+import { aiRunOutcomeLabel, requestStageLabel } from '@/features/reports/metrics-status-presentation';
 import { requestHolderPresentation } from '@/features/requests/request-domain';
 import { riskRegisterStageLabels, riskRegisterStateLabels, riskTreatmentDueStateLabels } from '@/features/risks/risk-domain';
+import { decisionReviewStateLabels, riskPartLabels } from '@/features/treatment/treatment-status-presentation';
 
 import { exportLabel, exportReport, exportViewColumns, exportViewMeta, exportVocabulary, importColumns } from './export-vocabulary';
 
@@ -44,6 +48,15 @@ const FAMILY_PARITY: Record<string, Record<string, string>> = {
   peerApproval: labelsOf(statusPresentation.peerApproval),
   decisionState: labelsOf(statusPresentation.decisionState),
   viewerDecisionState: labelsOf(statusPresentation.viewerDecisionState),
+  // Phase 20 (20-16; pilot amendments 9 and 10): the decision review words and the part labels, from the owner pages' module.
+  decisionReview: { ...decisionReviewStateLabels },
+  riskPart: { ...riskPartLabels },
+  // Phase 21 (21-07; ruling 12; F-W10; 21-UI-SPEC pilot amendments 7 and 10): the queue export's Stage and Time in stage
+  // chips, from the report-only stage module and the one band formatter, never from status-badge.tsx.
+  requestStage: Object.fromEntries(requestStages.map((stage) => [stage, requestStageLabel(stage)])),
+  ageBand: Object.fromEntries(ageBands.map((band) => [band, ageBandLabel(band)])),
+  // Phase 21 (21-14; F-W10; pilot amendment 7): the failed-runs table's outcomes, from the report-only outcome module.
+  aiRunOutcome: Object.fromEntries(aiRunOutcomes.map((outcome) => [outcome, aiRunOutcomeLabel(outcome)])),
 };
 
 /** The list component each view mirrors: its visible labels are that component's `header:` values. */
@@ -56,6 +69,8 @@ const VIEW_COMPONENTS: Record<string, string> = {
   alerts: 'features/alerts/alert-list.tsx',
   'my-requests': 'features/requests/request-table.tsx',
   'my-risk-assessments': 'features/assessments/released-assessment-list.tsx',
+  // Phase 20 (20-18; 20-09's hand-off): My risks and treatments' nine visible headers are the list's.
+  'my-risks': 'features/my-risks/my-risks-list.tsx',
 };
 
 /**
@@ -71,10 +86,17 @@ const REFERENCE_HEADERS: Record<string, readonly string[]> = {
 
 /** Each report's tables: the report section each renders as a ReportTable, in page order. */
 const REPORT_SECTIONS: Record<string, readonly (keyof typeof reportSectionCopy)[]> = {
-  'risk-exposure': ['ratings', 'residualByTreatmentStatus', 'exposedSystems', 'underAssessment'],
+  // Phase 20 (20-11; pilot amendment 7): each type table directly after its neighbour.
+  'risk-exposure': ['ratings', 'residualByTreatmentStatus', 'residualRatingByAssessmentType', 'exposedSystems', 'underAssessment'],
   'treatment-performance': ['dueState', 'treatmentStatus'],
-  'assessment-throughput': ['releasedPerMonth', 'requestLifecycle'],
+  'assessment-throughput': ['releasedPerMonth', 'releasedByAssessmentType', 'requestLifecycle'],
   'control-effectiveness': ['implementationStatus', 'effectivenessRating'],
+  // Phase 21 (21-08; D-19; F-W10): the cycle-times page's four sections, each a table named as the page names it.
+  'cycle-times': ['timeInEachStage', 'slowestItems', 'rounds', 'queueAgeing'],
+  // Phase 21 (21-11; D-19; F-W10): the Risk trend page's one section, its table named as the page names it.
+  'risk-trend': ['residualTrend'],
+  // Phase 21 (21-14; D-19; F-W10): the AI assistance page's four tables, each named as the page names its section.
+  'ai-assistance': ['failedRuns', 'runsPerMonth', 'runsByOperationAndProvider', 'proposalOutcomes'],
 };
 
 const kebab = (value: string) => value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -144,5 +166,37 @@ describe('the export vocabulary (web copy)', () => {
     const module = source('features/exports/export-vocabulary.ts');
     expect(module).not.toMatch(/from ['"]zod['"]/);
     expect(module).not.toMatch(/server-only/);
+  });
+
+  /*
+   * 20-23, the operator's first ruling carried from 20-21 (20-UI-SPEC §6.2; UI-D12): the treatment due state's
+   * no-target-date reads `No resolve date` in the vocabulary, so the register's filter and chip use the family's one
+   * label map and no second map of the register's own.
+   */
+  it('reads the due state without a resolve date as No resolve date, in one label map', async () => {
+    expect(exportLabel('treatmentDueState', 'no-target-date')).toBe('No resolve date');
+    const domain = await import('@/features/risks/risk-domain');
+    expect(domain.riskTreatmentDueStateLabels['no-target-date']).toBe('No resolve date');
+    expect(domain).not.toHaveProperty('riskRegisterDueStateFilterLabels');
+    for (const file of ['features/risks/risk-register-chips.ts', 'features/risks/risk-register-more-filters.tsx']) {
+      expect(source(file), file).not.toContain('riskRegisterDueStateFilterLabels');
+    }
+  });
+
+  /*
+   * 20-23, the operator's second ruling carried from 20-21 (20-UI-SPEC §10): the analyst's Risk assessments export
+   * writes the list's columns as they show: `Assessment type` visible, as the list shows it, and `Division` and
+   * `Business unit` offered hidden, as the list's Columns offers them.
+   */
+  it('exports the analyst list’s assessment type, with division and business unit offered hidden', () => {
+    const columns = exportViewColumns('risk-assessments');
+    expect(columns.filter((column) => column.visible).map((column) => column.key)).toEqual([
+      'assessmentNumber', 'requestTitle', 'status', 'riskCount', 'highestResidualRating', 'draftInitiatedBy', 'releasedAt', 'assessmentType',
+    ]);
+    expect(columns.map((column) => [column.key, column.label, column.visible])).toEqual(expect.arrayContaining([
+      ['assessmentType', 'Assessment type', true],
+      ['division', 'Division', false],
+      ['businessUnit', 'Business unit', false],
+    ]));
   });
 });

@@ -3,7 +3,7 @@ import { LMS_FILTER_RULES, isLmsFilterRule, type LmsFilter } from "./filters";
 import type { LmsMembership, LmsScopeReader } from "./membership";
 import type { LmsOperationDescriptor } from "./operations";
 
-export type LmsBranch = "student" | "tutor";
+export type LmsBranch = "student" | "tutor" | "parent";
 /** Everything a rule may read: server-resolved membership, validated route documentIds, the request body and a reader. */
 export type LmsScopeInput = {
   membership: LmsMembership;
@@ -98,6 +98,28 @@ export async function materializeTarget(input: LmsScopeInput): Promise<{ ownerDo
   return { ownerDocumentId: input.membership.userDocumentId, subjectLevelDocumentId: subjectLevel!.documentId };
 }
 
+/**
+ * lms-phase-16-student-clarity item 2, explicit bank selection: the subject-level is one of a class the caller is
+ * enrolled in now, and a named topic belongs to that subject-level. The service rechecks both under its owner lock.
+ */
+async function bankSelectionTarget(input: LmsScopeInput): Promise<boolean> {
+  const body = input.body;
+  if (!body || Object.prototype.hasOwnProperty.call(body, "attemptId")) return false;
+  const keys = Object.keys(body);
+  const subjectLevelId = body.subjectLevelId, knowledgePointId = body.knowledgePointId;
+  if (!keys.every(key => key === "subjectLevelId" || key === "knowledgePointId") || typeof subjectLevelId !== "string"
+    || !DOCUMENT_ID.test(subjectLevelId) || (knowledgePointId !== undefined && (typeof knowledgePointId !== "string" || !DOCUMENT_ID.test(knowledgePointId)))) return false;
+  let enrolled = false;
+  for (const classId of input.membership.studentClassIds) {
+    const lmsClass = await input.reader.find(UID.class, classId, { subjectLevel: true });
+    if (ref(lmsClass?.subjectLevel) === subjectLevelId) { enrolled = true; break; }
+  }
+  if (!enrolled) return false;
+  if (knowledgePointId === undefined) return true;
+  const point = await input.reader.find("api::lms-knowledge-point.lms-knowledge-point", knowledgePointId, { subjectLevel: true });
+  return !!point && ref(point.subjectLevel) === subjectLevelId;
+}
+
 async function submittableSubmission(input: LmsScopeInput): Promise<boolean> {
   if (input.body && Object.keys(input.body).length) return false;
   if (!DOCUMENT_ID.test(input.params.submissionId ?? "")) return false;
@@ -111,7 +133,8 @@ async function submittableSubmission(input: LmsScopeInput): Promise<boolean> {
 }
 
 async function submittableAttempt(input: LmsScopeInput): Promise<boolean> {
-  if (input.body && Object.keys(input.body).some((key) => key !== "answers")) return false;
+  // lms-phase-16-student-clarity item 5 adds the optional submissionOrigin; the handler validates its value.
+  if (input.body && Object.keys(input.body).some((key) => key !== "answers" && key !== "submissionOrigin")) return false;
   if (!DOCUMENT_ID.test(input.params.attemptId ?? "") || !DOCUMENT_ID.test(input.params.testId ?? "")) return false;
   const row = await input.reader.find(UID.attempt, input.params.attemptId, { student: true, onlineTest: true });
   if (!row || row.documentId !== input.params.attemptId || ref(row.student) !== input.membership.userDocumentId
@@ -229,7 +252,7 @@ export const LMS_ENTITY_RULES: Readonly<Record<string, EntityRule>> = Object.fre
   "tutor-class-recording": moduleRoute("tutor", UID.recording, "recordingId"),
   "student-homework-video": moduleRoute("student", UID.video, "videoId"),
   "tutor-homework-video": moduleRoute("tutor", UID.video, "videoId"),
-  "materialize-owned-attempt": async (input) => !!await materializeTarget(input),
+  "materialize-owned-attempt": async (input) => !!await materializeTarget(input) || await bankSelectionTarget(input),
   "own-submittable-submission": submittableSubmission,
   "own-submittable-attempt": submittableAttempt,
   "self": () => true,
@@ -244,6 +267,20 @@ export const LMS_ENTITY_RULES: Readonly<Record<string, EntityRule>> = Object.fre
   "student-homework": async (input) => {
     const id = await moduleContentClass(input.reader, UID.homework, input.params.homeworkId);
     return !!id && input.membership.studentClassIds.has(id);
+  },
+  // lms-phase-17-tutor-workspace item 2: the Student shares a current class with the calling Tutor; never the caller.
+  "tutored-student": async (input) => input.params.studentId !== input.membership.userDocumentId && !!await input.reader.findFirst(
+    "api::lms-class.lms-class", { documentId: { $in: [...input.membership.tutorClassIds] }, students: { documentId: { $eq: input.params.studentId } } }),
+  // lms-phase-19-timetable-attendance items 4 and 5: the session belongs to one of the caller's tutored classes.
+  "tutor-session": async (input) => {
+    const session = await input.reader.find("api::lms-session.lms-session", input.params.sessionId, { lmsClass: true });
+    const lmsClass = session?.lmsClass as Row | null | undefined;
+    return !!lmsClass && input.membership.tutorClassIds.has(lmsClass.documentId);
+  },
+  // lms-phase-17-tutor-workspace item 5.
+  "tutor-homework": async (input) => {
+    const id = await moduleContentClass(input.reader, UID.homework, input.params.homeworkId);
+    return !!id && input.membership.tutorClassIds.has(id);
   },
   // The submission's student is forced to the caller; a client-supplied student denies.
   "submission-create": async (input) => {
@@ -286,6 +323,8 @@ export const LMS_ENTITY_RULES: Readonly<Record<string, EntityRule>> = Object.fre
       && ref(item.questionSet) === setId && ref(item.question) === questionId;
   },
   "tutored-module-test": (input) => tutorReadsTest(input, input.params.testId),
+  // lms-phase-20-families-consent item 6: the child named in the path has an ACTIVE guardian link to the caller.
+  "linked-child": ({ membership, params }) => membership.childStudentIds?.has(params.studentId) === true,
 });
 
 const has = (table: object, name: string) => Object.prototype.hasOwnProperty.call(table, name);

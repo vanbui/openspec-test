@@ -5,6 +5,10 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { canonical, parseManifest, MANIFEST } from './verify-phase4-contract-batch.mjs';
 import { EXAM_RECORD, EXAM_SCHEMAS, EXAM_HEADER, EXAM_ROWS, examAddition } from './exam-contract.mjs';
+import { PHASE16_RECORD, phase16Items, phase16Compose, phase16Operations, phase16Baseline, phase16SpecPath } from './phase16-contract.mjs';
+import { PHASE19_RECORD, PHASE19_MAINTENANCE_RECORD, PHASE19_NEW_FUNCTIONS, PHASE19_ROLE_IDS, phase19Items, phase19Compose, phase19NewRows } from './phase19-contract.mjs';
+import { PHASE20_RECORD, PHASE20_DECISION_RECORDS, PHASE20_NEW_FUNCTIONS, PHASE20_NEW_ROLE, PHASE20_ROLE_IDS, phase20Items, phase20Compose, phase20NewRows, phase20Baseline } from './phase20-contract.mjs';
+import { PHASE17_RECORD, PHASE17_AMEND_RECORD, PHASE17_NEW_FUNCTIONS, phase17Items, phase17Compose, phase17Operations, phase17Baseline, phase17SpecPath, phase17Grants, phase17NewRows, phase17MatrixOperations } from './phase17-contract.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const CATALOGUE = 'apps/backend/src/bootstrap/idambox-lms-role-function-api-catalogue.json';
@@ -121,6 +125,39 @@ export function passwordSetupAddition(snapshot) {
   const lines = typeof record === 'string' ? record.split('\n').filter(line => line.startsWith('Operator approval:')) : [];
   need(lines.length === 1 && /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — .*question 2: A\b/.test(lines[0]), 'Password-setup response approval missing or malformed');
   need(record.includes('`passwordSetup`') && record.includes('`' + PASSWORD_SETUP_SCHEMA + '`'), 'Password-setup response approval contract drift');
+  return true;
+}
+
+// lms-phase-15-response-shapes (v2.0 Phase 15): four additive response changes, active only with the approval line.
+export const PHASE15_RECORD = 'docs/contract-gaps/lms-phase-15-response-shapes.md';
+export const PHASE15_KNOWLEDGE_POINT = { type: 'object', additionalProperties: false, required: ['title', 'code', 'subject'],
+  properties: { title: { type: 'string' }, code: { type: ['string', 'null'] },
+    subject: { type: ['object', 'null'], additionalProperties: false, required: ['documentId', 'name'],
+      properties: { documentId: { type: 'string', pattern: '^[a-z0-9]{24}$' }, name: { type: 'string' } } } } };
+const withItemKnowledgePoint = schema => ({ ...schema, properties: { ...schema.properties, data: { ...schema.properties.data,
+  items: { ...schema.properties.data.items, required: ['knowledgePoint'],
+    properties: { ...schema.properties.data.items.properties, knowledgePoint: PHASE15_KNOWLEDGE_POINT } } } } });
+const withDataProperties = extra => schema => ({ ...schema, properties: { ...schema.properties, data: { ...schema.properties.data,
+  properties: { ...schema.properties.data.properties, ...extra } } } });
+export const PHASE15_SCHEMAS = {
+  LmsGetMasteryResponse: withItemKnowledgePoint,
+  LmsGetTestKpCohortResponse: withItemKnowledgePoint,
+  LmsCreatePracticeAttemptResponse: withDataProperties({ explanation: { type: ['string', 'null'] } }),
+  LmsGetWritingSubmissionCountsResponse: schema => {
+    const next = withDataProperties({ toMark: { type: 'integer', minimum: 0 }, readyToPublish: { type: 'integer', minimum: 0 } })(schema);
+    return { ...next, properties: { ...next.properties, data: { ...next.properties.data,
+      required: [...(schema.properties.data.required ?? []), 'toMark', 'readyToPublish'] } } };
+  },
+};
+/** True when the approved Phase 15 shapes are active; the shapes without the approval line fail. */
+export function phase15Addition(snapshot) {
+  const record = snapshot.phase15Approval;
+  const lines = typeof record === 'string' ? record.split('\n').filter(line => line.startsWith('Operator approval:')) : [];
+  if (lines.length === 0) return false;
+  need(lines.length === 1 && /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — as written$/.test(lines[0]), 'Phase 15 response-shape approval malformed');
+  for (const id of ['lms/get-mastery', 'lms/get-test-kp-cohort', 'lms/create-practice-attempt', 'lms/get-writing-submission-counts']) {
+    need(record.includes('`' + id + '`'), 'Phase 15 record drift');
+  }
   return true;
 }
 
@@ -280,6 +317,14 @@ export function repositorySnapshot(root = ROOT) {
     feedbackApproval: existsSync(resolve(root, FEEDBACK_RECORD)) ? read(FEEDBACK_RECORD) : null, testDetailApproval: existsSync(resolve(root, 'docs/contract-gaps/lms-student-test-detail.md'))
     ? read('docs/contract-gaps/lms-student-test-detail.md') : null,
     passwordSetupApproval: existsSync(resolve(root, PASSWORD_SETUP_RECORD)) ? read(PASSWORD_SETUP_RECORD) : null,
+    phase15Approval: existsSync(resolve(root, PHASE15_RECORD)) ? read(PHASE15_RECORD) : null,
+    phase16Approval: existsSync(resolve(root, PHASE16_RECORD)) ? read(PHASE16_RECORD) : null,
+    phase17Approval: existsSync(resolve(root, PHASE17_RECORD)) ? read(PHASE17_RECORD) : null,
+    phase17AmendApproval: existsSync(resolve(root, PHASE17_AMEND_RECORD)) ? read(PHASE17_AMEND_RECORD) : null,
+    phase19Approval: existsSync(resolve(root, PHASE19_RECORD)) ? read(PHASE19_RECORD) : null,
+    phase19MaintenanceApproval: existsSync(resolve(root, PHASE19_MAINTENANCE_RECORD)) ? read(PHASE19_MAINTENANCE_RECORD) : null,
+    phase20Approval: existsSync(resolve(root, PHASE20_RECORD)) ? read(PHASE20_RECORD) : null,
+    phase20Decisions: Object.fromEntries(Object.entries(PHASE20_DECISION_RECORDS).map(([name, path]) => [name, existsSync(resolve(root, path)) ? read(path) : null])),
     spec: JSON.parse(read('docs/references/specification.json')),
     baselineSpec: JSON.parse(baseline('docs/references/specification.json')),
     schemas: declarations(read(SCHEMAS), 'LMS_SCHEMAS'), inputs: declarations(read(SCHEMAS), 'LMS_INPUTS'),
@@ -308,8 +353,117 @@ export function checkContract(snapshot, { complete = false } = {}) {
   const baseSchemas = { ...snapshot.ledger.schemas, [membership.responseSchemaName]: membership.response, ...(detail ? { [detail.response.name]: TEST_DETAIL_RESPONSE } : {}) };
   const passwordSetup = passwordSetupAddition(snapshot);
   if (passwordSetup) baseSchemas[PASSWORD_SETUP_SCHEMA] = withPasswordSetup(baseSchemas[PASSWORD_SETUP_SCHEMA]);
-  const ledger = { operations: [...snapshot.ledger.operations.map(composed), membershipRow, ...(detail ? [detail] : []), ...exams],
-    schemas: { ...(feedback ? withFeedbackSchemas(baseSchemas) : baseSchemas), ...(exams.length ? EXAM_SCHEMAS : {}) } };
+  const phase15 = phase15Addition(snapshot);
+  if (phase15) for (const [name, compose] of Object.entries(PHASE15_SCHEMAS)) baseSchemas[name] = compose(baseSchemas[name]);
+  const phase16 = phase16Items(snapshot, need);
+  const phase17 = phase17Items(snapshot, need);
+  const phase19 = phase19Items(snapshot, need);
+  const phase20 = phase20Items(snapshot, need);
+  const baselineSchema = (name, definition) => {
+    const withSetup = passwordSetup && name === PASSWORD_SETUP_SCHEMA ? withPasswordSetup(definition) : definition;
+    const withPhase15 = phase15 && name in PHASE15_SCHEMAS ? PHASE15_SCHEMAS[name](withSetup) : withSetup;
+    return phase20Baseline(phase20, name, phase17Baseline(phase17, name, phase16Baseline(phase16, name, withPhase15, baseSchemas), baseSchemas), baseSchemas);
+  };
+  const ledger = phase20Compose(phase20, phase19Compose(phase19, phase17Compose(phase17, phase16Compose(phase16, { operations: [...snapshot.ledger.operations.map(composed), membershipRow, ...(detail ? [detail] : []), ...exams],
+    schemas: { ...(feedback ? withFeedbackSchemas(baseSchemas) : baseSchemas), ...(exams.length ? EXAM_SCHEMAS : {}) } }))));
+  // lms-phase-17: every new row is LMS Tutor-only, through the function its record names.
+  for (const row of phase17NewRows(phase17)) {
+    const fn = catalogue.functions.filter(f => f.functionApiIds.includes(row.functionAPI));
+    need(fn.length === 1 && fn[0].id === row.functionId && same(fn[0].roleIds, ['role.tutor'])
+      && catalogue.roles.filter(role => role.functionIds.includes(fn[0].id)).every(role => role.id === 'role.tutor'), `Phase 17 Function drift ${row.row}`);
+    const api = catalogue.functionApis.filter(a => a.id === row.functionAPI || a.url === `${row.method}:${row.path}`);
+    need(api.length === 1 && api[0].functionId === row.functionId, `Phase 17 FunctionAPI drift ${row.row}`);
+    const inventory = snapshot.inventory.lms.served.filter(entry => entry.catalogueUrl === `${row.method}:${row.path}`);
+    need(inventory.length === 1 && inventory[0].specOperationId === row.operationId && same(inventory[0].functionApiIds, [row.functionAPI])
+      && same(inventory[0].roleIds, ['role.tutor']), `Phase 17 inventory drift ${row.row}`);
+    const descriptor = registry.split('\n').filter(line => line.includes(`"${row.method}:${row.path}"`));
+    const match = descriptor.length === 1 && descriptor[0].match(/: d\((.+)\),?$/);
+    const { params, ...scope } = match ? installedConfig(match[1]) : {};
+    need(same(params, Object.keys(row.parameters)) && same(scope, row.scope), `Phase 17 descriptor drift ${row.row}`);
+  }
+  for (const [id, definition] of Object.entries(PHASE17_NEW_FUNCTIONS)) {
+    const used = definition.items.some(item => phase17.includes(item));
+    const fn = catalogue.functions.filter(f => f.id === id);
+    need(used ? fn.length === 1 && fn[0].name === definition.name && fn[0].menuPath === definition.menuPath && same(fn[0].roleIds, ['role.tutor'])
+      && catalogue.roles.find(role => role.id === 'role.tutor')?.functionIds.includes(id)
+      && !catalogue.roles.find(role => role.id === 'role.student')?.functionIds.includes(id) : fn.length === 0, `Phase 17 function ${id} drift`);
+  }
+  for (const grant of phase17Grants(phase17)) {
+    const api = catalogue.functionApis.filter(a => a.id === grant.id);
+    need(api.length === 1 && api[0].url === grant.url && api[0].functionId === grant.functionId && api[0].name === grant.name
+      && catalogue.functions.find(f => f.id === grant.functionId)?.functionApiIds.includes(grant.id), `Phase 17 grant drift ${grant.id}`);
+  }
+  // lms-phase-19: each new row is LMS-only, through the function its record names, with that function's role set.
+  for (const row of phase19NewRows(phase19)) {
+    const roles = row.role.map(name => PHASE19_ROLE_IDS[name]).sort();
+    const fn = catalogue.functions.filter(f => f.functionApiIds.includes(row.functionAPI));
+    need(fn.length === 1 && fn[0].id === row.functionId && same([...fn[0].roleIds].sort(), roles)
+      && same(catalogue.roles.filter(role => role.functionIds.includes(fn[0].id)).map(role => role.id).sort(), roles), `Phase 19 Function drift ${row.row}`);
+    const api = catalogue.functionApis.filter(a => a.id === row.functionAPI || a.url === `${row.method}:${row.path}`);
+    need(api.length === 1 && api[0].functionId === row.functionId, `Phase 19 FunctionAPI drift ${row.row}`);
+    const inventory = snapshot.inventory.lms.served.filter(entry => entry.catalogueUrl === `${row.method}:${row.path}`);
+    need(inventory.length === 1 && inventory[0].specOperationId === row.operationId && same(inventory[0].functionApiIds, [row.functionAPI])
+      && same([...inventory[0].roleIds].sort(), roles) && inventory[0].handler === `api::lms-session.${row.handler}`, `Phase 19 inventory drift ${row.row}`);
+    const descriptor = registry.split('\n').filter(line => line.includes(`"${row.method}:${row.path}"`));
+    const match = descriptor.length === 1 && descriptor[0].match(/: d\((.+)\),?$/);
+    const { params, ...scope } = match ? installedConfig(match[1]) : {};
+    need(same(params, Object.keys(row.parameters)) && same(scope, row.scope), `Phase 19 descriptor drift ${row.row}`);
+  }
+  for (const [id, definition] of Object.entries(PHASE19_NEW_FUNCTIONS)) {
+    const used = definition.items.some(item => phase19.includes(item));
+    const fn = catalogue.functions.filter(f => f.id === id);
+    need(used ? fn.length === 1 && fn[0].name === definition.name && fn[0].menuPath === definition.menuPath && same([...fn[0].roleIds].sort(), definition.roleIds)
+      && catalogue.roles.every(role => role.functionIds.includes(id) === definition.roleIds.includes(role.id)) : fn.length === 0, `Phase 19 function ${id} drift`);
+  }
+  // lms-phase-20: each Parent row through the function its record names, granted to the Parent role only; the public row has no grant.
+  for (const row of phase20NewRows(phase20)) {
+    const key = `${row.method}:${row.path}`;
+    const inventory = snapshot.inventory.lms.served.filter(entry => entry.catalogueUrl === key);
+    if (!row.functionAPI) {
+      need(!catalogue.functionApis.some(api => api.url === key) && !registry.includes(`"${key}"`), `Phase 20 public grant drift ${row.row}`);
+      need(inventory.length === 1 && inventory[0].specOperationId === row.operationId && same(inventory[0].functionApiIds, []) && same(inventory[0].roleIds, [])
+        && inventory[0].handler === `api::lms-enrolment.${row.handler}`, `Phase 20 inventory drift ${row.row}`);
+      continue;
+    }
+    const roles = row.role.map(name => PHASE20_ROLE_IDS[name]).sort();
+    const fn = catalogue.functions.filter(f => f.functionApiIds.includes(row.functionAPI));
+    need(fn.length === 1 && fn[0].id === row.functionId && same([...fn[0].roleIds].sort(), roles)
+      && same(catalogue.roles.filter(role => role.functionIds.includes(fn[0].id)).map(role => role.id).sort(), roles), `Phase 20 Function drift ${row.row}`);
+    const api = catalogue.functionApis.filter(a => a.id === row.functionAPI || a.url === key);
+    need(api.length === 1 && api[0].functionId === row.functionId, `Phase 20 FunctionAPI drift ${row.row}`);
+    need(inventory.length === 1 && inventory[0].specOperationId === row.operationId && same(inventory[0].functionApiIds, [row.functionAPI])
+      && same([...inventory[0].roleIds].sort(), roles) && inventory[0].handler === `api::lms-guardian-link.${row.handler}`, `Phase 20 inventory drift ${row.row}`);
+    const descriptor = registry.split('\n').filter(line => line.includes(`"${key}"`));
+    const match = descriptor.length === 1 && descriptor[0].match(/: d\((.+)\),?$/);
+    const { params, ...scope } = match ? installedConfig(match[1]) : {};
+    need(same(params, Object.keys(row.parameters)) && same(scope, row.scope), `Phase 20 descriptor drift ${row.row}`);
+  }
+  for (const [id, definition] of Object.entries(PHASE20_NEW_FUNCTIONS)) {
+    const used = definition.items.some(item => phase20.includes(item));
+    const fn = catalogue.functions.filter(f => f.id === id);
+    need(used ? fn.length === 1 && fn[0].name === definition.name && fn[0].menuPath === definition.menuPath && same([...fn[0].roleIds].sort(), definition.roleIds)
+      && catalogue.roles.every(role => role.functionIds.includes(id) === definition.roleIds.includes(role.id)) : fn.length === 0, `Phase 20 function ${id} drift`);
+  }
+  {
+    const used = Object.values(PHASE20_NEW_FUNCTIONS).some(definition => definition.items.some(item => phase20.includes(item)));
+    const role = catalogue.roles.filter(r => r.id === PHASE20_NEW_ROLE.id || r.name === PHASE20_NEW_ROLE.name);
+    need(used ? role.length === 1 && role[0].id === PHASE20_NEW_ROLE.id && role[0].name === PHASE20_NEW_ROLE.name && role[0].birthright === false
+      && role[0].application === PHASE20_NEW_ROLE.application && same([...role[0].functionIds].sort(), Object.keys(PHASE20_NEW_FUNCTIONS).sort()) : role.length === 0, 'Phase 20 Parent role drift');
+  }
+  for (const row of ledger.operations.filter(o => o.ownerPlan?.startsWith('16-'))) {
+    const fn = catalogue.functions.filter(f => f.functionApiIds.includes(row.functionAPI));
+    need(fn.length === 1 && fn[0].id === row.functionId && same(fn[0].roleIds, ['role.student'])
+      && catalogue.roles.filter(role => role.functionIds.includes(fn[0].id)).every(role => role.id === 'role.student'), `Phase 16 Function drift ${row.row}`);
+    const api = catalogue.functionApis.filter(a => a.id === row.functionAPI || a.url === `${row.method}:${row.path}`);
+    need(api.length === 1 && api[0].functionId === row.functionId, `Phase 16 FunctionAPI drift ${row.row}`);
+    const inventory = snapshot.inventory.lms.served.filter(entry => entry.catalogueUrl === `${row.method}:${row.path}`);
+    need(inventory.length === 1 && inventory[0].specOperationId === row.operationId && same(inventory[0].functionApiIds, [row.functionAPI])
+      && same(inventory[0].roleIds, ['role.student']) && inventory[0].handler === `api::lms-question-set.${row.handler}`, `Phase 16 inventory drift ${row.row}`);
+    const descriptor = registry.split('\n').filter(line => line.includes(`"${row.method}:${row.path}"`));
+    const match = descriptor.length === 1 && descriptor[0].match(/: d\((.+)\),?$/);
+    const { params, ...scope } = match ? installedConfig(match[1]) : {};
+    need(same(params, Object.keys(row.parameters)) && same(scope, row.scope), `Phase 16 descriptor drift ${row.row}`);
+  }
   const fn = catalogue.functions.find(f => f.id === membership.functionAPI.functionId);
   need(fn && same(fn.roleIds, membership.functionAPI.roleIds) && fn.functionApiIds.includes(membership.functionAPI.id), 'Membership Function drift');
   for (const id of membership.functionAPI.roleIds) need(catalogue.roles.find(r => r.id === id)?.functionIds.includes(fn.id), 'Membership role drift');
@@ -339,8 +493,8 @@ export function checkContract(snapshot, { complete = false } = {}) {
   const ids = new Set();
   const allIds = Object.values(spec.paths).flatMap(path => Object.values(path).map(operation => operation?.operationId).filter(Boolean));
   need(new Set(allIds).size === allIds.length, 'Duplicate OpenAPI operationId');
-  for (const [path, methods] of Object.entries(baselineSpec.paths)) if (LMS_PATH.test(path)) need(same(spec.paths[path], queue && path === QUEUE_ADDITION.specPath ? withQueueSpec(methods) : methods), `Existing operation changed: ${path}`);
-  for (const [name, definition] of Object.entries(baselineSpec.components.schemas)) if (LMS_SCHEMA.test(name)) need(same(spec.components.schemas[name], passwordSetup && name === PASSWORD_SETUP_SCHEMA ? withPasswordSetup(definition) : definition), `Existing schema changed: ${name}`);
+  for (const [path, methods] of Object.entries(baselineSpec.paths)) if (LMS_PATH.test(path)) need(same(spec.paths[path], phase17SpecPath(phase17, path, phase16SpecPath(phase16, path, queue && path === QUEUE_ADDITION.specPath ? withQueueSpec(methods) : methods))), `Existing operation changed: ${path}`);
+  for (const [name, definition] of Object.entries(baselineSpec.components.schemas)) if (LMS_SCHEMA.test(name)) need(same(spec.components.schemas[name], baselineSchema(name, definition)), `Existing schema changed: ${name}`);
   for (const [name, definition] of Object.entries(ledger.schemas)) need(same(spec.components.schemas[name], definition), `Schema/projection drift: ${name}`);
   const expectedInputs = Object.fromEntries(ledger.operations.slice(1).map(o => [o.operationId, { parameters: o.parameters, query: o.query, request: o.request }]));
   need(same(inputs, expectedInputs), 'Input validator drift');
@@ -399,7 +553,7 @@ export function checkContract(snapshot, { complete = false } = {}) {
   const baselineStage = same(catalogue, baselineCatalogue) && registry === baselineRegistry;
   if (!baselineStage) {
     const grants = ledger.operations.filter(o => o.functionAPI);
-    need(catalogue.functionApis.length === grants.length, 'Grant count drift');
+    need(catalogue.functionApis.length === grants.length + phase17Grants(phase17).length, 'Grant count drift');
     for (const o of grants) need(catalogue.functionApis.some(api => api.id === o.functionAPI && api.url === `${o.method}:${o.path}`), `Grant drift ${o.row}`);
     for (const o of grants) need(registry.includes(`"${o.method}:${o.path}"`), `Registry drift ${o.row}`);
   }
@@ -415,7 +569,11 @@ export function checkContract(snapshot, { complete = false } = {}) {
   // An approved feedback activation reports the exact schemas it composed, so compatibility readers need no copy.
   const feedbackSchemas = feedback ? Object.fromEntries(['LmsRequestWritingFeedbackRequest', 'LmsRequestWritingFeedbackResponse',
     'LmsGetLatestWritingFeedbackResponse'].map(name => [name, ledger.schemas[name]])) : null;
-  return { status: 'contract verified', testDetail: detail, exams, feedback: feedback ? { schemas: feedbackSchemas } : false, operations: ledger.operations.length, schemas: Object.keys(schemas).length, pending };
+  return { status: 'contract verified', testDetail: detail, exams, phase16, phase16Operations: ledger.operations.filter(o => o.ownerPlan?.startsWith('16-')), phase17, phase17Operations: ledger.operations.filter(o => o.ownerPlan?.startsWith('17-')), phase19, phase19Operations: ledger.operations.filter(o => o.ownerPlan?.startsWith('19-')), phase20, phase20Operations: ledger.operations.filter(o => o.ownerPlan?.startsWith('20-')),
+    // The existing rows Phase 17 composes for the authorization matrix (item 5), with their new role and scope.
+    // FunctionAPIs Phase 17 adds for existing operations (item 5), keyed by catalogue URL.
+    phase17Grants: phase17Grants(phase17).map(grant => ({ id: grant.id, url: grant.url })),
+    phase17MatrixRows: phase17MatrixOperations(phase17, snapshot.ledger.operations).filter((o, index) => index < snapshot.ledger.operations.length && !same(o, snapshot.ledger.operations[index])).map(o => ({ row: o.row, role: o.role, scope: o.scope })), feedback: feedback ? { schemas: feedbackSchemas } : false, operations: ledger.operations.length, schemas: Object.keys(schemas).length, pending };
 }
 
 /** Parse the literal proof inventory with the compiler; never import or evaluate a test. */
@@ -452,7 +610,10 @@ function installedConfig(source, constants = {}) {
 export function checkMatrix(snapshot) {
   const matrix = matrixMetadata(snapshot.matrixSource);
   const detail = testDetailAddition(snapshot);
-  const operations = [...snapshot.ledger.operations, ...(detail ? [detail] : [])];
+  const phase16 = phase16Operations(phase16Items(snapshot, need), []);
+  // Phase 17 composes existing rows (item 5's Tutor homework scope) and appends its new rows.
+  const operations = [...phase17MatrixOperations(phase17Items(snapshot, need), snapshot.ledger.operations), ...(detail ? [detail] : []), ...phase16,
+    ...phase19NewRows(phase19Items(snapshot, need)), ...phase20NewRows(phase20Items(snapshot, need))];
   need(matrix.length === operations.length, 'Matrix row count drift');
   const seen = new Set();
   for (const [file, source] of Object.entries(snapshot.otherRouteSources ?? {})) {

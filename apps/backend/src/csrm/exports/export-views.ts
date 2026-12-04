@@ -4,6 +4,7 @@ import {
   type RiskRegisterHydrateRelation,
   type RiskRegisterItem,
   type RiskRegisterRepository,
+  type RiskRegisterRowFacts,
 } from "../../api/csrm-risk/services/risk-register";
 import {
   parseRiskRegisterExportQuery,
@@ -50,8 +51,11 @@ import {
   assertAnalystAssessmentScope,
   buildAssessmentExportQuery,
   projectAssessmentSummary,
+  requestInScope,
+  walkScopedAssessmentIds,
   type AssessmentExportQuery,
   type AssessmentRiskSummary,
+  type ScopeSpellings,
 } from "../../api/csrm-assessment/services/assessment-scope";
 import {
   assessmentStagesFor,
@@ -79,6 +83,7 @@ import { createStrapiAdministrationRepository } from "../../api/csrm-administrat
 import { assertAdministrationScope } from "../../api/csrm-administration/services/administration-workflow";
 import { ExportForbiddenError, ExportQueryError } from "./export-errors";
 import { exportLabel, exportViewColumns, exportViewMeta, type ExportColumn } from "./export-vocabulary";
+import { listMyRisks, parseMyRisksQuery, type MyRisksQuery } from "../treatment/my-risks-repository";
 
 /*
  * The export view registry (19-04; D-05, D-36). A view is a thin adapter over its list: the list's own scope check,
@@ -189,7 +194,30 @@ const RISK_REGISTER_EXTRACTORS: Readonly<Record<string, (row: RiskRegisterExport
   informationAsset: ({ document }) => relationText(document.informationAssetImpacted, "name"),
   treatmentResolveDate: ({ document }) => textOf(document.treatmentResolveDate),
   riskState: ({ document }) => riskStateOf(document),
+  // Phase 20 (20-10; F-B8; 20-UI-SPEC §6.1): hidden by default; each reads the register row.
+  division: ({ item }) => item.division,
+  businessUnit: ({ item }) => item.businessUnit,
+  treatmentProgress: ({ item }) => item.treatmentProgress,
+  resolveDate: ({ item }) => item.resolveDate,
+  reviewBy: ({ item }) => item.decisionReview?.date ?? null,
+  closedOn: ({ item }) => item.closedOn,
+  decidedBy: ({ item }) => item.decision?.decidedBy.displayName ?? null,
+  // Phase 20 (20-16; pilot amendment 10): the standing decision's authority, and the review states §1 words; a confirmed
+  // review, one not yet due and a risk with no standing decision write an empty cell.
+  authority: ({ item }) => item.decision?.authority ?? null,
+  decisionReview: ({ item }) => {
+    const state = item.decisionReview?.state;
+    return state !== undefined && DECISION_REVIEW_EXPORT_STATES.has(state) ? state : null;
+  },
 });
+
+/** The decision review states the export words (pilot amendment 10); every other state writes an empty cell. */
+const DECISION_REVIEW_EXPORT_STATES: ReadonlySet<string> = new Set(["due-soon", "due", "overdue", "not-confirmed", "reviewer-missing"]);
+
+/** The columns that read the page's decision facts (RiskRegisterRowFacts), hydrated only when one is chosen. */
+const RISK_REGISTER_ROW_FACT_COLUMNS: ReadonlySet<string> = new Set(["reviewBy", "decidedBy", "authority", "decisionReview"]);
+/** Where hydrate leaves a document's decision facts for project; never a stored field. */
+const ROW_FACTS = Symbol("riskRegisterRowFacts");
 
 /** The relation each column reads beyond the list's own hydrate. */
 const RISK_REGISTER_COLUMN_RELATIONS: Readonly<Record<string, RiskRegisterHydrateRelation>> = Object.freeze({
@@ -202,10 +230,27 @@ const RISK_REGISTER_COLUMN_RELATIONS: Readonly<Record<string, RiskRegisterHydrat
 /** The register's filter chip words (features/risks/risk-register.tsx), for the values no label family holds. */
 const RATING_NONE = "Not rated";
 const NOT_PROVIDED = "Not provided";
+/** The empty assessment type's word on the page's chips and the export's filter line (20-UI-SPEC §6.1; BT-17). */
+const NOT_SET = "Not set";
 const MITIGATION_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
   none: "No mitigation controls",
   any: "Any mitigation control",
+  "not-provided": NOT_PROVIDED,
 });
+/** Phase 20 (D-17, D-23): the decision review filter's words. */
+const DECISION_REVIEW_FILTER_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  "due-soon": "Due soon",
+  overdue: "Overdue",
+  "not-confirmed": "Not confirmed",
+  "reviewer-missing": "Reviewer missing",
+  // Phase 21 (21-12; ruling 17; 21-UI-SPEC pilot amendment item 1): the acceptances that stand.
+  confirmed: "Confirmed",
+});
+
+/** Phase 21 (21-12): a position filter's chip value: the served label, or Not on the scale. */
+function positionLabel(value: string | undefined): string | undefined {
+  return value === undefined ? undefined : value === "not-on-scale" ? "Not on the scale" : value;
+}
 
 function ratingLabel(value: string): string {
   return value === "none" ? RATING_NONE : value;
@@ -221,6 +266,12 @@ function registerFilters(filters: RiskRegisterFilters, selected: Record<string, 
     ["Treatment status", filters.treatmentStatus === undefined ? undefined : filters.treatmentStatus === "none" ? NOT_PROVIDED : exportLabel("treatmentStatus", filters.treatmentStatus)],
     ["Inherent rating", filters.inherentRating && ratingLabel(filters.inherentRating)],
     ["Residual rating", filters.residualRating && ratingLabel(filters.residualRating)],
+    // Phase 21 (21-12; ruling 12): the positions, a served label or Not on the scale, and the recorded exemption.
+    ["Inherent likelihood", positionLabel(filters.inherentLikelihood)],
+    ["Inherent consequence", positionLabel(filters.inherentConsequence)],
+    ["Residual likelihood", positionLabel(filters.residualLikelihood)],
+    ["Residual consequence", positionLabel(filters.residualConsequence)],
+    ["Exception", filters.exception && "With an exception"],
     ["Risk owner", named("riskOwner")],
     ["Treatment owner", named("treatmentOwner")],
     ["Related assessment", named("assessment")],
@@ -230,7 +281,15 @@ function registerFilters(filters: RiskRegisterFilters, selected: Record<string, 
     ["Mitigation-control status", filters.mitigationStatus && (MITIGATION_STATUS_LABELS[filters.mitigationStatus] ?? filters.mitigationStatus)],
     ["Risk state", filters.state && exportLabel("riskState", filters.state)],
     ["Stage", filters.stage && exportLabel("riskStage", filters.stage)],
-    ["Treatment action", filters.treatmentAction],
+    ["Treatment action", filters.treatmentAction === "none" ? "None" : filters.treatmentAction],
+    // 20-review BT-17, WA-06 (20-UI-SPEC §6.1, §6.2, §10): an unset type reads as the page's chip, "Not set".
+    ["Assessment type", filters.assessmentType === "none" ? NOT_SET : filters.assessmentType],
+    ["Division", filters.division],
+    ["Business unit", filters.businessUnit],
+    ["Control", filters.control],
+    ["Risk Type", filters.riskType],
+    ["Progress", filters.progress],
+    ["Decision review", filters.decisionReview && DECISION_REVIEW_FILTER_LABELS[filters.decisionReview]],
     ["Due state", filters.dueState && exportLabel("treatmentDueState", filters.dueState)],
     ["Mitigation-control effectiveness", filters.mitigationEffectiveness && (filters.mitigationEffectiveness === "none" ? NOT_PROVIDED : filters.mitigationEffectiveness)],
     ["Target date from", filters.targetDateFrom],
@@ -282,9 +341,17 @@ export function riskRegisterExportView(repository: RiskRegisterRepository): List
         const relation = RISK_REGISTER_COLUMN_RELATIONS[column.key];
         return relation ? [relation] : [];
       });
-      return inIdOrder(ids, await repository.hydrate(ids, { relations }));
+      const documents = inIdOrder(ids, await repository.hydrate(ids, { relations }));
+      if (repository.rowFacts && columns.some((column) => RISK_REGISTER_ROW_FACT_COLUMNS.has(column.key))) {
+        const facts = await repository.rowFacts(ids);
+        for (const document of documents) (document as Record<PropertyKey, unknown>)[ROW_FACTS] = facts.get(document.documentId as string);
+      }
+      return documents;
     },
-    project: (document, today) => ({ item: projectRiskRegisterItem(document, today), document }),
+    project: (document, today) => ({
+      item: projectRiskRegisterItem(document, today, (document as Record<PropertyKey, unknown>)[ROW_FACTS] as RiskRegisterRowFacts | undefined),
+      document,
+    }),
     extractors: RISK_REGISTER_EXTRACTORS,
   };
 }
@@ -354,6 +421,8 @@ const REQUESTS_SORT_LABELS: Readonly<Record<ReviewQueueSort["field"], string>> =
   title: "Title",
   requestStatus: "Status",
   updatedAt: "Updated",
+  // Phase 21 (21-07; D-12): the queue's In stage column's header.
+  inStage: "In stage",
 });
 
 /** No export column reads unread notes or the pick-up offer, so the queue's projection is given neither. */
@@ -411,19 +480,28 @@ export function requestsExportView(strapi: unknown): ListExportView<AnalystRevie
           ["Status", filters.requestStatus && exportLabel("requestStatus", filters.requestStatus)],
           ["Assigned to", filters.assignee && REVIEW_ASSIGNEE_LABELS[filters.assignee]],
           ["Notes", filters.notes && "New notes"],
+          // Phase 21 (21-07; ruling 12; F-W8): the list's Stage and Time in stage chips, by the vocabulary's words.
+          ["Stage", filters.stage && exportLabel("requestStage", filters.stage)],
+          ["Time in stage", filters.ageBand && exportLabel("ageBand", filters.ageBand)],
           ["Title", filters.title],
           ["Request", filters.requestNumber],
           ["Due date", filters.dueDate],
+          ["Assessment type", filters.assessmentType === "none" ? NOT_SET : filters.assessmentType],
+          ["Division", filters.division],
+          ["Business unit", filters.businessUnit],
+          ["Information system", filters.informationSystem],
+          ["Information asset", filters.informationAsset],
         ]),
         sort: sortDescription(sort[0], REQUESTS_SORT_LABELS),
       };
     },
-    async count({ read }) {
-      return read.kind === "outside-queue" ? 0 : repository.count(read, activeIds(read.bucket));
+    // Phase 21 (21-07; D-12): the stage and age band filters and the inStage order count to the pipeline's one today.
+    async count({ read }, today) {
+      return read.kind === "outside-queue" ? 0 : repository.count(read, activeIds(read.bucket), today);
     },
-    async selectIds({ read }, limit) {
+    async selectIds({ read }, limit, today) {
       if (read.kind === "outside-queue") return [];
-      return repository.selectPage({ ...read, pagination: { page: 1, pageSize: limit } }, activeIds(read.bucket));
+      return repository.selectPage({ ...read, pagination: { page: 1, pageSize: limit } }, activeIds(read.bucket), today);
     },
     async hydrate(ids) {
       // The queue's own hydration (people as a documentId and a display name alone), in the batches it allows.
@@ -806,6 +884,11 @@ const RISK_ASSESSMENTS_EXTRACTORS: Readonly<Record<string, (row: AssessmentListE
   highestResidualRating: (row) => textOrNull(row.highestResidualRating),
   draftInitiatedBy: (row) => personName(row.generatedBy),
   releasedAt: (row) => instantText(row.approvalDate),
+  // 20-23 (the operator's ruling carried from 20-21; 20-UI-SPEC §10): the request's type, division and business unit,
+  // from the list's own projection, so the list's columns export as they show.
+  assessmentType: (row) => textOrNull(row.assessmentType),
+  division: (row) => textOrNull(row.division),
+  businessUnit: (row) => textOrNull(row.businessUnit),
 });
 
 /** The My risk assessments extractors: the list's own items, which never name who generated a draft (D-23). */
@@ -868,7 +951,7 @@ type AssessmentDocuments = {
  */
 export function riskAssessmentsExportView(
   strapi: unknown,
-  options: { peerAskedIds?: readonly string[]; openPointAssessmentIds?: readonly string[] } = {},
+  options: { peerAskedIds?: readonly string[]; openPointAssessmentIds?: readonly string[]; scopeSpellings?: ScopeSpellings } = {},
 ): ListExportView<AssessmentExportQuery, AssessmentListExportRow> {
   const meta = exportViewMeta("risk-assessments");
   const documents = () => (strapi as { documents: (uid: string) => unknown }).documents(ASSESSMENT_UID) as AssessmentDocuments;
@@ -880,6 +963,8 @@ export function riskAssessmentsExportView(
   let populate: Document | null = null;
   // The parsed scope, for the hydrate's second read (BE1-06): the list's own filters.
   let scopeFilters: Document | null = null;
+  // Ruling D-2 on S2-U-2: beyond 200 spellings, the requests the division and business unit match, kept in memory.
+  let scopeRequestIds: ReadonlySet<string> | undefined;
   const assertScope = (state: unknown): void => {
     try {
       assertAnalystAssessmentScope(state);
@@ -898,9 +983,10 @@ export function riskAssessmentsExportView(
       try {
         // Phase 17.1 (UI-D14): filters[peer]=me matches the assessments the controller resolved (peerApprovalsAskedOf);
         // Phase 17.2 (ruling 21): filters[contestPoints]=open and filters[assigned]=me through the list's own parser.
-        const parsed = buildAssessmentExportQuery(query, state, options.peerAskedIds, options.openPointAssessmentIds);
+        const parsed = buildAssessmentExportQuery(query, state, options.peerAskedIds, options.openPointAssessmentIds, options.scopeSpellings);
         populate = parsed.populate;
         scopeFilters = isRecord(parsed.countQuery.filters) ? parsed.countQuery.filters : null;
+        scopeRequestIds = parsed.scopeRequestIds;
         return parsed;
       } catch (error) {
         if (error instanceof AssessmentScopeError && error.status === 400) throw new ExportQueryError();
@@ -908,8 +994,11 @@ export function riskAssessmentsExportView(
         throw error;
       }
     },
-    auditQuery({ q, status, overallRating, approvedFrom, approvedTo, peer, assigned, contestPoints, sort }) {
+    auditQuery({ q, status, overallRating, approvedFrom, approvedTo, peer, assigned, contestPoints, assessmentType, division, businessUnit, sort }) {
       const filters: Record<string, string> = {};
+      if (assessmentType !== undefined) filters.assessmentType = assessmentType;
+      if (division !== undefined) filters.division = division;
+      if (businessUnit !== undefined) filters.businessUnit = businessUnit;
       if (status !== undefined) filters.status = status;
       if (overallRating !== undefined) filters.overallRating = overallRating;
       if (approvedFrom !== undefined) filters.approvedFrom = approvedFrom;
@@ -919,7 +1008,7 @@ export function riskAssessmentsExportView(
       if (contestPoints !== undefined) filters.contestPoints = contestPoints;
       return { filters, search: q ?? null, sort: sort.join(",") };
     },
-    async describe({ q, status, overallRating, approvedFrom, approvedTo, peer, assigned, contestPoints, sort }) {
+    async describe({ q, status, overallRating, approvedFrom, approvedTo, peer, assigned, contestPoints, assessmentType, division, businessUnit, sort }) {
       const [field, direction] = (sort[0] ?? "").split(":");
       return {
         search: q ?? null,
@@ -933,12 +1022,21 @@ export function riskAssessmentsExportView(
           ["Overall rating", overallRating],
           ["Released from (UTC)", releasedDateChip(approvedFrom)],
           ["Released to (UTC)", releasedDateChip(approvedTo)],
+          ["Assessment type", assessmentType === "none" ? NOT_SET : assessmentType],
+          ["Division", division],
+          ["Business unit", businessUnit],
         ]),
         sort: sortDescription({ field, direction: direction === "desc" ? "desc" : "asc" }, ASSESSMENT_SORT_LABELS),
       };
     },
-    count: ({ countQuery }) => documents().count(countQuery),
-    async selectIds({ countQuery, sort }, limit) {
+    // Ruling D-2: beyond 200 spellings, the count and the ids are the list's own walk (walkScopedAssessmentIds).
+    count: async ({ countQuery, sort, scopeRequestIds: requestIds }) => (requestIds === undefined
+      ? documents().count(countQuery)
+      : (await walkScopedAssessmentIds(documents(), { filters: countQuery.filters as Document, sort, requestIds, start: 0, limit: 0 })).total),
+    async selectIds({ countQuery, sort, scopeRequestIds: requestIds }, limit) {
+      if (requestIds !== undefined) {
+        return (await walkScopedAssessmentIds(documents(), { filters: countQuery.filters as Document, sort, requestIds, start: 0, limit })).ids;
+      }
       const rows = await documents().findMany({
         ...countQuery,
         // The sorted fields are read with the id, so every database orders by selected columns.
@@ -953,11 +1051,14 @@ export function riskAssessmentsExportView(
       if (!populate || !scopeFilters) throw new TypeError("CSRM risk-assessments export hydrated before its query was parsed.");
       // BE1-06: the ids are re-read within the list's own scope and filters, so a record that left the scope between the
       // two reads is not written.
-      const found = await documents().findMany({
+      const read = await documents().findMany({
         filters: { $and: [structuredClone(scopeFilters), { documentId: { $in: [...ids] } }] },
         populate: structuredClone(populate),
         limit: ids.length,
       });
+      // Ruling D-2: beyond 200 spellings, the division and business unit are matched here, as the walk matched them.
+      const requestIds = scopeRequestIds;
+      const found = requestIds === undefined ? read : read.filter((document) => requestInScope(document, requestIds));
       // As the list does (listDocuments): one grouped aggregate and one round read over the batch's assessments.
       summaries = await riskSummariesFor(connection(), found.map((document) => document.id));
       stages = await assessmentStagesFor(strapi, found);
@@ -1169,6 +1270,87 @@ export function referenceListExportView(strapi: unknown, kind: AdministrationKin
   };
 }
 
+/* ---- Phase 20 (20-09; ruling 17; 20-UI-SPEC pilot amendment 5): "My risks and treatments" ---- */
+
+const MY_RISKS_PART_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  "risk-owner": "Risk owner", "executive-approver": "Executive approver", "treatment-owner": "Treatment owner", "control-owner": "Control owner",
+});
+const MY_RISKS_NEXT_STEPS: Readonly<Record<string, string>> = Object.freeze({
+  decide: "Decide", approve: "Approve", "decide-again": "Decide again", "update-treatment": "Update the treatment",
+  "review-acceptance": "Review acceptance", "renew-exception": "Renew exception",
+});
+
+type MyRiskExportRow = Record<string, unknown>;
+
+const MY_RISKS_EXTRACTORS: Readonly<Record<string, (row: MyRiskExportRow) => ExportCellValue>> = Object.freeze({
+  riskNumber: (row) => (typeof row.riskNumber === "string" ? row.riskNumber : null),
+  riskStatement: (row) => (typeof row.riskStatement === "string" ? row.riskStatement : null),
+  yourPart: (row) => (Array.isArray(row.parts) ? (row.parts as string[]).map((part) => MY_RISKS_PART_LABELS[part] ?? part).join(" · ") : null),
+  residualRating: (row) => (typeof row.residualRating === "string" ? row.residualRating : null),
+  treatment: (row) => {
+    const tracking = isRecord(row.tracking) ? row.tracking : null;
+    if (row.stage !== "released") return "Not tracked yet";
+    if (!tracking || tracking.applicable !== true) return "Accepted";
+    return typeof tracking.status === "string" ? exportLabel("treatmentStatus", tracking.status) : null;
+  },
+  treatmentOwner: (row) => (isRecord(row.treatmentOwner) && typeof row.treatmentOwner.displayName === "string" ? row.treatmentOwner.displayName : null),
+  reviewBy: (row) => (isRecord(row.decisionReview) && typeof row.decisionReview.date === "string" ? row.decisionReview.date : null),
+  nextStep: (row) => (typeof row.nextStep === "string" ? MY_RISKS_NEXT_STEPS[row.nextStep] ?? "Nothing now" : "Nothing now"),
+  assessment: (row) => (isRecord(row.assessment) && typeof row.assessment.assessmentNumber === "string" ? row.assessment.assessmentNumber : null),
+});
+
+/**
+ * The owner list's export (ruling 17): exactly what listMyRisks returns to the viewer, every page under Phase 19's cap,
+ * in the list's words. It reads only listMyRisks, so no file holds a risk the viewer holds no part on.
+ */
+export function myRisksExportView(strapi: unknown): ListExportView<MyRisksQuery & { readonly raw: Readonly<Record<string, unknown>> }, MyRiskExportRow> {
+  const meta = exportViewMeta("my-risks");
+  let state: unknown = null;
+  let rows: Map<string, MyRiskExportRow> | null = null;
+  const load = async (parsed: { raw: Readonly<Record<string, unknown>> }) => {
+    if (!rows) {
+      const { format: _format, timeZone: _zone, ...query } = parsed.raw;
+      const listed = await listMyRisks({ strapi, state, query, paged: false });
+      rows = new Map(listed.items.map((item) => [String(item.id), item]));
+    }
+    return rows;
+  };
+  return {
+    key: meta.key,
+    slug: meta.slug,
+    heading: meta.heading,
+    assertScope: (viewerState) => {
+      const identity = isRecord(viewerState) && isRecord(viewerState.idamboxUser) ? viewerState.idamboxUser : null;
+      if (!identity) throw new ExportForbiddenError();
+    },
+    parseExportQuery(query, viewerState) {
+      state = viewerState;
+      try {
+        return { ...parseMyRisksQuery(query, { paged: false }), raw: query };
+      } catch {
+        throw new ExportQueryError();
+      }
+    },
+    auditQuery(parsed) {
+      const filters: Record<string, string> = { show: parsed.show };
+      for (const key of ["part", "status", "dueState", "stage", "assessment"] as const) if (parsed[key] !== undefined) filters[key] = String(parsed[key]);
+      return { filters, search: parsed.q ?? null, sort: `${parsed.sort}:${parsed.direction}` };
+    },
+    async describe(parsed) {
+      return {
+        search: parsed.q ?? null,
+        filters: chipsOf([["Your part", parsed.part && MY_RISKS_PART_LABELS[parsed.part]], ["Treatment", parsed.status]]),
+        sort: null,
+      };
+    },
+    count: async (parsed) => (await load(parsed)).size,
+    selectIds: async (parsed, limit) => [...(await load(parsed)).keys()].slice(0, limit),
+    hydrate: async (ids) => ids.map((id) => rows?.get(id)).filter((row): row is MyRiskExportRow => row !== undefined) as unknown as readonly Document[],
+    project: (document) => document as unknown as MyRiskExportRow,
+    extractors: MY_RISKS_EXTRACTORS,
+  };
+}
+
 /** Every registered view's key and extractors, for the vocabulary's closure test (D-36: Phases 18, 20 and 22 add theirs). */
 export function registeredExportViews(): readonly { readonly key: string; readonly extractors: readonly string[] }[] {
   return [
@@ -1180,6 +1362,8 @@ export function registeredExportViews(): readonly { readonly key: string; readon
     { key: "alerts", extractors: Object.keys(ALERTS_EXTRACTORS) },
     { key: "risk-assessments", extractors: Object.keys(RISK_ASSESSMENTS_EXTRACTORS) },
     { key: "my-risk-assessments", extractors: Object.keys(MY_RISK_ASSESSMENTS_EXTRACTORS) },
+    // 20-09 (ruling 17): the owner list.
+    { key: "my-risks", extractors: Object.keys(MY_RISKS_EXTRACTORS) },
     // 19-14: the four reference lists.
     ...REFERENCE_LIST_KINDS.map((kind) => ({ key: kind, extractors: Object.keys(referenceListExtractors(kind)) })),
   ];

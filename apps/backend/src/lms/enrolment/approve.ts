@@ -8,6 +8,9 @@ import { runEnrolmentUserCreate } from "../../iam/identity/write-context";
 import { KeycloakProvisioningError } from "../../keycloak/admin-client";
 import { isApplicationEnabled } from "../../platform/application-config";
 import { claimPasswordSetupAttempt, sendEnrolmentPasswordSetup, type PasswordSetupOutcome } from "./password-setup";
+import { recordConsent } from "../family/consents";
+import { assignParentRole, linkGuardian } from "../family/links";
+import { LMS_CONSENT_KINDS } from "../model/family";
 
 const LEAD = "api::lms-enrolment.lms-enrolment";
 const USER = "api::idambox-user.idambox-user";
@@ -106,7 +109,8 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
   const { enrolmentId } = valid.params as { enrolmentId: string };
   let remoteSubject: string | null = null;
   type ApprovalData = { documentId: string; enrolmentStatus: "APPROVED"; provisionedUser: { documentId: string }; passwordSetup?: PasswordSetupOutcome };
-  let outcome: { body: { data: ApprovalData }; transition?: { userDocumentId: string; externalSubject: string | null } };
+  let outcome: { body: { data: ApprovalData }; transition?: { userDocumentId: string; externalSubject: string | null };
+    guardian?: { userDocumentId: string; externalSubject: string | null } };
   try {
     outcome = await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
       const meta = host.db.metadata.get(LEAD);
@@ -115,7 +119,7 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
       const count = await host.db.getConnection(meta.tableName).transacting(trx).where(column, enrolmentId)
         .update({ [column]: trx.ref(column) });
       if (!count) return fail(404, "LMS enrolment was not found.");
-      const lead = await host.db.query(LEAD).findOne({ where: { documentId: enrolmentId }, populate: ["provisionedUser", "campus"] });
+      const lead = await host.db.query(LEAD).findOne({ where: { documentId: enrolmentId }, populate: ["provisionedUser", "campus", "familyEnrolment"] });
       if (!lead) return fail(404, "LMS enrolment was not found.");
       const result = (userDocumentId: string): { body: { data: ApprovalData } } => ({ body: { data: {
         documentId: enrolmentId, enrolmentStatus: "APPROVED", provisionedUser: { documentId: userDocumentId },
@@ -126,6 +130,11 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
         if (profile && event) return result(lead.provisionedUser.documentId);
       }
       if (lead.enrolmentStatus !== "PENDING" || lead.provisionedUser) return fail(409, "LMS enrolment cannot be approved in its current state.");
+      // lms-phase-20-families-consent item 3: no child is ever provisioned onto a parent's email (decision 6, Phase 25).
+      if (lead.familyEnrolment && lead.childHasOwnEmail === false) {
+        throw Object.assign(new Error("LMS_ENROLMENT_SIGN_IN_REQUIRED: This learner needs a sign-in of their own (decision 6, Phase 25)."),
+          { status: 409, code: "LMS_ENROLMENT_SIGN_IN_REQUIRED", name: "ConflictError", expose: true });
+      }
       const userRef = await provisionEnrolmentUser(host, Object.freeze({ id: lead.id, documentId: enrolmentId,
         firstName: lead.firstName, lastName: lead.lastName, contactEmail: lead.contactEmail }), trx);
       remoteSubject = userRef.externalSubject ?? null;
@@ -144,7 +153,9 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
       await appendLmsEvent(host, { eventType: "APPROVED", occurredAt: new Date(), userDocumentId: user.documentId,
         actorRole: "Admin", sourceType: "enrolment", sourceId: lead.id, sourceDocumentId: enrolmentId,
         dedupeKey: `enrolment:${enrolmentId}:APPROVED`, payload: { adminId } });
-      return { ...result(user.documentId), transition: { userDocumentId: user.documentId, externalSubject: (user.externalSubject as string | null) ?? null } };
+      const guardian = lead.familyEnrolment ? await approveFamilyGuardian(host, trx, lead, user.documentId as string, enrolmentId, adminId) : undefined;
+      return { ...result(user.documentId), transition: { userDocumentId: user.documentId, externalSubject: (user.externalSubject as string | null) ?? null },
+        ...(guardian ? { guardian } : {}) };
     });
   } catch (error) {
     if (remoteSubject) host.log.error("LMS_ENROLMENT_RECONCILIATION_REQUIRED", {
@@ -157,5 +168,43 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
   claimPasswordSetupAttempt(enrolmentId);
   // Amendment 2, question 2 (A): the documented response carries the outcome; a replay omits it.
   const passwordSetup = await sendEnrolmentPasswordSetup(host, { enrolmentDocumentId: enrolmentId, ...outcome.transition }, "approval");
+  // A guardian created by this approval gets the same password-setup email; the response keeps reporting the learner's.
+  if (outcome.guardian) await sendEnrolmentPasswordSetup(host, { enrolmentDocumentId: enrolmentId, ...outcome.guardian }, "approval");
   return { data: { ...outcome.body.data, passwordSetup } satisfies ApprovalData };
+}
+
+/**
+ * lms-phase-20-families-consent item 5: inside the approval transaction, after the learner is provisioned, find or
+ * provision the guardian by email, merge the LMS Parent Role, create the ACTIVE link and store the child's consents.
+ * Returns the guardian's password-setup target when this approval created the guardian.
+ */
+async function approveFamilyGuardian(host: Core.Strapi, trx: Knex.Transaction, lead: LmsRow, learner: string, enrolmentId: string, adminId: number) {
+  const family = lead.familyEnrolment as LmsRow;
+  const email = String(family.guardianEmail ?? "").trim().toLowerCase();
+  let guardian = await host.db.query(USER).findOne({ where: { $or: [{ email: { $eqi: email } }, { username: { $eqi: email } }] } }) as LmsRow | null;
+  let created: { userDocumentId: string; externalSubject: string | null } | undefined;
+  if (guardian && guardian.accountStatus !== "active") {
+    throw Object.assign(new Error("LMS_GUARDIAN_INACTIVE: the guardian's account is not active."), { status: 409, code: "LMS_GUARDIAN_INACTIVE", name: "ConflictError", expose: true });
+  }
+  if (!guardian) {
+    const ref = await provisionEnrolmentUser(host, Object.freeze({ id: lead.id, documentId: enrolmentId, firstName: String(family.guardianFirstName),
+      lastName: String(family.guardianLastName), contactEmail: email }), trx);
+    guardian = await host.db.query(USER).findOne({ where: { documentId: ref.documentId } }) as LmsRow | null;
+    if (!guardian) return fail(409, "LMS_ENROLMENT_ADMIN_RESOLUTION_REQUIRED: provisioned guardian is unavailable.");
+    created = { userDocumentId: guardian.documentId, externalSubject: (guardian.externalSubject as string | null) ?? null };
+  }
+  if (guardian.documentId === learner) {
+    throw Object.assign(new Error("LMS_GUARDIAN_IS_LEARNER: the guardian email is the learner's own."), { status: 409, code: "LMS_GUARDIAN_IS_LEARNER", name: "ConflictError", expose: true });
+  }
+  await assignParentRole(host, guardian.documentId);
+  await linkGuardian(host, { guardian: guardian.documentId, student: learner, relationship: family.relationship as "PARENT" | "GUARDIAN" | "CARER",
+    source: "ENROLMENT", actorDocumentId: null, actorRole: "Admin", adminUserId: adminId });
+  const requested = (lead.requestedConsents ?? {}) as Record<string, unknown>;
+  for (const kind of LMS_CONSENT_KINDS) {
+    // An unticked box is "not given" (no row), never "withdrawn": nothing was given to withdraw.
+    if (requested[kind] !== true) continue;
+    await recordConsent(host, { student: learner, kind, status: "GIVEN", via: "ENROLMENT",
+      actorDocumentId: guardian.documentId, actorRole: "Parent" });
+  }
+  return created;
 }

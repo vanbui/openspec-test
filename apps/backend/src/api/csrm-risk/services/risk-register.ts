@@ -1,12 +1,35 @@
-import { ALERT_DUE_SOON_WINDOW_DAYS } from "../../../csrm/insights/insight-constants";
+import { ALERT_DUE_SOON_WINDOW_DAYS, HEAT_MAP_RISK_CAP, TREND_ID_CHUNK } from "../../../csrm/insights/insight-constants";
+import { foldHeatMap, NOT_ON_SCALE, type HeatMapRow, type HeatMapSideCounts } from "../../../csrm/insights/heat-map-fold";
 import {
   applyTreatmentDueStatePredicate,
   applyTreatmentStatusPredicate,
   deriveTreatmentDueState,
+  TREATMENT_APPLICABLE_SQL,
   TREATMENT_DERIVED_STATUS_SQL,
+  TREATMENT_EFFECTIVE_PROGRESS_SQL,
+  TREATMENT_GOVERNING_DATE_SQL,
   type TreatmentDueState,
 } from "../../../csrm/insights/treatment-due-state";
-import { deriveTreatmentStatus, type TreatmentTrackingFacts } from "../../../csrm/treatment/treatment-facts";
+import {
+  deriveTreatmentStatus,
+  effectiveTreatmentProgress,
+  governingTreatmentDate,
+  isTreatmentApplicable,
+  type TreatmentTrackingFacts,
+} from "../../../csrm/treatment/treatment-facts";
+import {
+  applyConfirmedAcceptancePredicate,
+  applyDecisionReviewStatePredicate,
+  COMPLETING_ACT_REVIEW_DATE_SQL,
+  decisionReviewDate,
+  decisionReviewDateSql,
+  decisionReviewers,
+  decisionReviewState,
+  type DecisionReviewSqlDialect,
+  type DecisionReviewState,
+} from "../../../csrm/treatment/decision-review";
+import { isRiskRating, publishedRiskScale, type PublishedRiskScale } from "../../../csrm/risk-scale";
+import { NO_POST_RELEASE, readAnalystPostRelease, type AnalystPostRelease } from "../../../csrm/treatment/owner-risk-read";
 import { isUtcDate } from "../../../csrm/insights/utc-date";
 import { activeRiskSql, isActiveRisk, withdrawnRiskSql } from "../../../csrm/active-risk";
 import { releasedDecisionOfRisk } from "../../../csrm/acceptance/released-decision";
@@ -15,8 +38,12 @@ import { decisionRowFactsOf } from "../../csrm-assessment/services/acceptance-ro
 import { projectRiskWithdrawal } from "../../csrm-assessment/services/assessment-scope";
 import { isReleased } from "../../csrm-assessment/services/assessment-workflow";
 import {
+  parseRiskRegisterExportQuery,
   parseRiskRegisterQuery,
+  RiskRegisterQueryError,
+  RISK_REGISTER_ASSESSMENT_TYPES,
   RISK_REGISTER_EFFECTIVENESS_RATINGS,
+  RISK_REGISTER_POSITION_FILTERS,
   RISK_REGISTER_RATINGS,
   RISK_REGISTER_TREATMENT_ACTIONS,
   RISK_REGISTER_TREATMENT_STATUSES,
@@ -48,7 +75,13 @@ type QueryBuilder = {
   from: (table: string) => QueryBuilder;
   then: Promise<RecordValue[]>["then"];
 };
-type Connection = ((table: string) => QueryBuilder) & { raw: (sql: string, bindings?: unknown[]) => unknown };
+type Connection = ((table: string) => QueryBuilder) & { raw: (sql: string, bindings?: unknown[]) => unknown; client?: { config?: { client?: unknown } } };
+
+/** The dialect a raw date expression is written for: PostgreSQL by its knex client name, SQLite otherwise. */
+function dialectOf(connection: Connection): DecisionReviewSqlDialect {
+  const client = connection.client?.config?.client;
+  return client === "pg" || client === "postgres" || client === "postgresql" ? "postgres" : "sqlite";
+}
 
 /**
  * The branch of the register's scope a Risk is in (D-40, D-44): released when its parent assessment
@@ -73,9 +106,29 @@ export type RiskRegisterItem = {
   stage: RiskRegisterStage;
   /** The recorded JDL treatment action (D-44); "accepted" is a released, open Risk with Accept, decided by the reader. */
   treatmentAction: typeof RISK_REGISTER_TREATMENT_ACTIONS[number] | null;
-  /** D-41: released, open, and Accept; computed here so a closed Risk is never marked Accepted. */
+  /** D-41: released, open, and Accept; computed here so a closed Risk is never marked Accepted. Phase 20 D-17: and not a decision not confirmed. */
   accepted: boolean;
+  /* Phase 20 (D-22, D-23): through the risk's request, and the risk's living state after release. */
+  assessmentType: typeof RISK_REGISTER_ASSESSMENT_TYPES[number] | null;
+  division: string | null;
+  businessUnit: string | null;
+  /** The effective progress of an applicable treatment (D-07), else null. */
+  treatmentProgress: string | null;
+  /** The governing resolve date of an applicable treatment (G-16), else null. */
+  resolveDate: string | null;
+  /** The decision review's date and state, or null when none applies (D-17). */
+  decisionReview: { date: string | null; state: DecisionReviewState } | null;
+  closedOn: string | null;
+  /** The standing completing act: who decided and in which part (17.1 D-36), for the Accepted risks view. */
+  decision: { decidedBy: { documentId: string; displayName: string }; authority: "risk-owner" | "executive-approver" } | null;
 };
+
+/** Phase 20 (D-17, D-23): the facts a page's rows read beyond the hydrated risk, from one query and one decision read. */
+export type RiskRegisterRowFacts = Readonly<{
+  completingReviewDate: string | null;
+  hasDecisionRows: boolean;
+  decision: RiskRegisterItem["decision"];
+}>;
 
 /**
  * The relations an export may add to a hydrated row (19-04; D-06): only the ones its chosen columns read. The list
@@ -93,6 +146,26 @@ export type RiskRegisterRepository = {
   selectPage: (input: { filters: RiskRegisterFilters; sort: RiskRegisterSort; offset: number; limit: number; today: string }) => Promise<string[]>;
   hydrate: (documentIds: readonly string[], options?: { relations?: readonly RiskRegisterHydrateRelation[] }) => Promise<RecordValue[]>;
   selectedLabels?: (filters: RiskRegisterFilters) => Promise<Record<string, { documentId: string; label: string }>>;
+  /** Phase 20: the rows' decision facts by documentId; absent, every row reads none. */
+  rowFacts?: (documentIds: readonly string[]) => Promise<Map<string, RiskRegisterRowFacts>>;
+};
+
+/** Phase 21 (21-12; D-15): one matched risk's stored positions, keyed by its row id for the keyset page. */
+export type RiskHeatMapPositionRow = {
+  id: number;
+  inherentLikelihood: unknown;
+  highestInherentConsequence: unknown;
+  residualLikelihood: unknown;
+  highestResidualConsequence: unknown;
+};
+
+/**
+ * Phase 21 (21-12; F-B11): what the heat map reads, both through the register's one base query: the matched total, and the
+ * positions of the matched risks a keyset page at a time (row id above `afterId`, ascending).
+ */
+export type RiskHeatMapRepository = {
+  count: RiskRegisterRepository["count"];
+  heatMapPositions: (input: { filters: RiskRegisterFilters; today: string; afterId: number; limit: number }) => Promise<RiskHeatMapPositionRow[]>;
 };
 
 export const MAX_RISK_DETAIL_CONTROL_IMPLEMENTATIONS = 1_000;
@@ -104,6 +177,8 @@ export type RiskRegisterDetailRepository = {
   findControlImplementations: (riskDocumentId: string, limit: number) => Promise<RecordValue[]>;
   /** Phase 17.1 (D-52): the Risk's decision rows, oldest first, populated with RISK_DECISION_POPULATE. */
   findDecisionRows: (riskDocumentId: string, limit: number) => Promise<RecordValue[]>;
+  /** Phase 20 (D-13 to D-16): a released risk's living state for the viewer; absent, the detail serves none. */
+  findPostRelease?: (riskDocumentId: string, state: unknown) => Promise<AnalystPostRelease>;
 };
 
 export class RiskRegisterError extends Error {
@@ -372,7 +447,12 @@ export async function getRiskRegisterDetail(input: {
     ? await input.repository.findDecisionRows(input.riskDocumentId, MAX_RISK_DETAIL_DECISION_ROWS + 1)
     : [];
   if (decisionRows.length > MAX_RISK_DETAIL_DECISION_ROWS) detailUnavailable();
-  return projectRiskRegisterDetail(risk, implementations, decisionRows);
+  const detail = projectRiskRegisterDetail(risk, implementations, decisionRows);
+  // Phase 20 (D-13 to D-16; 20-UI-SPEC §7): the living state after release; null fields for a risk under assessment.
+  const postRelease = detail.parentLock === "released" && input.repository.findPostRelease
+    ? await input.repository.findPostRelease(input.riskDocumentId, input.state)
+    : NO_POST_RELEASE;
+  return { ...detail, ...postRelease };
 }
 
 function isRecord(value: unknown): value is RecordValue {
@@ -438,7 +518,42 @@ function withdrawnAtOf(value: unknown): string | Date | null {
  * the withdrawal are read to derive them (Phase 20 D-08, D-09) but are not
  * disclosed on the row.
  */
-export function projectRiskRegisterItem(document: RecordValue, today: string): RiskRegisterItem {
+function dateOrNull(value: unknown): string | null {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
+}
+
+function linkedId(value: unknown): string | null {
+  return isRecord(value) && typeof value.documentId === "string" ? value.documentId : null;
+}
+
+/** The request's assessment type, or null when none or off its vocabulary. */
+function projectAssessmentType(request: unknown): RiskRegisterItem["assessmentType"] {
+  if (!isRecord(request)) return null;
+  const value = RISK_REGISTER_ASSESSMENT_TYPES.find((type) => type !== "none" && type === request.assessmentType);
+  return value ?? null;
+}
+
+/** The register row's decision review (D-17): the one rule, with the reviewer read from the risk's links. */
+function projectRowDecisionReview(document: RecordValue, released: boolean, facts: RiskRegisterRowFacts | undefined, today: string): RiskRegisterItem["decisionReview"] {
+  const date = decisionReviewDate({
+    decisionReviewDate: dateOrNull(document.decisionReviewDate),
+    completingActReviewDate: facts?.completingReviewDate ?? null,
+    isExempted: document.isExempted === true,
+    exemptionReviewDate: (document.exemptionReviewDate as string | Date | null | undefined) ?? null,
+    hasDecisionRows: facts?.hasDecisionRows ?? false,
+  });
+  const reviewerMissing = isRiskRating(document.residualRating)
+    ? decisionReviewers({ residualRating: document.residualRating, riskOwner: linkedId(document.riskOwner), executiveApprover: linkedId(document.executiveApprover), eligible: () => true }).missing
+    : false;
+  const state = decisionReviewState({
+    released, closureDate: stringOrNull(document.closureDate), treatmentAction: stringOrNull(document.treatmentAction),
+    isExempted: document.isExempted === true, reviewDate: date, outcome: stringOrNull(document.decisionReviewOutcome), reviewerMissing,
+  }, today);
+  return state === "not-applicable" ? null : { date, state };
+}
+
+export function projectRiskRegisterItem(document: RecordValue, today: string, rowFacts?: RiskRegisterRowFacts): RiskRegisterItem {
   if (typeof document.documentId !== "string" || typeof document.riskNumber !== "string") {
     throw new RiskRegisterError(400, "CSRM Risk Register data is invalid.");
   }
@@ -456,6 +571,8 @@ export function projectRiskRegisterItem(document: RecordValue, today: string): R
     targetDate,
   };
   const treatmentStatus = deriveTreatmentStatus(facts, today);
+  const applicable = isTreatmentApplicable(facts);
+  const request = isRecord(document.assessment) ? document.assessment.assessmentRequest : null;
   return {
     documentId: document.documentId,
     riskNumber: document.riskNumber,
@@ -471,7 +588,17 @@ export function projectRiskRegisterItem(document: RecordValue, today: string): R
     stage,
     treatmentAction,
     // "A released, open Risk": Phase 16 made open an active Risk with no closure date, so a withdrawn one is never accepted.
-    accepted: isActiveRisk(document) && stage === "released" && treatmentAction === "Accept" && !document.closureDate,
+    // Phase 20 D-17: a decision not confirmed stops the risk counting as accepted.
+    accepted: isActiveRisk(document) && stage === "released" && treatmentAction === "Accept" && !document.closureDate
+      && document.decisionReviewOutcome !== "not-confirmed",
+    assessmentType: projectAssessmentType(request),
+    division: isRecord(request) ? stringOrNull(request.division) : null,
+    businessUnit: isRecord(request) ? stringOrNull(request.businessUnit) : null,
+    treatmentProgress: applicable ? effectiveTreatmentProgress(facts) : null,
+    resolveDate: applicable ? governingTreatmentDate(facts) : null,
+    decisionReview: projectRowDecisionReview(document, stage === "released", rowFacts, today),
+    closedOn: dateOrNull(document.closureDate),
+    decision: stage === "released" ? rowFacts?.decision ?? null : null,
   };
 }
 
@@ -486,6 +613,7 @@ export async function listRiskRegister(input: {
   meta: {
     pagination: { page: number; pageSize: number; pageCount: number; total: number };
     selectedLabels: Record<string, { documentId: string; label: string }>;
+    scale: PublishedRiskScale;
   };
 }> {
   assertRiskRegisterScope(input.state);
@@ -503,17 +631,93 @@ export async function listRiskRegister(input: {
     }),
     input.repository.selectedLabels?.(parsed.filters) ?? {},
   ]);
-  const documents = ids.length > 0 ? await input.repository.hydrate(ids) : [];
+  const [documents, rowFacts] = ids.length > 0
+    ? await Promise.all([input.repository.hydrate(ids), input.repository.rowFacts?.(ids) ?? new Map<string, RiskRegisterRowFacts>()])
+    : [[], new Map<string, RiskRegisterRowFacts>()];
   const byId = new Map(documents.map((document) => [document.documentId, document]));
   const ordered = ids.map((id) => byId.get(id)).filter((document): document is RecordValue => document !== undefined);
   if (ordered.length !== ids.length) throw new RiskRegisterError(400, "CSRM Risk Register data is invalid.");
   return {
-    data: ordered.map((document) => projectRiskRegisterItem(document, today)),
+    data: ordered.map((document) => projectRiskRegisterItem(document, today, rowFacts.get(document.documentId as string))),
     meta: {
       pagination: { page: parsed.page, pageSize: parsed.pageSize, pageCount: Math.ceil(total / parsed.pageSize), total },
       selectedLabels,
+      // Phase 21 (21-12; F-W17; 17.1 D-58): the served scale, which the position filters' options and chips read.
+      scale: publishedRiskScale(),
     },
   };
+}
+
+/**
+ * Phase 21 (21-12; D-15, D-16; RiskHeatMap): the heat map of a register query: the matched total and the served scale,
+ * and the inherent and residual counts when the map is available.
+ */
+export type RiskHeatMapCounts =
+  | { available: true; total: number; scale: PublishedRiskScale; inherent: HeatMapSideCounts; residual: HeatMapSideCounts }
+  | { available: false; total: number; scale: PublishedRiskScale };
+
+/**
+ * Phase 21 (21-12; D-03 item 4, D-15, D-16, D-26; F-B11): the one heat-map aggregate, below the scope check and the query
+ * parse, for the route's read and for a report read whose granted state carries the insight scope instead of the
+ * register's. It reads the register's own count first, and above the cap answers Not available with the total and no
+ * position read; otherwise it reads the matched risks' positions in keyset pages of the register's own base query and
+ * folds them through the one on-the-scale rule (21-02's foldHeatMap), so each cell equals the register's total for the
+ * same query plus that cell's position filters. Withdrawn risks never count: the base query reads active risks, and
+ * state=withdrawn, the only value that would list them, is the register's 400. When available, the total is the folded
+ * risks' count, so every risk lands exactly once on each side, in a cell or off the scale.
+ */
+export async function riskHeatMapCounts(input: {
+  repository: RiskHeatMapRepository;
+  filters: RiskRegisterFilters;
+  today: string;
+  /** The cap, HEAT_MAP_RISK_CAP unless a test lowers it. */
+  cap?: number;
+}): Promise<RiskHeatMapCounts> {
+  const { repository, filters, today } = input;
+  if (!isUtcDate(today)) throw new RiskRegisterError(400, "CSRM Risk Register date is invalid.");
+  if (filters.state === "withdrawn") throw new RiskRegisterQueryError();
+  const cap = input.cap ?? HEAT_MAP_RISK_CAP;
+  const scale = publishedRiskScale();
+  const total = await repository.count(filters, today);
+  if (total > cap) return { available: false, total, scale };
+  const rows: HeatMapRow[] = [];
+  let afterId = 0;
+  for (;;) {
+    const page = await repository.heatMapPositions({ filters, today, afterId, limit: TREND_ID_CHUNK });
+    for (const row of page) {
+      rows.push({
+        inherentLikelihood: row.inherentLikelihood,
+        highestInherentConsequence: row.highestInherentConsequence,
+        residualLikelihood: row.residualLikelihood,
+        highestResidualConsequence: row.highestResidualConsequence,
+        // The base query reads active risks only.
+        withdrawnAt: null,
+      });
+    }
+    // More risks matched between the count and the pages than the map counts: Not available, never a partial map.
+    if (rows.length > cap) return { available: false, total: rows.length, scale };
+    if (page.length < TREND_ID_CHUNK) break;
+    afterId = page[page.length - 1].id;
+  }
+  const counts = foldHeatMap(rows);
+  return { available: true, total: rows.length, scale, inherent: counts.inherent, residual: counts.residual };
+}
+
+/**
+ * Phase 21 (21-12; D-02, D-03 item 4; ruling 5): GET /api/v1/risk_heat_map. The register's collection scope, then the
+ * register export's closed query (its filters and sort, the sort ignored; a page or page size refused), then the
+ * aggregate. Every query refusal is the register's RiskRegisterQueryError, whose 400 names LIST_FILTER_INVALID.
+ */
+export async function riskHeatMap(input: {
+  repository: RiskHeatMapRepository;
+  state: unknown;
+  query: unknown;
+  /** The UTC calendar date (YYYY-MM-DD) the date-dependent filters are evaluated on. */
+  today: string;
+}): Promise<RiskHeatMapCounts> {
+  assertRiskRegisterScope(input.state);
+  const { filters } = parseRiskRegisterExportQuery(input.query);
+  return riskHeatMapCounts({ repository: input.repository, filters, today: input.today });
 }
 
 /** D-32, X-4: `{assessment number} · {request title}`, or the number alone when its request has no title. */
@@ -543,7 +747,88 @@ function implementationsOfRisk(nested: QueryBuilder): QueryBuilder {
     .select("implementation_link.id");
 }
 
-function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: string): QueryBuilder {
+/** The outer risk's request, through its assessment (D-22). */
+function requestOfRisk(nested: QueryBuilder): QueryBuilder {
+  return nested.from("csrm_risks_assessment_lnk as request_risk_link")
+    .leftJoin("csrm_assessments_assessment_request_lnk as request_link", "request_risk_link.csrm_assessment_id", "request_link.csrm_assessment_id")
+    .leftJoin("csrm_assessment_requests as risk_request", "request_link.csrm_assessment_request_id", "risk_request.id")
+    .whereRaw("request_risk_link.csrm_risk_id = r.id")
+    .select("request_risk_link.id");
+}
+
+/** Phase 20 (D-22): the request scope the register, the reports and the Home share. */
+export type RiskRequestScope = Readonly<{ assessmentType?: typeof RISK_REGISTER_ASSESSMENT_TYPES[number]; division?: string; businessUnit?: string }>;
+
+/** The one method applyRiskRequestScope calls on the outer query; this module's builder and knex's both satisfy it. */
+export type RiskRequestScopeQuery = { whereExists: unknown; whereNotExists: unknown };
+
+/**
+ * Phase 20 (D-22): the request's type (`none`: unset or off the vocabulary), division and business unit (exact after
+ * trim and case-fold), through the risk's assessment's request. Each only narrows. The outer query aliases csrm_risks
+ * as `r`; every value binds. The register, the reports and the Home read it, so a figure equals its register list.
+ */
+export function applyRiskRequestScope<T extends RiskRequestScopeQuery>(query: T, scope: RiskRequestScope): T {
+  const exists = (build: (nested: QueryBuilder) => void) => (query.whereExists as (callback: (nested: QueryBuilder) => void) => unknown)(build);
+  if (scope.assessmentType === "none") {
+    (query.whereNotExists as (callback: (nested: QueryBuilder) => void) => unknown)((nested) => {
+      requestOfRisk(nested).whereRaw("risk_request.assessment_type IN (?, ?, ?)", ["Project", "BAU", "Other"]);
+    });
+  } else if (scope.assessmentType) {
+    const type = scope.assessmentType;
+    exists((nested) => { requestOfRisk(nested).where("risk_request.assessment_type", type); });
+  }
+  for (const [value, column] of [[scope.division, "risk_request.division"], [scope.businessUnit, "risk_request.business_unit"]] as const) {
+    if (value) exists((nested) => { requestOfRisk(nested).whereRaw(`LOWER(TRIM(${column})) = ?`, [value.toLowerCase()]); });
+  }
+  return query;
+}
+
+/** Phase 21 (21-12): each position filter's column, a constant chosen by the parsed key. */
+const POSITION_COLUMNS: Readonly<Record<keyof typeof RISK_REGISTER_POSITION_FILTERS, string>> = Object.freeze({
+  inherentLikelihood: "r.inherent_likelihood",
+  inherentConsequence: "r.highest_inherent_consequence",
+  residualLikelihood: "r.residual_likelihood",
+  residualConsequence: "r.highest_residual_consequence",
+});
+
+/**
+ * Phase 21 (21-12; D-03 item 5, D-26; F-W2): the position filters in SQL, the twin of the heat map's one on-the-scale rule
+ * (readScaleValue through scalePosition: trimmed, case-folded, a served label). A label lists the stored values that read
+ * it; not-on-scale lists those that are missing (null or blank) or off the scale. Every label binds.
+ */
+function applyPositionFilters(query: QueryBuilder, filters: RiskRegisterFilters): void {
+  const scale = publishedRiskScale();
+  for (const [key, axis] of Object.entries(RISK_REGISTER_POSITION_FILTERS) as Array<[keyof typeof RISK_REGISTER_POSITION_FILTERS, "likelihood" | "consequence"]>) {
+    const value = filters[key];
+    if (value === undefined) continue;
+    const column = POSITION_COLUMNS[key];
+    if (value === NOT_ON_SCALE) {
+      const labels = (axis === "likelihood" ? scale.likelihoods : scale.consequences).map((level) => level.label.toLowerCase());
+      query.whereRaw(`(${column} IS NULL OR LOWER(TRIM(${column})) NOT IN (${labels.map(() => "?").join(", ")}))`, labels);
+    } else {
+      query.whereRaw(`LOWER(TRIM(${column})) = ?`, [value.toLowerCase()]);
+    }
+  }
+}
+
+/** The JDL control statuses, bound for `not-provided` (ruling 14). */
+const CONTROL_STATUS_VALUES = ["Existing", "Planned", "Implemented", "Retired"] as const;
+
+/**
+ * A mitigation status on one implementation row (`implementation`): D-35's any (at least one, whatever its status), ruling
+ * 14's not-provided (no recorded status, the control-effectiveness report's notProvided) or one JDL status.
+ */
+function applyImplementationStatus(implementation: QueryBuilder, status: Exclude<RiskRegisterFilters["mitigationStatus"], "none" | undefined>): QueryBuilder {
+  if (status === "any") return implementation.whereRaw("implementation.id IS NOT NULL");
+  if (status === "not-provided") {
+    return implementation
+      .whereRaw("implementation.id IS NOT NULL")
+      .whereRaw(`(implementation.control_status IS NULL OR implementation.control_status NOT IN ${FOUR_VALUES})`, [...CONTROL_STATUS_VALUES]);
+  }
+  return implementation.where("implementation.control_status", status);
+}
+
+function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: string, dialect: DecisionReviewSqlDialect = "sqlite"): QueryBuilder {
   applyDisclosableParent(query);
   // D-40: a stage narrows the scope above to one of its two branches; the branch is chosen from the
   // parsed closed enum, so no request value reaches the SQL.
@@ -563,8 +848,31 @@ function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: 
    */
   // Phase 20 D-08: the derived status the row shows, by the one rule's SQL twin, on the list's today.
   if (filters.treatmentStatus) applyTreatmentStatusPredicate(query, filters.treatmentStatus, { today });
-  // D-44: a bound value from the parsed closed enum (Accept or Treat).
-  if (filters.treatmentAction) query.where("r.treatment_action", filters.treatmentAction);
+  // D-44: a bound value from the parsed closed enum (Accept or Treat); Phase 20 D-23: none, null or off the vocabulary.
+  if (filters.treatmentAction === "none") query.whereRaw("(r.treatment_action IS NULL OR r.treatment_action NOT IN (?, ?))", ["Accept", "Treat"]);
+  else if (filters.treatmentAction) query.where("r.treatment_action", filters.treatmentAction);
+  // Phase 20 (D-22): the request's type, division and business unit; every filter only narrows the scope above.
+  applyRiskRequestScope(query, filters);
+  // Phase 20 (D-24): a control the risk's mitigation controls implement; EXISTS lists a risk once. With a mitigation
+  // status as well (other than none), one implementation row carries both: this control in that status (20-review BA-01;
+  // "Used in" counts a control's own implementations by status, never another control's on the same risk).
+  const statusOnControl = Boolean(filters.control) && filters.mitigationStatus !== undefined && filters.mitigationStatus !== "none";
+  if (filters.control) {
+    const control = filters.control;
+    query.whereExists((nested) => {
+      const implemented = implementationsOfRisk(nested)
+        .leftJoin("csrm_control_implementations_control_lnk as implemented_control_link", "implementation.id", "implemented_control_link.csrm_control_implementation_id")
+        .leftJoin("csrm_controls as implemented_control", "implemented_control_link.csrm_control_id", "implemented_control.id")
+        .where("implemented_control.document_id", control);
+      if (statusOnControl) applyImplementationStatus(implemented, filters.mitigationStatus as Exclude<RiskRegisterFilters["mitigationStatus"], "none" | undefined>);
+    });
+  }
+  // Phase 20 (D-23): the effective progress of an applicable treatment.
+  if (filters.progress) query.whereRaw(`(${TREATMENT_APPLICABLE_SQL} AND ${TREATMENT_EFFECTIVE_PROGRESS_SQL} = ?)`, [filters.progress]);
+  // Phase 20 (D-17, D-23): the decision review state, by the one rule's SQL twin, on the list's today.
+  // Phase 21 (21-12; ruling 17): confirmed is the acceptances that stand, the row's accepted marker in SQL.
+  if (filters.decisionReview === "confirmed") applyConfirmedAcceptancePredicate(query);
+  else if (filters.decisionReview) applyDecisionReviewStatePredicate(query, filters.decisionReview, { today, dialect });
   for (const [rating, column] of [
     [filters.inherentRating, "r.inherent_rating"],
     [filters.residualRating, "r.residual_rating"],
@@ -572,6 +880,10 @@ function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: 
     if (rating === "none") query.whereRaw(`(${column} IS NULL OR ${column} NOT IN ${FOUR_VALUES})`, [...RISK_REGISTER_RATINGS]);
     else if (rating) query.where(column, rating);
   }
+  // Phase 21 (21-12; D-03 item 5, D-26): the positions, by the heat map's one rule.
+  applyPositionFilters(query, filters);
+  // Phase 21 (21-12; ruling 14): the JDL exemption the acceptance decision records, never appetite's reading of a rating.
+  if (filters.exception === "yes") query.whereRaw("r.is_exempted = TRUE");
   if (filters.targetDateFrom) query.where("r.target_date", ">=", filters.targetDateFrom);
   if (filters.targetDateTo) query.where("r.target_date", "<=", filters.targetDateTo);
   // D-36: a Risk is closed exactly when a closure date is recorded. Both fragments
@@ -589,6 +901,7 @@ function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: 
     [filters.assessment, "csrm_risks_assessment_lnk", "csrm_assessments", "csrm_assessment_id"],
     [filters.system, "csrm_risks_information_system_impacted_lnk", "csrm_information_systems", "csrm_information_system_id"],
     [filters.asset, "csrm_risks_information_asset_impacted_lnk", "csrm_information_assets", "csrm_information_asset_id"],
+    [filters.riskType, "csrm_risks_risk_type_lnk", "csrm_risk_types", "csrm_risk_type_id"],
   ] as const;
   for (const [documentId, table, target, foreign] of relations) {
     if (documentId) query.whereExists((nested) => relationExists(nested, table, target, foreign, documentId));
@@ -609,12 +922,9 @@ function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: 
         .whereRaw("implementation_link.csrm_risk_id = r.id")
         .select("implementation_link.id");
     });
-  } else if (filters.mitigationStatus === "any") {
-    // D-35: at least one mitigation control, whatever its status; EXISTS lists a Risk once however many it has.
-    query.whereExists((nested) => { implementationsOfRisk(nested).whereRaw("implementation.id IS NOT NULL"); });
-  } else if (filters.mitigationStatus) {
+  } else if (filters.mitigationStatus && !statusOnControl) {
     const status = filters.mitigationStatus;
-    query.whereExists((nested) => { implementationsOfRisk(nested).where("implementation.control_status", status); });
+    query.whereExists((nested) => { applyImplementationStatus(implementationsOfRisk(nested), status); });
   }
   // D-35: a mitigation control of this effectiveness; "none", one whose rating is null or off the JDL vocabulary.
   if (filters.mitigationEffectiveness === "none") {
@@ -637,7 +947,7 @@ function applyFilters(query: QueryBuilder, filters: RiskRegisterFilters, today: 
  */
 function registerQuery(connection: Connection, filters: RiskRegisterFilters, today: string): QueryBuilder {
   const table = connection("csrm_risks as r");
-  return applyFilters(filters.state === "withdrawn" ? applyWithdrawnRisk(table) : applyActiveRisk(table), filters, today);
+  return applyFilters(filters.state === "withdrawn" ? applyWithdrawnRisk(table) : applyActiveRisk(table), filters, today, dialectOf(connection));
 }
 
 function orderedQuery(connection: Connection, filters: RiskRegisterFilters, sort: RiskRegisterSort, today: string): QueryBuilder {
@@ -665,6 +975,21 @@ function orderedQuery(connection: Connection, filters: RiskRegisterFilters, sort
   } else if (sort.field === "targetDate") {
     query.orderByRaw("CASE WHEN r.target_date IS NULL THEN 1 ELSE 0 END ASC")
       .orderBy("r.target_date", direction);
+  } else if (sort.field === "assessmentType") {
+    // Phase 20 (D-22): the request's type; a risk whose request names none follows, in both directions.
+    query.leftJoin("csrm_risks_assessment_lnk as type_assessment_link", "r.id", "type_assessment_link.csrm_risk_id")
+      .leftJoin("csrm_assessments_assessment_request_lnk as type_request_link", "type_assessment_link.csrm_assessment_id", "type_request_link.csrm_assessment_id")
+      .leftJoin("csrm_assessment_requests as type_request", "type_request_link.csrm_assessment_request_id", "type_request.id");
+    query.orderByRaw("CASE WHEN type_request.assessment_type IN ('Project', 'BAU', 'Other') THEN 0 ELSE 1 END ASC")
+      .orderBy("type_request.assessment_type", direction);
+  } else if (sort.field === "resolveDate") {
+    // Phase 20 (G-16, D-23): the governing date of an applicable treatment; empty last in both directions.
+    const resolve = `(CASE WHEN ${TREATMENT_APPLICABLE_SQL} THEN ${TREATMENT_GOVERNING_DATE_SQL} END)`;
+    query.orderByRaw(`CASE WHEN ${resolve} IS NULL THEN 1 ELSE 0 END ASC`).orderByRaw(`${resolve} ${direction === "desc" ? "DESC" : "ASC"}`);
+  } else if (sort.field === "reviewBy") {
+    // Phase 20 (D-17, D-23): the decision review date; empty last in both directions.
+    const review = decisionReviewDateSql(dialectOf(connection));
+    query.orderByRaw(`CASE WHEN ${review} IS NULL THEN 1 ELSE 0 END ASC`).orderByRaw(`${review} ${direction === "desc" ? "DESC" : "ASC"}`);
   } else if (sort.field === "treatmentStatus") {
     // Phase 20 D-08: the derived status the row shows, on the list's today; the direction is the parsed enum.
     query.orderByRaw(`${TREATMENT_DERIVED_STATUS_SQL} ${direction === "desc" ? "DESC" : "ASC"}`, [today]);
@@ -693,7 +1018,7 @@ function exportRelations(relations: readonly RiskRegisterHydrateRelation[]): Rec
   return populate;
 }
 
-export function createStrapiRiskRegisterRepository(strapi: unknown): RiskRegisterRepository & RiskRegisterDetailRepository {
+export function createStrapiRiskRegisterRepository(strapi: unknown): RiskRegisterRepository & RiskRegisterDetailRepository & RiskHeatMapRepository {
   if (!isRecord(strapi) || !isRecord(strapi.db) || typeof strapi.db.connection !== "function"
     || typeof strapi.documents !== "function") {
     throw new RiskRegisterError(400, "CSRM Risk Register repository is unavailable.");
@@ -723,6 +1048,9 @@ export function createStrapiRiskRegisterRepository(strapi: unknown): RiskRegiste
         },
       });
     },
+    async findPostRelease(riskDocumentId, state) {
+      return readAnalystPostRelease({ strapi, state, riskDocumentId });
+    },
     async findControlImplementations(riskDocumentId, limit) {
       return controlImplementations.findMany({
         filters: { risk: { documentId: { $eq: riskDocumentId } } },
@@ -745,6 +1073,25 @@ export function createStrapiRiskRegisterRepository(strapi: unknown): RiskRegiste
         .first();
       return Number(row?.total ?? 0);
     },
+    // Phase 21 (21-12; F-B11): the register's own base query (applyActiveRisk, then applyFilters), four position columns.
+    async heatMapPositions({ filters, today, afterId, limit }) {
+      const rows = await applyFilters(applyActiveRisk(connection("csrm_risks as r")), filters, today, dialectOf(connection))
+        .select("r.id")
+        .select("r.inherent_likelihood")
+        .select("r.highest_inherent_consequence")
+        .select("r.residual_likelihood")
+        .select("r.highest_residual_consequence")
+        .where("r.id", ">", afterId)
+        .orderBy("r.id", "asc")
+        .limit(limit) as unknown as RecordValue[];
+      return rows.map((row) => ({
+        id: Number(row.id),
+        inherentLikelihood: row.inherent_likelihood ?? null,
+        highestInherentConsequence: row.highest_inherent_consequence ?? null,
+        residualLikelihood: row.residual_likelihood ?? null,
+        highestResidualConsequence: row.highest_residual_consequence ?? null,
+      }));
+    },
     async selectPage({ filters, sort, offset, limit, today }) {
       const rows = await orderedQuery(connection, filters, sort, today)
         .select("r.document_id")
@@ -760,10 +1107,44 @@ export function createStrapiRiskRegisterRepository(strapi: unknown): RiskRegiste
           treatmentOwner: true,
           // The approver is read only to decide the row's stage; it is never disclosed on the row.
           assessment: { populate: { approvedBy: true, assessmentRequest: true } },
+          // Phase 20 (D-17): read only to decide whether the decision review's reviewer is missing.
+          riskOwner: { fields: ["documentId", "displayName"] },
+          executiveApprover: { fields: ["documentId"] },
           ...extra,
         },
         limit: documentIds.length,
       });
+    },
+    async rowFacts(documentIds) {
+      const result = new Map<string, RiskRegisterRowFacts>();
+      if (documentIds.length === 0) return result;
+      const completingDecision = "(SELECT drc.document_id FROM csrm_risk_decisions_risk_lnk AS drc_link"
+        + " JOIN csrm_risk_decisions AS drc ON drc.id = drc_link.csrm_risk_decision_id"
+        + " WHERE drc_link.csrm_risk_id = r.id AND drc.review_date IS NOT NULL ORDER BY drc.recorded_at DESC, drc.id DESC LIMIT 1)";
+      const rows = await connection("csrm_risks as r")
+        .select("r.document_id")
+        .select(connection.raw(`${COMPLETING_ACT_REVIEW_DATE_SQL} AS completing_review_date`) as unknown as string)
+        .select(connection.raw("(SELECT COUNT(*) FROM csrm_risk_decisions_risk_lnk AS drn_link WHERE drn_link.csrm_risk_id = r.id) AS decision_rows") as unknown as string)
+        .select(connection.raw(`${completingDecision} AS decision_document_id`) as unknown as string)
+        .whereRaw(`r.document_id IN (${documentIds.map(() => "?").join(", ")})`, [...documentIds]) as unknown as RecordValue[];
+      const decisionIds = [...new Set(rows.map((row) => row.decision_document_id).filter((id): id is string => typeof id === "string"))];
+      const decisions = decisionIds.length > 0
+        ? await decisionRows.findMany({ filters: { documentId: { $in: decisionIds } }, fields: ["documentId", "part"], populate: { actor: { fields: ["documentId", "displayName"] } }, limit: decisionIds.length })
+        : [];
+      const byId = new Map(decisions.map((decision) => [decision.documentId, decision]));
+      for (const row of rows) {
+        if (typeof row.document_id !== "string") continue;
+        const decision = typeof row.decision_document_id === "string" ? byId.get(row.decision_document_id) : undefined;
+        const actor = decision && isRecord(decision.actor) && typeof decision.actor.documentId === "string" && typeof decision.actor.displayName === "string"
+          ? { documentId: decision.actor.documentId, displayName: decision.actor.displayName } : null;
+        const part = decision?.part === "risk-owner" || decision?.part === "executive-approver" ? decision.part : null;
+        result.set(row.document_id, {
+          completingReviewDate: dateOrNull(row.completing_review_date),
+          hasDecisionRows: Number(row.decision_rows ?? 0) > 0,
+          decision: actor && part ? { decidedBy: actor, authority: part } : null,
+        });
+      }
+      return result;
     },
     async selectedLabels(filters) {
       const result: Record<string, { documentId: string; label: string }> = {};

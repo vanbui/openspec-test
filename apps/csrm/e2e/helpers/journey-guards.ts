@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
-import { strapiRequest, type Persona } from './strapi-api';
+import { strapiOrigin } from '../harness-urls';
+import { personaIdentities, strapiRequest, type Persona } from './strapi-api';
 
 /*
  * The negative cases every step of the post-demo journey re-proves (Phase 17, plan 17-19; D-24, D-32, D-37; SC5, SC6):
@@ -19,6 +20,16 @@ export type GuardedRecords = {
   riskId: string;
   /** An active Risk Riley does not own (one of Jane's), on which Riley may not respond. */
   notRileysRiskId: string;
+  /**
+   * Phase 20 (plan 20-23; D-21): the released Risk whose treatment the run tracks. Once set, Maya's not-found checks also
+   * open its owner page and its register detail.
+   */
+  trackedRiskId?: string;
+  /**
+   * 20-review E2E-14: the tracked Risk's number, set with `trackedRiskId`. Every not-found check then also proves that
+   * nothing of the Risk shows, and Maya's quick find is searched for it too.
+   */
+  trackedRiskNumber?: string;
 };
 
 /**
@@ -26,9 +37,10 @@ export type GuardedRecords = {
  * before and after Riley submits (`rileyHasSubmitted`). Phase 17.1 (plan 17.1-18): `awaiting-acceptance` is the stage of
  * the open acceptance round, and `released` is the released assessment, with its request closed under 17.1's flow.
  * Phase 17.2 (plan 17.2-15): `returned` is the assessment after a send back and before resubmission: no round is open and
- * the assessment is with the Security Analyst again.
+ * the assessment is with the Security Analyst again. Phase 20 (plan 20-23): `tracking` is the released assessment once a
+ * treatment on it is tracked after release; it reads as `released` for every earlier probe.
  */
-export type GuardedStage = 'not-shared' | 'released-for-response' | 'with-security-analyst' | 'awaiting-acceptance' | 'returned' | 'released';
+export type GuardedStage = 'not-shared' | 'released-for-response' | 'with-security-analyst' | 'awaiting-acceptance' | 'returned' | 'released' | 'tracking';
 
 /**
  * Phase 17.2 (plan 17.2-15): the contest probes' facts, set once the run has raised a point: a point's number and the
@@ -52,13 +64,38 @@ const missingId = 'e2emissingrecord00000000';
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The facts no page of `records` may show to a person refused it: the assessment's, and the tracked Risk's once set. */
+const guardedFacts = (records: GuardedRecords): string[] => [records.assessmentNumber, records.requestTitle, ...(records.trackedRiskNumber ? [records.trackedRiskNumber] : [])];
+
 /** The in-shell not-found page (11 §2.4; 17-UI-SPEC §6.5), with nothing of the record on it. */
 async function expectInShellNotFound(page: Page, person: GuardedPerson, records: GuardedRecords, label: string): Promise<void> {
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { level: 1, name: 'Page not found', exact: true }), `${label}: the in-shell not-found page`).toBeVisible();
   await expect(main.getByText('The page you asked for doesn’t exist or has moved.', { exact: true }), `${label}: the not-found copy`).toBeVisible();
   await expect(page.getByRole('banner').getByText(person.banner, { exact: true }), `${label}: the shell is kept`).toBeVisible();
-  for (const fact of [records.assessmentNumber, records.requestTitle]) {
+  for (const fact of guardedFacts(records)) {
+    await expect(page.locator('body'), `${label}: nothing of the record shows`).not.toContainText(fact);
+  }
+}
+
+/**
+ * Phase 20 (20-23; D-21): `person`'s page at `path` reads exactly as the same page for a fabricated id, in the shell and
+ * with nothing of the record on it. The register detail answers a Requestor with the register's own refusal before any
+ * record is read (Phase 11), so the guard proves that answer is the same for the real Risk as for no Risk at all.
+ */
+async function expectPageAsFabricated(page: Page, person: GuardedPerson, records: GuardedRecords, path: string, fabricatedPath: string, label: string): Promise<void> {
+  const main = page.getByRole('main');
+  const settled = async () => {
+    await expect(main.getByRole('heading', { level: 1 }), `${label}: the page has its heading`).toBeVisible();
+    await expect(main.getByRole('status').filter({ hasText: /^Loading/ }), `${label}: the page has loaded`).toHaveCount(0);
+    return (await main.innerText()).replace(/\s+/g, ' ').trim();
+  };
+  await page.goto(fabricatedPath);
+  const fabricated = await settled();
+  await page.goto(path);
+  await expect.poll(settled, { message: `${label} reads exactly as a fabricated id’s page`, timeout: 15_000 }).toBe(fabricated);
+  await expect(page.getByRole('banner').getByText(person.banner, { exact: true }), `${label}: the shell is kept`).toBeVisible();
+  for (const fact of guardedFacts(records)) {
     await expect(page.locator('body'), `${label}: nothing of the record shows`).not.toContainText(fact);
   }
 }
@@ -99,6 +136,13 @@ export async function expectNotFoundFor(page: Page, person: GuardedPerson, recor
   await expectInShellNotFound(page, person, records, `${label}: ${who} on the assessment`);
   await page.goto(`${path}/report`);
   await expectInShellNotFound(page, person, records, `${label}: ${who} on the report`);
+  if (records.trackedRiskId) {
+    // Phase 20 (20-23; D-21): the tracked Risk's owner page and its register detail are the not-found page too.
+    const risk = encodeURIComponent(records.trackedRiskId);
+    await page.goto(`/app/my-risks/${risk}`);
+    await expectInShellNotFound(page, person, records, `${label}: ${who} on the tracked risk’s owner page`);
+    await expectPageAsFabricated(page, person, records, `/app/risks/${risk}`, `/app/risks/${missingId}`, `${label}: ${who} on the tracked risk’s register detail`);
+  }
 
   const main = page.getByRole('main');
   await page.goto(`/app/assessments?q=${encodeURIComponent(records.assessmentNumber)}`);
@@ -110,14 +154,16 @@ export async function expectNotFoundFor(page: Page, person: GuardedPerson, recor
 
   await page.goto('/app');
   await expect(main.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
-  for (const fact of [records.assessmentNumber, records.requestTitle]) {
+  for (const fact of guardedFacts(records)) {
     await expect(main, `${label}: ${who}’s Home shows nothing of it`).not.toContainText(fact);
   }
 
   const panel = await openNotificationPanel(page);
   await expect(panel.getByRole('list', { name: 'Latest notifications' }).or(panel.getByText('No notifications yet', { exact: true }))).toBeVisible();
   await expect(panel.locator(`a[href^="${path}"]`), `${label}: no notification of ${who}’s opens it`).toHaveCount(0);
-  await expect(panel, `${label}: no notification of ${who}’s names it`).not.toContainText(records.assessmentNumber);
+  for (const number of [records.assessmentNumber, ...(records.trackedRiskNumber ? [records.trackedRiskNumber] : [])]) {
+    await expect(panel, `${label}: no notification of ${who}’s names ${number}`).not.toContainText(number);
+  }
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
 
@@ -130,8 +176,11 @@ export async function expectNotFoundFor(page: Page, person: GuardedPerson, recor
     await expect(quickFindControl(page)).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
   }).toPass();
   const search = page.getByRole('dialog', { name: 'Search' });
-  await search.getByRole('combobox', { name: 'Search by number or title' }).fill(records.assessmentNumber);
-  await expect(search.getByText(`No matches for “${records.assessmentNumber}”`, { exact: true }), `${label}: ${who}’s quick find finds nothing`).toBeVisible();
+  // E2E-14: the tracked Risk's number is searched too, once set.
+  for (const number of [records.assessmentNumber, ...(records.trackedRiskNumber ? [records.trackedRiskNumber] : [])]) {
+    await search.getByRole('combobox', { name: 'Search by number or title' }).fill(number);
+    await expect(search.getByText(`No matches for “${number}”`, { exact: true }), `${label}: ${who}’s quick find finds nothing for ${number}`).toBeVisible();
+  }
   await page.keyboard.press('Escape');
   await expect(search).toBeHidden();
 }
@@ -222,7 +271,7 @@ async function expectAcceptanceRefusals(api: APIRequestContext, records: Guarded
 
   if (stage === 'not-shared') return;
   const riley = await strapiRequest(api, { identity: 'Riley', method: 'POST', path: `${assessment}/risk_decisions`, body: decisionProbe(records.notRileysRiskId) });
-  const refusal: [number, string] = stage === 'released' ? [409, 'ASSESSMENT_NOT_MUTABLE'] : [403, 'DECISION_NOT_PERMITTED'];
+  const refusal: [number, string] = stage === 'released' || stage === 'tracking' ? [409, 'ASSESSMENT_NOT_MUTABLE'] : [403, 'DECISION_NOT_PERMITTED'];
   expect([riley.status, riley.reason], `${label}: Riley’s decision on Jane’s risk is ${refusal[0]} ${refusal[1]}`).toEqual(refusal);
 }
 
@@ -316,6 +365,229 @@ async function expectContestRefusals(api: APIRequestContext, records: GuardedRec
   expect(await contestCounts(api, 'Riley', assessment), `${label}: the refused raise wrote nothing`).toEqual(before);
 }
 
+/** Phase 20 (plan 20-23): the tracking stage's records, set once the run has tracked the treated Risk after release. */
+export type TrackingProbe = {
+  /**
+   * The released Risk whose treatment the run tracks: In progress and open at the journey's PD20-02b, Complete and closed
+   * at PD20-07 (20-review E2E-10: the probes run in both states).
+   */
+  treatRiskId: string;
+  /** The released Risk its owner accepted, which carries the decision review. */
+  acceptRiskId: string;
+  /** An evidence file on the treated Risk. */
+  evidenceId: string;
+  /** A mitigation control implementation of the treated Risk. */
+  controlImplementationId: string;
+};
+
+export type RawMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/**
+ * strapi-api.ts's request (frozen; ruling 9) with the two things it does not do: DELETE, and the body as text, so a
+ * download that is not JSON (an export) can be read. Only the development identity header is sent, as there.
+ */
+async function rawStrapi(api: APIRequestContext, identity: Persona, method: RawMethod, path: string, body?: unknown): Promise<{ status: number; text: string }> {
+  const response = await api.fetch(`${strapiOrigin}/api${path}`, {
+    method,
+    headers: { 'x-csrm-dev-identity': personaIdentities[identity] },
+    ...(body === undefined ? {} : { data: body }),
+    failOnStatusCode: false,
+    maxRetries: 1,
+  });
+  return { status: response.status(), text: await response.text() };
+}
+
+const parsedJson = (text: string): unknown => {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The status a refusal must carry (record 1's order: 404, 403, 400, 409). 404 is record scope: the act's grant is held,
+ * and the record is one the person may not read. 403 is the grant: the person does not hold the act at all, so it is
+ * refused before any record is read, and the same 403 for a real id as for a fabricated one says only that.
+ */
+export type RefusalStatus = 403 | 404;
+
+/**
+ * `identity`'s `method` on `path` is refused with `expected`, exactly as on the same path with each of `ids` replaced by
+ * a fabricated id (TE-11): the same pinned status and the same JSON body, so the answer says nothing of the record.
+ * 20-review E2E-01: the status is pinned per call, so an act that should be record scope's 404 can never pass on a 403
+ * that refuses the real and the fabricated id alike before either is read.
+ */
+export async function expectReadsAsFabricated(
+  api: APIRequestContext,
+  identity: Persona,
+  method: RawMethod,
+  path: string,
+  ids: readonly string[],
+  body: unknown,
+  expected: RefusalStatus,
+  message: string,
+): Promise<void> {
+  const fabricatedPath = ids.reduce((current, id) => current.split(encodeURIComponent(id)).join(missingId), path);
+  expect(fabricatedPath, `${message}: the fabricated path differs from the real one`).not.toBe(path);
+  const refused = await rawStrapi(api, identity, method, path, body);
+  const missing = await rawStrapi(api, identity, method, fabricatedPath, body);
+  const why = expected === 404 ? 'the missing record’s 404' : '403 by the grant, before any record is read';
+  expect(missing.status, `${message}: the fabricated id is ${why}`).toBe(expected);
+  expect(refused.status, `${message} is ${why}`).toBe(expected);
+  // TE-09: two bodies that do not parse would compare equal as null, so the refused body must parse first.
+  expect(parsedJson(refused.text), `${message}: the refused body is JSON`).not.toBeNull();
+  expect(parsedJson(refused.text), `${message} reads exactly as a fabricated id’s ${missing.status}`).toEqual(parsedJson(missing.text));
+}
+
+/** A well-formed body for each tracking act, so a refusal comes from who sends it, never from the body. */
+const trackingReason = 'A change the guard expects to be refused.';
+
+/**
+ * Phase 20's tracking probes (plan 20-23; D-21; SC6, SC7; F-W20), once the treated Risk is tracked after release, both
+ * while its treatment is live and once it is closed (20-review E2E-10):
+ * - Maya's owner reads (the risk, its history, its evidence and a file's content) are the missing record's 404, and her
+ *   evidence removal, the six treatment acts, the analyst's close, reopen, residual review, control delivery and risk
+ *   history, and the decision review each read exactly as on a fabricated id;
+ * - 20-review E2E-01: each act's status is pinned. Maya holds the grant of the treatment acts, the evidence and the
+ *   decision review (the Requestor birthright: function.risk_register.treatment_api, treatment_evidence_api and
+ *   decision_review_api), so each of those is record scope's 404. She holds none of the analyst's acts (close, reopen,
+ *   residual review, control delivery: post_release_api), the risk history (risk_curation.history_read_api) or the usage
+ *   reads (the Administration details Functions), so each of those is 403 by the grant, before any record is read;
+ * - Maya's usage reads of the treated Risk's system, control and Risk Type read exactly as a fabricated id's (403);
+ * - Maya's own list, summary and export hold none of the journey's Risks;
+ * - Bob, the Security Analyst, is refused the decision review with 403 DECISION_NOT_PERMITTED: the analyst cannot accept.
+ */
+async function expectTrackingRefusals(api: APIRequestContext, records: GuardedRecords, label: string, tracking: TrackingProbe): Promise<void> {
+  const treat = `/v1/risks/${encodeURIComponent(tracking.treatRiskId)}`;
+  const accept = `/v1/risks/${encodeURIComponent(tracking.acceptRiskId)}`;
+  const ids = [tracking.treatRiskId, tracking.acceptRiskId, tracking.evidenceId, tracking.controlImplementationId];
+  const named = (path: string) => path
+    .replace(tracking.treatRiskId, '{treat}')
+    .replace(tracking.acceptRiskId, '{accept}')
+    .replace(tracking.evidenceId, '{evidence}')
+    .replace(tracking.controlImplementationId, '{ci}');
+
+  const ownerReads = [
+    `/v1/my_risks/${encodeURIComponent(tracking.treatRiskId)}`,
+    `/v1/my_risks/${encodeURIComponent(tracking.treatRiskId)}/history`,
+    `${treat}/evidence`,
+    `${treat}/evidence/${encodeURIComponent(tracking.evidenceId)}/content`,
+  ];
+  for (const path of ownerReads) await expectMissingRecord(api, 'Maya', path, ids, `${label}: Maya GET ${named(path)}`);
+
+  const acts: ReadonlyArray<{ method: RawMethod; path: string; body?: unknown; expected: RefusalStatus }> = [
+    // Record scope's 404: Maya holds each act's grant, and the Risk is not hers to read.
+    { method: 'PUT', path: `${treat}/evidence/${encodeURIComponent(tracking.evidenceId)}/removal`, body: { data: { removed: true } }, expected: 404 },
+    { method: 'PATCH', path: `${treat}/treatment`, body: { field: 'treatmentPlan', value: 'A plan the guard expects to be refused.', reason: trackingReason, base: { value: null } }, expected: 404 },
+    { method: 'PUT', path: `${treat}/treatment/progress`, body: { progress: 'In Progress', base: { progress: 'Not Started' } }, expected: 404 },
+    { method: 'POST', path: `${treat}/treatment/notes`, body: { text: 'A note the guard expects to be refused.' }, expected: 404 },
+    { method: 'POST', path: `${treat}/evidence`, body: { data: {} }, expected: 404 },
+    { method: 'POST', path: `${treat}/treatment/completion`, body: { evidenceStatement: 'A statement the guard expects to be refused.', base: { progress: 'In Progress' } }, expected: 404 },
+    { method: 'POST', path: `${treat}/treatment/reopening`, body: { reason: trackingReason, base: { completedAt: new Date().toISOString() } }, expected: 404 },
+    { method: 'POST', path: `${accept}/decision_reviews`, body: { outcome: 'confirmed', rationale: trackingReason, base: { reviewDate: null } }, expected: 404 },
+    // 403 by the grant: the analyst's acts and the risk history, none of which a Requestor holds.
+    { method: 'POST', path: `${treat}/close`, body: { reason: trackingReason, base: { closureDate: null } }, expected: 403 },
+    { method: 'POST', path: `${treat}/reopen`, body: { reason: trackingReason, base: { closureDate: new Date().toISOString().slice(0, 10) } }, expected: 403 },
+    {
+      method: 'POST',
+      path: `${treat}/residual_reviews`,
+      body: { residualLikelihood: 'Rare', highestResidualConsequence: 'Minor', residualRating: 'Low', residualRatingRationale: trackingReason, base: { residualLikelihood: null, highestResidualConsequence: null, residualRating: null } },
+      expected: 403,
+    },
+    {
+      method: 'PUT',
+      path: `${treat}/control_implementations/${encodeURIComponent(tracking.controlImplementationId)}/delivery`,
+      body: { controlStatus: 'Implemented', implementedDate: null, effectivenessRating: null, evidence: null, reviewDate: null, base: { controlStatus: null, implementedDate: null, effectivenessRating: null, evidence: null, reviewDate: null } },
+      expected: 403,
+    },
+    { method: 'GET', path: `${treat}/history`, expected: 403 },
+  ];
+  for (const act of acts) await expectReadsAsFabricated(api, 'Maya', act.method, act.path, ids, act.body, act.expected, `${label}: Maya ${act.method} ${named(act.path)}`);
+
+  // The usage reads of the records the treated Risk names (20-12), as the analyst reads them.
+  const detail = await strapiRequest(api, { identity: 'Bob', method: 'GET', path: treat });
+  expect(detail.status, `${label}: Bob reads the treated Risk`).toBe(200);
+  const risk = (detail.json as { data?: { informationSystemImpacted?: { documentId?: unknown } | null; riskType?: { documentId?: unknown } | null; controlImplementations?: { control?: unknown }[] } } | null)?.data;
+  const cis = await strapiRequest(api, { identity: 'Bob', method: 'GET', path: `${treat}/control_implementations` });
+  const control = (cis.json as { data?: { documentId?: unknown; control?: unknown }[] } | null)?.data?.find((entry) => entry.documentId === tracking.controlImplementationId)?.control;
+  const usage: ReadonlyArray<readonly [string, unknown]> = [
+    ['information_systems', risk?.informationSystemImpacted?.documentId],
+    ['controls', control],
+    ['risk_types', risk?.riskType?.documentId],
+  ];
+  for (const [collection, id] of usage) {
+    expect(typeof id, `${label}: the treated Risk names a record in ${collection}`).toBe('string');
+    const path = `/v1/${collection}/${encodeURIComponent(id as string)}/usage`;
+    // 403 by the grant: the usage reads are the Administration details Functions', the Security Analyst's alone.
+    await expectReadsAsFabricated(api, 'Maya', 'GET', path, [id as string], undefined, 403, `${label}: Maya GET /v1/${collection}/{id}/usage`);
+  }
+
+  // Maya's own list, summary and export never hold the journey's Risks (D-21).
+  const journeyFacts = [tracking.treatRiskId, tracking.acceptRiskId, records.riskId, records.notRileysRiskId, records.assessmentId, records.assessmentNumber];
+  for (const path of ['/v1/my_risks?show=open&pageSize=100', '/v1/my_risks?show=closed&pageSize=100', '/v1/my_risks/summary', '/v1/my_risks/export?show=open&format=csv', '/v1/my_risks/export?show=closed&format=csv']) {
+    const read = await rawStrapi(api, 'Maya', 'GET', path);
+    expect(read.status, `${label}: Maya reads ${path}`).toBe(200);
+    for (const fact of journeyFacts) expect(read.text, `${label}: Maya’s ${path} holds nothing of the journey`).not.toContain(fact);
+  }
+
+  // The analyst cannot accept for a risk owner: Bob's decision review is refused by who he is.
+  const bob = await strapiRequest(api, { identity: 'Bob', method: 'POST', path: `${accept}/decision_reviews`, body: { outcome: 'confirmed', rationale: trackingReason, base: { reviewDate: null } } });
+  expect([bob.status, bob.reason], `${label}: Bob’s decision review is 403 DECISION_NOT_PERMITTED`).toEqual([403, 'DECISION_NOT_PERMITTED']);
+}
+
+/**
+ * R11 (Phase 20 ruling 9; 18-REVIEW-DISPOSITION R11, TE-05): Phase 18's writes, as Maya (no relation) and Riley (a
+ * participant), each reading exactly as the same call on a fabricated assessment id; the saved views' list and create
+ * answer both the same refusal, and Bob's view's update and delete read exactly as a fabricated view id's. Bob's probe
+ * view is created for the check and deleted in a `finally`; Phase 18's own fixtures are not touched. 20-review E2E-01:
+ * every one of them is 403 by the grant (function.risk_table.* and function.saved_views.manage_api are the Security
+ * Analyst's alone), pinned.
+ */
+async function expectPhase18Refusals(api: APIRequestContext, records: GuardedRecords, label: string): Promise<void> {
+  const assessment = `/v1/risk_assessments/${encodeURIComponent(records.assessmentId)}`;
+  const ids = [records.assessmentId];
+  const exportBody = { format: 'csv', columns: ['riskNumber'], sort: [], filters: [], show: 'active' };
+  const writes: ReadonlyArray<{ method: RawMethod; suffix: string; body?: unknown }> = [
+    { method: 'POST', suffix: '/risk_changes', body: { updates: [{ riskId: records.riskId, fields: { riskStatement: 'A change the guard expects to be refused.' } }], creates: [], controls: [] } },
+    { method: 'POST', suffix: '/risk_imports/risks/preview', body: {} },
+    { method: 'POST', suffix: '/risk_imports/risks/commit', body: {} },
+    { method: 'GET', suffix: '/risk_imports/risks/template' },
+    { method: 'POST', suffix: '/risk_imports/risks/error_report', body: {} },
+    { method: 'POST', suffix: '/risks/export', body: exportBody },
+  ];
+  for (const identity of ['Maya', 'Riley'] as const) {
+    for (const write of writes) {
+      await expectReadsAsFabricated(api, identity, write.method, `${assessment}${write.suffix}`, ids, write.body, 403, `${label}: ${identity} ${write.method} {assessment}${write.suffix}`);
+    }
+  }
+
+  const definition = { schemaVersion: 1, columns: [{ key: 'riskNumber' }], sort: [], filters: [] };
+  const created = await strapiRequest(api, { identity: 'Bob', method: 'POST', path: '/v1/saved_views', body: { viewKey: 'assessment-risks', name: `PD20 probe ${Date.now()}`, visibility: 'personal', definition } });
+  const viewId = (created.json as { data?: { id?: unknown } } | null)?.data?.id;
+  try {
+    expect(created.status, `${label}: Bob creates his probe view`).toBe(201);
+    expect(typeof viewId, `${label}: Bob’s probe view has an id`).toBe('string');
+    const answers: Record<string, { status: number; body: unknown }[]> = { list: [], create: [] };
+    for (const identity of ['Maya', 'Riley'] as const) {
+      const list = await rawStrapi(api, identity, 'GET', '/v1/saved_views?viewKey=assessment-risks');
+      const create = await rawStrapi(api, identity, 'POST', '/v1/saved_views', { viewKey: 'assessment-risks', name: `PD20 refused ${identity}`, visibility: 'personal', definition });
+      answers.list!.push({ status: list.status, body: parsedJson(list.text) });
+      answers.create!.push({ status: create.status, body: parsedJson(create.text) });
+      const view = `/v1/saved_views/${encodeURIComponent(viewId as string)}`;
+      await expectReadsAsFabricated(api, identity, 'PATCH', view, [viewId as string], { name: `PD20 renamed ${identity}` }, 403, `${label}: ${identity} PATCH /v1/saved_views/{Bob’s view}`);
+      await expectReadsAsFabricated(api, identity, 'DELETE', view, [viewId as string], undefined, 403, `${label}: ${identity} DELETE /v1/saved_views/{Bob’s view}`);
+    }
+    for (const [name, [maya, riley]] of Object.entries(answers)) {
+      expect(maya!.status, `${label}: Maya’s saved views ${name} is refused`).toBeGreaterThanOrEqual(400);
+      expect(maya!.body, `${label}: Maya’s saved views ${name}: the refused body is JSON`).not.toBeNull();
+      expect(riley, `${label}: Riley’s saved views ${name} reads exactly as Maya’s`).toEqual(maya);
+    }
+  } finally {
+    if (typeof viewId === 'string') await rawStrapi(api, 'Bob', 'DELETE', `/v1/saved_views/${encodeURIComponent(viewId)}`).catch(() => undefined);
+  }
+}
+
 /**
  * The API half of every negative (D-24, D-32, D-37), each request sent as the named persona with only the development
  * identity header, so each answer comes from record scope:
@@ -329,14 +601,16 @@ async function expectContestRefusals(api: APIRequestContext, records: GuardedRec
  *   respond nor accept for a participant;
  * - Phase 17.1's acceptance probes at every stage (expectAcceptanceRefusals): before submission, while the acceptance
  *   round is open (`awaiting-acceptance`) and after release and close (`released`);
- * - Phase 17.2's contest probes (expectContestRefusals), once `options.contest` names a raised point.
+ * - Phase 17.2's contest probes (expectContestRefusals), once `options.contest` names a raised point;
+ * - Phase 20 (plan 20-23): at the `tracking` stage, the tracking probes (expectTrackingRefusals) and R11's Phase 18
+ *   probes (expectPhase18Refusals); `options.tracking` is required there (20-review E2E-16).
  */
 export async function expectApiRefusals(
   api: APIRequestContext,
   records: GuardedRecords,
   stage: GuardedStage,
   label: string,
-  options: { rileyHasSubmitted?: boolean; contest?: ContestProbe } = {},
+  options: { rileyHasSubmitted?: boolean; contest?: ContestProbe; tracking?: TrackingProbe } = {},
 ): Promise<void> {
   const assessment = `/v1/risk_assessments/${encodeURIComponent(records.assessmentId)}`;
   const ids = [records.assessmentId, records.riskId];
@@ -355,6 +629,12 @@ export async function expectApiRefusals(
   expect([bob.status, bob.reason], `${label}: Bob takes no part, so my_response is 403 NOT_A_PARTICIPANT`).toEqual([403, 'NOT_A_PARTICIPANT']);
   await expectAcceptanceRefusals(api, records, stage, label);
   if (options.contest) await expectContestRefusals(api, records, stage, label, options.contest);
+  if (stage === 'tracking') {
+    // 20-review E2E-16: the tracking stage's probes are its point, so a caller that names the stage without them fails.
+    if (!options.tracking) throw new Error(`${label}: expectApiRefusals at the tracking stage needs options.tracking`);
+    await expectTrackingRefusals(api, records, label, options.tracking);
+    await expectPhase18Refusals(api, records, label);
+  }
 
   if (stage === 'not-shared') {
     await expectMissingRecord(api, 'Riley', assessment, ids, `${label}: Riley reads nothing before release for response: GET {assessment}`);

@@ -81,7 +81,8 @@ const headerMicroClassName = 'font-mono text-[length:var(--text-micro-size)] fon
 
 /** The queue's default column headers (13-UI-SPEC §2.2): `Assigned to` after `Status` on Requests only. */
 const QUEUE_HEADERS_BEFORE_ASSIGNEE = ['Request', 'Title', 'Requestor', 'Assessment type', 'Business criticality', 'Status'] as const;
-const QUEUE_HEADERS_AFTER_ASSIGNEE = ['Due date', 'Age', 'Submitted'] as const;
+// 21-07 (21-UI-SPEC §7): In stage after Age, shown by default.
+const QUEUE_HEADERS_AFTER_ASSIGNEE = ['Due date', 'Age', 'In stage', 'Submitted'] as const;
 
 /**
  * A list's loading layout on the server, in the DataTable's loading anatomy: the controls row, then the rows as cards

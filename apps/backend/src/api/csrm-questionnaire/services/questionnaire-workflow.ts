@@ -14,6 +14,8 @@ import { parseRevertReason } from "../../csrm-assessment-request/services/revert
 import { lockQuestionnaireAndRequest } from "./questionnaire-row-locks";
 import { readNotificationsOnActing, readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
+import { withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
+import { requestDocumentIdOfQuestionnaire } from "../../../csrm/stage-history/stage-facts";
 
 type RecordValue = Record<string, unknown>;
 export type AnswerEnvelope = {
@@ -369,42 +371,52 @@ export async function saveAnswers(input: WorkflowInput): Promise<RecordValue> {
 export async function submitQuestionnaire(input: WorkflowInput): Promise<RecordValue> {
   const updates = input.body === undefined ? [] : parseAnswerMutationPayload(input.body);
   return runQuestionnaireMutation(input, async (trx, actorDocumentId) => {
-    const { questionnaire, request, definition } = await loadWorkflow(input);
-    assertReleasedForAnswers(questionnaire);
-    const requestStatus = nextRequestStatusAfterDraft(String(request.requestStatus));
-    // One instant for the submitted answers and the notification they raise.
-    const now = input.now ?? new Date();
-    const current = answerMap(definition);
-    const draft = updates.length ? normalizeDraftAnswers(definition, current, updates, input.now) : current;
-    const submitted = buildSubmittedAnswerBatch(definition, draft, now);
-    await persistAnswers(input.strapi, definition, submitted);
-    if (requestStatus !== request.requestStatus) {
-      await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
-        documentId: String(request.documentId),
-        data: { requestStatus },
-      });
-    }
     /*
-     * Phase 19.1 (D-05, D-11, D-20): the request's assigned analyst is told in this transaction, which already holds the
-     * request row and then the questionnaire row (CR-101); `notify` reads the assignee after re-locking the held request
-     * row, so a concurrent reassignment either committed first or waits, and nobody is told while the request is
-     * unassigned. The submitting Requestor's own release notification no longer waits for them, so it is read here, on
-     * this transaction. A failed write fails the submit.
+     * One instant for the submitted answers, the notification they raise and (Phase 21, D-07) the request's entry to
+     * drafting. The runner has taken the request row, then the questionnaire row (F-I2); the recorder re-takes the held
+     * request row. A questionnaire without its request has no stage, and the act refuses as before.
      */
-    await notify(input.strapi as unknown as NotifyStrapi, {
-      kind: "questionnaire-submitted",
-      actorDocumentId,
-      requestDocumentId: String(request.documentId),
-      questionnaireDocumentId: input.questionnaireDocumentId,
-      at: now,
-    });
-    await readNotificationsOnActing(trx as Knex.Transaction, {
-      act: "submit-questionnaire",
-      recipientDocumentId: actorDocumentId,
-      subjectDocumentId: input.questionnaireDocumentId,
-      now,
-    });
-    return { ...questionnaire, assessmentRequest: { ...request, requestStatus }, questions: definition.map((question) => ({ ...question, helpText: helpTextOf(questionnaire, question.documentId), answer: submitted[question.questionKey] ?? null })) };
+    const now = input.now ?? new Date();
+    const requestDocumentId = await requestDocumentIdOfQuestionnaire(input.strapi as unknown as StageRecordingStrapi, input.questionnaireDocumentId);
+    const act = async () => {
+      const { questionnaire, request, definition } = await loadWorkflow(input);
+      assertReleasedForAnswers(questionnaire);
+      const requestStatus = nextRequestStatusAfterDraft(String(request.requestStatus));
+      const current = answerMap(definition);
+      const draft = updates.length ? normalizeDraftAnswers(definition, current, updates, input.now) : current;
+      const submitted = buildSubmittedAnswerBatch(definition, draft, now);
+      await persistAnswers(input.strapi, definition, submitted);
+      if (requestStatus !== request.requestStatus) {
+        await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
+          documentId: String(request.documentId),
+          data: { requestStatus },
+        });
+      }
+      /*
+       * Phase 19.1 (D-05, D-11, D-20): the request's assigned analyst is told in this transaction, which already holds the
+       * request row and then the questionnaire row (CR-101); `notify` reads the assignee after re-locking the held request
+       * row, so a concurrent reassignment either committed first or waits, and nobody is told while the request is
+       * unassigned. The submitting Requestor's own release notification no longer waits for them, so it is read here, on
+       * this transaction. A failed write fails the submit.
+       */
+      await notify(input.strapi as unknown as NotifyStrapi, {
+        kind: "questionnaire-submitted",
+        actorDocumentId,
+        requestDocumentId: String(request.documentId),
+        questionnaireDocumentId: input.questionnaireDocumentId,
+        at: now,
+      });
+      await readNotificationsOnActing(trx as Knex.Transaction, {
+        act: "submit-questionnaire",
+        recipientDocumentId: actorDocumentId,
+        subjectDocumentId: input.questionnaireDocumentId,
+        now,
+      });
+      return { ...questionnaire, assessmentRequest: { ...request, requestStatus }, questions: definition.map((question) => ({ ...question, helpText: helpTextOf(questionnaire, question.documentId), answer: submitted[question.questionKey] ?? null })) };
+    };
+    return requestDocumentId === null ? act() : withStageRecording(input.strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "answers-submitted", actorDocumentId, at: now,
+    }, act);
   });
 }
 
@@ -433,36 +445,46 @@ export async function revertQuestionnaireToDraft(input: WorkflowInput): Promise<
     throw new QuestionnaireWorkflowError(400, error instanceof Error ? error.message : "CSRM questionnaire reversal data is invalid.");
   }
   return runQuestionnaireReversal(input, async (trx) => {
-    const { questionnaire, request, definition } = await loadReversalWorkflow(input);
-    // One instant for the draft answers, the reversal facts and the notification read they cause.
+    /*
+     * One instant for the draft answers, the reversal facts, the notification read they cause and (Phase 21, D-07) the
+     * request's return to the questionnaire stage. The runner has taken the request row, then the questionnaire row
+     * (F-I2); the recorder re-takes the held request row. A questionnaire without its request has no stage.
+     */
     const now = input.now ?? new Date();
     const revertedAt = now.toISOString();
-    const drafts = buildDraftAnswerBatch(definition, answerMap(definition), now);
-    await persistAnswers(input.strapi, definition, drafts);
-    await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").update({
-      documentId: input.questionnaireDocumentId,
-      data: {
+    const requestDocumentId = await requestDocumentIdOfQuestionnaire(input.strapi as unknown as StageRecordingStrapi, input.questionnaireDocumentId);
+    const act = async () => {
+      const { questionnaire, request, definition } = await loadReversalWorkflow(input);
+      const drafts = buildDraftAnswerBatch(definition, answerMap(definition), now);
+      await persistAnswers(input.strapi, definition, drafts);
+      await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").update({
+        documentId: input.questionnaireDocumentId,
+        data: {
+          revertReason: reason,
+          revertedAt,
+          revertedBy: input.actorDocumentId as string,
+        },
+      });
+      /*
+       * Phase 19.1 (D-21): the answers are back in draft, whichever party returned them, so the analyst's submission
+       * notification no longer waits. It is read on this transaction, so the reversal and the read commit together.
+       */
+      await readNotificationsOnReversal(trx as Knex.Transaction, {
+        reversal: "revert-answers-to-draft",
+        subjectDocumentId: input.questionnaireDocumentId,
+        now,
+      });
+      return {
+        ...questionnaire,
+        assessmentRequest: request,
         revertReason: reason,
         revertedAt,
-        revertedBy: input.actorDocumentId as string,
-      },
-    });
-    /*
-     * Phase 19.1 (D-21): the answers are back in draft, whichever party returned them, so the analyst's submission
-     * notification no longer waits. It is read on this transaction, so the reversal and the read commit together.
-     */
-    await readNotificationsOnReversal(trx as Knex.Transaction, {
-      reversal: "revert-answers-to-draft",
-      subjectDocumentId: input.questionnaireDocumentId,
-      now,
-    });
-    return {
-      ...questionnaire,
-      assessmentRequest: request,
-      revertReason: reason,
-      revertedAt,
-      revertedBy: input.actorDocumentId,
-      questions: definition.map((question) => ({ ...question, helpText: helpTextOf(questionnaire, question.documentId), answer: drafts[question.questionKey] ?? null })),
+        revertedBy: input.actorDocumentId,
+        questions: definition.map((question) => ({ ...question, helpText: helpTextOf(questionnaire, question.documentId), answer: drafts[question.questionKey] ?? null })),
+      };
     };
+    return requestDocumentId === null ? act() : withStageRecording(input.strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "answers-returned-to-draft", actorDocumentId: input.actorDocumentId as string, at: now,
+    }, act);
   });
 }

@@ -11,6 +11,11 @@ import {
   type RiskTableViewKey,
 } from "../../../csrm/risk-table/risk-table-view";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
+import {
+  FILTER_AND_SORT_KEYS,
+  parseRiskRegisterExportQuery,
+  RISK_REGISTER_SORT_FIELDS,
+} from "../../csrm-risk/services/risk-register-query";
 
 /*
  * Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): the saved views service, the only writer of
@@ -160,6 +165,45 @@ function isVisibility(value: unknown): value is SavedViewVisibility {
   return typeof value === "string" && (SAVED_VIEW_VISIBILITIES as readonly string[]).includes(value);
 }
 
+/*
+ * Phase 20 (20-10; D-23; docs/contract-gaps/phase-20-treatment-tracking.md): a `risk-register` definition keeps Phase
+ * 18's envelope. Its columns are the register view's vocabulary columns; its one sort key is a register sort field; each
+ * filter is `{ key, kind: "contains", value }` naming one register query parameter, and its value is accepted only when
+ * the register's own closed parser accepts it. Read fail safe: an entry that does not parse drops, and the rest stands.
+ */
+const REGISTER_VIEW_FILTER_KEYS: ReadonlySet<string> = new Set(FILTER_AND_SORT_KEYS.filter((key) => key !== "sort"));
+
+function parseRegisterViewDefinition(raw: unknown): RiskTableViewDefinition | null {
+  if (!isRecord(raw)) return null;
+  const envelope = parseRiskTableViewDefinition({ ...raw, sort: [], filters: [] }, { offeredKeys: offeredKeysFor("risk-register") });
+  if (envelope === null || !Array.isArray(raw.sort) || !Array.isArray(raw.filters)) return null;
+  const sort = raw.sort.slice(0, 1).filter((entry): entry is { key: string; direction: "asc" | "desc" } => isRecord(entry)
+    && Object.keys(entry).length === 2 && typeof entry.key === "string" && (RISK_REGISTER_SORT_FIELDS as readonly string[]).includes(entry.key)
+    && (entry.direction === "asc" || entry.direction === "desc"))
+    .map((entry) => ({ key: entry.key, direction: entry.direction }));
+  const seen = new Set<string>();
+  const filters: Array<{ key: string; kind: "contains"; value: string }> = [];
+  for (const entry of raw.filters) {
+    if (!isRecord(entry) || Object.keys(entry).length !== 3 || entry.kind !== "contains" || typeof entry.key !== "string"
+      || typeof entry.value !== "string" || !REGISTER_VIEW_FILTER_KEYS.has(entry.key) || seen.has(entry.key)) continue;
+    try {
+      parseRiskRegisterExportQuery({ [entry.key]: entry.value });
+    } catch {
+      continue;
+    }
+    seen.add(entry.key);
+    filters.push({ key: entry.key, kind: "contains", value: entry.value });
+  }
+  return { ...envelope, sort, filters };
+}
+
+/** A stored definition read by its key's parser. */
+function parseDefinitionFor(viewKey: RiskTableViewKey, raw: unknown): RiskTableViewDefinition | null {
+  return viewKey === "risk-register"
+    ? parseRegisterViewDefinition(raw)
+    : parseRiskTableViewDefinition(raw, { offeredKeys: offeredKeysFor(viewKey) });
+}
+
 /** The comparison form of a name: trimmed, NFC, lower case (the uniqueness rule's "ignoring case"). */
 function nameKey(name: string): string {
   return name.trim().normalize("NFC").toLowerCase();
@@ -196,7 +240,7 @@ function onlyKeys(body: RecordValue, keys: ReadonlySet<string>): boolean {
  * listed value outside 1 to 200 characters makes the definition invalid, and nothing is stored.
  */
 function parseDefinitionForWrite(viewKey: RiskTableViewKey, raw: unknown): RiskTableViewDefinition | null {
-  const definition = parseRiskTableViewDefinition(raw, { offeredKeys: offeredKeysFor(viewKey) });
+  const definition = parseDefinitionFor(viewKey, raw);
   if (definition === null || !isDeepStrictEqual(storedDefinition(definition), raw)) return null;
   const valuesInBounds = definition.filters.every((filter) => filter.kind !== "oneOf"
     || filter.value.every((value) => value.length >= 1 && value.length <= FILTER_VALUE_MAX_LENGTH));
@@ -231,7 +275,7 @@ function project(row: unknown, actor: SavedViewActor): SavedViewProjection | nul
     visibility: row.visibility,
     owner,
     mine: owner.documentId === actor.documentId,
-    definition: parseRiskTableViewDefinition(row.definition, { offeredKeys: offeredKeysFor(row.viewKey) }),
+    definition: parseDefinitionFor(row.viewKey, row.definition),
     updatedAt: instant(row.updatedAt),
   };
 }

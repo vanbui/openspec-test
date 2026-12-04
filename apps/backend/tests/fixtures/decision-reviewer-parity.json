@@ -1,0 +1,9 @@
+{
+  "description": "20-review WT-02 (pilot ruling 6; docs/contract-gaps/phase-20-followup-amendment.md item 4): who reviews a standing acceptance or exception, by the risk's current residual rating. Strapi's decisionReviewers (apps/backend/src/csrm/treatment/decision-review.ts, through risk-scale.ts's acceptanceAuthority) and the web's decisionReviewerOf (apps/csrm/src/features/treatment/treatment-domain.ts) must each give these parts; Strapi's decision-review.unit and the web's decision-reviewer-parity test both read this file, so neither copy can drift from the other.",
+  "cases": [
+    { "rating": "Low", "reviewerPart": "risk-owner" },
+    { "rating": "Moderate", "reviewerPart": "risk-owner" },
+    { "rating": "High", "reviewerPart": "executive-approver" },
+    { "rating": "Critical", "reviewerPart": "executive-approver" }
+  ]
+}

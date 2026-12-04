@@ -363,7 +363,8 @@ test.describe.serial('@administration-systems-assets Information System and Asse
     await expect(systemsTable).toBeVisible();
     const systemHeaders = systemsTable.getByRole('columnheader');
     await expect(systemHeaders, 'ADMIN05_SYSTEM_OWNER_COLUMNS: header order').toHaveText([
-      'Name', 'Owner', 'Business criticality', 'Type', 'Environment', 'Deployment model', 'Lifecycle', 'Internet-facing',
+      // 20-21 (20-UI-SPEC §11.1): the usage counts close the row.
+      'Name', 'Owner', 'Business criticality', 'Type', 'Environment', 'Deployment model', 'Lifecycle', 'Internet-facing', 'Requests', 'Open risks',
     ]);
     const systemsScroller = page.locator('[data-overflow]').filter({ has: systemsTable });
     const scrollerBox = await systemsScroller.boundingBox();
@@ -554,5 +555,33 @@ test.describe.serial('@administration-imports CSV administration imports', () =>
       '/app/admin/information-systems/import', '/app/admin/information-assets/import',
     ], new RegExp(`CSV Create ${suffix}|Zero write ${suffix}`, 'i'));
     await expectNoCspViolations(page, 'the CSV import journey');
+  });
+});
+
+/*
+ * 20-21 Task 3 (D-24; 20-UI-SPEC §11.1 and §17; SC4): the seeded Customer portal system shows Used in after its fields,
+ * with its requests and its open risks by residual rating, and a figure opens the register list whose total equals it.
+ */
+test.describe('@administration-used-in Used in', () => {
+  test('USED_IN: a seeded system shows Used in, and a figure opens a list whose total equals it', async ({ page }) => {
+    await signInAs(page, 'Security Analyst');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/app/admin/information-systems?q=${encodeURIComponent('Customer portal')}`);
+    await page.getByRole('table').getByRole('link', { name: 'Customer portal', exact: true }).click();
+
+    const usedIn = page.locator('section[aria-labelledby="used-in"]');
+    await expect(usedIn.getByRole('heading', { level: 2, name: 'Used in' })).toBeVisible();
+    await expect(usedIn.getByRole('heading', { level: 3, name: 'Requests' })).toBeVisible();
+    await expect(usedIn.getByText('Drafts aren’t counted.')).toBeVisible();
+    await expect(usedIn.getByRole('heading', { level: 3, name: 'Open risks by residual rating' })).toBeVisible();
+
+    const figure = usedIn.locator('a[href^="/app/risks?"]').first();
+    await expect(figure, 'the seeded system has a Risk figure to open').toBeVisible();
+    const count = Number.parseInt((await figure.textContent())?.match(/(\d+)\s*$/)?.[1] ?? '', 10);
+    expect(Number.isSafeInteger(count) && count > 0, 'the figure is a non-zero count').toBe(true);
+    await figure.click();
+    await expect(page).toHaveURL(/\/app\/risks\?/);
+    const label = await page.getByText(/^\d+ results?$/).textContent();
+    expect(Number.parseInt(label ?? '', 10), 'the list opened by the figure holds exactly its Risks (X-10)').toBe(count);
   });
 });

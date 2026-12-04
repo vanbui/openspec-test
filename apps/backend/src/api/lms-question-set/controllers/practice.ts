@@ -6,4 +6,5 @@ export default {
   materializeQuestionSet: (ctx: AcademicContext) => servePractice(strapi, ctx, "materialize-question-set"),
   listQuestionSets: (ctx: AcademicContext) => servePractice(strapi, ctx, "list-question-sets"),
   getPractice: (ctx: AcademicContext) => servePractice(strapi, ctx, "get-practice"),
+  listPracticeTopics: (ctx: AcademicContext) => servePractice(strapi, ctx, "list-practice-topics"),
 };

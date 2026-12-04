@@ -488,8 +488,9 @@ describe('Phase 6 Administration OpenAPI contract', () => {
     expect(administrationFunctions.every(({ roleIds }) =>
       roleIds.length === 1 && roleIds[0] === 'role.security_analyst')).toBe(true);
     // 19-14 (D-31 to D-33): each of the four Administration Functions gained its template, error report and export.
-    expect(administrationApis).toHaveLength(24 + 12);
-    expect(new Set(administrationApis.map(({ url }) => url))).toHaveLength(24 + 12);
+    // Phase 20 (20-12; D-24): each of the four Administration details Functions gained its usage read (.api.03).
+    expect(administrationApis).toHaveLength(24 + 12 + 4);
+    expect(new Set(administrationApis.map(({ url }) => url))).toHaveLength(24 + 12 + 4);
     expect(administrationApis.some(({ url }) => url.startsWith('DELETE:'))).toBe(false);
 
     const contractGap = readFileSync(contractGapPath, 'utf8');

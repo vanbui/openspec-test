@@ -5,12 +5,14 @@ import { Readable } from "node:stream";
 type BodyParser = Exclude<ReturnType<ReturnType<Core.Strapi["middleware"]>>, void>;
 type Context = Parameters<BodyParser>[0];
 const LIMIT = 16 * 1024;
+const PUBLIC_PATHS = new Set(["/api/v1/lms/enrolments", "/api/v1/lms/family_enrolments"]);
 
 /** Bound only the public lead transport, before the shared parser sees any bytes. */
 export default function publicBody() {
   return async (ctx: Context, next: () => Promise<unknown>): Promise<void> => {
     // The router matches paths case-insensitively and with a trailing slash, so the bound must too.
-    if (ctx.method !== "POST" || ctx.path.toLowerCase().replace(/\/+$/, "") !== "/api/v1/lms/enrolments") {
+    // lms-phase-20-families-consent item 4: the family form shares the bound (six children fit well inside it).
+    if (ctx.method !== "POST" || !PUBLIC_PATHS.has(ctx.path.toLowerCase().replace(/\/+$/, ""))) {
       await next();
       return;
     }

@@ -65,6 +65,9 @@ export type ViewsMenuProps = {
   onReset: () => void;
   /** Opens the menu on mount: the analyst pressed the pill before its code had loaded (on demand, E-1, E-6). */
   defaultOpen?: boolean;
+  /** Phase 20 (20-21; D-23): the saved views' key and built-in views, Standard first; the risk table's by default. */
+  viewKey?: typeof RISK_TABLE_VIEW_KEY | 'risk-register';
+  builtIns?: readonly { readonly id: string; readonly name: string; readonly definition: RiskTableViewDefinition }[];
 };
 
 function resolvedOf(view: SavedViewSummary, definition: RiskTableViewDefinition): ResolvedView {
@@ -75,7 +78,8 @@ const foldName = (name: string) => name.trim().normalize('NFC').toLowerCase();
 
 type Dialogue = { kind: 'save-as' | 'rename'; name: string; share: boolean; error: string | null; pending: boolean };
 
-export function ViewsMenu({ views, onViewsChange, current, definition, modified, offeredKeys, onSelect, onReset, defaultOpen = false }: ViewsMenuProps) {
+export function ViewsMenu({ views, onViewsChange, current, definition, modified, offeredKeys, onSelect, onReset, defaultOpen = false, viewKey = RISK_TABLE_VIEW_KEY, builtIns = Object.values(BUILT_IN_VIEWS) }: ViewsMenuProps) {
+  const standard = () => standardView(offeredKeys, builtIns[0]);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
   const nameId = useId();
   const errorId = useId();
@@ -88,15 +92,14 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
   const refused = (failure: SavedViewActionFailure, viewId: string | null) => {
     if (failure.status === 404 && viewId) {
       onViewsChange((list) => list.filter((view) => view.id !== viewId));
-      if (current.id === viewId) onSelect({ ...(standardView(offeredKeys)) });
+      if (current.id === viewId) onSelect(standard());
     }
     toast.error(failure.message);
   };
 
   const select = (id: string) => {
     if (id.startsWith('builtin:')) {
-      const key = id.slice('builtin:'.length) as keyof typeof BUILT_IN_VIEWS;
-      const view = BUILT_IN_VIEWS[key];
+      const view = builtIns.find((candidate) => candidate.id === id);
       const parsed = view ? parseViewDefinition(view.definition, offeredKeys) : null;
       if (view && parsed) onSelect({ id: view.id, name: view.name, builtIn: true, definition: parsed, saved: null });
       return;
@@ -105,7 +108,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
     if (!view) return;
     if (!view.definition) {
       refused({ ok: false, status: 404, message: savedViewRefusal({ case: 'not-found' }).body }, null);
-      onSelect(standardView(offeredKeys));
+      onSelect(standard());
       return;
     }
     onSelect(resolvedOf(view, view.definition));
@@ -154,7 +157,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
       return;
     }
     const result = await createSavedViewAction({
-      viewKey: RISK_TABLE_VIEW_KEY,
+      viewKey,
       name,
       visibility: dialogue.share ? 'analysts' : 'personal',
       definition: canonicalViewDefinition(definition),
@@ -184,10 +187,10 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
     const gone = saved;
     const goneDefinition = current.definition;
     onViewsChange((list) => list.filter((view) => view.id !== gone.id));
-    onSelect(standardView(offeredKeys));
+    onSelect(standard());
     successToast(`Deleted view “${gone.name}”.`, {
       action: toastAction('Undo', () => {
-        void createSavedViewAction({ viewKey: RISK_TABLE_VIEW_KEY, name: gone.name, visibility: gone.visibility, definition: canonicalViewDefinition(goneDefinition) }).then((again) => {
+        void createSavedViewAction({ viewKey, name: gone.name, visibility: gone.visibility, definition: canonicalViewDefinition(goneDefinition) }).then((again) => {
           if (!again.ok) {
             toast.error(again.message);
             return;
@@ -219,7 +222,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
           <DropdownMenuRadioGroup onValueChange={select} value={current.id}>
             <DropdownMenuGroup>
               <DropdownMenuLabel>Built-in</DropdownMenuLabel>
-              {Object.values(BUILT_IN_VIEWS).map((view) => (
+              {builtIns.map((view) => (
                 <DropdownMenuRadioItem key={view.id} value={view.id}>{view.name}</DropdownMenuRadioItem>
               ))}
             </DropdownMenuGroup>
@@ -310,9 +313,8 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
 }
 
 /** Standard, read against the offered columns (X4's fallback). */
-export function standardView(offeredKeys: readonly string[]): ResolvedView {
-  const view = BUILT_IN_VIEWS.standard;
-  return { id: STANDARD_VIEW_ID, name: view.name, builtIn: true, definition: parseViewDefinition(view.definition, offeredKeys) ?? view.definition, saved: null };
+export function standardView(offeredKeys: readonly string[], view: { readonly id: string; readonly name: string; readonly definition: RiskTableViewDefinition } = BUILT_IN_VIEWS.standard): ResolvedView {
+  return { id: view.id ?? STANDARD_VIEW_ID, name: view.name, builtIn: true, definition: parseViewDefinition(view.definition, offeredKeys) ?? view.definition, saved: null };
 }
 
 /** The menu for next/dynamic loaders. */

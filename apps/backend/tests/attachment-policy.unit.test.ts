@@ -48,6 +48,8 @@ test("the limits and the retention constant are decision 2's", () => {
     maxBytes: 26_214_400,
     maxActivePerRequest: 20,
     maxStoredPerRequest: 60,
+    maxActivePerRisk: 20,
+    maxStoredPerRisk: 60,
     noteWindowMinutes: 60,
     textCapCharacters: 20_000,
     eventLogMaxEvents: 200,

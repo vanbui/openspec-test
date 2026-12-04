@@ -5,6 +5,7 @@
   "description": "A Strapi application",
   "scripts": {
     "grading:build": "pnpm --dir ../../packages/online-test-grading build",
+    "lms:uat-fixtures": "pnpm run grading:build && node scripts/refuse-maintenance-switches.mjs && tsc --pretty false && node dist/scripts/lms-uat-fixtures/cli.js",
     "build": "pnpm run grading:build && strapi build",
     "console": "strapi console",
     "deploy": "strapi deploy",

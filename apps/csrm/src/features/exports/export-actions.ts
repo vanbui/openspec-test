@@ -15,6 +15,7 @@ import {
   exportRiskAssessments,
   parseAssessmentCollectionQuery,
   parseAssessmentRequestReviewQuery,
+  type AssessmentRequestReviewQuery,
   parseMyRiskAssessmentQuery,
 } from '@/features/assessments/assessment-service';
 import type { ExportResult } from '@/features/exports/export-file-check';
@@ -22,8 +23,11 @@ import { exportReport as reportExportSpec, exportViewColumns, exportVocabulary }
 import { exportRefusal, type ExportRefusalCopy, type ExportViewKind } from '@/features/exports/export-refusal-copy';
 import { exportMyQuestionnaires, exportQuestionnaires, parseQuestionnaireListQuery } from '@/features/questionnaires/questionnaire-service';
 import { reportKeys } from '@/features/reports/report-copy';
-import { reportPeriods } from '@/features/reports/report-periods';
+import { REPORT_PARAMETERS, reportPeriods } from '@/features/reports/report-periods';
+import { REPORT_SCOPE_TYPES } from '@/features/reports/report-presentation';
 import { exportReport } from '@/features/reports/report-service';
+import { buildMyRisksQuery } from '@/features/my-risks/my-risks-domain';
+import { exportMyRisks } from '@/features/my-risks/my-risks-service';
 import { requestListQuerySchema } from '@/features/requests/request-schema';
 import { exportMyRequests } from '@/features/requests/request-service';
 import { riskRegisterQuerySchema } from '@/features/risks/risk-schema';
@@ -111,19 +115,28 @@ export async function exportRiskRegisterAction(input: unknown): Promise<ExportAc
 
 /*
  * A report is a fixed-table view (D-22, UI-D5): no columns; a workbook of its tables, or one of its tables (the export
- * vocabulary's keys) as CSV. Its query is the report's own: the throughput period alone, as the page's URL carries it.
+ * vocabulary's keys) as CSV. Its query is the report's own, as the page's URL carries it: the period and (Phase 20 review
+ * WA-04, WC-01; 20-20) the scope filters, each only where the report's REPORT_PARAMETERS entry takes it (Phase 21
+ * F-B16), closed as the page reads them.
  */
 const reportKeySchema = z.enum(reportKeys);
+const reportScopeText = z.string().trim().min(1).max(200).optional();
+const REPORT_SCOPE_KEYS = ['assessmentType', 'division', 'businessUnit'] as const;
 
 const reportExportInputSchema = z.object({
-  query: z.object({ period: z.enum(reportPeriods.map(String) as [string, ...string[]]).optional() }).strict(),
+  query: z.object({
+    period: z.enum(reportPeriods.map(String) as [string, ...string[]]).optional(),
+    assessmentType: z.enum(REPORT_SCOPE_TYPES).optional(),
+    division: reportScopeText,
+    businessUnit: reportScopeText,
+  }).strict(),
   format: formatSchema,
   table: z.string().optional(),
 }).strict();
 
 /**
  * Exports one report, bound on the page to its key: `reportKey` is that key, `input` what the dialog sends. A CSV
- * names one of the report's tables, a workbook none, and only the throughput report takes a period.
+ * names one of the report's tables, a workbook none, and the parameter table says which report takes a period or a scope.
  */
 export async function exportReportAction(reportKey: unknown, input: unknown): Promise<ExportActionResult> {
   const key = reportKeySchema.safeParse(reportKey);
@@ -132,11 +145,14 @@ export async function exportReportAction(reportKey: unknown, input: unknown): Pr
   const { format, query, table } = parsed.data;
   const tables = reportExportSpec(key.data).tables.map((entry) => entry.key);
   if (format === 'csv' ? table === undefined || !tables.includes(table) : table !== undefined) return invalidExport;
-  if (query.period !== undefined && key.data !== 'assessment-throughput') return invalidExport;
+  const parameters = REPORT_PARAMETERS[key.data];
+  if (query.period !== undefined && !parameters.period) return invalidExport;
+  const scope = Object.fromEntries(REPORT_SCOPE_KEYS.flatMap((scopeKey) => (query[scopeKey] === undefined ? [] : [[scopeKey, query[scopeKey]]])));
+  if (Object.keys(scope).length > 0 && !parameters.scope) return invalidExport;
   return toActionResult(await exportReport(key.data, {
     format,
     ...(table ? { table } : {}),
-    query: query.period === undefined ? {} : { period: query.period },
+    query: { ...(query.period === undefined ? {} : { period: query.period }), ...scope },
     ...(await viewerZone()),
   }), 'report', reportExportSpec(key.data).tables.flatMap((entry) => entry.columns));
 }
@@ -183,7 +199,9 @@ async function exportListView<Q>(
 }
 
 const reviewRequestsExportInputSchema = listExportInputSchema(
-  urlQuerySchema(['q', 'queue', 'status', 'assignee', 'notes', 'sort'], (query) => parseAssessmentRequestReviewQuery(query, 'requires-attention')),
+  // 20-21 (D-22, D-24): the queue's type, scope and inventory filters, the type closed so the file holds the list's rows.
+  // 21-07 (ruling 12; D-12): the queue's Stage and Time in stage, closed so the file holds the list's rows.
+  urlQuerySchema<AssessmentRequestReviewQuery>(['q', 'queue', 'status', 'assignee', 'notes', 'assessmentType', 'division', 'businessUnit', 'informationSystem', 'informationAsset', 'stage', 'ageBand', 'sort'], (query) => parseAssessmentRequestReviewQuery(query, 'requires-attention'), ['assessmentType', 'division', 'businessUnit', 'informationSystem', 'informationAsset', 'stage', 'ageBand']),
   'requests',
 );
 
@@ -226,7 +244,7 @@ const assessmentQueryKeys = ['q', 'status', 'overallRating', 'approvedFrom', 'ap
  * Plan 17.1-16 (UI-D14): the analyst list's peer=me, closed, so the file holds exactly the list's rows; 17.2-14
  * (17.2-PLAN-CHECK ruling 21): its assigned=me and contestPoints=open too, each closed, so another value is refused.
  */
-const riskAssessmentFilterKeys = ['peer', 'assigned', 'contestPoints'] as const;
+const riskAssessmentFilterKeys = ['peer', 'assigned', 'contestPoints', 'assessmentType', 'division', 'businessUnit'] as const;
 const riskAssessmentsExportInputSchema = listExportInputSchema(
   urlQuerySchema([...assessmentQueryKeys, ...riskAssessmentFilterKeys], parseAssessmentCollectionQuery, riskAssessmentFilterKeys),
   'risk-assessments',
@@ -246,6 +264,21 @@ export async function exportRiskAssessmentsAction(input: unknown): Promise<Expor
 /** Exports My risk assessments as its filters choose them. */
 export async function exportMyRiskAssessmentsAction(input: unknown): Promise<ExportActionResult> {
   return exportListView(myRiskAssessmentsExportInputSchema, input, exportMyRiskAssessments, 'my-risk-assessments');
+}
+
+/*
+ * Phase 20 (20-18; D-20; CSV-01): My risks and treatments' export takes the list's query, Show and every select closed,
+ * so the file holds exactly the list's rows; Strapi scopes them to the viewer's parts again.
+ */
+const myRisksFilterKeys = ['show', 'part', 'status', 'dueState', 'stage', 'sort'] as const;
+const myRisksExportInputSchema = listExportInputSchema(
+  urlQuerySchema(['q', ...myRisksFilterKeys], buildMyRisksQuery, myRisksFilterKeys),
+  'my-risks',
+);
+
+/** Exports My risks and treatments as its Show choice, search and filters choose them. */
+export async function exportMyRisksAction(input: unknown): Promise<ExportActionResult> {
+  return exportListView(myRisksExportInputSchema, input, exportMyRisks, 'my-risks');
 }
 
 const alertsExportInputSchema = listExportInputSchema(alertListQuerySchema.omit({ page: true, pageSize: true }).strict(), 'alerts');

@@ -4,9 +4,11 @@ import type { TransportResult } from '../../lib/api/transport/server-client';
 import { countMyRiskAssessments, getMyAssessmentRatingSummary, listMyReleasedAssessments, listMyRiskAssessments } from '../assessments/assessment-service';
 import type { MyRiskAssessmentSummary } from '../assessments/assessment-server-schema';
 import type { MyRequestListQuery } from '../requests/request-domain';
+import { DEFAULT_MY_RISKS_QUERY } from '../my-risks/my-risks-domain';
+import { listMyRisks } from '../my-risks/my-risks-service';
 import { getMyRequestStatusSummary, listMyRequests } from '../requests/request-service';
 import type { ContractResponseParser } from '../assessments/assessment-service';
-import type { AwaitedAcceptanceRound, AwaitedResponseList, RequestorHomeReleased, RequestorHomeSection, RequestorHomeState, WithOthersLists } from './requestor-home-presentation';
+import { treatmentWork, type AwaitedAcceptanceRound, type AwaitedResponseList, type RequestorHomeReleased, type RequestorHomeSection, type RequestorHomeState, type TreatmentWorkList, type WithOthersLists } from './requestor-home-presentation';
 
 export type { RequestorHomeSection, RequestorHomeState } from './requestor-home-presentation';
 
@@ -72,7 +74,7 @@ function refused(results: readonly TransportResult<unknown>[]): boolean {
  */
 export async function getRequestorHome(): Promise<RequestorHomeState> {
   try {
-    const [needsAction, awaited, withParticipants, withAnalyst, released, ratings, summary, participations] = await Promise.all([
+    const [needsAction, awaited, withParticipants, withAnalyst, released, ratings, summary, participations, myRisks] = await Promise.all([
       listMyRequests({ ...firstPage, holder: 'requestor' }),
       listMyRiskAssessments(awaitedPage),
       listMyRequests({ ...firstPage, holder: 'participants' }),
@@ -82,6 +84,8 @@ export async function getRequestorHome(): Promise<RequestorHomeState> {
       getMyRequestStatusSummary().catch(() => null),
       // 17-18 (UI-D13): whether the viewer takes part in any assessment; an enhancement like the summary, never a section.
       countMyRiskAssessments({}).catch(() => null),
+      // Phase 20 (20-19; D-20): the treatments and reviews that need the viewer; an enhancement, never a section.
+      listMyRisks({ ...DEFAULT_MY_RISKS_QUERY, show: 'needs-you', pageSize: 25 }).catch(() => null),
     ]);
 
     if (refused([needsAction, awaited, withParticipants, withAnalyst, released, ratings])) return { kind: 'permission-denied' };
@@ -117,12 +121,22 @@ export async function getRequestorHome(): Promise<RequestorHomeState> {
     const sections = { needsAction: sectionOf(needsAction), withAnalyst: withOthers, released: releasedSection };
     const withUnreadNotes = summary && !summary.error && summary.data ? summary.data.withUnreadNotes : 0;
     const participationTotal = participations && participations.error === null ? participations.data : null;
+    /*
+     * D-23: Home keeps only what its lines render. A failed or refused read leaves the items absent; it joins neither
+     * the refusal check nor the page error, so a count that fails to load is absent rather than wrong (D-29).
+     */
+    const treatments: TreatmentWorkList | null = myRisks && myRisks.error === null
+      ? {
+        items: treatmentWork(myRisks.data.items).map(({ id, riskNumber, tracking, decisionReview, nextStep, assessment }) => ({ id, riskNumber, tracking, decisionReview, nextStep, assessment })),
+        listTotal: myRisks.data.pagination.total,
+      }
+      : null;
 
     // Needs your action is one section over two reads, as With others is: it fails when either does (17-18).
     const failedSections = [sections.needsAction.status === 'unavailable' || awaitedResponses.status === 'unavailable', withOthers.status === 'unavailable', releasedSection.status === 'unavailable'];
     return failedSections.every(Boolean)
       ? { kind: 'error' }
-      : { kind: 'ready', home: { ...sections, awaitedResponses, participations: participationTotal, withUnreadNotes } };
+      : { kind: 'ready', home: { ...sections, awaitedResponses, participations: participationTotal, withUnreadNotes, treatments } };
   } catch {
     return { kind: 'error' };
   }

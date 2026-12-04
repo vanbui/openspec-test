@@ -130,6 +130,8 @@ export function RiskDetailSheet({ changes, context, riskId, order, onNavigate, o
   /* FE3-03 (18-17): the control that opened a sent form, which a form its refusal reopens returns focus to when kept. */
   const sentFrom = useRef<HTMLElement | null>(null);
   const addControlButton = useRef<HTMLButtonElement | null>(null);
+  /* UI-SPEC §13.4: set when a control is added, so the Add mitigation control button takes focus as it mounts again. */
+  const focusAddControl = useRef(false);
 
   const [open, setOpen] = useState(true);
   const [openedAt, setOpenedAt] = useState(() => Date.now());
@@ -472,7 +474,7 @@ export function RiskDetailSheet({ changes, context, riskId, order, onNavigate, o
       setImplementations((current) => [...current, created]);
       setAddedAt((current) => ({ ...current, [created.documentId]: new Date().toISOString() }));
       setAddingControl(false);
-      requestAnimationFrame(() => addControlButton.current?.focus());
+      focusAddControl.current = true;
       void refresh();
     },
     addControl: () => setAddingControl(true),
@@ -486,7 +488,17 @@ export function RiskDetailSheet({ changes, context, riskId, order, onNavigate, o
     },
     responsesChanged: () => setReads((count) => count + 1),
     refresh,
-    addControlButton: (element) => { addControlButton.current = element; },
+    /*
+     * The button returns in the render that closes the form, which can commit after the next frame, so focus moves when it
+     * mounts rather than on a timer (a frame-timed focus found no button and focus fell to the dialog).
+     */
+    addControlButton: (element) => {
+      addControlButton.current = element;
+      if (element && focusAddControl.current) {
+        focusAddControl.current = false;
+        element.focus();
+      }
+    },
   };
 
   /*

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { LMS_ADMIN_ACTIONS, lmsFeatures, registerLmsAdminExtensionRoutes, startLmsAdminExtensionActions } from "../src/lms/admin/extensions";
+import { registerLmsTimetableRoutes, startLmsTimetableActions } from "../src/lms/timetable/admin";
+import { registerLmsFamilyRoutes, startLmsFamilyActions } from "../src/lms/family/admin";
 import { startLmsExamLinkActions, registerLmsExamLinkRoutes } from "../src/lms/admin/exam-links";
 
 async function withFlag(enabled: boolean, run: () => Promise<void>) {
@@ -18,19 +20,21 @@ function hostDouble() {
 }
 test("LMS off registers no new action or route", async () => withFlag(false, async () => {
   const { host, actions, routes } = hostDouble();
-  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host);
-  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host);
+  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host); startLmsTimetableActions(host); startLmsFamilyActions(host);
+  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host); await registerLmsTimetableRoutes(host); await registerLmsFamilyRoutes(host);
   assert.deepEqual(actions, []); assert.deepEqual(routes, []);
   assert.throws(() => lmsFeatures({ state: {} }), { status: 404 });
 }));
-test("LMS on composes exactly five new actions and separately protected routes", async () => withFlag(true, async () => {
+test("LMS on composes exactly nine new actions (five, the two Phase 19 timetable actions and the two Phase 20 family actions) and separately protected routes", async () => withFlag(true, async () => {
   const { host, actions, routes } = hostDouble();
-  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host);
-  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host);
+  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host); startLmsTimetableActions(host); startLmsFamilyActions(host);
+  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host); await registerLmsTimetableRoutes(host); await registerLmsFamilyRoutes(host);
   assert.deepEqual(actions.map(a => `admin::${a.uid}`).sort(), LMS_ADMIN_ACTIONS.filter(a => a !== "admin::lms.enrolment.approve").slice().sort());
   assert.ok(actions.every(a => a.section === "plugins" && a.subCategory === "LMS" && a.pluginName === "admin"));
   const mounted = routes.flatMap(r => r.routes);
-  assert.deepEqual(mounted.filter(r => !r.path.startsWith("/online-tests")).map(r => r.path).sort(), ["/features", "/offline-exams/assignment-state", "/offline-exams/confirm", "/offline-exams/recognize", "/test-assignments", "/test-assignments", "/test-assignments/:assignmentId/exam-link", "/test-assignments/:assignmentId/revoke"]);
+  assert.deepEqual(mounted.filter(r => !r.path.startsWith("/online-tests")).map(r => r.path).sort(), ["/features", "/offline-exams/assignment-state", "/offline-exams/confirm", "/offline-exams/recognize", "/test-assignments", "/test-assignments", "/test-assignments/:assignmentId/exam-link", "/test-assignments/:assignmentId/revoke",
+    "/classes/:classId/sessions/generate", "/sessions/:sessionId/cancel", "/sessions/:sessionId/move", "/sessions/:sessionId/make-up",
+    "/learners", "/learners/:studentId/family", "/learners/:studentId/guardians", "/guardian-links/:linkId/revoke", "/learners/:studentId/consents", "/learners/:studentId/history"].sort());
   for (const route of mounted) assert.ok(route.config.policies.includes("admin::isAuthenticatedAdmin"));
 }));
 test("features requires an authenticated admin with at least one LMS action", async () => withFlag(true, async () => {

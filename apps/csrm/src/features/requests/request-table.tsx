@@ -7,6 +7,7 @@ import { useEffect, useMemo, type FormEvent } from 'react';
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
 import { StatusBadge, statusLabel } from '@/components/csrm/status-badge';
 import { LocalInstant } from '@/components/csrm/local-time';
+import { formatCalendarDays } from '@/features/reports/metrics-format';
 import { RecordLink } from '@/components/csrm/record-link';
 import { EmptyState, ErrorState, PermissionDeniedState } from '@/components/states/states';
 import { Button } from '@/components/ui/button';
@@ -72,11 +73,24 @@ function requestHref(documentId: string) {
 }
 
 /**
+ * Phase 21 (21-07; D-17; 21-UI-SPEC §9): how long the request has been in its current stage, from its stage history:
+ * `For {n} {day|days}, since {date}` (the entry's UTC calendar date, as the server counts the days), or null before the
+ * history.
+ */
+export function inStageCaption(item: Pick<MyRequestItem, 'inStage'>): string | null {
+  if (!item.inStage) return null;
+  const since = formatRequestDate(item.inStage.enteredAt);
+  return since ? `For ${formatCalendarDays(item.inStage.calendarDays)}, since ${since}` : null;
+}
+
+/**
  * Line 1 names whose turn it is; line 2 is the server's sentence, a link only for the viewer's own step (UI-SPEC §7.3).
- * The sentence clamps to two lines in the table and three on a card, its full text kept in the DOM.
+ * The sentence clamps to two lines in the table and three on a card, its full text kept in the DOM. Phase 21 adds a
+ * caption with the time in the current stage when the history records it.
  */
 function NextStep({ item, clamp, className }: { item: MyRequestItem; clamp: 'line-clamp-2' | 'line-clamp-3'; className?: string }) {
   const nextStep = myRequestNextStep(item);
+  const inStage = inStageCaption(item);
   return (
     <div className={className ? `space-y-0.5 ${className}` : 'space-y-0.5'}>
       <p className="micro-label text-foreground-secondary">{requestHolderPresentation[item.holder].label}</p>
@@ -85,6 +99,7 @@ function NextStep({ item, clamp, className }: { item: MyRequestItem; clamp: 'lin
           ? <RecordLink className={`${clamp} break-words`} href={nextStep.href}>{nextStep.summary}</RecordLink>
           : <p className={`${clamp} break-words`}>{nextStep.summary}</p>
       ) : null}
+      {inStage ? <p className="text-xs tabular-nums text-foreground-secondary">{inStage}</p> : null}
     </div>
   );
 }

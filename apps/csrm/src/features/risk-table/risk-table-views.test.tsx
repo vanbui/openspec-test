@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from 'sonner';
 import { Toaster } from '@/components/ui/sonner';
@@ -10,6 +10,7 @@ import type { AnalystRiskDetail } from '@/features/assessments/assessment-schema
 import { RiskTable, type RiskTableProps } from './risk-table';
 import { riskTableColumns } from './risk-table-columns';
 import type { ServedScale } from './risk-scale-domain';
+import { loadViewsMenu } from './views-menu-loader';
 import { presentView, riskTableRowFromRisk, stateFromAddress, viewFromSearchParams, withRoundDefaults, type SavedViewSummary } from './risk-table-view';
 
 /*
@@ -144,6 +145,14 @@ function renderTable({ address = '', views = [ownView, samView], rows = RISKS, .
 const grid = () => screen.getByRole('grid', { name: 'Risks' });
 const shownNumbers = () => within(grid()).getAllByRole('rowheader').map((cell) => cell.textContent?.trim());
 
+/*
+ * The table loads its views menu and, once a view is chosen, its cell editors on demand. The editors' first, cold import
+ * (react-day-picker with the whole date-fns barrel, then cmdk) took 4 s of the first view switch alone, and over 20 s under
+ * the full parallel run (2026-12-04). Loading them once here keeps that out of every test's own timeout; the table still
+ * reaches them through its own loaders.
+ */
+beforeAll(() => Promise.all([loadViewsMenu(), import('./cell-editors/basic-cell-editors'), import('./cell-editors/picker-cell-editors')]), 120_000);
+
 beforeEach(() => {
   for (const action of Object.values(actions)) action.mockReset();
   window.localStorage.clear();
@@ -210,7 +219,9 @@ describe('the column menu and its filter (§5.1)', () => {
 const viewPill = () => screen.getByRole('button', { name: /^View: / });
 const openViews = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(viewPill());
-  return screen.findByRole('menu', { name: /^View: / });
+  // Under the full parallel unit run the menu's on-demand load can take longer than the 1 s default, and has taken over
+  // 5 s on the macOS host (2026-11-30); 15 s stays inside the 20 s test timeout.
+  return screen.findByRole('menu', { name: /^View: / }, { timeout: 15_000 });
 };
 const savedResponse = (view: SavedViewSummary) => ({ ...view, viewKey: 'assessment-risks', updatedAt: '2026-11-21T00:00:00.000Z' });
 

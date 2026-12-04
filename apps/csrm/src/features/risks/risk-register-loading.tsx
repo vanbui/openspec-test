@@ -40,5 +40,5 @@ export function RiskRegisterLoading() {
   const searchParams = useSearchParams();
   // Read without zod: this state renders in the browser, where the register validates nothing.
   const query = loadingQuery(searchParamsRecord(searchParams));
-  return <RiskRegisterTable risks={[]} query={query} pagination={{ page: query.page, pageSize: query.pageSize, pageCount: 0, total: 0 }} selectedLabels={{}} pickerOptions={{ owners: [], assessments: [], systems: [], assets: [] }} densityUserId="security-analyst" state="loading" />;
+  return <RiskRegisterTable risks={[]} query={query} pagination={{ page: query.page, pageSize: query.pageSize, pageCount: 0, total: 0 }} selectedLabels={{}} pickerOptions={{ owners: [], assessments: [], systems: [], assets: [], controls: [], riskTypes: [] }} densityUserId="security-analyst" state="loading" />;
 }

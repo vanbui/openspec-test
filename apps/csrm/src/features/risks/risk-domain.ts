@@ -37,13 +37,14 @@ export const riskTreatmentDueStateLabels = {
   overdue: 'Overdue',
   'due-soon': 'Due soon',
   later: 'Due later',
-  'no-target-date': 'No target date',
+  // 20-UI-SPEC §6.2 (UI-D12): the treatment's resolve date governs, so the family reads `No resolve date` (20-23).
+  'no-target-date': 'No resolve date',
   'complete-or-closed': 'Complete or closed',
   // 20-UI-SPEC, the Due state filter's values (pilot-approved): `Not tracked`.
   'not-tracked': 'Not tracked',
 } as const satisfies Record<RiskTreatmentDueState, string>;
 /** "none": no mitigation control; "any": at least one, whatever its status (D-35). */
-export const riskRegisterMitigationStatuses = ['Existing', 'Planned', 'Implemented', 'Retired', 'none', 'any'] as const;
+export const riskRegisterMitigationStatuses = ['Existing', 'Planned', 'Implemented', 'Retired', 'none', 'any', 'not-provided'] as const;
 export const riskRegisterMitigationStatusLabels = {
   Existing: 'Existing',
   Planned: 'Planned',
@@ -51,6 +52,8 @@ export const riskRegisterMitigationStatusLabels = {
   Retired: 'Retired',
   none: 'No mitigation controls',
   any: 'Any mitigation control',
+  // Phase 20 (ruling 14; 20-UI-SPEC pilot amendment 6): a mitigation control with no recorded status.
+  'not-provided': 'Not provided',
 } as const satisfies Record<(typeof riskRegisterMitigationStatuses)[number], string>;
 /**
  * D-35: a Risk with a mitigation control of this effectiveness; "none", one whose rating is not recorded. A Risk
@@ -92,12 +95,25 @@ export const riskRegisterStageLabels = {
 /** D-02 item 3, D-44: the JDL treatment action, shown as recorded. */
 export const riskTreatmentActions = ['Accept', 'Treat'] as const;
 export type RiskTreatmentAction = (typeof riskTreatmentActions)[number];
+/* Phase 20 (D-22 to D-24): the register's filters through the request and for its views and figures. */
+export const riskRegisterTreatmentActionFilters = [...riskTreatmentActions, 'none'] as const;
+export const riskRegisterAssessmentTypes = ['Project', 'BAU', 'Other', 'none'] as const;
+export const riskRegisterProgressValues = ['Not Started', 'In Progress', 'Complete'] as const;
+export const riskRegisterDecisionReviewFilters = ['due-soon', 'overdue', 'not-confirmed', 'reviewer-missing', 'confirmed'] as const;
+/** Phase 21 (21-12; D-03 item 5): the position filters (Strapi's RISK_REGISTER_POSITION_FILTERS) and exception's one value. */
+export const riskRegisterPositionFilterKeys = ['inherentLikelihood', 'inherentConsequence', 'residualLikelihood', 'residualConsequence'] as const;
+export const riskRegisterExceptionValues = ['yes'] as const;
+/* 20-UI-SPEC §6.2 (20-21): the further filters' option words; `Not set` reads a request with no type. */
+export const riskRegisterAssessmentTypeLabels = { Project: 'Project', BAU: 'BAU', Other: 'Other', none: 'Not set' } as const satisfies Record<(typeof riskRegisterAssessmentTypes)[number], string>;
+export const riskRegisterProgressLabels = { 'Not Started': 'Not started', 'In Progress': 'In progress', Complete: 'Complete' } as const satisfies Record<(typeof riskRegisterProgressValues)[number], string>;
+export const riskRegisterDecisionReviewLabels = { 'due-soon': 'Due soon', overdue: 'Overdue', 'not-confirmed': 'Not confirmed', 'reviewer-missing': 'Reviewer needed', confirmed: 'Confirmed' } as const satisfies Record<(typeof riskRegisterDecisionReviewFilters)[number], string>;
 type RiskRegisterMarkerRow = { stage: RiskRegisterStage; treatmentAction: RiskTreatmentAction | null; accepted?: boolean };
 export const riskRegisterSortValues = [
   'riskNumber:asc', 'riskNumber:desc', 'riskStatement:asc', 'riskStatement:desc',
   'inherentRating:asc', 'inherentRating:desc', 'residualRating:asc', 'residualRating:desc',
   'treatmentStatus:asc', 'treatmentStatus:desc', 'treatmentOwner:asc', 'treatmentOwner:desc',
   'targetDate:asc', 'targetDate:desc', 'assessment:asc', 'assessment:desc',
+  'assessmentType:asc', 'assessmentType:desc', 'resolveDate:asc', 'resolveDate:desc', 'reviewBy:asc', 'reviewBy:desc',
 ] as const;
 
 export type RiskPickerOption = { documentId: string; label: string };
@@ -142,6 +158,16 @@ export function formatRiskTargetDate(value: string | null): string {
   return new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00.000Z`));
 }
 
+/** Phase 20 (20-21; 20-UI-SPEC §6.1): a request's type, division or business unit as a register cell; empty reads `Not set`. */
+export function riskRegisterScopeLabel(value: string | null): string {
+  return value === null || value.trim() === '' ? 'Not set' : value;
+}
+
+/** A closed risk's caption under its number (§6.1): `Closed {date}`; null while the risk is open. */
+export function riskRegisterClosedCaption(closedOn: string | null): string | null {
+  return closedOn ? `Closed ${formatRiskTargetDate(closedOn)}` : null;
+}
+
 const firstValue = (value: unknown): unknown => Array.isArray(value) ? value[0] : value;
 const oneOf = <T extends string>(values: readonly T[], value: unknown): T | undefined => {
   const first = firstValue(value);
@@ -164,6 +190,24 @@ const targetDate = (value: unknown, field: 'targetDateFrom' | 'targetDateTo'): s
  * the same results): an unknown value falls back to its default, and an impossible target date or a
  * range whose start follows its end is refused.
  */
+/** Phase 20 (D-22): a division or business unit, trimmed, 1 to 200 characters; anything else is absent. */
+function scopeText(value: unknown): string | undefined {
+  const text = firstValue(value);
+  if (typeof text !== 'string') return undefined;
+  const trimmed = text.trim();
+  return trimmed.length >= 1 && trimmed.length <= 200 ? trimmed : undefined;
+}
+
+/**
+ * Phase 21 (21-12; D-03 item 5): a position filter's value: `not-on-scale`, or a trimmed label of 1 to 64 letters and
+ * spaces. The served labels are known only after the read, so Strapi refuses a label its scale does not hold.
+ */
+export function registerPositionValue(value: unknown): string | undefined {
+  const first = firstValue(value);
+  const trimmed = typeof first === 'string' ? first.trim() : '';
+  return trimmed === 'not-on-scale' || /^[A-Za-z ]{1,64}$/.test(trimmed) ? trimmed : undefined;
+}
+
 export function readRiskRegisterQuery(input: Record<string, unknown>): RiskRegisterQuery {
   const text = firstValue(input.q);
   const q = typeof text === 'string' && text.trim().length <= 200 ? text.trim() : '';
@@ -186,8 +230,20 @@ export function readRiskRegisterQuery(input: Record<string, unknown>): RiskRegis
     mitigationStatus: oneOf(riskRegisterMitigationStatuses, input.mitigationStatus),
     state: oneOf(riskRegisterStates, input.state),
     stage: oneOf(riskRegisterStages, input.stage),
-    treatmentAction: oneOf(riskTreatmentActions, input.treatmentAction),
+    treatmentAction: oneOf(riskRegisterTreatmentActionFilters, input.treatmentAction),
     dueState: oneOf(riskTreatmentDueStates, input.dueState),
+    assessmentType: oneOf(riskRegisterAssessmentTypes, input.assessmentType),
+    division: scopeText(input.division),
+    businessUnit: scopeText(input.businessUnit),
+    control: opaqueId(input.control),
+    riskType: opaqueId(input.riskType),
+    progress: oneOf(riskRegisterProgressValues, input.progress),
+    decisionReview: oneOf(riskRegisterDecisionReviewFilters, input.decisionReview),
+    inherentLikelihood: registerPositionValue(input.inherentLikelihood),
+    inherentConsequence: registerPositionValue(input.inherentConsequence),
+    residualLikelihood: registerPositionValue(input.residualLikelihood),
+    residualConsequence: registerPositionValue(input.residualConsequence),
+    exception: oneOf(riskRegisterExceptionValues, input.exception),
     mitigationEffectiveness: oneOf(riskRegisterEffectivenessValues, input.mitigationEffectiveness),
     // A chosen system wins over no impacted system, which Strapi refuses beside it.
     impactedSystem: system ? undefined : oneOf(riskRegisterImpactedSystemValues, input.impactedSystem),

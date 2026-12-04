@@ -25,11 +25,12 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
+  Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage, useFormField,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { createRequestAction, searchInformationAssetsAction, searchInformationSystemsAction, submitRequestAction, updateRequestAction, type RequestActionResult } from './request-actions';
+import { SuggestionField } from '@/components/csrm/suggestion-field';
+import { createRequestAction, searchInformationAssetsAction, searchInformationSystemsAction, submitRequestAction, suggestRequestFieldValuesAction, updateRequestAction, type RequestActionResult } from './request-actions';
 import { RelationMultiSelect, type RelationSearchInput, type RelationSearchResult, type RelationSelection } from '../assessments/owner-combobox';
 import { type RequestAssessmentRelation, type RequestQuestionnaireRelation, type RequestRelationSummary } from './request-domain';
 import { requestDraftSchema, type RequestDraftInput, type RequestMutationResult } from './request-schema';
@@ -84,6 +85,39 @@ function TextField({ name, label, description, multiline = false }: {
             ? <Textarea {...field} value={String(field.value ?? '')} />
             : <Input {...field} value={String(field.value ?? '')} />}
         </FormControl>
+        <FormDescription>{description}</FormDescription>
+        <FormMessage />
+      </FormItem>
+    )} />
+  );
+}
+
+/*
+ * Phase 20 (20-20; D-22; X-67; 20-UI-SPEC §11.2): Division and Business unit offer the values in use, read through the
+ * scoped suggestions action; whatever is typed is saved as before.
+ */
+function SuggestionInput({ field, label, value, onChange, onBlur }: { field: 'division' | 'businessUnit'; label: string; value: string; onChange: (value: string) => void; onBlur: () => void }) {
+  const { error, formItemId, formDescriptionId, formMessageId } = useFormField();
+  return (
+    <SuggestionField
+      describedBy={error ? `${formDescriptionId} ${formMessageId}` : formDescriptionId}
+      field={field}
+      id={formItemId}
+      invalid={Boolean(error)}
+      label={label}
+      onBlur={onBlur}
+      onChange={onChange}
+      suggest={suggestRequestFieldValuesAction}
+      value={value}
+    />
+  );
+}
+
+function SuggestedTextField({ name, label, description }: { name: 'division' | 'businessUnit'; label: string; description: string }) {
+  return (
+    <FormField name={name} render={({ field }) => (
+      <FormItem>
+        <SuggestionInput field={name} label={label} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? '')} />
         <FormDescription>{description}</FormDescription>
         <FormMessage />
       </FormItem>
@@ -310,8 +344,8 @@ export function RequestForm({ assets, defaultValues, documentId, draftOwnerKey =
           <TextField description="Use a concise name that others can recognise." label="Request title" name="title" />
           <TextField description="Summarise the proposed change or service." label="Description" multiline name="description" />
           <ChoiceField description="Choose the closest assessment category." label="Assessment type" name="assessmentType" options={['BAU', 'Project', 'Other']} />
-          <TextField description="Organisation division responsible for this request." label="Division" name="division" />
-          <TextField description="Business unit responsible for this request." label="Business unit" name="businessUnit" />
+          <SuggestedTextField description="Organisation division responsible for this request." label="Division" name="division" />
+          <SuggestedTextField description="Business unit responsible for this request." label="Business unit" name="businessUnit" />
         </FormSection>
         <FormSection description="Describe business importance and external obligations." title="Business context">
           <TextField description="Explain the intended business outcome." label="Business purpose" multiline name="businessPurpose" />

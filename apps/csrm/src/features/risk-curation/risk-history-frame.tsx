@@ -22,6 +22,11 @@ import type { RiskHistoryEvent } from './risk-curation-domain';
 export const SKELETON_DELAY_MS = 300;
 
 export const HISTORY_DESCRIPTION = 'Every change to this risk and its mitigation controls, newest first.';
+/** Phase 20 (20-UI-SPEC §12): the risk's people read only the changes after release. */
+export const OWNER_HISTORY_DESCRIPTION = 'Changes since this risk was released, newest first.';
+
+/** Whose history the sheet reads: the analyst's whole history (16), or the risk's people's post-release history (20). */
+export type RiskHistorySource = 'analyst' | 'owner';
 export const HISTORY_LOAD_FAILED = { title: 'We couldn’t load the history', description: 'Please try again. If the problem continues, contact your administrator.' } as const;
 
 /** What the sheet's body needs; the trigger passes it through the on-demand loader. */
@@ -38,10 +43,13 @@ export type RiskHistorySheetProps = {
   proposalHref?: (event: RiskHistoryEvent) => string | null;
   /** Loads the body's code again after it failed to arrive. */
   onReload: () => void;
+  /** Phase 20 (D-19): which history to read; the analyst's when not given. */
+  source?: RiskHistorySource;
 };
 
-export function RiskHistoryFrame({ children, onOpenChange, open, returnFocusTo, riskNumber, titleRef }: {
+export function RiskHistoryFrame({ children, description = HISTORY_DESCRIPTION, onOpenChange, open, returnFocusTo, riskNumber, titleRef }: {
   children: ReactNode;
+  description?: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   returnFocusTo: RefObject<HTMLElement | null>;
@@ -71,7 +79,7 @@ export function RiskHistoryFrame({ children, onOpenChange, open, returnFocusTo, 
               <SheetPrimitive.Title asChild>
                 <h2 className="text-heading-sm text-foreground outline-none [overflow-wrap:anywhere]" ref={titleRef} tabIndex={-1}>{`History of ${riskNumber}`}</h2>
               </SheetPrimitive.Title>
-              <SheetPrimitive.Description className="text-sm text-foreground-secondary">{HISTORY_DESCRIPTION}</SheetPrimitive.Description>
+              <SheetPrimitive.Description className="text-sm text-foreground-secondary">{description}</SheetPrimitive.Description>
             </div>
             <SheetPrimitive.Close asChild>
               <Button aria-label="Close history" className="h-11 shrink-0 md:h-9" type="button" variant="outline">

@@ -580,3 +580,20 @@ Decided in Phase 17 (17-CONTEXT D-46 to D-51) and written on 2026-11-06 by plan 
 - **Backward compatibility:** csrm only. `AiRun.operation` and the summary's `operation` gain one value, the adjustment codes one, and one unit one optional key; `AiRunContextRiskProposals` keeps its shape. Every run written before this amendment reads unchanged, and no stored run or provenance envelope is rewritten.
 
 Phase 17 amendment status: **approved by the pilot on 2026-11-06** (G-6). What the pilot checked: the residual-reassessment run operation, its fourteenth adjustment code and its run-scoped units stay inside Phase 12's decision operation, so AI output stays advisory and never releases or accepts.
+
+## Phase 21 amendment (2026-12-03): persisted job history
+
+Decided in Phase 21 (21-CONTEXT D-21 to D-24) and written on 2026-12-03 by plan 21-01 through `docs/contract-gaps/phase-21-ai-job-history.md` (record 2), before any code reads runs for a metric. It is what plan 12-01's "Later Phases" foresaw: "Phase 21 counts `failed` runs by `startedAt`".
+
+- **The run record is the job history.** `CsrmAiRun` is Phase 21's persisted AI job history, read through `phase-21-ai-job-history.md`. No content type, attribute, relation or enumeration changes, and no run is rewritten.
+- **A failed AI job** is a run whose status is `failed` or `interrupted`, started in the current UTC day or the six before. Runs group by `(operation, jobId)`; a null `jobId` is its own group; a failed run reads `Completed on retry` when a completed run of its group with a higher `attempt` exists; an interrupted run is never recovered. A refusal before the provider call creates no run and is not a failure (12 D-20).
+- **Reads.** The failed-runs list (the `ai-assistance` drill-down) projects an allow-list and never the instruction, the context summary, the proposal, the decisions or any Requestor text (G-3); proposal outcomes and the `aiProvenance` edit share are folded in code from bounded Query Engine reads. This record's run read (`GET:/api/v1/ai_runs/{runId}`, `function.ai_runs.read_api`) joins the analyst insight scope's underlying reads for the AI reads only.
+- **What does not change:** the run lifecycle, the boot reconciliation, the decision operation, every envelope and parser, the AI data policy, and who may read a run.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application reads `CsrmAiRun` or the AI reports.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** none of its own; the reads it permits are record 1's operations and record 2's definitions. lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

@@ -437,3 +437,22 @@ Decided in Phase 20 (20-CONTEXT D-06 and D-20) and written on 2026-11-23 by plan
 - **This amendment's reach:** the owner export is one of record 1's five owner reads (lms's served count to 190 at 20-09); the two columns and two rows change the released export's file and report, not its operation, response or grant. Both vocabulary copies stay equal (their parity test).
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 21 amendment (2026-12-03): the new report keys' exports and the lists' export parity
+
+Decided in Phase 21 (21-CONTEXT D-19 and D-22; 21-PLAN-CHECK iteration 2, F-B8, F-B16, F-W8, F-W10, F-W20 and ruling 12) and written on 2026-12-03 by plan 21-01, before any code changes an export. The report keys and the filters are in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **Three new report views.** `report:{reportKey}` views for `cycle-times`, `risk-trend` and `ai-assistance` export through this record's report export, with their sections as tables and their families (`requestStage`, `aiRunOutcome`) in both vocabulary copies, Strapi's and the web's, held equal by their parity tests.
+- **Period and scope for every key that has them.** The report export takes `period` and Phase 20's scope filters for every key that has them, and `reportExportAbout` writes the period line for each, driven from one parameter table (F-B16). `ai-assistance` takes no scope filter.
+- **The lists' export parity** (ruling 12): an export reads as its list. The register export (`/v1/risks/export`) takes the four position filters and `exception`, with their chips in `export-views.ts`; the queue's export takes `stage`, `ageBand` and the `inStage` sort, with their chips. Both exports keep their reasonless 400s, as their published descriptions say.
+- **No run content.** The `ai-assistance` export's file body holds no run content: never the instruction, the context summary, the proposal, the decisions or any Requestor text (G-3), and a test proves it over seeded content.
+- **Drill-down lists do not export** in this phase.
+- **What does not change:** the export log, its retention, the record-read check, the formats, the neutralising of formula-like values and the existing views.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application exports.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** new export parameters and view values in the specification, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)); no export operation is added, so lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

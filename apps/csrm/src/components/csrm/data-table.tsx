@@ -147,6 +147,8 @@ export type DataTableProps<TData extends object> = {
     permission: ReactNode;
   };
   totalCount: number;
+  /** Phase 20 (20-UI-SPEC §2.1): the count in the list's own noun (`{n} {risk|risks}`); `{n} results` when absent. */
+  countLabel?: (count: number) => string;
   /**
    * 18-03 (D-10; 18-UI-SPEC §5.4): the list's column chooser, remembered per browser per list (`listKey`) as density is.
    * `offered` names every column it offers by its id, the identifier first and fixed, with each one's default. Absent by
@@ -261,6 +263,7 @@ export function DataTable<TData extends object>({
   loadingLabel,
   stateSlots,
   totalCount,
+  countLabel,
 }: DataTableProps<TData>) {
   const { density, toggleDensity } = useDataTableDensity(densityUserId);
   const listKey = columnChoice?.listKey;
@@ -370,7 +373,7 @@ export function DataTable<TData extends object>({
         </div>
         {/* The chip labels and the counts print; the controls around them do not (X-4). */}
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          {state === 'loading' || !paginated ? null : <output className="tabular-nums">{new Intl.NumberFormat('en-AU').format(totalCount)} {totalCount === 1 ? 'result' : 'results'}</output>}
+          {state === 'loading' || !paginated ? null : <output className="tabular-nums">{countLabel ? countLabel(totalCount) : `${new Intl.NumberFormat('en-AU').format(totalCount)} ${totalCount === 1 ? 'result' : 'results'}`}</output>}
           {columnChoice && choice && defaultChoice ? (
             <ColumnChooser
               className={layout.toggle}

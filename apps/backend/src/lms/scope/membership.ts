@@ -3,12 +3,15 @@ import type { Core, UID } from "@strapi/strapi";
 const USER = "api::idambox-user.idambox-user";
 const CLASS = "api::lms-class.lms-class";
 const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment";
+const GUARDIAN_LINK = "api::lms-guardian-link.lms-guardian-link";
 
 /** The caller's class documentIds, read from the lms-class students and tutors link tables (record 03-13). */
 export type LmsMembership = {
   userDocumentId: string; studentClassIds: ReadonlySet<string>; tutorClassIds: ReadonlySet<string>;
   /** ENTRANCE tests the caller holds an unrevoked assignment for. */
   entranceTestIds: ReadonlySet<string>;
+  /** Students the caller holds an ACTIVE guardian link to (lms-phase-20-families-consent item 6); read only for the Parent branch. */
+  childStudentIds?: ReadonlySet<string>;
 };
 
 type MembershipHost = Pick<Core.Strapi, "db">;
@@ -48,13 +51,16 @@ export function strapiScopeReader(strapi: MembershipHost): LmsScopeReader {
 }
 
 /** Membership of an identity the grant gate admitted; an unknown identity has no classes. */
-export async function resolveLmsMembership(strapi: MembershipHost, identity: { documentId: string }): Promise<LmsMembership> {
+export async function resolveLmsMembership(strapi: MembershipHost, identity: { documentId: string }, options: { children?: boolean } = {}): Promise<LmsMembership> {
   const user = await strapi.db.query(USER as UID.ContentType).findOne({ where: { documentId: identity.documentId }, select: ["id", "documentId"] }) as { id: number } | null;
-  if (!user) return { userDocumentId: identity.documentId, studentClassIds: new Set(), tutorClassIds: new Set(), entranceTestIds: new Set() };
-  const [studentClassIds, tutorClassIds, assignments] = await Promise.all([
+  if (!user) return { userDocumentId: identity.documentId, studentClassIds: new Set(), tutorClassIds: new Set(), entranceTestIds: new Set(), childStudentIds: new Set() };
+  const [studentClassIds, tutorClassIds, assignments, links] = await Promise.all([
     classIds(strapi, "students", user.id), classIds(strapi, "tutors", user.id),
     strapi.db.query(ASSIGNMENT as UID.ContentType).findMany({ where: { student: { id: user.id }, revokedAt: { $null: true } }, populate: { onlineTest: true } }) as Promise<{ onlineTest?: { documentId: string; testType?: string } | null }[]>,
+    // Read per request, never cached, so a revoked link ends access on the next call.
+    options.children ? strapi.db.query(GUARDIAN_LINK as UID.ContentType).findMany({ where: { guardian: { id: user.id }, status: "ACTIVE" }, populate: { student: { select: ["documentId"] } } }) as Promise<{ student?: { documentId: string } | null }[]> : Promise.resolve([]),
   ]);
   const entranceTestIds = new Set(assignments.map((row) => row.onlineTest).filter((test) => test?.testType === "ENTRANCE").map((test) => test!.documentId));
-  return { userDocumentId: identity.documentId, studentClassIds, tutorClassIds, entranceTestIds };
+  const childStudentIds = new Set(links.map((row) => row.student?.documentId).filter((id): id is string => typeof id === "string"));
+  return { userDocumentId: identity.documentId, studentClassIds, tutorClassIds, entranceTestIds, childStudentIds };
 }

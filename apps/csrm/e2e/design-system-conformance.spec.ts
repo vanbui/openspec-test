@@ -825,6 +825,9 @@ test.describe('components at the direction values', () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/app/risks?state=open');
       await expect(page.getByRole('button', { name: 'Clear filters', exact: true }), `Clear filters shows on /app/risks?state=open at ${width}px`).toBeVisible();
+      // The loading fallback draws the same filters and Clear filters, disabled, and the streamed register replaces it
+      // later: measured during that swap, the fields read as none (2026-12-04). The register's own search is enabled.
+      await expect(page.locator('main input[name="q"]').first(), `the register, not its loading fallback, shows at ${width}px`).toBeEnabled();
       const { buttons, fields } = await expectTypeTokens(page, `/app/risks?state=open at ${width}px`);
       expect(
         buttons.some(({ variant, label }) => variant === 'link' && label === 'Clear filters'),

@@ -15,6 +15,7 @@ import {
 import {
   myRequestListResponseSchema,
   myRequestStatusSummaryResponseSchema,
+  requestFieldSuggestionsResponseSchema,
   parseMyRequestListPayload,
   parseMyRequestStatusSummaryPayload,
   parseRequestDetailPayload,
@@ -162,6 +163,19 @@ export async function hydrateInformationAssetSelections(selectedIds: unknown): P
   } catch (error) { return normalizeFailure(error); }
 }
 
+/**
+ * 20-21 (D-24; 20-UI-SPEC §10): the names of the Information system and asset a review queue filters by, for its chips
+ * and pickers. A read that fails leaves the name out, and the chip shows the identifier.
+ */
+export async function readQueueInventoryLabels({ informationSystem, informationAsset }: { informationSystem?: string; informationAsset?: string }): Promise<{ informationSystem?: string; informationAsset?: string }> {
+  const [systems, assets] = await Promise.all([
+    informationSystem ? hydrateInformationSystemSelections([informationSystem]) : null,
+    informationAsset ? hydrateInformationAssetSelections([informationAsset]) : null,
+  ]);
+  const name = (result: Awaited<ReturnType<typeof hydrateInformationSystemSelections>> | null) => (result && !result.error ? result.data[0]?.name : undefined);
+  return { informationSystem: name(systems), informationAsset: name(assets) };
+}
+
 // Compatibility for server-rendered routes. This is one bounded selector page,
 // not an inventory enumeration.
 export const listInformationSystems = searchInformationSystems;
@@ -256,6 +270,8 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   { label: 'request.revertRequestToDraft', component: 'AssessmentRequestRevertResponse', parser: requestRevertResponseSchema },
   { label: 'request.getMyRequestStatusSummary', component: 'MyRequestStatusSummaryResponse', parser: myRequestStatusSummaryResponseSchema },
   { label: 'request.listMyRequests', path: '/v1/my_requests', method: 'get', parser: myRequestListResponseSchema },
+  // Phase 20 (20-20; D-22): the division and business-unit values in use, scoped by Strapi to the viewer.
+  { label: 'request.listRequestFieldSuggestions', component: 'RequestFieldSuggestionsResponse', parser: requestFieldSuggestionsResponseSchema },
 ];
 
 export const responseParserModule = {
@@ -308,4 +324,14 @@ export async function exportMyRequests(input: ListExportOptions & { query: MyReq
   } catch (error) {
     return normalizeTransportError(error);
   }
+}
+
+/** Phase 20 (20-20; D-22; X-67): up to eight division or business-unit values in use containing `q`, scoped to the viewer. */
+export async function listRequestFieldSuggestions(field: 'division' | 'businessUnit', q: string): Promise<TransportResult<readonly string[]>> {
+  try {
+    const client = await createStrapiClient();
+    const result = await client.GET('/v1/request_field_suggestions', { params: { query: { field, q } } });
+    if (result.error || !result.data) return normalizeFailure(result.error, result.response.status);
+    return { data: requestFieldSuggestionsResponseSchema.parse(result.data).data, error: null };
+  } catch (error) { return normalizeFailure(error); }
 }

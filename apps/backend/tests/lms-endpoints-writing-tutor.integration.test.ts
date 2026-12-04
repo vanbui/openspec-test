@@ -329,26 +329,34 @@ test("Tutor marking and sole release use admitted scope, revision and transactio
     await t.test("counts intersect submitted work with current linked-class membership before aggregation", async () => {
       const before = await counts(classA.documentId);
       assert.equal(before.status, 200, await before.clone().text());
-      const baseline = (await before.json() as { data: { submitted: number; released: number; unreleased: number } }).data;
+      const baseline = (await before.json() as { data: { submitted: number; released: number; unreleased: number; toMark: number; readyToPublish: number } }).data;
+      assert.equal(baseline.toMark + baseline.readyToPublish, baseline.unreleased);
       await create(false);
       const submitted = await create();
       const after = await counts(classA.documentId);
       assert.deepEqual((await after.json() as { data: unknown }).data,
-        { submitted: baseline.submitted + 1, released: baseline.released, unreleased: baseline.unreleased + 1 });
+        { submitted: baseline.submitted + 1, released: baseline.released, unreleased: baseline.unreleased + 1,
+          toMark: baseline.toMark + 1, readyToPublish: baseline.readyToPublish });
       const foreign = await counts(classB.documentId);
       assert.equal(foreign.status, 200);
-      assert.deepEqual(await foreign.json(), { data: { submitted: 0, released: 0, unreleased: 0 } });
+      assert.deepEqual(await foreign.json(), { data: { submitted: 0, released: 0, unreleased: 0, toMark: 0, readyToPublish: 0 } });
       const marked = await mark(submitted);
+      // lms-phase-15-response-shapes: saved marking moves the work from To mark to Ready to publish.
+      const saved = await counts(classA.documentId);
+      assert.deepEqual((await saved.json() as { data: unknown }).data,
+        { submitted: baseline.submitted + 1, released: baseline.released, unreleased: baseline.unreleased + 1,
+          toMark: baseline.toMark, readyToPublish: baseline.readyToPublish + 1 });
       assert.equal((await request("publish", marked, revision(marked))).status, 200);
       const released = await counts(classA.documentId);
       assert.deepEqual((await released.json() as { data: unknown }).data,
-        { submitted: baseline.submitted + 1, released: baseline.released + 1, unreleased: baseline.unreleased });
+        { submitted: baseline.submitted + 1, released: baseline.released + 1, unreleased: baseline.unreleased,
+          toMark: baseline.toMark, readyToPublish: baseline.readyToPublish });
       await refused(() => counts(undefined, studentToken), [403]);
       await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
       try {
         const empty = await counts(classA.documentId);
         assert.equal(empty.status, 200);
-        assert.deepEqual(await empty.json(), { data: { submitted: 0, released: 0, unreleased: 0 } });
+        assert.deepEqual(await empty.json(), { data: { submitted: 0, released: 0, unreleased: 0, toMark: 0, readyToPublish: 0 } });
         await refused(() => feedback(submitted), [403]);
         await refused(() => feedback(submitted, true), [403]);
         await refused(() => request("reset", submitted, {}), [403]);

@@ -38,6 +38,8 @@ const ASSESSMENT_SUMMARY_KEYS = [
   "overallRating", "readyToReleaseAndClose", "requestTitle", "riskCount", "stage", "summary",
   // Phase 17.2 (17.2-07; D-16): the assessment's open contest points.
   "openContestPointCount",
+  // Phase 20 (20-10; D-22): the request's assessment type, division and business unit.
+  "assessmentType", "businessUnit", "division",
 ].sort();
 
 async function request(path: string, identity?: string, init: RequestInit = {}) {
@@ -189,8 +191,8 @@ test("mounted analyst review queue is exact, bounded, and follows existing detai
   assert.ok(queueRows.some((row) => row.documentId === requestFixtures.requests.illegalTransition), "UNEXPECTED_DRAFTED_REQUEST_ABSENT");
   assert.ok(queueRows.some((row) => row.documentId === assessmentFixtures.requests.concurrent), "UNEXPECTED_UNDER_REVIEW_REQUEST_ABSENT");
   assert.equal(queueRows.some((row) => row.documentId === requestFixtures.requests.editable), false, "UNEXPECTED_DRAFT_REQUEST_DISCLOSURE");
-  // The thirteen published queue item keys (D-02 item 1; Phase 13 D-13): identity, status, the triage facts, the
-  // holder, the viewer's pick-up state and new notes, and no requestor relation.
+  // The fourteen published queue item keys (D-02 item 1; Phase 13 D-13; 21-07's inStage): identity, status, the triage
+  // facts, the holder, the viewer's pick-up state and new notes, the time in the current stage, and no requestor relation.
   assert.ok(queueRows.every((row) => [
     "documentId",
     "requestNumber",
@@ -205,7 +207,8 @@ test("mounted analyst review queue is exact, bounded, and follows existing detai
     "assignee",
     "pickUp",
     "unreadNotes",
-  ].every((key) => key in row) && Object.keys(row).length === 13 && !("requestor" in row)), "UNEXPECTED_ASSESSMENT_QUEUE_PROJECTION");
+    "inStage",
+  ].every((key) => key in row) && Object.keys(row).length === 14 && !("requestor" in row)), "UNEXPECTED_ASSESSMENT_QUEUE_PROJECTION");
   // The review queue is paged now, so it carries pagination meta. The row
   // projection above is what keeps it bounded.
   const queueMeta = (queueBody.meta as { pagination?: Record<string, unknown> } | undefined)?.pagination;
@@ -2559,7 +2562,8 @@ test("assessment lists carry the request title, the Risk count and the highest r
   // Phase 17 (D-28): My risk assessments' own item adds the viewer's facts: for this legacy release, Jane's Requestor
   // part, no owned Risk (its Risks name no owner) and no response round.
   // Phase 17.1 (17.1-11): readyToReleaseAndClose is the analyst list's alone; the My item counts the viewer's pending acts.
-  const { readyToReleaseAndClose: _ready, ...ratedShared } = rated;
+  // Phase 20 (20-10; D-22): the request's type, division and business unit are the analyst list's alone too.
+  const { readyToReleaseAndClose: _ready, assessmentType: _type, division: _division, businessUnit: _businessUnit, ...ratedShared } = rated;
   assert.deepEqual(ownerRows[0], {
     ...ratedShared, generatedBy: null, parts: ["requestor"], ownRiskCount: 0, roundNumber: null, awaitingYourResponse: false, roundOpenedAt: null, yourResponseDraft: false,
     pendingDecideCount: 0, pendingApproveCount: 0,

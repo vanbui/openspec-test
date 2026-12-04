@@ -154,6 +154,91 @@
       ]
     },
     {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e15",
+      "username": "lms.student.year2",
+      "email": "lms.student.year2@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Pip",
+      "lastName": "Ngata",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "student.year2",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e16",
+      "username": "lms.student.year11",
+      "email": "lms.student.year11@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Mia",
+      "lastName": "Chen",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "student.year11",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e17",
+      "username": "lms.tutor.two",
+      "email": "lms.tutor.two@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Tutor",
+      "lastName": "Two",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tutor.two",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e18",
+      "username": "lms.parent",
+      "email": "lms.parent@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Parent",
+      "lastName": "One",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "parent",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e19",
+      "username": "lms.student.new",
+      "email": "lms.student.new@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "New",
+      "lastName": "Student",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "student.new",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "service-account-idambox-strapi-admin",
       "enabled": true,
       "serviceAccountClientId": "idambox-strapi-admin",

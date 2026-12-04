@@ -4,6 +4,7 @@ import { requestAttachmentSummarySchema } from '@/features/attachments/attachmen
 import { requestAssignmentSchema } from '@/features/request-assignment/assignment-schema';
 import { notesClosedReasons } from '@/features/request-notes/notes-domain';
 import { REVERT_REASON_MAX_LENGTH, revertReasonSchema } from '@/lib/schemas/revert-reason';
+import { requestStages } from '@/features/reports/metrics-format';
 import {
   formatRequestDate,
   requestHolders,
@@ -246,6 +247,13 @@ const myRequestItemSchema = z.object({
   // D-17: the Requestor sees the assignee's display name and nothing more.
   assignee: z.object({ displayName: z.string() }).strict().nullable(),
   unreadNotes: z.number().int().min(0),
+  // Phase 21 (21-07; D-17): the time in the current recorded stage (RequestInStage), null before the stage history.
+  inStage: z.object({
+    stage: z.enum(requestStages),
+    enteredAt: z.iso.datetime({ offset: true }),
+    workingDays: z.number().int().min(0),
+    calendarDays: z.number().int().min(0),
+  }).strict().nullable(),
 }).strict();
 
 export const myRequestListResponseSchema = z.object({
@@ -404,3 +412,11 @@ export function parseRequestInventoryPayload(payload: unknown): {
   const parsed = requestInventoryPayloadSchema.parse(payload);
   return { data: parsed.data, ...(parsed.meta ? { pagination: parsed.meta.pagination } : {}) };
 }
+
+/*
+ * Phase 20 (20-20; D-22; the contract's RequestFieldSuggestionsResponse): up to eight distinct values in use, each 1 to
+ * 200 characters, as Strapi scopes them to the viewer (a Requestor sees only values on their own requests).
+ */
+export const requestFieldSuggestionsResponseSchema = z.object({
+  data: z.array(z.string().min(1).max(200)).max(8),
+}).strict();

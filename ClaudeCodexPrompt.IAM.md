@@ -15,7 +15,7 @@ You (this session) are the brains and orchestrator: you read state, make the dec
 Heavy execution is spread onto **Codex CLI running gpt-6.1-sol medium**. GSD (gsd-core) is installed for Codex already, as Codex skills invoked by mentioning `$gsd-<command>`:
 
 - Non-interactive: `codex exec '$gsd-execute-phase # --ws iam' -m gpt-6.1-sol -s workspace-write -C "$(git rev-parse --show-toplevel)"` — always pass `-m gpt-6.1-sol` (the Codex default is a different model) and always single-quote so the shell doesn't expand `$gsd`.
-- Useful: `codex exec resume --last` to continue the previous Codex run; `-o <file>` to capture the final message; `--json` for an event stream.
+- Useful: `codex exec resume --last` to continue the previous Codex run; `-o <file>` to capture the final message; `--json` for an event stream (it carries token counts but no rate limits; see "Usage limits and handover").
 - Core loop per phase: `$gsd-discuss-phase N` → `$gsd-plan-phase N` → `$gsd-execute-phase N`; `$gsd-progress` for status/routing; `$gsd-quick` for small cross-cutting chores; `$gsd-code-review <N>` after substantial phases (always after Phases 2 and 3, which carry the security-critical backend work); `$gsd-secure-phase <N>` for Phases 2 and 3. Project GSD config is yolo mode with auto-advance, so non-interactive runs mostly flow; if a run stalls waiting for input, resume it and answer, or make the call yourself and re-issue with explicit instructions.
 - `.planning/` is plain markdown/JSON — read it directly, and update state docs yourself when acting as orchestrator. IAM's are in `.planning/workstreams/iam/`; the root of `.planning/` holds only what every workstream shares (`PROJECT.md`, `config.json`, `WINDOWS.md`, `state.json`).
 
@@ -34,13 +34,39 @@ Only these justify stopping, and then leave a clear written summary of state and
 
 Unattended guardrails (non-negotiable, because nothing will prompt for confirmation):
 
-- I have limited Claude and Codex tokens. Check usage concretely rather than guessing: run Codex with `--json` and tee the stream (`codex exec '$gsd-...' -m gpt-6.1-sol -s workspace-write -C <repo-root> --json | tee codex-run.jsonl`), then read the last `token_count` event's `rate_limits.primary_window`/`secondary_window.used_percent` (`grep '"token_count"' codex-run.jsonl | tail -1`). Watch your own Claude usage indicator the same way; if a session-limit message ever arrives, treat it as already past the line. At 90% on either side, start no new Codex run. At 95% on either side: finish or cleanly abandon the in-flight unit of work, commit what's genuinely complete, update `.planning/workstreams/iam/STATE.md`, write a short handoff (what landed, what's next, which side hit the limit), and stop — don't start another Codex run to "just finish this one thing." Keep `codex-run.jsonl` and other run logs out of git.
+- I have limited Claude and Codex usage. Follow "Usage limits and handover" below for every Codex run: check headroom before it, watch it while it runs, and hand over before either side hits its limit.
 - Complete the work for one GSD phase at a time. Save the state so that I can continue instructing Claude Code to orchestrate work with Codex on the next GSD phase at a later time. When a phase completes, name the exact command to resume (e.g. `/gsd-discuss-phase N+1 --ws iam`) in your final message.
 - Stay inside this repository. No global system changes, no installing/removing global tools, no modifying files outside the repo (Codex config, user dotfiles, Docker daemon settings, other projects). Docker images and volumes belonging to the `iam` compose project are local dev state and fine to build, pull, start, stop and reset.
 - No destructive git operations: no force-push, no `reset --hard` / branch deletion that discards committed work, no history rewriting, no touching branches other than the one checked out when the session starts (merging the default branch into it, as described under "Shared backend", is allowed).
 - Nothing leaves the machine: no pushes, no PRs, no publishing, no sending data to external services beyond ordinary package installs, Docker image pulls, the connector's pinned source build (`V1.2.9`) and reading vendor documentation.
 - If a step would delete data (e.g. `docker compose down -v`, wiping the Strapi dev database to reseed, resetting midPoint's repository), that's fine for local dev state — but never for committed code or the `.planning/` history.
 - Read before starting: `AGENTS.md`, `CONTEXT.md`, `.planning/PROJECT.md`, `.planning/workstreams/iam/PROJECT.md`, `.planning/workstreams/iam/STATE.md`, `.planning/workstreams/iam/ROADMAP.md`, `.planning/workstreams/iam/REQUIREMENTS.md`, `.planning/workstreams/iam/IDENTITY-PROVISIONING-BRIEF.md`, and ADRs `docs/adr/0002-*`, `0003-*`, `0004-*`. The milestone brief's decisions D1–D26 are authoritative; the roadmap's "Reconciling the brief with the atomic requirements" section settles where each requirement lands.
+
+## Usage limits and handover
+
+I have limited Claude and Codex usage. The aim is that no Codex run is cut off by its limit in the middle of a task: check headroom before every run, size runs so they fit, watch them while they run, and wrap up while there is still room to write the handoff.
+
+- **Reading Codex usage.** `codex exec --json` does not stream rate limits; Codex records them in its session logs instead. Run `node scripts/codex-usage.mjs` from `<repo-root>`. It reads the newest `token_count` snapshot under `~/.codex/sessions` (limits are account-wide, so other Codex sessions count too), prints the 5-hour (primary) and weekly (secondary) `used_percent` with their reset times, and ends with `STATUS=ok`, `no-new-run`, `handoff` or `unknown` (exit 0, 10, 11, 2). `--run <file>` also checks a run's `--json` log for the usage-limit error and sums its tokens. A snapshot is only as fresh as the last Codex turn, and a window whose reset time has passed counts as 0.
+- **The lines.** At 90% on either Codex window, or on Claude's usage indicator, start no new Codex run. At 95%, on a usage-limit error, or on any Claude session-limit message, hand over (below). `STATUS=unknown` is acceptable only before the session's first Codex run; after a run it means the check is broken, so hand over rather than guess.
+- **Before every run.** Run the check. Keep each run to one unit with a natural stopping point: one GSD step (`$gsd-discuss-phase`, `$gsd-plan-phase`, `$gsd-verify-work`, `$gsd-code-review`), or one plan or wave of `$gsd-execute-phase` — never a whole phase in one run. Note each run's primary and secondary `used_percent` before and after it, and start a run only if the current reading plus the cost of the last comparable run stays under 90%. If it would not, do the work that needs no Codex (review, host verification, state docs) and then hand over.
+- **Launching.** Run Codex in the background with stdin closed and its logs under `$TMPDIR`, never in the repository:
+
+  ```bash
+  run="$TMPDIR/codex-iam-$(date +%Y%m%d-%H%M%S)"
+  codex exec '$gsd-execute-phase N --ws iam …' -m gpt-6.1-sol -s workspace-write -C "$(git rev-parse --show-toplevel)" --json -o "$run.last.md" < /dev/null > "$run.jsonl" 2>&1
+  ```
+
+  End every Codex prompt with: "Work task by task: finish each task, including its tests, before starting the next, and keep the plan's SUMMARY up to date as tasks land, so the work can stop cleanly after any task."
+- **While it runs.** Re-check about every five minutes (a Monitor until-loop that ends when the script exits 10 or more, or when the run ends). When a reading crosses 90% mid-run, let Codex hand over gracefully rather than run into the limit: interrupt the run (SIGINT to the `codex` process, then wait for it to exit), take the `thread_id` from the `thread.started` event at the top of `$run.jsonl`, and resume it with a wrap-up instruction:
+
+  ```bash
+  codex exec resume <thread_id> 'Usage limit is close. Start no new task. Finish the task in progress if it is nearly done, otherwise revert its partial edits so the tree is consistent. Then run $gsd-pause-work --ws iam to write the handoff, and end with what is done and what is left.' -m gpt-6.1-sol --json -o "$run.wrapup.md" < /dev/null > "$run.wrapup.jsonl" 2>&1
+  ```
+
+  That spends the last few percent on the handoff instead of losing it. If the reading is already at 95% or over, skip the wrap-up and hand over yourself.
+- **After every run.** Run `node scripts/codex-usage.mjs --run "$run.jsonl"` before reviewing the diff. A usage-limit error (the log ends with `{"type":"error","message":"You've hit your usage limit … try again at <time>"}` and `turn.failed`, and no `-o` file is written) means the run stopped mid-task: treat it as past 95%. Commit only the work you have reviewed as complete; put anything partial aside with `git stash push -m "codex partial: <plan/task>"` so the next session starts clean, and name the stash in the handoff.
+- **Handing over.** Start no new Codex run and no new unit of your own work. Review and commit what is genuinely complete (auditing Codex's output for AI attribution, as usual). Make sure the phase has a current `.continue-here.md` — Codex's from the wrap-up, or write one yourself with `/gsd-pause-work --ws iam`. Update `.planning/workstreams/iam/STATE.md` with what landed (commits), what is in flight (plan, task, stash), which side hit which line, the script's `used_percent` and reset times, and the exact command that resumes the work (e.g. `/gsd-resume-work --ws iam`). Then stop; don't start another Codex run to "just finish this one thing".
+- **Claude's side.** No script reads Claude's usage, so watch the usage indicator, keep your own work in small committed units, and keep enough headroom to write the handoff yourself.
 
 ## Hard constraints
 

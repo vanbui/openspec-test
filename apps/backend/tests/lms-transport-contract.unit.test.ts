@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { LMS_INPUTS, LMS_SCHEMAS, validateLmsInput } from '../src/lms/http/schemas';
-import { approvedExamOperations } from './helpers/lms-endpoint-runtime';
+import { approvedExamOperations, readApprovedPhase20Operations } from './helpers/lms-endpoint-runtime';
 
 type Operation = { security?: Record<string, unknown[]>[]; parameters?: Array<{ name: string; in: string; required?: boolean }> };
 type Specification = {
@@ -20,7 +20,9 @@ const ledger = JSON.parse(readFileSync(path.join(root, 'docs/contract-gaps/lms-e
 const ledgerPublicOperations = ledger.operations.filter(row => row.role.includes('public')).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
 // The approved exam-link surface (08-05) admits the x-lms-exam-token header instead of the user bearer.
 const examOperations = approvedExamOperations.map(row => `${row.method.toLowerCase()} ${row.specPath}`);
-const publicOperations = [...ledgerPublicOperations, ...examOperations];
+// lms-phase-20-families-consent item 4: the public family enrolment, read through the same checker.
+const familyPublicOperations = (readApprovedPhase20Operations() as unknown as Array<{ method: string; specPath: string; role: string[] }>).filter(row => row.role.includes('public')).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
+const publicOperations = [...ledgerPublicOperations, ...examOperations, ...familyPublicOperations];
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 function humanPath(url: string): boolean {
   // The document's REST paths are relative to /api.
@@ -94,7 +96,10 @@ test('attested development bridge is guarded and absent from the public contract
 
 const queuePath = '/v1/lms/writing_submissions';
 const queueOperation = 'lms/list-writing-submissions';
-const queueSchema = { type: 'string', enum: ['awaiting-marking'] };
+// lms-phase-17-tutor-workspace item 3 widens the views and adds Tutor-only narrowing and ordering after the v1.0 queue.
+const phase17QueueSchema = { type: 'string', enum: ['awaiting-marking', 'to-mark', 'ready-to-publish', 'published'] };
+const phase17Query = { homeworkId: { type: 'string', pattern: '^[a-z0-9]{24}$' }, studentId: { type: 'string', pattern: '^[a-z0-9]{24}$' },
+  sort: { type: 'string', enum: ['submitted-asc', 'submitted-desc', 'due-asc', 'due-desc'] } };
 const fullSpecification = JSON.parse(source);
 const queueGet = fullSpecification.paths[queuePath].get;
 
@@ -109,15 +114,17 @@ test('approved queue is the only additive list input; default schemas and operat
   assert.ok(original);
   assert.deepEqual(queueGet.parameters, [
     ...Object.entries(original.query.properties).map(([name, schema]) => ({ name, in: 'query', required: false, schema })),
-    { name: 'queue', in: 'query', required: false, schema: queueSchema },
+    { name: 'queue', in: 'query', required: false, schema: phase17QueueSchema },
+    ...Object.entries(phase17Query).map(([name, schema]) => ({ name, in: 'query', required: false, schema })),
   ]);
   assert.deepEqual(LMS_INPUTS[queueOperation], {
     parameters: original.parameters,
-    query: { ...original.query, properties: { ...original.query.properties, queue: queueSchema } }, request: null,
+    query: { ...original.query, properties: { ...original.query.properties, queue: phase17QueueSchema, ...phase17Query } }, request: null,
   });
-  assert.deepEqual(queueGet['x-lms-scope'], { ...original.scope, queue: {
-    'awaiting-marking': 'Explicit LMS Tutor only; fresh tutored classes, SUBMITTED, unreleased, excluding own submissions before count and page.',
-  } });
+  assert.deepEqual(Object.keys(queueGet['x-lms-scope'].queue), phase17QueueSchema.enum);
+  assert.equal(queueGet['x-lms-scope'].queue['awaiting-marking'],
+    'Explicit LMS Tutor only; fresh tutored classes, SUBMITTED, unreleased, excluding own submissions before count and page.');
+  assert.equal(typeof queueGet['x-lms-scope'].filters, 'string');
   assert.equal(queueGet['x-lms-projection'], original.projection);
   assert.equal(queueGet.operationId, original.operationId);
   assert.deepEqual(queueGet.responses['200'].content['application/json'].schema,
@@ -131,8 +138,9 @@ test('approved queue is the only additive list input; default schemas and operat
   assert.deepEqual(fullSpecification.components, committed.components);
   const withoutQueueAddition = (operation: Record<string, unknown>) => {
     const copy = JSON.parse(JSON.stringify(operation));
-    copy.parameters = copy.parameters.filter((parameter: { name: string }) => parameter.name !== 'queue');
+    copy.parameters = copy.parameters.filter((parameter: { name: string }) => parameter.name !== 'queue' && !(parameter.name in phase17Query));
     delete copy['x-lms-scope'].queue;
+    delete copy['x-lms-scope'].filters;
     delete copy.description;
     return copy;
   };
@@ -194,7 +202,7 @@ test('queue composes only fresh Tutor scope before count/page and rechecks each 
   let rowClass = classId;
   const row = { id: 1, documentId: 's'.repeat(24), submissionStatus: 'SUBMITTED', published: false,
     tutorFeedback: 'Reviewed', student: { documentId: 'u'.repeat(24) },
-    writingHomework: { documentId: 'h'.repeat(24), module: { documentId: 'm'.repeat(24), lmsClass: { documentId: classId } } } };
+    writingHomework: { documentId: 'h'.repeat(24), module: { documentId: 'm'.repeat(24), lmsClass: { documentId: classId, className: 'Class A' } } } };
   const detailReads: string[] = [];
   t.mock.method(memberships, 'strapiScopeReader', () => ({
     find: async (_uid: string, documentId: string) => {

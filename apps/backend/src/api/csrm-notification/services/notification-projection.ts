@@ -22,6 +22,8 @@ export type NotificationRow = {
   request: { documentId: string; requestNumber: string; title: string; requestStatus: string };
   questionnaire: { documentId: string; questionnaireNumber: string; title: string } | null;
   assessment: { documentId: string; assessmentNumber: string } | null;
+  /** Phase 20 (D-25): the risk a risk-subject kind names, by its documentId and number; null for every other kind. */
+  risk?: { documentId: string; riskNumber: string } | null;
   /**
    * Phase 17.1 (17.1-UI-SPEC §10): what the decision rows tell the wording of two acceptance kinds, joined by the
    * repository from the decision row the envelope names, never stored: for `executive-approval-requested` whether the
@@ -205,6 +207,78 @@ const RELEASE_SENTENCES: SentenceForms = Object.freeze({
   recordLevel: (record: string, requestStatus: string) => `${assessmentReleasedLead(requestStatus).recordLevel}: ${record}`,
 });
 
+/* Phase 20 (20-UI-SPEC §13; X-3): a calendar date as `12 Mar 2027`, read at UTC midnight so it never slips a day. */
+const CALENDAR_DATE = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+function calendarDateOf(facts: NotificationFacts, key: "dueDate" | "reviewDate"): string | null {
+  const value = key in facts ? (facts as Record<string, unknown>)[key] : null;
+  return typeof value === "string" ? CALENDAR_DATE.format(new Date(`${value}T00:00:00.000Z`)) : null;
+}
+const dated = (key: "dueDate" | "reviewDate", sentence: (date: string, record: string) => string) =>
+  (record: string, _status: string, facts: NotificationFacts) => {
+    const date = calendarDateOf(facts, key);
+    return date === null ? null : sentence(date, record);
+  };
+
+const TREATMENT_DUE_SOON_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: dated("dueDate", (date, record) => `A treatment you own is due on ${date}: ${record}`),
+  recordLevel: (record: string) => `Treatment due soon: ${record}`,
+});
+const TREATMENT_OVERDUE_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: dated("dueDate", (date, record) => `A treatment you own was due on ${date} and isn’t complete: ${record}`),
+  recordLevel: (record: string) => `Treatment overdue: ${record}`,
+});
+/* The escalation's named form names the treatment owner, whom the analyst's register detail shows (20-UI-SPEC §13). */
+const ESCALATED_SENTENCES: SentenceForms = Object.freeze({
+  named: (owner: string, record: string, facts: NotificationFacts) => {
+    const date = calendarDateOf(facts, "dueDate");
+    return date === null ? null : `${owner}’s treatment was due on ${date} and isn’t complete: ${record}`;
+  },
+  partNamed: dated("dueDate", (date, record) => `A treatment was due on ${date} and isn’t complete: ${record}`),
+  recordLevel: (record: string) => `Treatment overdue: ${record}`,
+});
+const DECISION_WAITING_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: (record: string, _status: string, facts: NotificationFacts) => {
+    const days = "daysWaiting" in facts && typeof facts.daysWaiting === "number" ? facts.daysWaiting : null;
+    return days === null ? null : `A decision has waited for you for ${days} ${days === 1 ? "day" : "days"}: ${record}`;
+  },
+  recordLevel: (record: string) => `Decision waiting: ${record}`,
+});
+const DECISION_REVIEW_DUE_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: (record: string, _status: string, facts: NotificationFacts) => {
+    const date = calendarDateOf(facts, "reviewDate");
+    if (date === null || !("stage" in facts) || !("subjectKind" in facts)) return null;
+    if (facts.subjectKind === "exception") return `A time-limited exception is due for your review on ${date}: ${record}`;
+    return facts.stage === "overdue"
+      ? `An accepted risk was due for your review on ${date}: ${record}`
+      : `An accepted risk is due for your review on ${date}: ${record}`;
+  },
+  recordLevel: (record: string) => `Acceptance review due: ${record}`,
+});
+const ASSESSMENT_REVIEW_DUE_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: dated("reviewDate", (date, record) => `A risk assessment assigned to you is due for review on ${date}: ${record}`),
+  recordLevel: (record: string) => `Assessment review due: ${record}`,
+});
+const TREATMENT_ASSIGNED_SENTENCES: SentenceForms = Object.freeze({
+  named: null,
+  partNamed: (record: string) => `You’re now the treatment owner for a risk: ${record}`,
+  recordLevel: (record: string) => `Treatment assigned to you: ${record}`,
+});
+const NOT_CONFIRMED_SENTENCES: SentenceForms = Object.freeze({
+  named: (actor: string, record: string) => `${actor} didn’t confirm the acceptance of a risk: ${record}`,
+  partNamed: (record: string, _status: string, facts: NotificationFacts) => {
+    const part = "reviewerPart" in facts ? facts.reviewerPart : null;
+    return part === "risk-owner" || part === "executive-approver"
+      ? `A ${part === "risk-owner" ? "risk owner" : "executive approver"} didn’t confirm the acceptance of a risk: ${record}`
+      : null;
+  },
+  recordLevel: (record: string) => `Acceptance not confirmed: ${record}`,
+});
+
 /* One table keyed by kind and part; `satisfies` keeps every kind worded. */
 const SENTENCES = {
   "request-assigned": {
@@ -348,10 +422,21 @@ const SENTENCES = {
     "risk-owner": ASSESSMENT_RETURNED_SENTENCES,
     "executive-approver": ASSESSMENT_RETURNED_SENTENCES,
   },
+  /* Phase 20 (20-UI-SPEC §13). */
+  "treatment-due-soon": { "treatment-owner": TREATMENT_DUE_SOON_SENTENCES },
+  "treatment-overdue": { "treatment-owner": TREATMENT_OVERDUE_SENTENCES },
+  "treatment-overdue-escalated": { "security-analyst": ESCALATED_SENTENCES, "risk-owner": ESCALATED_SENTENCES },
+  "decision-waiting": { "risk-owner": DECISION_WAITING_SENTENCES, "executive-approver": DECISION_WAITING_SENTENCES },
+  "decision-review-due": { "risk-owner": DECISION_REVIEW_DUE_SENTENCES, "executive-approver": DECISION_REVIEW_DUE_SENTENCES },
+  "assessment-review-due": { "security-analyst": ASSESSMENT_REVIEW_DUE_SENTENCES },
+  "treatment-assigned": { "treatment-owner": TREATMENT_ASSIGNED_SENTENCES },
+  "decision-review-not-confirmed": { "security-analyst": NOT_CONFIRMED_SENTENCES },
 } as const satisfies Record<NotificationKind, Partial<Record<NotificationPart, SentenceForms>>>;
 
 type DestinationIds = {
   requestId: string;
+  /** Phase 20 (D-25): the risk a risk-subject kind names, or null. */
+  riskId: string | null;
   questionnaireId: string | null;
   assessmentId: string | null;
   noteDocumentId: string | null;
@@ -412,6 +497,17 @@ const pointOn = (page: "participant" | "analyst") => (ids: DestinationIds) => {
 const participantPoint = pointOn("participant");
 const analystPoint = pointOn("analyst");
 
+/*
+ * Phase 20 (D-25; 20-UI-SPEC §13): a part holder's risk opens their owner page, an analyst's the register's risk detail,
+ * each at the section the kind is about; a row without its risk opens the part's request page.
+ */
+const ownerRiskAt = (anchor: "treatment" | "decision-review") => (ids: DestinationIds) =>
+  (ids.riskId === null ? requestorRequestPage(ids) : `/app/my-risks/${encode(ids.riskId)}#${anchor}`);
+const registerRiskAt = (anchor: "treatment" | "decision-review") => (ids: DestinationIds) =>
+  (ids.riskId === null ? analystRequestPage(ids) : `/app/risks/${encode(ids.riskId)}#${anchor}`);
+const analystAssessmentPage = (ids: DestinationIds) =>
+  (ids.assessmentId === null ? analystRequestPage(ids) : `/app/review/assessments/${encode(ids.assessmentId)}`);
+
 /* Phase 17.2: a returned assessment opens the participant page at the acceptance round. */
 const participantAcceptanceRound = (ids: DestinationIds) =>
   (ids.assessmentId === null ? requestorRequestPage(ids) : `/app/assessments/${encode(ids.assessmentId)}#acceptance-round`);
@@ -468,6 +564,15 @@ const DESTINATIONS = {
     "risk-owner": participantAcceptanceRound,
     "executive-approver": participantAcceptanceRound,
   },
+  /* Phase 20 (D-25; 20-UI-SPEC §13). A decision waiting opens 17.1's decisions, as an acceptance request does. */
+  "treatment-due-soon": { "treatment-owner": ownerRiskAt("treatment") },
+  "treatment-overdue": { "treatment-owner": ownerRiskAt("treatment") },
+  "treatment-overdue-escalated": { "security-analyst": registerRiskAt("treatment"), "risk-owner": ownerRiskAt("treatment") },
+  "decision-waiting": { "risk-owner": yourDecisions, "executive-approver": yourDecisions },
+  "decision-review-due": { "risk-owner": ownerRiskAt("decision-review"), "executive-approver": ownerRiskAt("decision-review") },
+  "assessment-review-due": { "security-analyst": analystAssessmentPage },
+  "treatment-assigned": { "treatment-owner": ownerRiskAt("treatment") },
+  "decision-review-not-confirmed": { "security-analyst": registerRiskAt("decision-review") },
 } as const satisfies Record<NotificationKind, Partial<Record<NotificationPart, DestinationBuilder>>>;
 
 const SENTENCE_TABLE: ReadonlyMap<string, Partial<Record<NotificationPart, SentenceForms>>> = new Map(Object.entries(SENTENCES));
@@ -492,6 +597,10 @@ function notificationRecord(spec: NotificationKindSpec, row: NotificationRow): N
   if (spec.subject === "assessment" && row.assessment !== null) {
     return { identifier: row.assessment.assessmentNumber, name: row.request.title };
   }
+  // Phase 20 (20-UI-SPEC §13): a risk by its number and its request's title.
+  if (spec.subject === "risk" && row.risk) {
+    return { identifier: row.risk.riskNumber, name: row.request.title };
+  }
   return { identifier: row.request.requestNumber, name: row.request.title };
 }
 
@@ -500,7 +609,10 @@ function recordText(record: NotificationRecord): string {
 }
 
 function actorName(people: ReadonlyMap<string, Person>, facts: NotificationFacts): string | null {
-  const name = people.get(facts.actorDocumentId)?.displayName.trim();
+  // Phase 20 (D-25): the escalation names the treatment owner its facts hold; a system kind otherwise names nobody.
+  const named = "treatmentOwnerDocumentId" in facts ? facts.treatmentOwnerDocumentId : facts.actorDocumentId;
+  if (typeof named !== "string") return null;
+  const name = people.get(named)?.displayName.trim();
   return name ? name : null;
 }
 
@@ -543,6 +655,7 @@ export function notificationDestination(row: NotificationRow, facts: Notificatio
   const pointNumber = facts !== null && "pointNumber" in facts ? facts.pointNumber : null;
   return build({
     requestId: row.request.documentId,
+    riskId: row.risk?.documentId ?? null,
     questionnaireId: row.questionnaire?.documentId ?? null,
     assessmentId: row.assessment?.documentId ?? null,
     noteDocumentId,

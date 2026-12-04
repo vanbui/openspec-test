@@ -39,7 +39,8 @@ const ownerAssessmentNumber = 'ASM-E2E-NAV-OWNER-001';
 const analystOwnRequestTitle = 'Azure Pipeline Decorator for all delivery pipelines';
 const mutableRiskNumber = 'RSK-DEV-MUTABLE-001';
 // Duplicated by value from apps/backend/src/bootstrap/seed-analyst-insights.ts (the Phase 7 fixture).
-const phase7OverdueRiskNumber = 'RSK-E2E-P7-OVERDUE-001';
+// Phase 20 (P20-E2; D-04): the released, tracked overdue Risk, the one that raises a treatment-overdue alert.
+const phase7OverdueRiskNumber = 'RSK-E2E-P7-TRACKED-OVERDUE-001';
 /*
  * Jane's request with the longest seeded number (its unbreakable `UNRELEASED-001` is about 84px at 12px) in the
  * longest request status, `Questionnaire in progress` (seed-questionnaire-workflow.ts). The governance journey
@@ -281,9 +282,15 @@ const analystDashboardTiles = (page: Page): Guard => async (label) => {
   await expectNoErrorState(page, label);
 };
 
-/** The report index proves its four report cards. */
+/*
+ * Phase 21 (21-08, 21-11, 21-14; D-03; ruling 15): the Reports index lists Risk trend, Cycle times and AI assistance after the four Phase 7
+ * reports. The scans below stay Phase 7's; the index's count reads every card it shows.
+ */
+const phase21IndexReports = ['Risk trend', 'Cycle times', 'AI assistance'] as const;
+
+/** The report index proves its report cards: the four Phase 7 reports, then Phase 21's. */
 const reportIndex = (page: Page): Guard => async (label) => {
-  await expect(page.getByRole('list', { name: 'Reports' }).getByRole('link'), `${label} shows its report cards`).toHaveCount(phase7Reports.length);
+  await expect(page.getByRole('list', { name: 'Reports' }).getByRole('link'), `${label} shows its report cards`).toHaveCount(phase7Reports.length + phase21IndexReports.length);
   await expectNoErrorState(page, label);
 };
 
@@ -524,11 +531,13 @@ test('has no axe violations for the Secondary Requestor lists and the denials of
   await switchActor(page, 'Secondary Requestor');
   const main = (current: Page) => current.getByRole('main');
   await sweep(page, [
-    { route: '/app', surface: 'Secondary Requestor Home', expected: home, guard: requestorHomeSections(page, 'first-use') },
-    { route: '/app/requests', surface: 'Secondary Requestor My Requests', expected: myRequests, guard: emptyList(page) },
+    // Phase 20 (20-14's seed): Maya raises and owns the Phase 20 fixtures, so her Home lists what needs her.
+    { route: '/app', surface: 'Secondary Requestor Home', expected: home, guard: requestorHomeSections(page, 'items') },
+    // Phase 20 (20-14's seed): Maya's own Phase 20 requests and assessments list here.
+    { route: '/app/requests', surface: 'Secondary Requestor My Requests', expected: myRequests, guard: populatedList(page) },
     { route: '/app/requests/new', surface: 'Secondary Requestor new request', expected: newRequest, guard: formField(page, 'Request title') },
-    { route: '/app/questionnaires', surface: 'Secondary Requestor My Questionnaires', expected: myQuestionnaires, guard: emptyList(page) },
-    { route: '/app/assessments', surface: 'Secondary Requestor My risk assessments', expected: myAssessments, guard: emptyList(page) },
+    { route: '/app/questionnaires', surface: 'Secondary Requestor My Questionnaires', expected: myQuestionnaires, guard: populatedOrEmptyList(page) },
+    { route: '/app/assessments', surface: 'Secondary Requestor My risk assessments', expected: myAssessments, guard: populatedList(page) },
     /*
      * Jane's request: Strapi refuses it (403), and the page renders its not-found state, titled by it, as for a
      * missing request, so it never confirms the request exists (Phase 13, 13-UI-SPEC §8.6, O1 of the 13-19 walk,

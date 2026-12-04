@@ -44,6 +44,11 @@ export type ReportTableProps = {
    * with its hairline (direction §4 DataTable horizontal scroll rule, X-1 and X-2).
    */
   scrollLabel?: string;
+  /**
+   * Phase 20 (20-20; 20-UI-SPEC §10): below 768px the rows become a card list, each card titled by its row header with
+   * every figure (and its link) beneath its column's name.
+   */
+  cardsBelowMd?: boolean;
 };
 
 const countFormat = new Intl.NumberFormat('en-AU');
@@ -69,6 +74,8 @@ function numericClassName(index: number, count: number) {
  * its position has a link, so no link ever opens an empty list from a table.
  */
 function ReportFigure({ link, value }: { link: ReportTableLink | null | undefined; value: number }) {
+  // Phase 20 (20-20): a figure the period cannot give (a median with no release) reads as not available, never NaN.
+  if (Number.isNaN(value)) return 'Not available';
   const text = countFormat.format(value);
   return link && value > 0 ? <RecordLink aria-label={link.accessibleName} href={link.href}>{text}</RecordLink> : text;
 }
@@ -79,7 +86,30 @@ function ReportFigure({ link, value }: { link: ReportTableLink | null | undefine
  * static, so they have no hover. A row may carry figure and row-header links, built with their names in
  * the presentation module (UI-SPEC §8.1); a row without them renders plain.
  */
-export function ReportTable({ caption, columns, rowHeader, rows, scrollLabel }: ReportTableProps) {
+/* Phase 20 (20-20): the phone card list of a table's rows; the table itself shows from 768px. */
+function ReportCards({ caption, columns, rows }: Pick<ReportTableProps, 'caption' | 'columns' | 'rows'>) {
+  return (
+    <ul aria-label={caption} className="grid gap-3 md:hidden print:hidden" data-slot="report-cards">
+      {rows.map((row) => (
+        <li className="rounded-lg border border-border bg-surface p-3" key={row.key}>
+          <p className="text-sm font-medium text-foreground">
+            {row.header ? <RecordLink aria-label={row.header.accessibleName} href={row.header.href}>{row.label}</RecordLink> : row.label}
+          </p>
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+            {row.values.map((value, index) => (
+              <div className="contents" key={columns[index] ?? index}>
+                <dt className="text-foreground-secondary">{columns[index]}</dt>
+                <dd className="text-right tabular-nums text-foreground"><ReportFigure link={row.cells?.[index]} value={value} /></dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ReportTable({ caption, cardsBelowMd = false, columns, rowHeader, rows, scrollLabel }: ReportTableProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   // Without a scrollLabel there is no scroller, and the hook reports a table that fits.
   const overflow = useHorizontalOverflow(scrollerRef, [scrollLabel]);
@@ -135,6 +165,14 @@ export function ReportTable({ caption, columns, rowHeader, rows, scrollLabel }: 
     </Table>
   );
 
+  if (cardsBelowMd) {
+    return (
+      <>
+        <ReportCards caption={caption} columns={columns} rows={rows} />
+        <div className="max-md:hidden print:block">{table}</div>
+      </>
+    );
+  }
   if (!scrollLabel) return table;
 
   // scrollLabel is already the region's whole name ("{caption}, scrolls horizontally").

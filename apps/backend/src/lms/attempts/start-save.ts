@@ -61,6 +61,41 @@ async function lockLinks(host: Core.Strapi, trx: Knex.Transaction, uid: UID.Cont
   await trx(join.name).where(join.joinColumn.name, row.id).forUpdate().select("*");
 }
 
+const unavailable = (): never => {
+  throw Object.assign(new Error("Test state is unavailable."), { status: 503, name: "ServiceUnavailableError", expose: true });
+};
+const instant = (value: unknown) => {
+  const parsed = value instanceof Date ? value.getTime() : typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? new Date(parsed) : null;
+};
+
+export type LmsOwnTestState =
+  | { state: "NOT_STARTED" | "MISSED" }
+  | { state: "IN_PROGRESS"; attemptId: string }
+  | { state: "SUBMITTED"; attemptId: string; score: number | null; submittedAt: string | null };
+
+/**
+ * The caller's own state for one admitted test: SUBMITTED, then IN_PROGRESS; with no attempt, MISSED only when a
+ * valid endDate is strictly before the cutoff (never from dueDate), otherwise NOT_STARTED. An expired in-progress
+ * attempt stays IN_PROGRESS. More than one own attempt, or an unknown status, is corrupt and fails closed.
+ */
+export function ownTestState(test: Row, attempts: readonly Row[], cutoff: Date): LmsOwnTestState {
+  if (attempts.length > 1) return unavailable();
+  const [attempt] = attempts;
+  if (attempt) {
+    if (!valid(attempt)) return unavailable();
+    if (attempt.attemptStatus === "SUBMITTED") {
+      const score = typeof attempt.score === "number" && Number.isFinite(attempt.score) && attempt.score >= 0 && attempt.score <= 100 ? attempt.score : null;
+      const submittedAt = instant(attempt.submittedAt);
+      return { state: "SUBMITTED", attemptId: attempt.documentId, score, submittedAt: submittedAt ? submittedAt.toISOString() : null };
+    }
+    if (attempt.attemptStatus === "IN_PROGRESS") return { state: "IN_PROGRESS", attemptId: attempt.documentId };
+    return unavailable();
+  }
+  const end = instant(test.endDate);
+  return { state: end && end.getTime() < cutoff.getTime() ? "MISSED" : "NOT_STARTED" };
+}
+
 /** Approved player operations; every projection stays in the Student branch. */
 export async function serveOnlineTests(host: Core.Strapi, ctx: AcademicContext, action: "list-online-tests" | "start-online-test-attempt" | "save-online-test-attempt", exam?: ExamRequestAdmission) {
   const listing = action === "list-online-tests";
@@ -81,7 +116,9 @@ export async function serveOnlineTests(host: Core.Strapi, ctx: AcademicContext, 
   const reader = strapiScopeReader(host);
   if (listing) {
     const membership = await resolveLmsMembership(host, { documentId: caller });
-    const scope = await decideLmsScope(lmsOperationDescriptor(LIST)!, ["student"], { membership, reader, params: {}, body: null, now: new Date() });
+    // One server cutoff decides both the admitted collection and every row's MISSED boundary.
+    const cutoff = new Date();
+    const scope = await decideLmsScope(lmsOperationDescriptor(LIST)!, ["student"], { membership, reader, params: {}, body: null, now: cutoff });
     if (!scope?.filter) return denied();
     const where = composeLmsFilter(scope.filter);
     const { page, pageSize } = input.query as { page: number; pageSize: number };
@@ -90,7 +127,14 @@ export async function serveOnlineTests(host: Core.Strapi, ctx: AcademicContext, 
     const offset = (page - 1) * pageSize;
     const rows = Number.isSafeInteger(offset) && offset < total
       ? await query.findMany({ where, populate: playerPopulate, orderBy: lmsStableOrder(), offset, limit: pageSize }) as Row[] : [];
-    return { data: rows.map(row => projectForCaller("online-test-player", row, decision)),
+    // Join only the admitted page's tests to the caller's own attempts (approved Phase 16 item 1); a read never writes.
+    const ids = rows.map(row => row.documentId);
+    const attempts = ids.length ? await host.db.query(ATTEMPT).findMany({
+      where: { student: { documentId: caller }, onlineTest: { documentId: { $in: ids } } },
+      populate: { student: true, onlineTest: true } }) as Row[] : [];
+    return { data: rows.map(row => ({ ...projectForCaller("online-test-player", row, decision),
+      ownAttempt: ownTestState(row, attempts.filter(attempt => relation(attempt, "onlineTest")?.documentId === row.documentId
+        && relation(attempt, "student")?.documentId === caller), cutoff) })),
       meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } } };
   }
 
@@ -140,7 +184,7 @@ export async function serveOnlineTests(host: Core.Strapi, ctx: AcademicContext, 
       student: { documentId: caller }, onlineTest: { documentId: testId }, revokedAt: { $null: true } }) : null;
     if (!examBinding && (initial.testType === "MODULE" ? !member : !valid(assigned))) return denied();
     const membership = { userDocumentId: caller, studentClassIds: new Set((member || examBinding) && lmsClass ? [lmsClass.documentId] : []),
-      tutorClassIds: new Set<string>(), entranceTestIds: new Set(assigned || examBinding ? [testId] : []) };
+      tutorClassIds: new Set<string>(), entranceTestIds: new Set(assigned || examBinding ? [testId] : []), childStudentIds: new Set<string>() };
     if (saving) {
       const attemptId = admitted.params.attemptId;
       const initialAttempt = await reader.find(ATTEMPT, attemptId, attemptPopulate);

@@ -116,13 +116,17 @@ const rule = async (name: string, membership: LmsMembership, params: Record<stri
   (await LMS_ENTITY_RULES[name](input(membership, params, body))) === true;
 const op = (operation: string) => LMS_SCOPE_OPERATIONS[operation];
 
-test("the registry holds exactly the 45 operation URLs of the bootstrap catalogue, each with a resource, a kind and a branch", () => {
+test("the registry holds exactly the 62 operation URLs of the bootstrap catalogue, each with a resource, a kind and a branch", () => {
   const catalogue = JSON.parse(readFileSync(path.join(backendDir, "src", "bootstrap", "idambox-lms-role-function-api-catalogue.json"), "utf8")) as { functionApis: { url: string }[] };
   assert.deepEqual(Object.keys(LMS_SCOPE_OPERATIONS).sort(), [...new Set(catalogue.functionApis.map((api) => api.url))].sort());
-  assert.equal(Object.keys(LMS_SCOPE_OPERATIONS).length, 45);
+  // 46 before Phase 17, plus its four new operations (lms-phase-17-*); item 5's two grants reuse existing URLs.
+  // Phase 19 adds four more (lms-phase-19-timetable-attendance items 3 to 6); Phase 20 eight Parent operations (items 7 to 9).
+  assert.equal(Object.keys(LMS_SCOPE_OPERATIONS).length, 62);
   for (const [operation, descriptor] of Object.entries(LMS_SCOPE_OPERATIONS)) {
-    assert.ok(descriptor.resource && descriptor.kind && (descriptor.student || descriptor.tutor), operation);
-    for (const name of [descriptor.student, descriptor.tutor].filter(Boolean) as string[]) {
+    assert.ok(descriptor.resource && descriptor.kind && (descriptor.student || descriptor.tutor || descriptor.parent), operation);
+    // A Parent operation has the Parent branch only: Parent Functions are disjoint from Student and Tutor ones.
+    if (descriptor.parent) assert.ok(!descriptor.student && !descriptor.tutor, operation);
+    for (const name of [descriptor.student, descriptor.tutor, descriptor.parent].filter(Boolean) as string[]) {
       assert.ok(name in LMS_ENTITY_RULES || name in LMS_FILTER_RULES, `${operation}: ${name}`);
     }
     for (const param of descriptor.params) assert.ok(operation.includes(`{${param}}`), `${operation}: ${param}`);
@@ -137,7 +141,11 @@ test("every approved protected operation has its exact scope descriptor and docu
   };
   const protectedRows = ledger.operations.filter((row) => row.functionAPI);
   assert.equal(protectedRows.length, 43);
+  // lms-phase-17-tutor-workspace item 5: the two homework reads gain their approved Tutor branch.
+  const phase17Tutor: Record<string, string> = { "GET:/api/v1/lms/writing_homeworks": "tutor-homeworks", "GET:/api/v1/lms/writing_homeworks/{homeworkId}": "tutor-homework" };
   for (const row of protectedRows) {
+    const key = `${row.method}:${row.path}`;
+    if (phase17Tutor[key]) row.scope = { ...row.scope, tutor: phase17Tutor[key] };
     const descriptor = op(`${row.method}:${row.path}`);
     assert.deepEqual({ resource: descriptor.resource, kind: descriptor.kind,
       student: descriptor.student ?? null, tutor: descriptor.tutor ?? null, params: [...descriptor.params] },

@@ -152,6 +152,8 @@ export type RiskHistoryEventView = {
   reason: string | null;
   undo: boolean;
   changes: RiskHistoryChangesV1 | null;
+  /** Phase 20 (P20-E1 F2): the part a post-release row's person acted in, lifted from the stored envelope; else absent. */
+  actorPart?: ActorPart;
 };
 
 export type RiskHistoryPage = {
@@ -319,13 +321,23 @@ function servedChanges(changes: RiskHistoryChangesV1 | null): RiskHistoryChanges
  */
 export async function readRiskHistory(
   strapi: unknown,
-  input: { riskDocumentId: string; page?: number; pageSize?: number },
+  input: {
+    riskDocumentId: string;
+    page?: number;
+    pageSize?: number;
+    /** Phase 20 (D-19; 20-09): the owner read: the release baseline and the rows after release only. */
+    postReleaseOnly?: boolean;
+    /** Phase 20 (20-09): whether the reader may see this person; an actor they may not see is served as null. */
+    actorVisible?: (documentId: string) => boolean;
+  },
 ): Promise<RiskHistoryPage> {
   const page = boundedInteger(input.page, 1, Number.MAX_SAFE_INTEGER);
   const pageSize = boundedInteger(input.pageSize, RISK_HISTORY_PAGE_SIZE, RISK_HISTORY_PAGE_SIZE_MAX);
   if (!isDocumentId(input.riskDocumentId)) throw new RiskHistoryError("RISK_HISTORY_PAGE_INVALID", "risk");
   const history = documents(strapi);
-  const filters = riskFilter(input.riskDocumentId);
+  const filters: Row = input.postReleaseOnly === true
+    ? { ...riskFilter(input.riskDocumentId), $or: [{ kind: { $eq: "release-baseline" } }, { sourceKind: { $in: ["post-release", "scheduled-run"] } }] }
+    : riskFilter(input.riskDocumentId);
   const total = await history.count({ filters });
   if (total === 0) return { events: [], pagination: { page, pageSize, pageCount: 0, total: 0 }, recordedFrom: null };
 
@@ -348,7 +360,8 @@ export async function readRiskHistory(
     return RISK_HISTORY_UNRECOGNISED;
   };
   const events = rows.map((row): RiskHistoryEventView => {
-    const changes = servedChanges(parseRiskHistoryChanges(row.changes));
+    const parsed = parseRiskHistoryChanges(row.changes);
+    const changes = servedChanges(parsed);
     // Phase 20 (D-19): a readable release baseline is not a field list, so it is served without changes and not counted.
     if (!changes && !(row.kind === "release-baseline" && parseReleaseBaseline(row.changes))) malformed += 1;
     const actorId = relationId(row.actor);
@@ -359,13 +372,14 @@ export async function readRiskHistory(
       id: String(row.documentId),
       kind,
       occurredAt: instant(row.occurredAt),
-      actor: actorId ? people.get(actorId) ?? null : null,
+      actor: actorId && (input.actorVisible?.(actorId) ?? true) ? people.get(actorId) ?? null : null,
       sourceKind,
       aiRunId: relationId(row.aiRun),
       proposalItem: optionalString(row.proposalItem),
       reason: optionalString(row.reason),
       undo: row.undo === true,
       changes,
+      ...(parsed?.actorPart === undefined ? {} : { actorPart: parsed.actorPart }),
     };
   });
   if (malformed > 0) {

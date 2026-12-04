@@ -189,7 +189,7 @@ test('register selects the named content-API strategy and every served human rou
     const inventory = JSON.parse(readFileSync(path.join(root, 'docs/references/served-operations.json'), 'utf8')) as { served: { method: string; path: string; authStrategies: string[] | null }[] };
     const unbound = inventory.served.filter(route => !route.path.startsWith('/scim/') && route.authStrategies?.join() !== 'idambox-keycloak');
     assert.deepEqual(unbound.map(route => `${route.method} ${route.path}`), []);
-    assert.equal(inventory.served.length - inventory.served.filter(route => route.path.startsWith("/scim/")).length, 171);
+    assert.equal(inventory.served.length - inventory.served.filter(route => route.path.startsWith("/scim/")).length, 197);
     // Operator-approved with 02-07: CSRM's request service calls the request core router, so all five of its actions select the strategy.
     const coreRouter = readFileSync(path.join(root, 'apps/backend/src/api/csrm-assessment-request/routes/csrm-assessment-request.ts'), 'utf8');
     assert.match(coreRouter, /const keycloakAuth = \{ strategies: \['idambox-keycloak'\] \}/);

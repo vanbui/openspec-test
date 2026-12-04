@@ -8,6 +8,7 @@ vi.mock('next/link', () => ({
 }));
 
 import { KpiTile, KpiTileSkeleton, KpiTileStrip } from './kpi-tile';
+import { KpiTileDelta, KpiTileSparkline } from './kpi-tile-trend';
 
 function tileFor(caption: string) {
   const tile = screen.getByText(caption).closest('[data-slot="kpi-tile"]');
@@ -164,5 +165,98 @@ describe('KpiTileSkeleton', () => {
     const { container } = render(<KpiTileSkeleton hasSupportingText={false} />);
 
     expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
+  });
+});
+
+/* Phase 21 (21-04; UI-D5; direction §4 Cards / KPI tiles, the reserved delta position and the 32px sparkline; F-B23). */
+describe('KpiTile trend', () => {
+  it('shows a fall with ArrowDown and the signed change, never coloured, between the value and the supporting line', () => {
+    render(
+      <KpiTile
+        caption="Critical"
+        href="/app/risks?residualRating=Critical"
+        supportingText="Released open Risks"
+        trend={<KpiTileDelta change={-3} since="October 2025" />}
+        value={5}
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: 'Critical 5 −3 since October 2025 Released open Risks' });
+    const delta = within(link).getByText('−3 since October 2025');
+    expect(delta).toHaveAttribute('data-slot', 'kpi-tile-delta');
+    expect(delta).toHaveClass('text-xs', 'tabular-nums', 'text-foreground-secondary');
+    expect(delta.className).not.toMatch(/\b(text-(success|danger|destructive|warning|info|risk)|bg-)/);
+    const arrow = delta.querySelector('svg.lucide-arrow-down');
+    expect(arrow).toHaveAttribute('aria-hidden', 'true');
+    expect(arrow?.getAttribute('class')).not.toMatch(/text-(success|danger|destructive|warning|info|risk)/);
+
+    const value = link.querySelector('[data-slot="kpi-tile-value"]') as Element;
+    const supporting = within(link).getByText('Released open Risks');
+    expect(value.compareDocumentPosition(delta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(delta.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows a rise with ArrowUp and a plus sign', () => {
+    render(<KpiTile caption="High" trend={<KpiTileDelta change={2} since="October 2025" />} value={9} />);
+
+    const delta = screen.getByText('+2 since October 2025');
+    expect(delta.querySelector('svg.lucide-arrow-up')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('shows no change with Equal', () => {
+    render(<KpiTile caption="Low" trend={<KpiTileDelta change={0} since="October 2025" />} value={4} />);
+
+    const delta = screen.getByText('No change since October 2025');
+    expect(delta.querySelector('svg.lucide-equal')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('renders nothing in the slot without a trend, and keeps the tile’s three rows', () => {
+    render(<KpiTile caption="Overdue" supportingText="Past a due date" value={3} />);
+
+    const tile = tileFor('Overdue');
+    expect(tile.querySelector('[data-slot="kpi-tile-trend"]')).toBeNull();
+    expect(tile.children).toHaveLength(3);
+  });
+
+  it('keeps the tile’s three rows with a trend, the trend and supporting line sharing the last', () => {
+    render(<KpiTile caption="Moderate" supportingText="Released open Risks" trend={<KpiTileDelta change={1} since="October 2025" />} value={6} />);
+
+    const tile = tileFor('Moderate');
+    expect(tile.children).toHaveLength(3);
+    const slot = tile.querySelector('[data-slot="kpi-tile-trend"]') as Element;
+    expect(slot.parentElement).toBe(tile.children[2]);
+  });
+});
+
+describe('KpiTileSparkline', () => {
+  it('is hidden from assistive technology, 32px tall, with one square column per value in the rating’s fg', () => {
+    const { container } = render(<KpiTileSparkline tone="risk-critical" values={[2, 4, 0, 1]} />);
+
+    const sparkline = container.querySelector('[data-slot="kpi-tile-sparkline"]') as HTMLElement;
+    expect(sparkline).toHaveAttribute('aria-hidden', 'true');
+    expect(sparkline).toHaveClass('h-8');
+    const columns = Array.from(sparkline.querySelectorAll<HTMLElement>('[data-slot="kpi-tile-sparkline-column"]'));
+    expect(columns).toHaveLength(4);
+    const marks = columns.map((column) => column.querySelector<HTMLElement>('[data-slot="kpi-tile-sparkline-mark"]'));
+    expect(marks.map((mark) => mark?.style.blockSize ?? null)).toEqual(['50%', '100%', null, '25%']);
+    for (const mark of marks) if (mark) expect(mark).toHaveClass('bg-risk-critical');
+    for (const mark of marks) if (mark) expect(mark.className).not.toMatch(/rounded/);
+  });
+
+  it('marks the last column as partial when asked: an unfilled dashed ink outline', () => {
+    const { container } = render(<KpiTileSparkline partialLast tone="risk-low" values={[3, 2]} />);
+
+    const marks = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="kpi-tile-sparkline-mark"]'));
+    expect(marks[0]).toHaveClass('bg-risk-low');
+    expect(marks[1]).toHaveClass('border-dashed', 'border-chart-1');
+    expect(marks[1]?.className).not.toMatch(/\bbg-/);
+  });
+
+  it('shares a scale when given one', () => {
+    const { container } = render(<KpiTileSparkline scaleMax={8} tone="ink" values={[2, 4]} />);
+
+    const marks = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="kpi-tile-sparkline-mark"]'));
+    expect(marks.map((mark) => mark.style.blockSize)).toEqual(['25%', '50%']);
+    expect(marks[0]).toHaveClass('bg-chart-1');
   });
 });

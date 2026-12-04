@@ -243,7 +243,7 @@ test('UX08_REQUESTOR_HOME_SPLIT: the Requestor Home separates what needs them fr
   await expect(submittedItem, 'UX08_REQUESTOR_HOME_SPLIT: the submitted request is with the Security Analyst').toHaveCount(1);
   // 13-UI-SPEC §12.1: nobody has picked the new request up yet, and the Requestor is told so plainly.
   await expect(submittedItem.getByText('Your request is waiting for a Security Analyst to pick it up. They’ll then send you a questionnaire to answer.', { exact: true })).toBeVisible();
-  await expect(submittedItem.getByText(/ · Submitted (today|1 day ago)$/)).toBeVisible();
+  await expect(submittedItem.getByText(/ · With the Security Analyst (since today|for 1 day)$/)).toBeVisible();
   await expect(needs.getByRole('link', { name: submittedTitle, exact: true })).toHaveCount(0);
 
   // From lg the two sections sit side by side, Released assessments beneath both (UI-SPEC §5.2).
@@ -265,14 +265,14 @@ test('UX08_REQUESTOR_HOME_SPLIT: the Requestor Home separates what needs them fr
 });
 
 /*
- * D-18 item 7, D-35: the analyst Home ends with Your own requests, whose two counts each equal the total of the
+ * D-18 item 7, D-35: the analyst Home ends with Your own work, whose two counts each equal the total of the
  * My requests list they open. It reads only, at the desktop project's 1440, outside the @journey describe.
  */
 test('UX08_ANALYST_OWN_REQUESTS: the analyst’s own request counts equal the lists they open', async ({ page }) => {
   await expectStrapiHealthy(page);
   await signInAs(page, 'Security Analyst');
-  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).last(), 'UX08_ANALYST_OWN_REQUESTS: the last widget').toHaveText('Your own requests');
-  const own = page.getByRole('region', { name: 'Your own requests', exact: true });
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).last(), 'UX08_ANALYST_OWN_REQUESTS: the last widget').toHaveText('Your own work');
+  const own = page.getByRole('region', { name: 'Your own work', exact: true });
   await expect(own.getByText('Requests you raised yourself, as a Requestor.', { exact: true })).toBeVisible();
   await expect(own.getByRole('link', { name: 'View My requests', exact: true })).toHaveAttribute('href', '/app/requests');
   await expect(own.getByRole('link', { name: 'New request', exact: true })).toHaveAttribute('href', '/app/requests/new');
@@ -322,8 +322,11 @@ test('UX07_LABEL_EQUALS_HEADING: every navigation label opens a page headed and 
     for (const { href, label } of links) {
       await page.goto('/app');
       await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
-      await navigation.locator(`a[href="${href}"]`).click();
-      await expect.poll(() => new URL(page.url()).pathname, { message: `${role}: ${label} opens ${href}` }).toBe(href);
+      // A counted item opens its filtered list while its count shows (X-10), and the count loads after the page, so the
+      // link is found by its label and the destination compared by its path.
+      await navigation.getByRole('link', { name: navigationText(label) }).click();
+      const path = href.split('?')[0];
+      await expect.poll(() => new URL(page.url()).pathname, { message: `${role}: ${label} opens ${path}` }).toBe(path);
       await expect(page.getByRole('main').getByRole('heading', { level: 1 }), `UX07_LABEL_EQUALS_HEADING:${role}:${href}`).toHaveText(label);
       await expect(page, `UX07_LABEL_EQUALS_HEADING:${role}:${href} title`).toHaveTitle(`${label} | IdamBox CSRM`);
     }
@@ -358,7 +361,7 @@ async function ungroupedLinks(page: Page): Promise<string[]> {
 
 /*
  * UAT-002, D-06 to D-08, UI-SPEC §1.1: each actor's sidebar is divided into sections named by job. The
- * analyst reads Home, Assessment work, Oversight, Reference data, then a collapsed My own requests, so no
+ * analyst reads Home, Assessment work, Oversight, Reference data, then a collapsed My own work, so no
  * personal item sits above the review work; the Requestor starts from the New request primary action,
  * then Home, then My work. The sidebar shows from 1024px, so this runs at the desktop project's 1440 only.
  */
@@ -371,10 +374,10 @@ test('UX07_SECTIONS_PER_ACTOR: each actor’s sidebar is divided into job-named 
     'Assessment work',
     'Oversight',
     'Reference data',
-    'My own requests',
+    'My own work',
   ]);
   expect(await ungroupedLinks(page), 'UX07_SECTIONS_PER_ACTOR:Security Analyst has only Home above the sections').toEqual(['Home']);
-  await expect(navigation.getByRole('button', { name: navigationText('My own requests') })).toHaveAttribute('aria-expanded', 'false');
+  await expect(navigation.getByRole('button', { name: navigationText('My own work') })).toHaveAttribute('aria-expanded', 'false');
   // 13 D-14 (13-UI-SPEC §1, §16 E2): Assigned to me leads Assessment work, before the team's Requests.
   await expect(navigation.getByRole('group', { name: 'Assessment work', exact: true }).getByRole('link')).toHaveText([navigationText('Assigned to me'), navigationText('Requests'), 'Questionnaires', 'Risk assessments']);
   await expect(navigation.getByRole('group', { name: 'Oversight', exact: true }).getByRole('link')).toHaveText(['Risk register', navigationText('Alerts'), 'Reports']);
@@ -384,7 +387,7 @@ test('UX07_SECTIONS_PER_ACTOR: each actor’s sidebar is divided into job-named 
   expect(await ungroupedLinks(page), 'UX07_SECTIONS_PER_ACTOR:Requestor leads with New request, then Home').toEqual(['New request', 'Home']);
   await expect(navigation.getByRole('link').first()).toHaveAttribute('href', '/app/requests/new');
   expect(await navigationOutline(page), 'UX07_SECTIONS_PER_ACTOR:Requestor sections').toEqual(['My work']);
-  await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), navigationText('My risk assessments')]);
+  await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), navigationText('My risk assessments'), navigationText('My risks and treatments')]);
 });
 
 /** The count a navigation link shows, read from its visible tag; a link with no count fails here. */
@@ -557,25 +560,25 @@ test.describe('Sectioned navigation @journey', () => {
     await expect(sheet.getByRole('link', { name: 'New request', exact: true }), 'UX07_DRAWER_SAME_SECTIONS: New request follows Close').toBeFocused();
     let navigation = sheet.getByRole('navigation', { name: 'Primary navigation' });
     expect(await sectionsOf(navigation), 'UX07_DRAWER_SAME_SECTIONS:Requestor sections').toEqual(['My work']);
-    await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), navigationText('My risk assessments')]);
+    await expect(navigation.getByRole('group', { name: 'My work', exact: true }).getByRole('link')).toHaveText([navigationText('My requests'), navigationText('My questionnaires'), navigationText('My risk assessments'), navigationText('My risks and treatments')]);
 
     await signInAs(page, 'Security Analyst');
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     sheet = page.getByRole('dialog', { name: 'Navigation' });
     await expect(sheet.getByRole('button', { name: 'Close navigation', exact: true })).toBeFocused();
     navigation = sheet.getByRole('navigation', { name: 'Primary navigation' });
-    expect(await sectionsOf(navigation), 'UX07_DRAWER_SAME_SECTIONS:Security Analyst sections').toEqual(['Assessment work', 'Oversight', 'Reference data', 'My own requests']);
-    await expect(navigation.getByRole('button', { name: navigationText('My own requests') })).toHaveAttribute('aria-expanded', 'false');
+    expect(await sectionsOf(navigation), 'UX07_DRAWER_SAME_SECTIONS:Security Analyst sections').toEqual(['Assessment work', 'Oversight', 'Reference data', 'My own work']);
+    await expect(navigation.getByRole('button', { name: navigationText('My own work') })).toHaveAttribute('aria-expanded', 'false');
 
-    // With My own requests collapsed, every analyst navigation item shows without scrolling the drawer.
+    // With My own work collapsed, every analyst navigation item shows without scrolling the drawer.
     const lastItem = navigation.locator('a, button').last();
-    await expect(lastItem).toHaveText(navigationText('My own requests'));
+    await expect(lastItem).toHaveText(navigationText('My own work'));
     const box = await lastItem.boundingBox();
     expect(box, 'the last navigation item has a box').not.toBeNull();
     expect(box!.y + box!.height, 'UX07_DRAWER_SAME_SECTIONS: the last navigation item ends within 812px').toBeLessThanOrEqual(812);
   });
 
-  test('UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: My own requests opens on its own pages and starts collapsed elsewhere', async ({ page }) => {
+  test('UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: My own work opens on its own pages and starts collapsed elsewhere', async ({ page }) => {
     await expectStrapiHealthy(page);
     await signInAs(page, 'Security Analyst');
 
@@ -586,9 +589,10 @@ test.describe('Sectioned navigation @journey', () => {
       await page.goto(path);
       await expect(page.getByRole('main').getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
       const navigation = await showPrimaryNavigation(page);
-      await expect(navigation.getByRole('button', { name: navigationText('My own requests') }), `UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: expanded on ${path}`).toHaveAttribute('aria-expanded', 'true');
-      const own = navigation.getByRole('group', { name: 'My own requests', exact: true });
-      await expect(own.getByRole('link')).toHaveText([navigationText('My requests'), 'New request']);
+      await expect(navigation.getByRole('button', { name: navigationText('My own work') }), `UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: expanded on ${path}`).toHaveAttribute('aria-expanded', 'true');
+      const own = navigation.getByRole('group', { name: 'My own work', exact: true });
+      // Phase 20 (20-19; UI-D10): My own work holds the analyst's risks and treatments too.
+      await expect(own.getByRole('link')).toHaveText([navigationText('My requests'), 'New request', navigationText('My risks and treatments')]);
       await expect(own.getByRole('link', { name: navigationText(heading) }), `UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: ${heading} is current on ${path}`).toHaveAttribute('aria-current', 'page');
       await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
     }
@@ -596,7 +600,7 @@ test.describe('Sectioned navigation @journey', () => {
     await page.goto('/app');
     await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
     const navigation = await showPrimaryNavigation(page);
-    await expect(navigation.getByRole('button', { name: navigationText('My own requests') }), 'UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: collapsed on /app').toHaveAttribute('aria-expanded', 'false');
+    await expect(navigation.getByRole('button', { name: navigationText('My own work') }), 'UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: collapsed on /app').toHaveAttribute('aria-expanded', 'false');
     await expect(navigation.getByRole('link', { name: navigationText('My requests') })).toHaveCount(0);
   });
 
@@ -605,12 +609,12 @@ test.describe('Sectioned navigation @journey', () => {
     await signInAs(page, 'Security Analyst');
     const navigation = await showPrimaryNavigation(page);
     await expect(navigation.getByRole('group', { name: 'Reference data', exact: true })).toBeVisible();
-    await expect(navigation.getByRole('button', { name: navigationText('My own requests') })).toBeVisible();
+    await expect(navigation.getByRole('button', { name: navigationText('My own work') })).toBeVisible();
 
     const order = await navigation.evaluate((nav) => {
       const referenceData = nav.querySelector('[role="group"][aria-label="Reference data"]');
       const review = nav.querySelector('[role="group"][aria-label="Assessment work"]');
-      const ownRequests = Array.from(nav.querySelectorAll('button[aria-expanded]')).find((button) => (button.textContent ?? '').trim().startsWith('My own requests'));
+      const ownRequests = Array.from(nav.querySelectorAll('button[aria-expanded]')).find((button) => (button.textContent ?? '').trim().startsWith('My own work'));
       if (!referenceData || !review || !ownRequests) return null;
       return {
         ownAfterReferenceData: Boolean(referenceData.compareDocumentPosition(ownRequests) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -619,17 +623,17 @@ test.describe('Sectioned navigation @journey', () => {
           .map((link) => (link.textContent ?? '').trim()),
       };
     });
-    expect(order, 'the analyst navigation holds Assessment work, Reference data and My own requests').not.toBeNull();
-    expect(order!.ownAfterReferenceData, 'UX07_ANALYST_PERSONAL_ITEMS_BELOW_REVIEW: My own requests follows Reference data').toBe(true);
+    expect(order, 'the analyst navigation holds Assessment work, Reference data and My own work').not.toBeNull();
+    expect(order!.ownAfterReferenceData, 'UX07_ANALYST_PERSONAL_ITEMS_BELOW_REVIEW: My own work follows Reference data').toBe(true);
     expect(order!.linksBeforeReview, 'UX07_ANALYST_PERSONAL_ITEMS_BELOW_REVIEW: only Home precedes the review work').toEqual(['Home']);
   });
 
   /*
    * D-10, D-12, D-57: the drawer carries the same counts as the sidebar. Each actor saves a draft of their own,
    * so their needs-your-action count is above zero; the counts are read in the sidebar at 1440, then in the
-   * drawer at 375. As the analyst, the collapsed My own requests button carries its items' count in its name.
+   * drawer at 375. As the analyst, the collapsed My own work button carries its items' count in its name.
    */
-  test('UX07_DRAWER_COUNTS: the phone drawer shows the sidebar’s counts, and the collapsed My own requests its own', async ({ page }) => {
+  test('UX07_DRAWER_COUNTS: the phone drawer shows the sidebar’s counts, and the collapsed My own work its own', async ({ page }) => {
     test.setTimeout(180_000);
     await expectStrapiHealthy(page);
     const stamp = Date.now().toString(36);
@@ -654,8 +658,8 @@ test.describe('Sectioned navigation @journey', () => {
     await createDraftRequest(page, { title: `Drawer own count ${stamp}` });
     await page.goto('/app');
     sidebar = page.getByRole('navigation', { name: 'Primary navigation' });
-    const ownToggle = sidebar.getByRole('button', { name: /^My own requests, [\d,]+ needs? your action$/ });
-    await expect(ownToggle, 'UX07_DRAWER_COUNTS: the collapsed My own requests carries its count').toHaveAttribute('aria-expanded', 'false');
+    const ownToggle = sidebar.getByRole('button', { name: /^My own work, [\d,]+ needs? your action$/ });
+    await expect(ownToggle, 'UX07_DRAWER_COUNTS: the collapsed My own work carries its count').toHaveAttribute('aria-expanded', 'false');
     const ownCount = await navigationCount(ownToggle);
     const queueCount = await navigationCount(sidebar.getByRole('link', { name: navigationText('Requests') }));
     const overdueCount = await navigationCount(sidebar.getByRole('link', { name: navigationText('Alerts') }));
@@ -664,21 +668,32 @@ test.describe('Sectioned navigation @journey', () => {
 
     await page.setViewportSize({ width: 375, height: 812 });
     drawer = await showPrimaryNavigation(page);
-    const drawerToggle = drawer.getByRole('button', { name: /^My own requests\b/ });
-    await expect(drawerToggle, 'UX07_DRAWER_COUNTS: the drawer’s collapsed My own requests').toHaveAccessibleName(`My own requests, ${needsYourAction(ownCount)}`);
+    const drawerToggle = drawer.getByRole('button', { name: /^My own work\b/ });
+    await expect(drawerToggle, 'UX07_DRAWER_COUNTS: the drawer’s collapsed My own work').toHaveAccessibleName(`My own work, ${needsYourAction(ownCount)}`);
     expect(await navigationCount(drawer.getByRole('link', { name: navigationText('Requests') })), 'UX07_DRAWER_COUNTS: Requests').toBe(queueCount);
     expect(await navigationCount(drawer.getByRole('link', { name: navigationText('Alerts') })), 'UX07_DRAWER_COUNTS: Alerts').toBe(overdueCount);
 
-    // Opened, the count moves from the button to its My requests item.
+    // Opened, the count moves from the button to its items: My requests and (Phase 20, 20-19) My risks and treatments,
+    // whose figures sum to the collapsed button's.
     await drawerToggle.click();
     await expect(drawerToggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(drawerToggle).toHaveAccessibleName('My own requests');
-    await expect(drawer.getByRole('group', { name: 'My own requests', exact: true }).getByRole('link', { name: navigationText('My requests') })).toHaveAccessibleName(`My requests, ${needsYourAction(ownCount)}`);
+    await expect(drawerToggle).toHaveAccessibleName('My own work');
+    const opened = drawer.getByRole('group', { name: 'My own work', exact: true });
+    const requestsCount = await shownCount(opened.getByRole('link', { name: navigationText('My requests') }));
+    const risksCount = await shownCount(opened.getByRole('link', { name: navigationText('My risks and treatments') }));
+    expect(requestsCount + risksCount, 'UX07_DRAWER_COUNTS: the opened items’ counts sum to the collapsed button’s').toBe(ownCount);
+    if (requestsCount > 0) await expect(opened.getByRole('link', { name: navigationText('My requests') })).toHaveAccessibleName(`My requests, ${needsYourAction(requestsCount)}`);
   });
 
   /* T-11-07: a Requestor's navigation holds no analyst item, so no analyst figure reaches it. */
   test('UX07_REQUESTOR_NO_ANALYST_COUNTS: the Requestor’s navigation has no Requests or Alerts link, and counts only their own work', async ({ page }) => {
     await expectStrapiHealthy(page);
+    /*
+     * Phase 20 (20-14's seed): Maya now raises requests of her own (the Phase 20 fixtures), so her count is read before
+     * Jane's draft and must not move with it: Jane's work never reaches Maya's count.
+     */
+    await signInAs(page, 'Secondary Requestor');
+    const mayaBefore = await shownCount((await showPrimaryNavigation(page)).getByRole('link', { name: navigationText('My requests') }));
     await signInAs(page, 'Requestor');
     await createDraftRequest(page, { title: `Private count ${Date.now().toString(36)}` });
     for (const role of ['Requestor', 'Secondary Requestor'] as const) {
@@ -688,19 +703,51 @@ test.describe('Sectioned navigation @journey', () => {
       await expect(navigation.getByRole('link', { name: /^Requests\b/ }), `UX07_REQUESTOR_NO_ANALYST_COUNTS: ${role} has no Requests link`).toHaveCount(0);
       await expect(navigation.getByRole('link', { name: /^Assigned to me\b/ }), `UX07_REQUESTOR_NO_ANALYST_COUNTS: ${role} has no Assigned to me link`).toHaveCount(0);
       await expect(navigation.getByRole('link', { name: /^Alerts\b/ }), `UX07_REQUESTOR_NO_ANALYST_COUNTS: ${role} has no Alerts link`).toHaveCount(0);
-      await expect(navigation.getByRole('button', { name: /^My own requests\b/ })).toHaveCount(0);
+      await expect(navigation.getByRole('button', { name: /^My own work\b/ })).toHaveCount(0);
       const ownRequests = navigation.getByRole('link', { name: navigationText('My requests') });
       const ownCount = await shownCount(ownRequests);
       if (role === 'Requestor') expect(ownCount, 'Jane has her newly saved draft').toBeGreaterThan(0);
       else {
-        expect(ownCount, 'the Secondary Requestor owns none of Jane’s work').toBe(0);
-        await expect(ownRequests).toHaveAccessibleName('My requests');
+        expect(ownCount, 'the Secondary Requestor owns none of Jane’s work').toBe(mayaBefore);
+        if (ownCount === 0) await expect(ownRequests).toHaveAccessibleName('My requests');
       }
       await shownCount(navigation.getByRole('link', { name: navigationText('My questionnaires') }));
       // Any count shown sits on the Requestor's own My requests, My questionnaires or, for responses awaited, My risk
       // assessments (17-UI-SPEC §14.2; 17-18).
       const counted = await navigation.locator('a:has(.nav-count)').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-      expect(counted.every((href) => href === '/app/requests' || href === '/app/questionnaires' || href === '/app/assessments'), `${role} counts only their own work: ${counted.join(', ')}`).toBe(true);
+      // Phase 20 (20-19): and the treatments and reviews that need them, on My risks and treatments.
+      const own = ['/app/requests', '/app/questionnaires', '/app/assessments', '/app/assessments?awaiting=me', '/app/my-risks', '/app/my-risks?show=needs-you'];
+      expect(counted.every((href) => own.includes(href ?? '')), `${role} counts only their own work: ${counted.join(', ')}`).toBe(true);
     }
   });
+});
+
+/*
+ * Phase 20 (20-19; D-20, D-22; UI-D10; 20-UI-SPEC §9): My risks and treatments sits in the Requestor's My work and the
+ * analyst's My own work and opens its list, and the analyst Home's Risk exposure shows By assessment type.
+ */
+test('P20_MY_RISKS_NAVIGATION: My risks and treatments opens from each actor’s sidebar, and the analyst Home shows exposure by type', async ({ page }) => {
+  await expectStrapiHealthy(page);
+  for (const role of ['Requestor', 'Security Analyst'] as const) {
+    await signInAs(page, role);
+    const navigation = await showPrimaryNavigation(page);
+    if (role === 'Security Analyst') {
+      const toggle = navigation.getByRole('button', { name: navigationText('My own work') });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      // 20-review E2E-15: straight after sign-in the sidebar may not have hydrated, so a lost press is pressed again, and a
+      // press that opened the group is never repeated (TE-04).
+      await expect(async () => {
+        if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click({ timeout: 2_000 });
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+      }, 'P20_MY_RISKS_NAVIGATION: My own work opens').toPass({ timeout: 30_000 });
+    }
+    await navigation.getByRole('link', { name: navigationText('My risks and treatments') }).click();
+    await expect(page, `P20_MY_RISKS_NAVIGATION: ${role} opens My risks and treatments`).toHaveURL(/\/app\/my-risks(\?show=needs-you)?$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'My risks and treatments', exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('My risks and treatments | IdamBox CSRM');
+  }
+  await page.goto('/app');
+  const exposure = page.getByRole('region', { name: 'Risk exposure', exact: true });
+  await expect(exposure.getByRole('heading', { level: 3, name: 'By assessment type', exact: true })).toBeVisible();
+  await expect(exposure.getByRole('table', { name: 'Released open Risks by assessment type' }).getByRole('rowheader')).toHaveText(['Project', 'BAU', 'Other', 'Not set']);
 });

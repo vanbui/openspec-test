@@ -17,6 +17,7 @@ import {
   questionnaireSubmitted,
   type UnreadNotesViewer,
 } from "./review-queue-repository";
+import { joinLatestStage, projectInStage } from "../../../csrm/stage-history/stage-history-read";
 
 /*
  * The signed-in actor's own assessment requests, each with who holds it
@@ -337,6 +338,11 @@ export function projectMyRequest(document: RecordValue, today: string, responseR
     questionnaire,
     assignee,
     unreadNotes: Number.isSafeInteger(unreadNotes) && unreadNotes > 0 ? unreadNotes : 0,
+    /*
+     * Phase 21 (21-07; D-17; UI-SPEC §9): the time in the request's current recorded stage, with its calendar days for
+     * the Requestor, from the latest stage row the owner-bound hydration read; null before the stage history.
+     */
+    inStage: projectInStage(isRecord(document.latestStage) ? document.latestStage as { stage: unknown; entered_at: unknown } : null, today),
   };
 }
 
@@ -381,8 +387,20 @@ export function myRequestsReader(strapi: unknown, requestorId: number, query: Om
     if (query.notes === "unread") owned.whereExists(hasUnreadNotes(viewer));
     return query.holder === undefined ? owned : applyRequestHolder(owned, query.holder);
   };
+  /*
+   * Phase 21 (21-07; D-17, D-25): the latest stage row of each of the owner's `documentIds`, read through the owner scope
+   * (ownedRequests), so another person's request contributes nothing.
+   */
+  const latestStages = async (documentIds: readonly string[]): Promise<Map<string, RecordValue>> => {
+    const query = ownedRequests(connection, requestorId).whereIn("r.document_id", [...documentIds]);
+    joinLatestStage(connection, query, "r.id");
+    const rows = await query.whereNotNull("ls.request_id")
+      .select("r.document_id as document_id", "ls.stage as stage", "ls.entered_at as entered_at") as RecordValue[];
+    return new Map(rows.flatMap((row) => (typeof row.document_id === "string" ? [[row.document_id, { stage: row.stage, entered_at: row.entered_at }] as const] : [])));
+  };
   const hydrate = async (documentIds: readonly string[]): Promise<RecordValue[]> => {
     if (documentIds.length === 0) return [];
+    const stages = await latestStages(documentIds);
     const found = await documents.findMany({
       filters: { documentId: { $in: [...documentIds] }, requestor: { id: { $eq: requestorId } } },
       // The assigned analyst is read as a documentId and a display name alone (D-04, D-17; T-13-49).
@@ -392,7 +410,7 @@ export function myRequestsReader(strapi: unknown, requestorId: number, query: Om
     const byId = new Map(found.map((document) => [document.documentId, document]));
     return documentIds.flatMap((documentId) => {
       const document = byId.get(documentId);
-      return document ? [document] : [];
+      return document ? [{ ...document, latestStage: stages.get(documentId) ?? null }] : [];
     });
   };
   return { connection, selected, hydrate, viewer };

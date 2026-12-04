@@ -44,6 +44,7 @@ import type { RestoredChangeSet } from './risk-table-session';
 import type { ClipboardBridge } from './risk-table-clipboard-ui';
 import type { RiskSheetContext } from './risk-detail-sheet';
 import { RiskGridCell } from './risk-grid-cell';
+import { loadViewsMenu } from './views-menu-loader';
 import { DEFAULT_COLUMN_KEYS, controlLine, controlsLabel, controlsOf, formatTableDate, type RiskTableColumn, type RiskTableColumnKind, type RiskTableRow } from './risk-table-columns';
 import {
   announcement,
@@ -580,7 +581,15 @@ export function RiskTable(props: RiskTableProps) {
     setReasonShown(false);
   }, []);
 
-  const announce = (event: GridAnnouncement) => setLiveText(announcement(event));
+  const announce = (event: GridAnnouncement) => {
+    // A later act's sentence outdates a range count still waiting on its debounce, which would otherwise land after it and
+    // replace it ("Undid …" overwritten by "10 rows by 1 column selected.", 2026-12-04).
+    if (event.kind !== 'range' && selectionTimer.current !== null) {
+      window.clearTimeout(selectionTimer.current);
+      selectionTimer.current = null;
+    }
+    setLiveText(announcement(event));
+  };
 
   /* A cell to make active once the grid renders it: a new row's statement, or the row after the ones withdrawn. */
   const [focusTarget, setFocusTarget] = useState<ActiveCell | null>(null);
@@ -1504,7 +1513,7 @@ export function RiskTable(props: RiskTableProps) {
   const [menuUi, setMenuUi] = useState<{ module: MenuModule; open: boolean } | null>(null);
   const [chooserUi, setChooserUi] = useState<{ module: ChooserModule; open: boolean } | null>(null);
   /* A hover or focus only fetches the surface's code; a press mounts it open in place of the pill, once its code is in. */
-  const openViewsMenu = (open: boolean) => withView(() => void import('./views-menu').then((module) => (open ? setMenuUi((ui) => ui ?? { module, open }) : undefined), ignore));
+  const openViewsMenu = (open: boolean) => withView(() => void loadViewsMenu().then((module) => (open ? setMenuUi((ui) => ui ?? { module, open }) : undefined), ignore));
   const openChooser = (open: boolean) => withView(() => void import('@/components/csrm/column-chooser').then((module) => (open ? setChooserUi((ui) => ui ?? { module, open }) : undefined), ignore));
   const viewModified = viewState && viewBase ? (viewMod ? viewMod.viewModified(viewState.definition, viewBase.definition) : initialView?.modified ?? false) : false;
   const chips = viewState ? (viewMod ? viewMod.filterChips(viewState.definition, columns) : initialView?.chips ?? []) : [];

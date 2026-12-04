@@ -25,9 +25,10 @@ const searchInformationAssetsAction = vi.hoisted(() => vi.fn((): RelationSearchS
 
 const routerPush = vi.fn();
 const routerReplace = vi.hoisted(() => vi.fn());
+const suggestRequestFieldValuesAction = vi.hoisted(() => vi.fn(async (): Promise<readonly string[]> => ['Finance', 'Facilities']));
 const files = vi.hoisted(() => ({ uploadAttachmentAction: vi.fn(), downloadAttachmentAction: vi.fn(), setAttachmentRemovalAction: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: routerPush, refresh: vi.fn(), replace: routerReplace }) }));
-vi.mock('./request-actions', () => ({ createRequestAction, updateRequestAction, submitRequestAction, searchInformationSystemsAction, searchInformationAssetsAction }));
+vi.mock('./request-actions', () => ({ createRequestAction, updateRequestAction, submitRequestAction, searchInformationSystemsAction, searchInformationAssetsAction, suggestRequestFieldValuesAction }));
 vi.mock('@/features/attachments/attachments-actions', () => files);
 /* next/link as it calls onClick, then onNavigate with preventDefault only (navigation-guard.test.tsx). */
 vi.mock('next/link', () => ({
@@ -128,6 +129,23 @@ afterEach(() => {
 });
 
 describe('RequestForm', () => {
+  /* Phase 20 (20-20; D-22; X-67; 20-UI-SPEC §11.2): Division and Business unit suggest the values in use. */
+  it('suggests divisions and business units in use, keeping their hints and whatever is typed', async () => {
+    const user = userEvent.setup();
+    const RequestForm = await loadRequestForm();
+    render(<RequestForm assets={assets} mode="create" systems={systems} />);
+    const division = screen.getByRole('textbox', { name: 'Division' });
+    expect(screen.getByText('Organisation division responsible for this request.')).toBeInTheDocument();
+    expect(screen.getAllByText('Choose a value in use, or type a new one.')).toHaveLength(2);
+    await user.type(division, 'f');
+    await screen.findByRole('listbox', { name: 'In use' });
+    expect(suggestRequestFieldValuesAction).toHaveBeenCalledWith({ field: 'division', q: 'f' });
+    await user.click(screen.getByRole('option', { name: 'Finance' }));
+    expect(division).toHaveValue('Finance');
+    await user.type(screen.getByRole('textbox', { name: 'Business unit' }), 'b');
+    await waitFor(() => expect(suggestRequestFieldValuesAction).toHaveBeenCalledWith({ field: 'businessUnit', q: 'b' }));
+  });
+
   it('offers the primary return-to-draft trigger first only in the eligible submitted state', async () => {
     const RequestWorkflowActions = await loadRequestWorkflowActions();
     const request = {

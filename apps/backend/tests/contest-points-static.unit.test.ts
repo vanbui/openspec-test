@@ -370,6 +370,9 @@ test("no source file writes a contest type outside its act, or reaches either ty
 test("every file that names or imports a contest type is pinned with the operations it calls there, and the history's raw reader with none (D-05; TS-01)", () => {
   const scanned = scanContestSources(SCANNED);
   assert.deepEqual(scanned.operations, {
+    // 21-06 (D-10): the cycle-times report's contest-point counts and first answers, read through the Document Service
+    // with findMany alone, no raw query and no write.
+    [path.join("api", "csrm-analyst-insight", "services", "contest-measure-reads.ts")]: ["findMany"],
     [path.join("api", "csrm-assessment", "controllers", "csrm-assessment.ts")]: [],
     [path.join("api", "csrm-assessment", "services", "acceptance-rounds.ts")]: [],
     // 17.2-08: the history reads the contest tables through its knex joins, with no Document Service operation and no write.

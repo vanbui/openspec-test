@@ -785,7 +785,7 @@ describe('assessment generated-client service boundary', () => {
 
   it('uses only generated methods for queue, job, assessment, and Requestor reads', async () => {
     get
-      .mockResolvedValueOnce(response({ data: [{ documentId: 'request-1', requestNumber: 'REQ-0001', title: 'Review me', requestStatus: 'submitted', submittedDate: timestamp, requestorName: 'Jane Doe', assessmentType: 'Project', businessCriticality: 'High', dueDate: '2026-10-30', daysSinceSubmission: 1, assignee: null, pickUp: 'allowed', unreadNotes: 0 }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, viewer: { documentId: 'bob-id', displayName: 'Bob Doe' } } }))
+      .mockResolvedValueOnce(response({ data: [{ documentId: 'request-1', requestNumber: 'REQ-0001', title: 'Review me', requestStatus: 'submitted', submittedDate: timestamp, requestorName: 'Jane Doe', assessmentType: 'Project', businessCriticality: 'High', dueDate: '2026-10-30', daysSinceSubmission: 1, assignee: null, pickUp: 'allowed', unreadNotes: 0, inStage: null }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, viewer: { documentId: 'bob-id', displayName: 'Bob Doe' } } }))
       .mockResolvedValueOnce(response({ data: job }))
       .mockResolvedValueOnce(response({ data: [{ ...summary, readyToReleaseAndClose: false, openContestPointCount: 0 }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }))
       .mockResolvedValueOnce(response({ data: { draft: 1, inReview: 1, approved: 0, total: 2 } }))
@@ -1156,7 +1156,7 @@ describe('the picker Risk Type list carries bounded applicable controls (D-31, D
 describe('countReviewQueue: the sidebar’s one-row queue count (D-11)', () => {
   const response = (data: unknown) => ({ data, response: { status: 200 } });
   const viewer = { documentId: 'bob-id', displayName: 'Bob Doe' };
-  const queueItem = { documentId: 'request-1', requestNumber: 'REQ-0001', title: 'Review me', requestStatus: 'submitted', submittedDate: timestamp, requestorName: 'Jane Doe', assessmentType: 'Project', businessCriticality: 'High', dueDate: '2026-10-30', daysSinceSubmission: 1, assignee: null, pickUp: 'allowed', unreadNotes: 0 };
+  const queueItem = { documentId: 'request-1', requestNumber: 'REQ-0001', title: 'Review me', requestStatus: 'submitted', submittedDate: timestamp, requestorName: 'Jane Doe', assessmentType: 'Project', businessCriticality: 'High', dueDate: '2026-10-30', daysSinceSubmission: 1, assignee: null, pickUp: 'allowed', unreadNotes: 0, inStage: null };
 
   it('reads one row of the Requires attention queue and returns the queue’s total', async () => {
     get.mockResolvedValueOnce(response({ data: [queueItem], meta: { pagination: { page: 1, pageSize: 1, pageCount: 9, total: 9 }, viewer } }));
@@ -1226,6 +1226,55 @@ describe('countReviewQueue: the sidebar’s one-row queue count (D-11)', () => {
     expect(get.mock.calls[0]).toEqual(['/v1/assessment_requests', {
       params: { query: { 'filters[q]': 'vendor', 'filters[queue]': 'open', 'filters[assignee]': 'me', 'filters[notes]': 'unread', sort: 'submittedDate:desc', 'pagination[page]': 1, 'pagination[pageSize]': 25 } },
     }]);
+  });
+
+  /* 21-07 (D-12; ruling 12): the queue's Stage and Time in stage filters and its In stage sort, from the URL to Strapi. */
+  it('reads the stage, time in stage and In stage sort from the URL and sends them on the list and its export (21-07)', async () => {
+    const query = service.parseAssessmentRequestReviewQuery({ queue: 'open', stage: 'rework', ageBand: 'over-10', sort: 'inStage:desc' });
+    expect(query).toEqual({ q: '', queue: 'open', stage: 'rework', ageBand: 'over-10', sort: 'inStage:desc', page: 1, pageSize: 25 });
+    expect(service.parseAssessmentRequestReviewQuery({ sort: 'inStage:asc' }).sort).toBe('inStage:asc');
+    // A stage that is not open, an unknown band or a list falls back to no filter rather than reaching Strapi malformed.
+    const unfiltered = { q: '', queue: 'requires-attention', sort: 'submittedDate:desc', page: 1, pageSize: 25 };
+    expect(service.parseAssessmentRequestReviewQuery({ stage: 'released', ageBand: '11' })).toEqual(unfiltered);
+    expect(service.parseAssessmentRequestReviewQuery({ stage: 'returned-to-draft', ageBand: 'Over 10' })).toEqual(unfiltered);
+    expect(service.parseAssessmentRequestReviewQuery({ stage: 'Rework', ageBand: 'over-10 ' })).toEqual(unfiltered);
+
+    get.mockResolvedValueOnce(response({ data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, viewer } }));
+    await service.listAssessmentRequests(query);
+    expect(get.mock.calls[0]).toEqual(['/v1/assessment_requests', {
+      params: { query: { 'filters[queue]': 'open', 'filters[stage]': 'rework', 'filters[ageBand]': 'over-10', sort: 'inStage:desc', 'pagination[page]': 1, 'pagination[pageSize]': 25 } },
+    }]);
+
+    get.mockResolvedValueOnce({ data: new ArrayBuffer(0), response: new Response(null, { status: 500 }) });
+    normalizeTransportError.mockReturnValue({ data: null, error: { message: 'unavailable' } });
+    await service.exportReviewRequests({ query: { q: '', queue: 'open', stage: 'rework', ageBand: 'over-10', sort: 'inStage:desc' }, format: 'csv' });
+    expect(get.mock.calls[1][0]).toBe('/v1/assessment_requests/export');
+    expect(get.mock.calls[1][1].params.query).toMatchObject({ 'filters[queue]': 'open', 'filters[stage]': 'rework', 'filters[ageBand]': 'over-10', sort: 'inStage:desc', format: 'csv' });
+  });
+
+  it('parses each row’s time in its current stage, null when not recorded, and refuses an unknown stage (21-07)', async () => {
+    const inStage = { stage: 'rework', enteredAt: timestamp, workingDays: 12, calendarDays: 16 };
+    get.mockResolvedValueOnce(response({ data: [{ ...queueItem, inStage }, { ...queueItem, documentId: 'request-2' }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 2 }, viewer } }));
+    const result = await service.listAssessmentRequests({ q: '', queue: 'open', sort: 'inStage:desc', page: 1, pageSize: 25 });
+    expect(result.error).toBeNull();
+    expect(result.data?.records.map((record) => record.inStage)).toEqual([inStage, null]);
+
+    const unavailable = { data: null, error: { message: 'The CSRM service is unavailable. Please try again later.' } };
+    normalizeTransportError.mockReturnValue(unavailable);
+    for (const malformed of [
+      { ...inStage, stage: 'released-ish' },
+      { ...inStage, workingDays: -1 },
+      { ...inStage, calendarDays: 1.5 },
+      { ...inStage, extra: true },
+      'rework',
+    ]) {
+      get.mockResolvedValueOnce(response({ data: [{ ...queueItem, inStage: malformed }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, viewer } }));
+      const refused = await service.listAssessmentRequests({ q: '', queue: 'open', sort: 'inStage:desc', page: 1, pageSize: 25 });
+      expect(refused, JSON.stringify(malformed)).toEqual(unavailable);
+    }
+    const { inStage: _missing, ...withoutInStage } = queueItem;
+    get.mockResolvedValueOnce(response({ data: [withoutInStage], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, viewer } }));
+    await expect(service.listAssessmentRequests({ q: '', queue: 'open', sort: 'inStage:desc', page: 1, pageSize: 25 })).resolves.toEqual(unavailable);
   });
 
   it('passes a refusal on as the transport’s error, never a count', async () => {

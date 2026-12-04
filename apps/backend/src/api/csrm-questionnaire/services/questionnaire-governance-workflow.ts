@@ -36,6 +36,8 @@ import { assertNoOpenProposals } from "./questionnaire-proposal-gates";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
+import { withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
+import { requestDocumentIdOfQuestionnaire } from "../../../csrm/stage-history/stage-facts";
 
 type RecordValue = Record<string, unknown>;
 
@@ -319,59 +321,73 @@ export async function returnQuestionnaireToAnalystReview(input: GovernanceWorkfl
     throw new QuestionnaireGovernanceError(400, error instanceof Error ? error.message : "CSRM questionnaire reversal data is invalid.");
   }
   return runGovernanceMutation(input, async (trx) => {
-    const questionnaire = await loadGovernanceQuestionnaire(input);
-    const request = isRecord(questionnaire.assessmentRequest) ? questionnaire.assessmentRequest : null;
-    if (!request || typeof request.requestStatus !== "string") {
-      throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be returned to review.", "REQUEST_NOT_ELIGIBLE");
-    }
-    if (!(typeof questionnaire.releasedAt === "string" && questionnaire.releasedAt.length > 0)) {
-      throw new QuestionnaireGovernanceError(409, "CSRM questionnaire is already in analyst review.", "ALREADY_IN_ANALYST_REVIEW");
-    }
-    const definition = parseQuestionnaireDefinition(questionnaire.questions);
-    try {
-      assertQuestionnaireInAnalystReview({ ...questionnaire, releasedAt: null }, request);
-    } catch (error) {
-      if (error instanceof QuestionnaireGovernanceError) {
-        throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be returned to review.", error.reason);
-      }
-      throw error;
-    }
-    const now = input.now ?? new Date();
-    const answers = returnAnswersToDraft(definition, governanceAnswerMap(definition), now);
-    // The log is extended before any answer is written, so a log that cannot take the event
-    // refuses the return without leaving answers returned to draft.
-    const governanceLog = appendOrConflict(questionnaire.governanceLog, {
-      schemaVersion: 1,
-      kind: "returned-to-review",
-      at: now.toISOString(),
-      by: input.actorDocumentId as string,
-      reason,
-    });
-    for (const question of definition) {
-      await input.strapi.documents(QUESTION_UID).update({
-        documentId: question.documentId,
-        data: { answer: answers[question.questionKey] ?? null },
-      });
-    }
-    await input.strapi.documents(QUESTIONNAIRE_UID).update({
-      documentId: input.questionnaireDocumentId,
-      data: { releasedAt: null, releasedBy: null, governanceLog },
-    });
     /*
-     * Phase 19.1 (D-13, D-21): the questionnaire is back with the analysts, so the Requestor's release notification and
-     * the assigned analyst's submission notification no longer wait for anyone. They are read here, on the lock's own
-     * transaction, so the return and the reads commit or fail together.
+     * Phase 21 (D-07; F-I2): the act's one instant, written to the log and the answers and recorded as the request's
+     * entry to intake. The governance lock has taken the request row, then the questionnaire row; the recorder re-takes
+     * the held request row, so the order stays request first. A questionnaire without its request has no stage.
      */
-    await readNotificationsOnReversal(trx as Knex.Transaction, {
-      reversal: "return-questionnaire-to-review",
-      subjectDocumentId: input.questionnaireDocumentId,
-      now,
-    });
-    // The published operation returns QuestionnaireGovernanceResult, the same
-    // shape as every other governance mutation, so the typed client can parse
-    // one response type for all of them.
-    return resultForGovernance(await loadGovernanceQuestionnaire(input));
+    const now = input.now ?? new Date();
+    const requestDocumentId = await requestDocumentIdOfQuestionnaire(input.strapi as unknown as StageRecordingStrapi, input.questionnaireDocumentId);
+    const act = () => returnToReviewWithinLock(input, trx, reason, now);
+    return requestDocumentId === null ? act() : withStageRecording(input.strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "questionnaire-returned-to-review", actorDocumentId: input.actorDocumentId as string, at: now,
+    }, act);
   });
+}
+
+/* The return to review's reads and writes, inside the governance lock's transaction (returnQuestionnaireToAnalystReview). */
+async function returnToReviewWithinLock(input: GovernanceWorkflowInput, trx: unknown, reason: string, now: Date): Promise<RecordValue> {
+  const questionnaire = await loadGovernanceQuestionnaire(input);
+  const request = isRecord(questionnaire.assessmentRequest) ? questionnaire.assessmentRequest : null;
+  if (!request || typeof request.requestStatus !== "string") {
+    throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be returned to review.", "REQUEST_NOT_ELIGIBLE");
+  }
+  if (!(typeof questionnaire.releasedAt === "string" && questionnaire.releasedAt.length > 0)) {
+    throw new QuestionnaireGovernanceError(409, "CSRM questionnaire is already in analyst review.", "ALREADY_IN_ANALYST_REVIEW");
+  }
+  const definition = parseQuestionnaireDefinition(questionnaire.questions);
+  try {
+    assertQuestionnaireInAnalystReview({ ...questionnaire, releasedAt: null }, request);
+  } catch (error) {
+    if (error instanceof QuestionnaireGovernanceError) {
+      throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be returned to review.", error.reason);
+    }
+    throw error;
+  }
+  const answers = returnAnswersToDraft(definition, governanceAnswerMap(definition), now);
+  // The log is extended before any answer is written, so a log that cannot take the event
+  // refuses the return without leaving answers returned to draft.
+  const governanceLog = appendOrConflict(questionnaire.governanceLog, {
+    schemaVersion: 1,
+    kind: "returned-to-review",
+    at: now.toISOString(),
+    by: input.actorDocumentId as string,
+    reason,
+  });
+  for (const question of definition) {
+    await input.strapi.documents(QUESTION_UID).update({
+      documentId: question.documentId,
+      data: { answer: answers[question.questionKey] ?? null },
+    });
+  }
+  await input.strapi.documents(QUESTIONNAIRE_UID).update({
+    documentId: input.questionnaireDocumentId,
+    data: { releasedAt: null, releasedBy: null, governanceLog },
+  });
+  /*
+   * Phase 19.1 (D-13, D-21): the questionnaire is back with the analysts, so the Requestor's release notification and
+   * the assigned analyst's submission notification no longer wait for anyone. They are read here, on the lock's own
+   * transaction, so the return and the reads commit or fail together.
+   */
+  await readNotificationsOnReversal(trx as Knex.Transaction, {
+    reversal: "return-questionnaire-to-review",
+    subjectDocumentId: input.questionnaireDocumentId,
+    now,
+  });
+  // The published operation returns QuestionnaireGovernanceResult, the same
+  // shape as every other governance mutation, so the typed client can parse
+  // one response type for all of them.
+  return resultForGovernance(await loadGovernanceQuestionnaire(input));
 }
 
 /**
@@ -385,54 +401,69 @@ export async function releaseQuestionnaire(input: GovernanceWorkflowInput): Prom
   assertAnalystGovernanceActor(input);
   assertEmptyGovernanceBody(input.body);
   return runGovernanceMutation(input, async () => {
-    const questionnaire = await loadGovernanceQuestionnaire(input);
-    assertReleasable(questionnaire);
-    // Phase 15 D-08: nothing reaches the Requestor while an AI proposal is undecided or a proposal job is running.
-    await assertNoOpenProposals(input.strapi as never, input.questionnaireDocumentId, (reason) => {
-      throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be released while AI proposals are open.", reason);
-    });
-    const releasedAt = (input.now ?? new Date()).toISOString();
-    const actorDocumentId = input.actorDocumentId as string;
-    let governanceLog;
-    try {
-      governanceLog = appendGovernanceEvent(questionnaire.governanceLog, {
-        schemaVersion: 1,
-        kind: "released",
-        at: releasedAt,
-        by: actorDocumentId,
-      });
-    } catch (error) {
-      if (error instanceof GovernanceLogError) {
-        /*
-         * A stored log this appender cannot parse is never silently replaced:
-         * appending onto it would drop entries the record is meant to retain.
-         * Refusing keeps the log append-only at the cost of blocking release
-         * until the envelope is repaired, and the release gate itself is
-         * unaffected because it reads the dedicated facts instead.
-         */
-        throw new QuestionnaireGovernanceError(409, HISTORY_UNAVAILABLE_MESSAGE, "HISTORY_UNAVAILABLE");
-      }
-      throw error;
-    }
-    await input.strapi.documents(QUESTIONNAIRE_UID).update({
-      documentId: input.questionnaireDocumentId,
-      data: { releasedAt, releasedBy: actorDocumentId, governanceLog },
-    });
     /*
-     * Phase 19.1 (D-05, D-08, D-11): the request's Requestor is told in this transaction, at the release's own instant,
-     * so the notification exists exactly when the release does; a failed write fails the release. `notify` never tells
-     * the releasing analyst, and skips the service identity at fan-out (G-1). A release after a return to analyst
-     * review writes a new notification; the earlier one stays read.
+     * Phase 21 (D-07; F-I2): the release's one instant, written as releasedAt and recorded as the request's entry to the
+     * questionnaire stage. The governance lock has taken the request row, then the questionnaire row; the recorder
+     * re-takes the held request row. A questionnaire without its request has no stage, and the act refuses as before.
      */
-    await notify(input.strapi as unknown as NotifyStrapi, {
-      kind: "questionnaire-released",
-      actorDocumentId,
-      requestDocumentId: (questionnaire.assessmentRequest as RecordValue).documentId as string,
-      questionnaireDocumentId: input.questionnaireDocumentId,
-      at: new Date(releasedAt),
-    });
-    return loadGovernanceQuestionnaire(input);
+    const at = input.now ?? new Date();
+    const requestDocumentId = await requestDocumentIdOfQuestionnaire(input.strapi as unknown as StageRecordingStrapi, input.questionnaireDocumentId);
+    const act = () => releaseWithinLock(input, at);
+    return requestDocumentId === null ? act() : withStageRecording(input.strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "questionnaire-released", actorDocumentId: input.actorDocumentId as string, at,
+    }, act);
   });
+}
+
+/* The release's reads and writes, inside the governance lock's transaction (releaseQuestionnaire). */
+async function releaseWithinLock(input: GovernanceWorkflowInput, at: Date): Promise<RecordValue> {
+  const questionnaire = await loadGovernanceQuestionnaire(input);
+  assertReleasable(questionnaire);
+  // Phase 15 D-08: nothing reaches the Requestor while an AI proposal is undecided or a proposal job is running.
+  await assertNoOpenProposals(input.strapi as never, input.questionnaireDocumentId, (reason) => {
+    throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be released while AI proposals are open.", reason);
+  });
+  const releasedAt = at.toISOString();
+  const actorDocumentId = input.actorDocumentId as string;
+  let governanceLog;
+  try {
+    governanceLog = appendGovernanceEvent(questionnaire.governanceLog, {
+      schemaVersion: 1,
+      kind: "released",
+      at: releasedAt,
+      by: actorDocumentId,
+    });
+  } catch (error) {
+    if (error instanceof GovernanceLogError) {
+      /*
+       * A stored log this appender cannot parse is never silently replaced:
+       * appending onto it would drop entries the record is meant to retain.
+       * Refusing keeps the log append-only at the cost of blocking release
+       * until the envelope is repaired, and the release gate itself is
+       * unaffected because it reads the dedicated facts instead.
+       */
+      throw new QuestionnaireGovernanceError(409, HISTORY_UNAVAILABLE_MESSAGE, "HISTORY_UNAVAILABLE");
+    }
+    throw error;
+  }
+  await input.strapi.documents(QUESTIONNAIRE_UID).update({
+    documentId: input.questionnaireDocumentId,
+    data: { releasedAt, releasedBy: actorDocumentId, governanceLog },
+  });
+  /*
+   * Phase 19.1 (D-05, D-08, D-11): the request's Requestor is told in this transaction, at the release's own instant,
+   * so the notification exists exactly when the release does; a failed write fails the release. `notify` never tells
+   * the releasing analyst, and skips the service identity at fan-out (G-1). A release after a return to analyst
+   * review writes a new notification; the earlier one stays read.
+   */
+  await notify(input.strapi as unknown as NotifyStrapi, {
+    kind: "questionnaire-released",
+    actorDocumentId,
+    requestDocumentId: (questionnaire.assessmentRequest as RecordValue).documentId as string,
+    questionnaireDocumentId: input.questionnaireDocumentId,
+    at: new Date(releasedAt),
+  });
+  return loadGovernanceQuestionnaire(input);
 }
 
 export function questionOptions(question: QuestionnaireDefinitionQuestion): RecordValue {

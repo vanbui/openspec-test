@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   resolveE2eUiState: vi.fn(),
   resolveE2eRequestorHomePartial: vi.fn(),
   refresh: vi.fn(),
+  listMyRisks: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -49,6 +50,7 @@ vi.mock('@/features/assessments/assessment-service', () => ({
   listAssessmentRequests: mocks.listAssessmentRequests,
   listAnalystAssessments: mocks.listAnalystAssessments,
 }));
+vi.mock('@/features/my-risks/my-risks-service', () => ({ listMyRisks: mocks.listMyRisks }));
 vi.mock('@/features/acceptance/acceptance-service', () => ({ listAcceptanceRounds: mocks.listAcceptanceRounds }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
 vi.mock('@/lib/testing/e2e-ui-state', () => ({
@@ -248,6 +250,7 @@ beforeEach(() => {
   mocks.getMyAssessmentRatingSummary.mockImplementation(async () => { calls.push('ratings'); return noRatings; });
   withAwaited([]);
   withSummary(summaryWith(0));
+  mocks.listMyRisks.mockResolvedValue({ data: { items: [], pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 } }, error: null });
   mocks.resolveE2eUiState.mockImplementation(() => { calls.push('fixture'); return undefined; });
   mocks.resolveE2eRequestorHomePartial.mockImplementation(() => { calls.push('partial'); return false; });
 });
@@ -280,7 +283,7 @@ describe('Requestor Home: Needs your action', () => {
     await renderHome();
 
     expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Needs your action');
-    expect(within(section('Needs your action')).getByText('Requests, questionnaires and risk assessments waiting for you.')).toBeInTheDocument();
+    expect(within(section('Needs your action')).getByText('Requests, questionnaires, risk assessments, treatments and reviews waiting for you.')).toBeInTheDocument();
   });
 
   it('lists a draft by its title, its number and due date, and the server’s next step as plain text', async () => {
@@ -454,6 +457,29 @@ describe('Requestor Home: With others', () => {
       'Released assessments',
     ]);
     expect(within(section('With others')).getByText('Requests a Security Analyst or another participant is working on.')).toBeInTheDocument();
+  });
+
+  /* 21-07 (D-17; 21-UI-SPEC §9; UI-D13): the Security Analyst's time on the request, from its stage history. */
+  it('says how long the Security Analyst has had each request from its stage history, and keeps the submitted age without one (21-07)', async () => {
+    withHolders(page([myRequest()]), page([
+      withAnalystItem({ documentId: 'three', requestNumber: 'RAR-2026-000221', title: 'Three days with Bob', inStage: { stage: 'intake', enteredAt: '2026-11-30T09:00:00.000Z', workingDays: 3, calendarDays: 3 } }),
+      withAnalystItem({ documentId: 'one', requestNumber: 'RAR-2026-000222', title: 'One day with Bob', inStage: { stage: 'drafting', enteredAt: '2026-12-02T09:00:00.000Z', workingDays: 1, calendarDays: 1 } }),
+      withAnalystItem({ documentId: 'zero', requestNumber: 'RAR-2026-000223', title: 'Today with Bob', inStage: { stage: 'rework', enteredAt: '2026-12-03T09:00:00.000Z', workingDays: 0, calendarDays: 0 } }),
+      withAnalystItem({ documentId: 'before', requestNumber: 'RAR-2026-000224', title: 'Before the history', daysSinceSubmission: 5, inStage: null }),
+    ]), page([
+      withAnalystItem({ documentId: 'owners', requestNumber: 'RAR-2026-000225', title: 'With the risk owners', holder: 'participants', daysSinceSubmission: 2, inStage: { stage: 'response', enteredAt: '2026-11-01T09:00:00.000Z', workingDays: 23, calendarDays: 32 } }),
+    ]));
+
+    await renderHome();
+
+    const withOthers = section('With others');
+    expect(within(withOthers).getByText('RAR-2026-000221 · With the Security Analyst for 3 days')).toBeInTheDocument();
+    expect(within(withOthers).getByText('RAR-2026-000222 · With the Security Analyst for 1 day')).toBeInTheDocument();
+    expect(within(withOthers).getByText('RAR-2026-000223 · With the Security Analyst since today')).toBeInTheDocument();
+    expect(within(withOthers).getByText('RAR-2026-000224 · Submitted 5 days ago')).toBeInTheDocument();
+    // An item other participants hold keeps its submitted line.
+    expect(within(withOthers).getByText('RAR-2026-000225 · Submitted 2 days ago')).toBeInTheDocument();
+    expect(within(withOthers).queryByText(/RAR-2026-000225 · With the Security Analyst/)).toBeNull();
   });
 
   it('names how long each request has been submitted and shows the server’s sentence naming the Security Analyst', async () => {
@@ -724,7 +750,7 @@ describe('Requestor Home: empty states', () => {
 
     const needs = section('Needs your action');
     expect(within(needs).getByRole('heading', { name: 'No work waiting for you' })).toBeInTheDocument();
-    expect(within(needs).getByText('When a request, questionnaire or risk assessment needs you, it appears here.')).toBeInTheDocument();
+    expect(within(needs).getByText('When a request, questionnaire, risk assessment, treatment or review needs you, it appears here.')).toBeInTheDocument();
     expect(within(needs).queryByRole('link')).toBeNull();
   });
 });
@@ -981,5 +1007,76 @@ describe('Requestor Home: decisions waiting for the viewer in Needs your action 
 
     expect(within(section('Needs your action')).getByRole('heading', { name: 'No work waiting for you' })).toBeInTheDocument();
     expect(mocks.listAcceptanceRounds).not.toHaveBeenCalled();
+  });
+});
+
+/* Phase 20 (20-19; D-20; 20-UI-SPEC §9.2): the treatments and reviews that need the viewer, after 17.1's decisions. */
+describe('Requestor Home: treatments and reviews in Needs your action (Phase 20)', () => {
+  const base = { assessment: { id: 'asm-t', assessmentNumber: 'ASM-2026-000900' }, decisionReview: null, tracking: null, riskStatement: null, parts: ['risk-owner'], residualRating: 'High', stage: 'released', closed: false, treatmentOwner: null, destination: 'owner-page' };
+  const tracked = (id: string, number: string, dueState: string, status: string, resolveDate: string) => ({
+    ...base, id, riskNumber: number, nextStep: 'update-treatment',
+    tracking: { applicable: true, status, progress: 'In Progress', dueState, resolveDate },
+  });
+  const review = { ...base, id: 'r-review', riskNumber: 'RSK-REVIEW', nextStep: 'review-acceptance', decisionReview: { date: '2026-12-03', state: 'due-soon' } };
+  const decision = { ...base, id: 'r-decide', riskNumber: 'RSK-DECIDE', stage: 'under-assessment', nextStep: 'decide', destination: 'decision-view' };
+  function withRisks(items: unknown[], total = items.length) {
+    mocks.listMyRisks.mockResolvedValue({ data: { items, pagination: { page: 1, pageSize: 25, pageCount: 1, total } }, error: null });
+  }
+
+  it('reads My risks and treatments’ needs-you view once', async () => {
+    withHolders(page([]));
+    await renderHome();
+    expect(mocks.listMyRisks).toHaveBeenCalledTimes(1);
+    expect(mocks.listMyRisks).toHaveBeenCalledWith(expect.objectContaining({ show: 'needs-you', page: 1, pageSize: 25 }));
+  });
+
+  it('lists overdue treatments, then due-soon ones, then reviews, each by date, opening the owner page, and never a decision', async () => {
+    withHolders(page([]));
+    withRisks([review, tracked('r-soon', 'RSK-SOON', 'due-soon', 'In Progress', '2026-12-04'), decision, tracked('r-late', 'RSK-LATE', 'overdue', 'Overdue', '2026-11-20')], 4);
+    await renderHome();
+    const needs = section('Needs your action');
+    const links = within(needs).getAllByRole('link').filter((link) => /^RSK-/.test(link.textContent ?? ''));
+    expect(links.map((link) => link.textContent)).toEqual(['RSK-LATE · ASM-2026-000900', 'RSK-SOON · ASM-2026-000900', 'RSK-REVIEW · ASM-2026-000900']);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/app/my-risks/r-late#treatment', '/app/my-risks/r-soon#treatment', '/app/my-risks/r-review#decision-review']);
+    const late = links[0]!.closest('li')!;
+    expect(late).toHaveTextContent('Treatment · Resolve by 20 Nov 2026');
+    expect(late).toHaveTextContent('Overdue');
+    expect(late).toHaveTextContent('Update the treatment or mark it complete.');
+    const reviewRow = links[2]!.closest('li')!;
+    expect(reviewRow).toHaveTextContent('Acceptance review · Review by 3 Dec 2026');
+    expect(reviewRow).toHaveTextContent('Review the acceptance.');
+    expect(within(needs).queryByText(/RSK-DECIDE/)).toBeNull();
+    expect(within(needs).getByRole('link', { name: 'View all 4 in My risks and treatments' })).toHaveAttribute('href', '/app/my-risks?show=needs-you');
+  });
+
+  /* 20-review WA-11 (ruling 16; 21-07): past the read's 25 rows, the note and the link state the list's served total. */
+  it('counts the needs-you list’s served total in the note and the link past 25 rows, with the list still capped (WA-11)', async () => {
+    withHolders(page([myRequest()]));
+    const many = Array.from({ length: 25 }, (_, index) => tracked(`r-${index}`, `RSK-MANY-${String(index).padStart(2, '0')}`, 'overdue', 'Overdue', '2026-11-20'));
+    withRisks(many, 30);
+    await renderHome();
+    const needs = section('Needs your action');
+    const rows = within(needs).getAllByRole('link').filter((link) => /^RSK-MANY-/.test(link.textContent ?? ''));
+    expect(rows).toHaveLength(10);
+    expect(within(needs).getByText('Showing 10 of 31')).toBeInTheDocument();
+    expect(within(needs).getByRole('link', { name: 'View all 30 in My risks and treatments' })).toHaveAttribute('href', '/app/my-risks?show=needs-you');
+  });
+
+  it('keeps the figures at 25 needs-you rows or fewer (WA-11)', async () => {
+    withHolders(page([myRequest()]));
+    withRisks(Array.from({ length: 12 }, (_, index) => tracked(`r-${index}`, `RSK-TWELVE-${String(index).padStart(2, '0')}`, 'overdue', 'Overdue', '2026-11-20')), 12);
+    await renderHome();
+    const needs = section('Needs your action');
+    expect(within(needs).getByText('Showing 10 of 13')).toBeInTheDocument();
+    expect(within(needs).getByRole('link', { name: 'View all 12 in My risks and treatments' })).toBeInTheDocument();
+  });
+
+  it('leaves the items out, and nothing else, when the read fails', async () => {
+    withHolders(page([myRequest()]));
+    mocks.listMyRisks.mockResolvedValue({ data: null, error: { message: 'down', status: 503 } });
+    await renderHome();
+    const needs = section('Needs your action');
+    expect(within(needs).queryByRole('link', { name: /My risks and treatments/ })).toBeNull();
+    expect(within(needs).queryByText(/Treatment · /)).toBeNull();
   });
 });

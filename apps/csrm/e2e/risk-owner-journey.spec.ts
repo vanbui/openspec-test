@@ -1,8 +1,10 @@
+import { join } from 'node:path';
+
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { strapiHealthUrl } from './harness-urls';
 import { counted, longDate, openRiskSheet, openWith, riskRowsOf } from './helpers/assessment-release';
-import { signInAs } from './helpers/navigation';
+import { navigationText, openFromNavigation, signInAs } from './helpers/navigation';
 import { signInAsPersona } from './helpers/persona-sign-in';
 import { expectNoHorizontalOverflow, expectNoSeriousViolations } from './helpers/request-collaboration';
 import { strapiRequest } from './helpers/strapi-api';
@@ -106,7 +108,7 @@ export type JourneyContext = {
 };
 
 /** Each slice's time budget, in order; a later phase appends its own slice's budget. */
-export const JOURNEY_SLICE_BUDGETS_MS: number[] = [600_000, 480_000, 600_000];
+export const JOURNEY_SLICE_BUDGETS_MS: number[] = [600_000, 480_000, 600_000, 300_000];
 
 const internetStatement = 'Internet exposure may increase the likelihood of unauthorised access to the service.';
 const thirdPartyStatement = 'Third-party dependency may reduce direct control over service resilience and information protection.';
@@ -1202,6 +1204,307 @@ export async function releaseAndClose(ctx: JourneyContext): Promise<void> {
   });
 }
 
+/* ---- Phase 20's slice (plan 20-23; D-30; SC2, SC6, SC7; 20-UI-SPEC §2 to §7, §12, §17) ---- */
+
+const attachmentFixtures = join(__dirname, '..', '..', 'backend', 'tests', 'fixtures', 'attachments');
+const progressNote = 'Signing configured in the test tenant';
+const evidenceStatement = 'Production payment files signed since 3 March; first signed run attached';
+const residualRationale = 'Signing verified in production; likelihood lowered';
+const closeReason = 'Signing is in production and verified; the risk is treated.';
+/* The slice's presses and fills fail within 15 s rather than waiting out the journey's budget. */
+const ACT = { timeout: 15_000 } as const;
+
+/* A resolve date as the tracking surfaces write it (20-UI-SPEC's dates: day, short month, year; UTC). */
+const shortDate = (iso: string) => new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+
+/** The row of My risks and treatments for `riskNumber`: the table's row from 768px, otherwise its card (§2.2, §2.3). */
+function myRiskRow(ctx: JourneyContext, page: Page, riskNumber: string): Locator {
+  const main = page.getByRole('main');
+  const link = page.getByRole('link', { name: riskNumber, exact: true });
+  return onPhone(ctx)
+    ? main.getByRole('list', { name: 'My risks and treatments', exact: true }).getByRole('listitem').filter({ has: link })
+    : main.getByRole('table', { name: 'My risks and treatments', exact: true }).getByRole('row').filter({ has: link });
+}
+
+/**
+ * Presses `button` until `target` shows: straight after a navigation the page may not have hydrated, so a lost press is
+ * pressed again, and a press that landed is never repeated (TE-04).
+ */
+async function pressUntilVisible(button: Locator, target: Locator, message: string): Promise<void> {
+  await expect(async () => {
+    if (!(await target.isVisible())) await button.click({ timeout: 2_000 });
+    await expect(target).toBeVisible({ timeout: 3_000 });
+  }, message).toPass({ timeout: 30_000 });
+}
+
+/** The released assessment as Jane and Riley read it through the API, for D-06's before-and-after comparison. */
+async function releasedReads(ctx: JourneyContext): Promise<Record<string, { status: number; json: unknown }>> {
+  const assessment = `/v1/risk_assessments/${encodeURIComponent(ctx.records.assessmentId)}`;
+  const reads: Record<string, { status: number; json: unknown }> = {};
+  for (const identity of ['Jane', 'Riley'] as const) {
+    for (const path of [assessment, `${assessment}/risks`]) {
+      const read = await strapiRequest(ctx.api, { identity, method: 'GET', path });
+      reads[`${identity} GET ${path}`] = { status: read.status, json: read.json };
+    }
+  }
+  return reads;
+}
+
+/**
+ * The tracking stage's API refusals (journey-guards' expectApiRefusals at `tracking`), on the evidence file and the
+ * planned control the treated risk holds now, as Jane and Bob read them. 20-review E2E-10: run while the treatment is live
+ * (PD20-02b) and again once the risk is closed (PD20-07), so Maya's treatment and evidence acts are refused in the state
+ * where each is open to the risk's own people, not only once the risk is closed.
+ */
+async function expectRefusedWhileTracking(ctx: JourneyContext, label: string): Promise<GuardedRecords> {
+  const { ownerAccept, ownerTreat } = ctx.records.risks;
+  const evidence = await strapiRequest(ctx.api, { identity: 'Jane', method: 'GET', path: `/v1/risks/${encodeURIComponent(ownerTreat.id)}/evidence` });
+  const evidenceId = (evidence.json as { data?: { id?: unknown }[] } | null)?.data?.[0]?.id;
+  const implementations = await strapiRequest(ctx.api, { identity: 'Bob', method: 'GET', path: `/v1/risks/${encodeURIComponent(ownerTreat.id)}/control_implementations` });
+  const controlImplementationId = (implementations.json as { data?: { documentId?: unknown }[] } | null)?.data?.[0]?.documentId;
+  expect(typeof evidenceId, `${label} the evidence file’s id`).toBe('string');
+  expect(typeof controlImplementationId, `${label} the planned control’s implementation id`).toBe('string');
+  const records: GuardedRecords = { ...guarded(ctx), trackedRiskId: ownerTreat.id, trackedRiskNumber: ownerTreat.number };
+  await expectApiRefusals(ctx.api, records, 'tracking', label, {
+    contest: contestProbe(ctx),
+    tracking: { treatRiskId: ownerTreat.id, acceptRiskId: ownerAccept.id, evidenceId: evidenceId as string, controlImplementationId: controlImplementationId as string },
+  });
+  return records;
+}
+
+/*
+ * PD20-01 to PD20-07 (D-30; SC2, SC6, SC7). Jane, the treatment owner Riley's Treat decision named, finds the treated risk
+ * in My risks and treatments, sets it In progress with a note and an evidence file, is refused the date change and a
+ * completion without evidence, and completes it on a statement; Riley sees it Complete; Bob finds it through the
+ * register's Project view, records a residual review and closes it with a reason. The released assessment reads as
+ * before, the owner's history lists every act with who and when, and Maya, Riley and Bob are refused at the tracking stage.
+ */
+export async function sliceTrackTreatment(ctx: JourneyContext): Promise<void> {
+  const { bob, jane, riley } = ctx.actors;
+  const { ownerAccept, ownerTreat } = ctx.records.risks;
+  const number = ownerTreat.number;
+  const ownerPath = `/app/my-risks/${encodeURIComponent(ownerTreat.id)}`;
+  const decision = ctx.records.decisions.find((entry) => entry.riskId === ownerTreat.id);
+  const resolveBy = decision?.resolveBy ?? '';
+  let before: Record<string, { status: number; json: unknown }> = {};
+
+  await test.step('PD20-01 the released assessment as Jane and Riley read it before tracking', async () => {
+    expect(decision?.choice, 'PD20-01 the treated risk was decided Treat').toBe('Treat');
+    expect(decision?.treatmentOwner, 'PD20-01 Jane is its treatment owner').toBe('Jane Doe');
+    before = await releasedReads(ctx);
+    // 20-review E2E-04: each read is served, so the comparison in PD20-06 is of the released assessment, never of two refusals.
+    for (const [read, answer] of Object.entries(before)) {
+      expect(answer.status, `PD20-01 ${read} is served`).toBe(200);
+      if (read.endsWith('/risks')) expect(JSON.stringify(answer.json), `PD20-01 ${read} holds the treated risk`).toContain(ownerTreat.id);
+    }
+  });
+
+  await test.step('PD20-02 Jane finds the treated risk in My risks and treatments and starts its treatment', async () => {
+    await jane.goto('/app');
+    await expect(jane.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
+    await openFromNavigation(jane, navigationText('My risks and treatments'));
+    await expect(jane, 'PD20-02 the sidebar opens My risks and treatments').toHaveURL(/\/app\/my-risks(\?show=needs-you)?$/);
+    await expect(jane.getByRole('heading', { level: 1, name: 'My risks and treatments', exact: true })).toBeVisible();
+    // The list is read by its search, so the row is found whatever else Jane owns.
+    await jane.goto(`/app/my-risks?q=${encodeURIComponent(number)}`);
+    const row = myRiskRow(ctx, jane, number);
+    await expect(row, 'PD20-02 the treated risk is listed once').toHaveCount(1);
+    for (const fact of ['Treatment owner', 'Low', 'Not started', `Resolve by ${shortDate(resolveBy)}`]) {
+      await expect(row, `PD20-02 the row reads “${fact}”`).toContainText(fact);
+    }
+    await expectAccessible(jane, 'PD20-02 My risks and treatments');
+    await row.getByRole('link', { name: number, exact: true }).click(ACT);
+    await expect(jane, 'PD20-02 the row opens the owner page').toHaveURL(new RegExp(`${escapeRegExp(ownerPath)}$`));
+    await expect(jane.getByRole('heading', { level: 1, name: number, exact: true })).toBeVisible();
+
+    const treatment = jane.locator('#treatment');
+    const inProgress = treatment.getByRole('radio', { name: 'In progress', exact: true });
+    await expect(async () => {
+      if ((await inProgress.getAttribute('aria-checked')) !== 'true') await inProgress.click({ timeout: 2_000 });
+      await expect(inProgress).toHaveAttribute('aria-checked', 'true', { timeout: 3_000 });
+    }, 'PD20-02 Jane sets In progress').toPass({ timeout: 30_000 });
+    await expect(keptToastWith(jane, `${number} set to In progress.`), 'PD20-02 the progress toast').toBeVisible();
+    await expect(jane.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+
+    const notes = jane.locator('#progress-notes');
+    await notes.getByLabel('Add a progress note', { exact: true }).fill(progressNote, ACT);
+    await notes.getByRole('button', { name: 'Add note', exact: true }).click(ACT);
+    await expect(notes, 'PD20-02 the note posts').toContainText(progressNote);
+
+    const evidence = jane.locator('#evidence');
+    await evidence.locator('input[type="file"]').setInputFiles(join(attachmentFixtures, 'vendor-security-pack.pdf'));
+    await expect(evidence.getByRole('button', { name: 'vendor-security-pack.pdf', exact: true }), 'PD20-02 the evidence file is added').toBeVisible();
+    await expectAccessible(jane, 'PD20-02 the owner page, tracked');
+  });
+
+  await test.step('PD20-02b Maya, Riley and Bob are refused while the treatment is In progress and the risk is open', async () => {
+    // 20-review E2E-10: the probes' state is pinned first, so they prove the live treatment, never a closed or complete one.
+    const live = await strapiRequest(ctx.api, { identity: 'Jane', method: 'GET', path: `/v1/my_risks/${encodeURIComponent(ownerTreat.id)}` });
+    expect(live.status, 'PD20-02b Jane reads the treated risk').toBe(200);
+    const facts = (live.json as { data?: { tracking?: { progress?: unknown; closed?: unknown } | null; closure?: unknown } } | null)?.data;
+    expect([facts?.tracking?.progress, facts?.tracking?.closed, facts?.closure], 'PD20-02b the treatment is In Progress and the risk open').toEqual(['In Progress', false, null]);
+    await expectRefusedWhileTracking(ctx, 'PD20-02b');
+  });
+
+  await test.step('PD20-03 Jane cannot move the date or complete without evidence, then completes on a statement', async () => {
+    const treatment = jane.locator('#treatment');
+    await expect(treatment.getByRole('button', { name: 'Change resolve date', exact: true }), 'PD20-03 no date control for the treatment owner').toHaveCount(0);
+    const moved = await strapiRequest(ctx.api, {
+      identity: 'Jane',
+      method: 'PATCH',
+      path: `/v1/risks/${encodeURIComponent(ownerTreat.id)}/treatment`,
+      body: { field: 'treatmentResolveDate', value: isoDateFromToday(60), reason: 'A date change the treatment owner may not make.', base: { value: resolveBy } },
+    });
+    expect([moved.status, moved.reason], 'PD20-03 the API refuses Jane’s date change').toEqual([403, 'TREATMENT_FIELD_NOT_PERMITTED']);
+
+    await treatment.getByRole('button', { name: 'Mark complete', exact: true }).click(ACT);
+    const form = treatment.getByRole('form', { name: `Mark ${number} complete`, exact: true });
+    await expect(form, 'PD20-03 the completion form').toBeVisible();
+    await form.getByRole('button', { name: 'Mark complete', exact: true }).click(ACT);
+    await expect(form.getByText('Write what shows the treatment is done.', { exact: true }), 'PD20-03 an empty statement is refused').toBeVisible();
+    const blank = await strapiRequest(ctx.api, {
+      identity: 'Jane',
+      method: 'POST',
+      path: `/v1/risks/${encodeURIComponent(ownerTreat.id)}/treatment/completion`,
+      body: { evidenceStatement: '   ', base: { progress: 'In Progress' } },
+    });
+    expect([blank.status, blank.reason], 'PD20-03 the API refuses completion without evidence').toEqual([400, 'TREATMENT_EVIDENCE_REQUIRED']);
+
+    await form.getByLabel('Evidence statement', { exact: true }).fill(evidenceStatement, ACT);
+    await form.getByRole('button', { name: 'Mark complete', exact: true }).click(ACT);
+    await expect(keptToastWith(jane, `${number} marked complete.`), 'PD20-03 the completion toast').toBeVisible();
+    const record = treatment.locator('[data-slot="completion-record"]');
+    await expect(record, 'PD20-03 the completion record names Jane').toContainText('Completed by Jane Doe');
+    await expect(record).toContainText(evidenceStatement);
+    await expect(treatment.locator('[data-slot="treatment-status-line"]')).toContainText('Complete');
+    await expectAccessible(jane, 'PD20-03 the owner page, complete');
+  });
+
+  await test.step('PD20-04 Riley sees the treatment Complete in his list', async () => {
+    await riley.goto(`/app/my-risks?q=${encodeURIComponent(number)}`);
+    await expect(riley.getByRole('heading', { level: 1, name: 'My risks and treatments', exact: true })).toBeVisible();
+    const row = myRiskRow(ctx, riley, number);
+    await expect(row, 'PD20-04 Riley lists the treated risk').toHaveCount(1);
+    await expect(row, 'PD20-04 it reads Complete').toContainText('Complete');
+    await expect(row).toContainText('Risk owner');
+  });
+
+  await test.step('PD20-05 Bob finds it through the register’s Project view, reviews its residual risk and closes it', async () => {
+    const main = bob.getByRole('main');
+    const pill = main.getByRole('button', { name: /^View: / });
+    if (onPhone(ctx)) {
+      // Below 768px the register draws no views menu (20-21), and a view lives in the address (X-10): Project's own.
+      await bob.goto('/app/risks?assessmentType=Project&sort=residualRating%3Adesc');
+      await expect(bob.getByRole('heading', { level: 1, name: 'Risk register', exact: true })).toBeVisible();
+    } else {
+      await bob.goto('/app/risks');
+      await expect(pill).toHaveText(/View: Standard/);
+      const project = bob.getByRole('menuitemradio', { name: 'Project', exact: true });
+      await pressUntilVisible(pill, project, 'PD20-05 the views menu opens');
+      await project.click(ACT);
+      await expect(bob, 'PD20-05 View: Project writes its type into the address').toHaveURL(/assessmentType=Project/);
+      await expect(pill).toHaveText(/View: Project/);
+    }
+    await expectAccessible(bob, 'PD20-05 the register’s Project view');
+    const url = new URL(bob.url());
+    expect(url.searchParams.get('assessmentType'), 'PD20-05 the register shows the Project view').toBe('Project');
+    url.searchParams.set('q', number);
+    await bob.goto(url.toString());
+    if (!onPhone(ctx)) await expect(pill).toHaveText(/View: Project/);
+    await main.getByRole('link', { name: number, exact: true }).filter({ visible: true }).first().click(ACT);
+    await expect(bob, 'PD20-05 the register opens the risk').toHaveURL(new RegExp(`/app/risks/${escapeRegExp(encodeURIComponent(ownerTreat.id))}$`));
+    await expect(bob.getByRole('heading', { level: 1, name: number, exact: true })).toBeVisible();
+    await expectAccessible(bob, 'PD20-05 the post-release panel');
+
+    const sheet = bob.getByRole('dialog', { name: `Record a residual review of ${number}`, exact: true });
+    await pressUntilVisible(bob.getByRole('button', { name: 'Record residual review', exact: true }), sheet, 'PD20-05 the residual review sheet opens');
+    // The sheet opens on the matrix (§7.1); a closed picker opens from its rating button.
+    const rare = sheet.getByRole('radio', { name: /^Likelihood Rare, consequence Minor:/ });
+    const ratingButton = sheet.getByRole('button', { name: new RegExp(`^Residual rating for ${escapeRegExp(number)}:`) });
+    // 20-review E2E-15: the sheet draws the matrix or its rating button, never both; whichever it drew is waited for first.
+    await expect(rare.or(ratingButton), 'PD20-05 the sheet draws its rating').toBeVisible();
+    if (!(await rare.isVisible())) await ratingButton.click(ACT);
+    await rare.click(ACT);
+    await sheet.getByRole('button', { name: 'Apply rating', exact: true }).click(ACT);
+    await sheet.getByLabel('Rationale', { exact: true }).fill(residualRationale, ACT);
+    await sheet.getByRole('button', { name: 'Record review', exact: true }).click(ACT);
+    await expect(sheet).toBeHidden();
+    await expect(keptToastWith(bob, `Residual review of ${number} recorded.`), 'PD20-05 the review is recorded').toBeVisible();
+
+    // The governance step is an alert dialog (20-UI-SPEC §7.2).
+    const dialog = bob.getByRole('alertdialog', { name: `Close ${number}?`, exact: true });
+    await pressUntilVisible(bob.getByRole('button', { name: 'Close risk', exact: true }), dialog, 'PD20-05 the close confirmation opens');
+    await expect(dialog.getByText('It leaves the open register and the exposure figures. Tracking, reminders and any decision review stop. You can reopen it with a reason.', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Reason for closing', { exact: true }).fill(closeReason, ACT);
+    await dialog.getByRole('button', { name: 'Close risk', exact: true }).click(ACT);
+    await expect(dialog).toBeHidden();
+    await expect(keptToastWith(bob, `${number} closed.`), 'PD20-05 the risk is closed').toBeVisible();
+    await expect(bob.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+  });
+
+  await test.step('PD20-06 the released assessment reads as released, and Jane’s history lists every act', async () => {
+    expect(await releasedReads(ctx), 'PD20-06 the released reads are unchanged by tracking (D-06)').toEqual(before);
+    await jane.goto(ownerPath);
+    await expect(jane.getByRole('heading', { level: 1, name: number, exact: true })).toBeVisible();
+    await expect(jane.locator('#treatment').getByText('Risk closed', { exact: true }), 'PD20-06 the owner page says the risk is closed').toBeVisible();
+    await expectAccessible(jane, 'PD20-06 the owner page, closed');
+    const history = jane.getByRole('dialog').filter({ has: jane.getByRole('heading', { name: `History of ${number}`, exact: true }) });
+    await pressUntilVisible(jane.getByRole('main').getByRole('button', { name: 'History', exact: true }), history, 'PD20-06 the history opens');
+    const changes = history.getByRole('list', { name: `Changes to ${number}`, exact: true });
+    /*
+     * 20-review E2E-05: each act names its own actor (20-UI-SPEC §12): Jane, whom Jane may see, by name and the part she
+     * acted in; Bob, whom she may not, by his part alone. The release baseline is recorded by the first act after release,
+     * Jane's progress, so its row names no one (20-review item 13, the pilot's ruling of 2026-12-02): it reads its instant
+     * alone. The instant is the X-3 date and time the sheet writes.
+     */
+    const instant = String.raw`\d{1,2} \S+ \d{4},? \d{1,2}:\d{2}\s?[AaPp][Mm](?: UTC)?`;
+    const acts: ReadonlyArray<readonly [string, string | null]> = [
+      ['Values at release recorded', null],
+      ['Progress set to In progress', 'Jane Doe · Treatment owner'],
+      ['Progress note added', 'Jane Doe · Treatment owner'],
+      ['Evidence added', 'Jane Doe · Treatment owner'],
+      ['Treatment marked complete', 'Jane Doe · Treatment owner'],
+      ['Residual review recorded', 'Security Analyst'],
+      ['Risk closed', 'Security Analyst'],
+    ];
+    for (const [label, who] of acts) {
+      const entry = changes.getByRole('listitem').filter({ has: jane.locator('[data-history-label]').getByText(label, { exact: true }) });
+      await expect(entry, `PD20-06 the history lists “${label}” once`).toHaveCount(1);
+      const attribution = entry.locator('[data-history-label] + p');
+      if (who === null) await expect(attribution, `PD20-06 “${label}” says when, and names no one`).toHaveText(new RegExp(`^${instant}$`));
+      else await expect(attribution, `PD20-06 “${label}” says when, and that ${who} did it`).toHaveText(new RegExp(`^${instant} by ${escapeRegExp(who)}$`));
+    }
+    await jane.keyboard.press('Escape');
+    await expect(history).toBeHidden();
+  });
+
+  await test.step('PD20-07 Maya, Riley and Bob are refused at the tracking stage', async () => {
+    const records = await expectRefusedWhileTracking(ctx, 'PD20-07');
+    await expectNotFoundForMaya(ctx.actors.maya, records, 'PD20-07');
+
+    /*
+     * 20-review E2E-03: Maya's own My risks and treatments holds neither of the journey's released risks, open or closed.
+     * Each is searched by its own number, the search PD20-02 proved lists the risk for a person who holds it.
+     */
+    const maya = ctx.actors.maya;
+    for (const risk of [ownerTreat, ownerAccept]) {
+      for (const show of ['open', 'closed'] as const) {
+        await maya.goto(`/app/my-risks?show=${show}&q=${encodeURIComponent(risk.number)}`);
+        await expect(maya.getByRole('heading', { level: 1, name: 'My risks and treatments', exact: true })).toBeVisible();
+        await expect(maya.getByRole('main').getByText('No risks match these filters', { exact: true }), `PD20-07 Maya’s ${show} risks find nothing for ${risk.number}`).toBeVisible();
+        await expect(maya.getByRole('main').getByRole('link', { name: risk.number, exact: true }), `PD20-07 Maya’s ${show} risks have no row for ${risk.number}`).toHaveCount(0);
+      }
+    }
+
+    // The analyst cannot accept: Bob's register detail of the accepted risk draws no review of its acceptance.
+    await bob.goto(`/app/risks/${encodeURIComponent(ownerAccept.id)}`);
+    await expect(bob.getByRole('heading', { level: 1, name: ownerAccept.number, exact: true })).toBeVisible();
+    await expect(bob.getByRole('heading', { level: 2, name: 'Decision review', exact: true }), 'PD20-07 the accepted risk’s decision review shows').toBeVisible();
+    await expect(bob.getByRole('button', { name: 'Review acceptance', exact: true }), 'PD20-07 Bob has no Review acceptance').toHaveCount(0);
+    await expect(bob.getByRole('heading', { name: 'Review acceptance', exact: true }), 'PD20-07 Bob has no review form').toHaveCount(0);
+  });
+}
+
 test.describe('Post-demo risk-owner journey @journey', () => {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
     test(`the risk owner journey at ${viewport.width} @journey`, async ({ browser, request }) => {
@@ -1254,11 +1557,7 @@ test.describe('Post-demo risk-owner journey @journey', () => {
         await decideRoundTwo(ctx);
         await releaseAndClose(ctx);
         await readHistory(ctx);
-        /*
-         * Phase 20 continues here, from the closed request and its history: the treatment tracking of the treated risk
-         * (ownerTreat, decided Treat again in round 2 with Jane Doe as its treatment owner), found in the register's
-         * Project view.
-         */
+        await sliceTrackTreatment(ctx);
       } finally {
         /*
          * Ruling 37: a failed run leaves no open contest point for the specs after it. TE-07: tidied by the assessment, set

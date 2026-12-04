@@ -84,7 +84,8 @@ test("the review queue status sets are the four reviewable and the two released 
   assert.deepEqual(RELEASED_REQUEST_STATUSES, ["approved", "closed"]);
   assert.equal(Object.isFrozen(REVIEWABLE_REQUEST_STATUSES), true, "REVIEWABLE_STATUSES_MUTABLE");
   assert.equal(Object.isFrozen(RELEASED_REQUEST_STATUSES), true, "RELEASED_STATUSES_MUTABLE");
-  assert.deepEqual(REVIEW_QUEUE_SORT_FIELDS, ["dueDate", "submittedDate", "requestNumber", "title", "requestStatus", "updatedAt"]);
+  // Phase 21 (21-07; D-12): inStage, time in the current recorded stage, is the last sort field.
+  assert.deepEqual(REVIEW_QUEUE_SORT_FIELDS, ["dueDate", "submittedDate", "requestNumber", "title", "requestStatus", "updatedAt", "inStage"]);
 });
 
 /*
@@ -241,6 +242,7 @@ test("a queue item carries the requestor's name, type, criticality, due date and
     assignee: null,
     pickUp: "allowed",
     unreadNotes: 0,
+    inStage: null,
   }, "QUEUE_ITEM_TRIAGE_FIELDS");
 
   // Submitted today reads zero days; the count is never negative, even for a
@@ -271,6 +273,7 @@ test("a queue item reads null for each triage fact the request does not record",
     assignee: null,
     pickUp: "allowed",
     unreadNotes: 0,
+    inStage: null,
   }, "QUEUE_ITEM_MISSING_FACTS_NOT_NULL");
 
   // The requestor contributes their display name alone, never another field.
@@ -454,4 +457,68 @@ test("the assignee and notes filters are closed values that carry the policy's v
   );
   // Reads without either filter are unchanged by the viewer's facts.
   assert.deepEqual(parseAnalystReviewQuery({}, analystViewer), parseAnalystReviewQuery({}, analyst), "VIEWER_FACTS_CHANGED_AN_UNFILTERED_READ");
+});
+
+/*
+ * Phase 21 (21-07; D-03 items 5 and 7, D-12; ruling 13; F-B13): the queue's closed stage and ageBand filters and its
+ * inStage sort. Each is one exact value from its closed list, read into the parsed read; anything else (a stage that is
+ * not open, an unknown band, a list, an operator object, a bad direction) is refused through the reasoned
+ * AssessmentRequestQueryError, whose reason is LIST_FILTER_INVALID like every other queue refusal.
+ */
+test("the stage and age band filters and the inStage sort are closed values of the parsed read (21-07)", () => {
+  assert.deepEqual(REVIEW_QUEUE_SORT_FIELDS.includes("inStage" as never), true, "IN_STAGE_IS_NOT_A_SORT_FIELD");
+  for (const stage of ["intake", "questionnaire", "drafting", "response", "rework", "acceptance"]) {
+    for (const ageBand of ["0-2", "3-5", "6-10", "over-10", "not-recorded"]) {
+      assert.deepEqual(parseAnalystReviewQuery({ filters: { queue: "open", stage, ageBand }, sort: "inStage:desc" }, analyst), {
+        kind: "read",
+        pagination: { page: 1, pageSize: 25 },
+        bucket: "open",
+        statuses: reviewable,
+        stage,
+        ageBand,
+        sort: [{ field: "inStage", direction: "desc" }],
+      }, `STAGE_AND_BAND_NOT_READ_${stage}_${ageBand}`);
+    }
+  }
+  const asc = parseAnalystReviewQuery({ sort: ["inStage:asc", "requestNumber:desc"] }, analyst);
+  assert.deepEqual(asc.kind === "read" ? asc.sort : null, [{ field: "inStage", direction: "asc" }, { field: "requestNumber", direction: "desc" }], "IN_STAGE_ASC_NOT_READ");
+
+  const refused: Array<Record<string, unknown>> = [
+    { filters: { stage: "released" } },
+    { filters: { stage: "returned-to-draft" } },
+    { filters: { stage: "Rework" } },
+    { filters: { stage: "" } },
+    { filters: { stage: ["rework"] } },
+    { filters: { stage: ["rework", "intake"] } },
+    { filters: { stage: { $eq: "rework" } } },
+    { filters: { ageBand: "11" } },
+    { filters: { ageBand: "over-10 " } },
+    { filters: { ageBand: ["over-10"] } },
+    { filters: { ageBand: { $in: ["0-2"] } } },
+    { filters: { queue: "nonsense" } },
+    { sort: "title:sideways" },
+    { sort: "inStage:sideways" },
+    { sort: "inStage:desc:extra" },
+    { sort: "workingDays:desc" },
+  ];
+  for (const query of refused) {
+    assert.throws(() => parseAnalystReviewQuery(query, analyst), (error: unknown) => {
+      assert.ok(error instanceof AssessmentRequestQueryError, `NOT_THE_QUERY_ERROR_${JSON.stringify(query)}`);
+      assert.equal(error.reason, "LIST_FILTER_INVALID", `NOT_LIST_FILTER_INVALID_${JSON.stringify(query)}`);
+      return true;
+    }, `REFUSAL_ACCEPTED_${JSON.stringify(query)}`);
+  }
+});
+
+test("a queue item carries the hydrated time in its current stage, and null when it is not recorded (21-07; D-12)", () => {
+  const document = { documentId: "request-5", requestNumber: "RAR-2026-STAGE", title: "Staged", requestStatus: "under-review" };
+  const inStage = { stage: "rework", enteredAt: "2026-11-02T09:00:00.000Z", workingDays: 12, calendarDays: 16 };
+  assert.deepEqual(projectAnalystReviewRequest({ ...document, inStage }, "2026-11-18", bob, noUnread, unowned).inStage, inStage, "IN_STAGE_NOT_CARRIED");
+  assert.equal(projectAnalystReviewRequest(document, "2026-11-18", bob, noUnread, unowned).inStage, null, "MISSING_IN_STAGE_NOT_NULL");
+  for (const malformed of [
+    { ...inStage, stage: "nonsense" }, { ...inStage, workingDays: -1 }, { ...inStage, calendarDays: 1.5 }, { ...inStage, enteredAt: 7 },
+    { ...inStage, extra: true }, "rework", null,
+  ]) {
+    assert.equal(projectAnalystReviewRequest({ ...document, inStage: malformed }, "2026-11-18", bob, noUnread, unowned).inStage, null, `MALFORMED_IN_STAGE_CARRIED_${JSON.stringify(malformed)}`);
+  }
 });

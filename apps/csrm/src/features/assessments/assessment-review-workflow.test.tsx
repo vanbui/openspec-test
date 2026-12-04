@@ -17,7 +17,7 @@ const actionMocks = vi.hoisted(() => ({
 }));
 vi.mock('./assessment-actions', () => actionMocks);
 vi.mock('../questionnaire-ai/questionnaire-ai-actions', () => ({ getQuestionnaireProposalJobAction: vi.fn(), retryQuestionnaireProposalJobAction: vi.fn(), startQuestionnaireAiProposalsAction: vi.fn() }));
-vi.mock('@/features/requests/request-actions', () => ({ revertRequestToDraftAction: vi.fn() }));
+vi.mock('@/features/requests/request-actions', () => ({ revertRequestToDraftAction: vi.fn(), suggestRequestFieldValuesAction: vi.fn(async () => []) }));
 vi.mock('@/features/request-assignment/assignment-actions', () => ({ changeAssigneeAction: vi.fn(), listAssignableAnalystsAction: vi.fn() }));
 const routerMocks = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/app/review/assessments', useRouter: () => routerMocks }));
@@ -50,6 +50,7 @@ const request: AssessmentRequestQueueItem = {
   assignee: null,
   pickUp: 'not-offered',
   unreadNotes: 0,
+  inStage: null,
 };
 
 const assessment: AssessmentSummary = {

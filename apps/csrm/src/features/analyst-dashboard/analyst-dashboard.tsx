@@ -26,6 +26,8 @@ import {
   recentActivityNote,
   reviewQueueGroups,
   riskExposureListLabel,
+  exposureByTypeCopy,
+  exposureByTypeRows,
   riskExposureRows,
   riskExposureUnit,
   underAssessmentRow,
@@ -176,11 +178,48 @@ function RiskExposureChart({ exposure }: { exposure: DashboardSummary['riskExpos
   return <BarChart ariaLabel={riskExposureListLabel} data={bars} presentation="labelled-values" unit={riskExposureUnit} />;
 }
 
-/** Released rows, or the cleared released state, then the under-assessment row beneath either (UI-SPEC §9.2). */
-function RiskExposureBody({ copy, exposure }: { copy: DashboardWidgetCopy; exposure: DashboardSummary['riskExposure'] }) {
+/*
+ * Phase 20 (20-19; D-22; 20-UI-SPEC §9.3): released open Risks by assessment type, a compact table that fits 375px; each
+ * non-zero cell opens the register list it counts (X-10), and a zero stays plain.
+ */
+function ExposureByTypeTable({ list }: { list: DashboardSummary['exposureByAssessmentType'] }) {
+  const rows = exposureByTypeRows(list);
+  const cell = (entry: ReturnType<typeof exposureByTypeRows>[number]['all']) => (
+    <td className="px-2 py-2 text-right tabular-nums">
+      {entry.href ? <Link aria-label={entry.accessibleName} className="record-link inline-flex min-h-11 items-center justify-end md:min-h-6" href={entry.href}>{entry.text}</Link> : <span className="text-foreground-secondary">{entry.text}</span>}
+    </td>
+  );
+  return (
+    <div className="mt-3 border-t border-border pt-3" data-slot="analyst-dashboard-exposure-by-type">
+      <h3 className="text-sm font-medium text-foreground">{exposureByTypeCopy.heading}</h3>
+      <table className="mt-2 w-full table-fixed text-sm">
+        <caption className="sr-only">{exposureByTypeCopy.caption}</caption>
+        <thead>
+          <tr className="text-xs text-foreground-secondary">
+            {exposureByTypeCopy.columns.map((column, index) => <th className={index === 0 ? 'w-[34%] px-2 py-1 text-left font-medium' : 'px-2 py-1 text-right font-medium'} key={column} scope="col">{column}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr className="border-t border-border" key={row.key}>
+              <th className="px-2 py-2 text-left font-normal break-words" scope="row">{row.label}</th>
+              {cell(row.critical)}
+              {cell(row.high)}
+              {cell(row.all)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Released rows, or the cleared released state, then by type (Phase 20) and the under-assessment row (UI-SPEC §9.2). */
+function RiskExposureBody({ byType, copy, exposure }: { byType?: DashboardSummary['exposureByAssessmentType'] | undefined; copy: DashboardWidgetCopy; exposure: DashboardSummary['riskExposure'] }) {
   return (
     <div className="flex flex-col">
       {exposure.released.total === 0 ? <WidgetCleared copy={copy} /> : <RiskExposureChart exposure={exposure} />}
+      {byType ? <ExposureByTypeTable list={byType} /> : null}
       <UnderAssessmentLinkRow row={underAssessmentRow(exposure)} />
     </div>
   );
@@ -294,7 +333,7 @@ function widgetViews(units: AnalystDashboardUnits, copy: Record<DashboardWidgetK
     reviewQueue: widgetView(units.reviewQueue, copy.reviewQueue, { body: (queue) => <ReviewQueueBody assignedRows={assignedRows} queue={queue} /> }),
     // The cleared released state keeps the under-assessment row, so the body draws its own empty state.
     riskExposure: widgetView(units.riskExposure, copy.riskExposure, {
-      body: (exposure) => <RiskExposureBody copy={copy.riskExposure} exposure={exposure} />,
+      body: (exposure) => <RiskExposureBody byType={units.exposureByType?.status === 'ready' ? units.exposureByType.data : undefined} copy={copy.riskExposure} exposure={exposure} />,
     }),
     highCritical: widgetView(units.highCritical, copy.highCritical, {
       isEmpty: (list) => list.total === 0,

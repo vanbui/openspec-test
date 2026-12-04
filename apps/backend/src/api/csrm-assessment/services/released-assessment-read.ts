@@ -2,6 +2,11 @@ import type { Knex } from "knex";
 
 import { isReleased } from "./assessment-workflow";
 import {
+  loadReleaseBaselineOfRisk,
+  overlayReleaseBaselineControls,
+  overlayReleaseBaselines,
+} from "../../../csrm/treatment/release-baseline-overlay";
+import {
   deriveAssessmentStage,
   participationFactsFrom,
   participationOf,
@@ -273,6 +278,30 @@ export function isReadableReleasedAssessment(document: unknown, viewer: Assessme
 }
 
 type AssessmentDocuments = { findOne: (query: RecordValue) => Promise<RecordValue | null> };
+
+/*
+ * Phase 20 (D-06; research §R9; F-B11): the released record kept as released. A released assessment's risks are read
+ * through their release baselines before any projection, so a post-release change to a risk never reaches a released
+ * read: the participant and analyst released views, the risks and control-implementation reads behind them, Phase 19's
+ * released export and the A4 report. Each step is a no-op on an assessment under review, which has no baseline.
+ */
+
+/** `risks` of the assessment `assessmentDocumentId` as released (overlayReleaseBaseline per risk, one baseline query). */
+export function releasedRisksOf(strapi: unknown, assessmentDocumentId: string, risks: readonly RecordValue[]): Promise<RecordValue[]> {
+  return overlayReleaseBaselines(strapi, assessmentDocumentId, risks);
+}
+
+/** One risk's control implementations as released: their delivery facts from the risk's baseline when it has one. */
+export async function releasedControlImplementationsOf(strapi: unknown, riskDocumentId: string, implementations: readonly RecordValue[]): Promise<RecordValue[]> {
+  if (implementations.length === 0) return [...implementations];
+  return overlayReleaseBaselineControls(implementations, await loadReleaseBaselineOfRisk(strapi, riskDocumentId));
+}
+
+/* A loaded released assessment's risks, when the read loaded them, replaced by their released values in place. */
+async function overlayLoadedRisks(strapi: unknown, document: RecordValue, documentId: string): Promise<void> {
+  if (!isReleasedAssessment(document) || !Array.isArray(document.risks)) return;
+  document.risks = await releasedRisksOf(strapi, documentId, document.risks.filter(isRecord));
+}
 type RoundDocuments = { count: (query: RecordValue) => Promise<number> };
 
 /** One readable assessment: the document as loaded, the viewer's participation and the derived stage (D-06). */
@@ -289,6 +318,8 @@ export async function findReadableAssessment(input: {
   viewer: AssessmentViewer;
   documentId: string;
   populate?: RecordValue;
+  /** Phase 20 (D-06): when given, a released document's loaded risks are read as released (the baselines' store). */
+  releasedValues?: unknown;
 }): Promise<ReadableAssessment | null> {
   const document = await input.documents.findOne({ documentId: input.documentId, populate: withParticipationFacts(input.populate) });
   if (!isRecord(document)) return null;
@@ -314,6 +345,7 @@ export async function findReadableAssessment(input: {
     acceptanceRoundOpen: openAcceptanceRounds > 0,
     sharedWithParticipantsAt: facts?.sharedWithParticipantsAt ?? null,
   });
+  if (input.releasedValues !== undefined) await overlayLoadedRisks(input.releasedValues, document, input.documentId);
   return { document, participation, stage };
 }
 
@@ -326,11 +358,15 @@ export async function findReadableReleasedAssessment(input: {
   viewer: AssessmentViewer;
   documentId: string;
   populate?: RecordValue;
+  /** Phase 20 (D-06): when given, the document's loaded risks are read as released (the baselines' store). */
+  releasedValues?: unknown;
 }): Promise<RecordValue | null> {
   const document = await input.documents.findOne({
     documentId: input.documentId,
     filters: composeAssessmentFilters(RELEASED_ASSESSMENT_FILTERS),
     populate: withParticipationFacts(input.populate ?? RELEASED_ASSESSMENT_POPULATE),
   });
-  return isReadableReleasedAssessment(document, input.viewer) ? document : null;
+  if (!isReadableReleasedAssessment(document, input.viewer)) return null;
+  if (input.releasedValues !== undefined) await overlayLoadedRisks(input.releasedValues, document, input.documentId);
+  return document;
 }

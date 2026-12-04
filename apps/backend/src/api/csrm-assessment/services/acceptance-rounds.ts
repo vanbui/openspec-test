@@ -16,6 +16,7 @@
  *   attach, so every analyst content mutation by any route is refused while the round is open.
  */
 import type { Knex } from "knex";
+import { overlayReleaseBaselines } from "../../../csrm/treatment/release-baseline-overlay";
 
 import { ACTIVE_RISK_FILTER, activeRisks, isActiveRisk } from "../../../csrm/active-risk";
 import { deriveAcceptanceState, standingActs, type DecisionRowFacts } from "../../../csrm/acceptance/decision-sequence";
@@ -31,6 +32,8 @@ import { parseReasonText } from "../../csrm-assessment-request/services/revert-r
 import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotificationEvent, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
+import { withRequestLock } from "../../csrm-assessment-request/services/request-lock";
+import type { StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { CSRM_ASSESSMENT_OPERATIONS } from "../operations";
 import { ACCEPTANCE_ROUND_KIND, type OpenAcceptanceRound } from "./acceptance-round-fact";
 import {
@@ -292,6 +295,8 @@ export async function submitFinalAssessment(input: {
 }): Promise<AcceptanceRoundView> {
   const { message } = parseSubmitFinalAssessment(input.body);
   const { strapi, assessmentDocumentId, caller } = input;
+  // Phase 21 (D-07): read at call time, because the stage history's fact reader imports this module.
+  const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
   return withAssignedAnalystAct(strapi, {
     assessmentDocumentId,
     caller,
@@ -318,93 +323,104 @@ export async function submitFinalAssessment(input: {
       const number = highest + 1;
       const now = (input.now ?? (() => new Date()))();
       const openedAt = now.toISOString();
+      /*
+       * Phase 21 (D-05, D-07, D-10): the submission is the request's entry to the acceptance stage, recorded at the
+       * round's openedAt with the round, in this transaction under the request lock (the recorder re-takes the held row).
+       */
+      let openedRoundId: string | null = null;
+      return withStageRecording(strapi as unknown as StageRecordingStrapi, {
+        requestDocumentId, cause: "final-assessment-submitted", actorDocumentId: caller.documentId, at: now,
+        roundDocumentId: () => openedRoundId,
+      }, async () => {
 
-      // 1. The round, the submission record (G-15).
-      const round = await rounds.create({ data: {
-        assessment: assessmentDocumentId, kind: ACCEPTANCE_ROUND_KIND, number, openedAt, openedBy: caller.documentId, message,
-      } });
-      const roundDocumentId = relationId(round.documentId);
-      if (!roundDocumentId) throw new Error("CSRM acceptance round was not created.");
+        // 1. The round, the submission record (G-15).
+        const round = await rounds.create({ data: {
+          assessment: assessmentDocumentId, kind: ACCEPTANCE_ROUND_KIND, number, openedAt, openedBy: caller.documentId, message,
+        } });
+        const roundDocumentId = relationId(round.documentId);
+        if (!roundDocumentId) throw new Error("CSRM acceptance round was not created.");
+        openedRoundId = roundDocumentId;
 
-      // 2. Phase 17's gate pair, when no round ever wrote it (Phase 17 D-11; ASSESS-22 criterion 1).
-      const facts = participationFactsFrom(assessment, isReleasedAssessment);
-      if (!facts) throw new Error("CSRM assessment participation facts are malformed.");
-      if (facts.sharedWithParticipantsAt === null) {
-        await documents(strapi, ASSESSMENT_UID).update({
-          documentId: assessmentDocumentId,
-          data: { sharedWithParticipantsAt: openedAt, sharedWithParticipantsBy: caller.documentId },
-        });
-      }
-
-      // 3. The voids (D-38): each active risk's standing acts that no longer match it, in one void row per risk.
-      const risks = activeRisks(await loadDecisionScopeRisks(strapi, assessmentDocumentId)).filter(isRecord);
-      const rows = (await loadDecisionRows(strapi, assessmentDocumentId)).map(decisionRowFactsOf);
-      const outcomes: RiskOutcome[] = [];
-      for (const risk of risks) {
-        const riskId = relationId(risk.documentId);
-        if (riskId === null || !isActiveRisk(risk)) continue;
-        // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
-        const rating = scaleLabel("rating", risk.residualRating);
-        if (rating === null) throw new Error("CSRM assessment Risk rating is malformed.");
-        const current = currentDecisionFingerprintOf(risk);
-        const own: DecisionRowFacts[] = rows.filter((row) => row.riskId === riskId);
-        const changed = standingActs(own).filter((act) => !stillMatches(act, current));
-        const voidedActors = new Set(changed.map((act) => act.actorId).filter((id): id is string => id !== null));
-        if (changed.length > 0) {
-          const voidRow = await documents(strapi, DECISION_UID).create({ data: {
-            risk: riskId,
-            assessment: assessmentDocumentId,
-            round: roundDocumentId,
-            actor: caller.documentId,
-            act: "void",
-            voids: changed.map((act) => act.id),
-            voidCause: "risk-changed",
-            voidRoundNumber: number,
-            recordedAt: openedAt,
-          } });
-          own.push({
-            id: String(voidRow.documentId), act: "void", part: null, actorId: caller.documentId, choice: null, revision: 1,
-            supersedesId: null, approvesId: null, voidsIds: changed.map((act) => act.id), fingerprint: null, fingerprintVersion: null,
-            roundNumber: number, reviewDate: null, recordedAt: openedAt,
+        // 2. Phase 17's gate pair, when no round ever wrote it (Phase 17 D-11; ASSESS-22 criterion 1).
+        const facts = participationFactsFrom(assessment, isReleasedAssessment);
+        if (!facts) throw new Error("CSRM assessment participation facts are malformed.");
+        if (facts.sharedWithParticipantsAt === null) {
+          await documents(strapi, ASSESSMENT_UID).update({
+            documentId: assessmentDocumentId,
+            data: { sharedWithParticipantsAt: openedAt, sharedWithParticipantsBy: caller.documentId },
           });
         }
-        // 4. The cached state, from the one derivation over the rows as they now stand (D-33).
-        const state = deriveAcceptanceState({ rating, rows: own, currentFingerprint: current });
-        await documents(strapi, RISK_UID).update({ documentId: riskId, data: { acceptanceState: state } });
-        const awaited = state === "awaiting-executive"
-          ? standingActs(own).find((act) => act.part === "risk-owner" && stillMatches(act, current)) ?? null
-          : null;
-        outcomes.push({
-          riskId,
-          ownerId: relationId(risk.riskOwner),
-          approverId: relationId(risk.executiveApprover),
-          state,
-          voidedActors,
-          awaitedActId: awaited?.id ?? null,
-        });
-      }
 
-      // Phase 17.2 (D-18): the rework is submitted, so no return waits on anyone any more: the assigned analyst's and every
-      // participant's unread assessment-returned on the assessment are read, before this round's notifications are written.
-      await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "submit-final-assessment", subjectDocumentId: assessmentDocumentId, now });
-
-      // 5. The notifications, one per recipient, in the round's transaction (D-54, D-55).
-      const base = { actorDocumentId: caller.documentId, requestDocumentId, assessmentDocumentId, roundNumber: number, at: now } as const;
-      const tell = (event: Omit<NotificationEvent, keyof typeof base>) => notify(strapi as unknown as NotifyStrapi, { ...base, ...event } as NotificationEvent);
-      for (const [personId, recipient] of recipientsAtOpening(outcomes, facts.requestorId)) {
-        const participants = [{ documentId: personId, part: recipient.part }];
-        if (recipient.voided.size > 0) {
-          const newCount = [...recipient.awaiting].filter((riskId) => !recipient.voided.has(riskId)).length;
-          await tell({ kind: "decision-voided", participants, acceptance: { voidedCount: recipient.voided.size, newCount } });
-        } else if (recipient.awaiting.size > 0) {
-          await tell({ kind: "acceptance-requested", participants, acceptance: { riskCount: recipient.awaiting.size } });
+        // 3. The voids (D-38): each active risk's standing acts that no longer match it, in one void row per risk.
+        const risks = activeRisks(await loadDecisionScopeRisks(strapi, assessmentDocumentId)).filter(isRecord);
+        const rows = (await loadDecisionRows(strapi, assessmentDocumentId)).map(decisionRowFactsOf);
+        const outcomes: RiskOutcome[] = [];
+        for (const risk of risks) {
+          const riskId = relationId(risk.documentId);
+          if (riskId === null || !isActiveRisk(risk)) continue;
+          // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
+          const rating = scaleLabel("rating", risk.residualRating);
+          if (rating === null) throw new Error("CSRM assessment Risk rating is malformed.");
+          const current = currentDecisionFingerprintOf(risk);
+          const own: DecisionRowFacts[] = rows.filter((row) => row.riskId === riskId);
+          const changed = standingActs(own).filter((act) => !stillMatches(act, current));
+          const voidedActors = new Set(changed.map((act) => act.actorId).filter((id): id is string => id !== null));
+          if (changed.length > 0) {
+            const voidRow = await documents(strapi, DECISION_UID).create({ data: {
+              risk: riskId,
+              assessment: assessmentDocumentId,
+              round: roundDocumentId,
+              actor: caller.documentId,
+              act: "void",
+              voids: changed.map((act) => act.id),
+              voidCause: "risk-changed",
+              voidRoundNumber: number,
+              recordedAt: openedAt,
+            } });
+            own.push({
+              id: String(voidRow.documentId), act: "void", part: null, actorId: caller.documentId, choice: null, revision: 1,
+              supersedesId: null, approvesId: null, voidsIds: changed.map((act) => act.id), fingerprint: null, fingerprintVersion: null,
+              roundNumber: number, reviewDate: null, recordedAt: openedAt,
+            });
+          }
+          // 4. The cached state, from the one derivation over the rows as they now stand (D-33).
+          const state = deriveAcceptanceState({ rating, rows: own, currentFingerprint: current });
+          await documents(strapi, RISK_UID).update({ documentId: riskId, data: { acceptanceState: state } });
+          const awaited = state === "awaiting-executive"
+            ? standingActs(own).find((act) => act.part === "risk-owner" && stillMatches(act, current)) ?? null
+            : null;
+          outcomes.push({
+            riskId,
+            ownerId: relationId(risk.riskOwner),
+            approverId: relationId(risk.executiveApprover),
+            state,
+            voidedActors,
+            awaitedActId: awaited?.id ?? null,
+          });
         }
-      }
-      for (const outcome of outcomes) {
-        if (outcome.state !== "awaiting-executive" || outcome.approverId === null || outcome.awaitedActId === null) continue;
-        await tell({ kind: "executive-approval-requested", executiveApproverDocumentId: outcome.approverId, acceptance: { decisionId: outcome.awaitedActId } });
-      }
-      return projectedRound(strapi, roundDocumentId);
+
+        // Phase 17.2 (D-18): the rework is submitted, so no return waits on anyone any more: the assigned analyst's and every
+        // participant's unread assessment-returned on the assessment are read, before this round's notifications are written.
+        await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "submit-final-assessment", subjectDocumentId: assessmentDocumentId, now });
+
+        // 5. The notifications, one per recipient, in the round's transaction (D-54, D-55).
+        const base = { actorDocumentId: caller.documentId, requestDocumentId, assessmentDocumentId, roundNumber: number, at: now } as const;
+        const tell = (event: Omit<NotificationEvent, keyof typeof base>) => notify(strapi as unknown as NotifyStrapi, { ...base, ...event } as NotificationEvent);
+        for (const [personId, recipient] of recipientsAtOpening(outcomes, facts.requestorId)) {
+          const participants = [{ documentId: personId, part: recipient.part }];
+          if (recipient.voided.size > 0) {
+            const newCount = [...recipient.awaiting].filter((riskId) => !recipient.voided.has(riskId)).length;
+            await tell({ kind: "decision-voided", participants, acceptance: { voidedCount: recipient.voided.size, newCount } });
+          } else if (recipient.awaiting.size > 0) {
+            await tell({ kind: "acceptance-requested", participants, acceptance: { riskCount: recipient.awaiting.size } });
+          }
+        }
+        for (const outcome of outcomes) {
+          if (outcome.state !== "awaiting-executive" || outcome.approverId === null || outcome.awaitedActId === null) continue;
+          await tell({ kind: "executive-approval-requested", executiveApproverDocumentId: outcome.approverId, acceptance: { decisionId: outcome.awaitedActId } });
+        }
+        return projectedRound(strapi, roundDocumentId);
+      });
     },
   });
 }
@@ -498,9 +514,10 @@ export type EarlyCloseOutcome = "recalled" | "returned";
 /**
  * Closes the open acceptance round early, the one writer of a `recalled` or `returned` outcome (17.1 D-25; record
  * "Sending Back and Readiness"; the static test acceptance-round-close.unit.test.ts proves no other path writes either).
- * It is called only inside an open withAssessmentLock transaction: recall passes withAssignedAnalystAct's act context
- * (`requestDocumentId`, `transaction`, `assessment`), send back withAssessmentLock's `trx` and the request it read from
- * the locked assessment. In that transaction, in this order:
+ * It is called only inside an open withAssessmentLock transaction that holds the request lock first (Phase 21 ruling 9):
+ * recall passes withAssignedAnalystAct's act context (`requestDocumentId`, `transaction`, `assessment`), send back, under
+ * withRequestLock then withAssessmentLock, its `trx` and the request it read before the locks and confirmed on the
+ * locked assessment. In that transaction, in this order (Phase 21: recorded as the request's entry to rework):
  * 1. the round, through the Document Service: `outcome`, `outcomeReason` (`text`, which each caller bounds before the
  *    call: recall's reason 1 to 500, send back's message at most 2,000; ruling 13), `closedAt` from `now`, `closedBy`,
  *    and on `returned` only `closedByParts` `{ schemaVersion: 1, parts }`;
@@ -528,42 +545,57 @@ export async function closeAcceptanceRoundAndReopen(input: {
 }): Promise<AcceptanceRoundView> {
   const { strapi, transaction, requestDocumentId, assessmentDocumentId, assessment, round, outcome, actor, now } = input;
   const closedAt = now.toISOString();
-  await documents(strapi, ROUND_UID).update({
-    documentId: round.documentId,
-    data: {
-      outcome,
-      outcomeReason: input.text,
-      closedAt,
-      closedBy: actor,
-      ...(outcome === "returned" ? { closedByParts: { schemaVersion: 1, parts: [...input.actorParts] } } : {}),
-    },
+  // Phase 21 (D-07): read at call time, because the stage history's fact reader imports this module.
+  const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
+  /*
+   * Phase 21 (D-05, D-07, D-10; F-I4): an early close is the request's entry to rework, recorded at the round's closedAt
+   * with the round, as the recaller or the sending participant. Both callers hold the request lock first (ruling 9), so
+   * the recorder re-takes the held request row inside this transaction.
+   */
+  return withStageRecording(strapi as unknown as StageRecordingStrapi, {
+    requestDocumentId,
+    cause: outcome === "recalled" ? "acceptance-round-recalled" : "acceptance-round-returned",
+    actorDocumentId: actor,
+    at: now,
+    roundDocumentId: round.documentId,
+  }, async () => {
+    await documents(strapi, ROUND_UID).update({
+      documentId: round.documentId,
+      data: {
+        outcome,
+        outcomeReason: input.text,
+        closedAt,
+        closedBy: actor,
+        ...(outcome === "returned" ? { closedByParts: { schemaVersion: 1, parts: [...input.actorParts] } } : {}),
+      },
+    });
+    // 19.1 D-21 (record 2, "Notifications"), 17.2 D-18: nobody's decision waits in this round any more.
+    await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "recall-acceptance-round", subjectDocumentId: assessmentDocumentId, now });
+    if (outcome === "recalled") {
+      await notify(strapi as unknown as NotifyStrapi, {
+        kind: "acceptance-round-recalled",
+        actorDocumentId: actor,
+        requestDocumentId,
+        assessmentDocumentId,
+        roundNumber: round.number,
+        participants: recallRecipients(assessment),
+        at: now,
+      });
+    } else {
+      // 17.2 D-17: the assigned analyst (the returned-participants rule) and every participant in their part; notify drops
+      // the sender, so a failure here fails the close and the reads with it.
+      await notify(strapi as unknown as NotifyStrapi, {
+        kind: "assessment-returned",
+        actorDocumentId: actor,
+        requestDocumentId,
+        assessmentDocumentId,
+        roundNumber: round.number,
+        participants: recallRecipients(assessment),
+        at: now,
+      });
+    }
+    return projectedRound(strapi, round.documentId);
   });
-  // 19.1 D-21 (record 2, "Notifications"), 17.2 D-18: nobody's decision waits in this round any more.
-  await readNotificationsOnReversal(transaction as Knex.Transaction, { reversal: "recall-acceptance-round", subjectDocumentId: assessmentDocumentId, now });
-  if (outcome === "recalled") {
-    await notify(strapi as unknown as NotifyStrapi, {
-      kind: "acceptance-round-recalled",
-      actorDocumentId: actor,
-      requestDocumentId,
-      assessmentDocumentId,
-      roundNumber: round.number,
-      participants: recallRecipients(assessment),
-      at: now,
-    });
-  } else {
-    // 17.2 D-17: the assigned analyst (the returned-participants rule) and every participant in their part; notify drops
-    // the sender, so a failure here fails the close and the reads with it.
-    await notify(strapi as unknown as NotifyStrapi, {
-      kind: "assessment-returned",
-      actorDocumentId: actor,
-      requestDocumentId,
-      assessmentDocumentId,
-      roundNumber: round.number,
-      participants: recallRecipients(assessment),
-      at: now,
-    });
-  }
-  return projectedRound(strapi, round.documentId);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -609,8 +641,11 @@ export type SendBackCaller = { documentId: string; identity: unknown };
  * "Send back" (POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return, body
  * `{ message? }`; D-11): a current risk owner or executive approver of the assessment with an open contest point of
  * their own in the open round closes it as `returned`, with themselves, their participant parts, the time and the
- * message, through closeAcceptanceRoundAndReopen. It runs in withAssessmentLock alone, never in withAssignedAnalystAct
- * and never through the editable guard (the open round would refuse it). Refusals, each before any write and in
+ * message, through closeAcceptanceRoundAndReopen. Phase 21 (ruling 9; F-B9; R-08-37): it runs under the request's lock
+ * (withRequestLock, in withAssignedAnalystAct's order but never through it: its caller rules are the assigned analyst's),
+ * then the assessment's serialisation and row lock, and never through the editable guard (the open round would refuse
+ * it); an assessment whose request changed since it was read before the locks is 409 ASSESSMENT_CHANGED. Refusals, each
+ * before any write and in
  * sendBackDecision's order: 400 for the number or the body; the policy's 403 for the service identity; then, under the
  * lock, 404 for a caller who may not read the assessment, 403 NOT_A_PARTICIPANT (an analyst taking no part), 403
  * SEND_BACK_NOT_PERMITTED (a participant who owns and approves no risk), 409 ASSESSMENT_NOT_MUTABLE, 409
@@ -632,11 +667,25 @@ export async function returnAcceptanceRound(input: {
   const { strapi, assessmentDocumentId, caller } = input;
   if (!isId(assessmentDocumentId) || !isRecord(caller) || !isId(caller.documentId)) notFound();
   const isHumanAnalyst = await isHumanSecurityAnalyst(strapi as never, caller.identity, CSRM_ASSESSMENT_OPERATIONS.findOne);
-  return withAssessmentLock(strapi as never, assessmentDocumentId, async ({ assessment, trx }) => {
+  /*
+   * Phase 21 ruling 9: the request's lock first, as every stage-changing act takes it. The request is read before the
+   * locks and confirmed under them. An assessment without its request (BR-04) or no assessment reads null: the one
+   * assessment lock then runs alone, and its refusals below answer as before, writing nothing.
+   */
+  const { requestDocumentIdOfAssessment } = await import("../../../csrm/stage-history/stage-facts");
+  const readRequestDocumentId = await requestDocumentIdOfAssessment(strapi as never, assessmentDocumentId);
+  const underTheRequestLock = <T>(work: () => Promise<T>): Promise<T> => (readRequestDocumentId === null
+    ? work()
+    : withRequestLock(strapi as never, readRequestDocumentId, () => work()));
+  return underTheRequestLock(() => withAssessmentLock(strapi as never, assessmentDocumentId, async ({ assessment, trx }) => {
     const requestDocumentId = isRecord(assessment.assessmentRequest) ? relationId(assessment.assessmentRequest.documentId) : null;
     if (requestDocumentId === null) {
       if (!isHumanAnalyst) notFound();
       throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_RECORD_UNAVAILABLE");
+    }
+    // Ruling 9: the assessment moved to another request since it was read, so the lock held is not its request's.
+    if (requestDocumentId !== readRequestDocumentId) {
+      throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_CHANGED");
     }
     const viewer = contestViewerOf(assessment, caller.documentId, isHumanAnalyst);
     const open = (assessment.openAcceptanceRound ?? null) as OpenAcceptanceRound | null;
@@ -669,7 +718,7 @@ export async function returnAcceptanceRound(input: {
       text: message,
       now: (input.now ?? (() => new Date()))(),
     });
-  });
+  }));
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -883,7 +932,9 @@ export async function loadAcceptanceReadFacts(strapi: DocumentReader, assessment
   return {
     rounds,
     rows: (await loadDecisionRows(strapi, assessmentDocumentId)).map(decisionRowFactsOf),
-    risks: activeRisks(risks),
+    // Phase 20 (D-06): a released assessment's risks as released, so the decision block (17.1 D-51) reads the record its
+    // deciders decided on; a no-op before release, when no baseline exists.
+    risks: activeRisks(await overlayReleaseBaselines(strapi, assessmentDocumentId, risks)),
     openRoundNumber: open && Number.isSafeInteger(open.number) ? open.number as number : null,
     today: utcToday(now),
   };

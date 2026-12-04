@@ -21,6 +21,9 @@
     "published": { "type": "boolean", "default": false, "required": true },
     "releasedAt": { "type": "datetime" },
     "publishedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "private": true },
+    "markVersion": { "type": "integer", "min": 1, "private": true },
+    "amendedAt": { "type": "datetime", "private": true },
+    "amendmentNote": { "type": "text", "private": true },
     "writingHomework": { "type": "relation", "relation": "manyToOne", "target": "api::lms-writing-homework.lms-writing-homework", "inversedBy": "submissions", "required": true },
     "student": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "required": true }
   }

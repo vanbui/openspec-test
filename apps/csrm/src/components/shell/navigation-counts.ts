@@ -8,6 +8,7 @@ import {
 } from '@/config/navigation/navigation';
 import { getAlertSummary } from '@/features/alerts/alert-service';
 import { countMyRiskAssessments, countReviewQueue } from '@/features/assessments/assessment-service';
+import { myRisksSummary } from '@/features/my-risks/my-risks-service';
 import { getMyQuestionnaireSummary } from '@/features/questionnaires/questionnaire-service';
 import { getMyRequestStatusSummary } from '@/features/requests/request-service';
 import type { TransportResult } from '@/lib/api/transport/server-client';
@@ -50,6 +51,8 @@ const readers: Record<NavigationCountKey, () => Promise<number | undefined>> = {
   // Plan 17-18 (D-28; X-10), widened by 17.1-16 (UI-D13): the assessments waiting for the viewer, a response or a decision,
   // the total of My risk assessments with awaiting=me (sent as filters[awaiting]=any), so it equals the list it opens.
   myRiskAssessmentsAwaitingYou: () => figure(() => countMyRiskAssessments({ awaiting: 'me' }), (total) => total),
+  // Phase 20 (20-19; D-20; X-10): the summary's needsYou, the total of My risks and treatments with show=needs-you.
+  myRisksNeedingYou: () => figure(myRisksSummary, (summary) => summary.needsYou),
 };
 
 /** The count keys of the items the viewer's navigation shows, collapsed sections included. */

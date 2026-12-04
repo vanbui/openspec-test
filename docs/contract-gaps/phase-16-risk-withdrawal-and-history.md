@@ -434,3 +434,21 @@ Decided in Phase 20 (20-CONTEXT D-19 and D-04) and written on 2026-11-23 by plan
 - **This amendment's reach:** the widened enums are in `docs/references/specification.json`, inside `PHASE20_CONTRACT_DELTA`, whose before-image is `apps/backend/tests/fixtures/phase17-contract-before.json`, which restores `RiskHistoryEvent` whole (corrected by the pilot on 2026-11-23, 20-03's finding F5; `phase20-contract-before.json` holds no copy of it, by form 7); `USER_BEARER_OPERATION_COUNT` stays 129 and both digests byte-identical. lms's generated client drifts with them until lms regenerates it (record 1, position (5)).
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 21 amendment (2026-12-03): the development fixture's history times
+
+Decided in Phase 21 (21-CONTEXT D-08, D-13 and D-28, and its Orchestrator Confirmation "The trend fixture's write exception"; 21-PLAN-CHECK iteration 2, F-W3) and written on 2026-12-03 by plan 21-01, before any fixture writes a history row. The trend and the fixture are in `docs/contract-gaps/phase-21-stage-history.md` (record 1).
+
+- **One write exception, development only.** The development fixture `apps/backend/src/bootstrap/seed-management-metrics.ts` (`seedManagementMetrics`), behind `csrmUatFixturesEnabled()` (`apps/backend/src/bootstrap/seed-plan.ts`), may set and reconcile the `occurredAt` of the `residual-reviewed`, `risk-closed` and `risk-reopened` history rows it creates, so that its residual reviews and closures in past months stay relative to today. It writes them through the seed path only, never through any API, and only on rows it created.
+- **The history stays append-only for every other writer.** No act, route or other seed updates or deletes a history row; the static guard allow-lists only that seed file.
+- **The trend reads the history read-only.** Phase 21's residual-rating trend reads Phase 20's `residual-reviewed`, `risk-closed` and `risk-reopened` rows through the Query Engine, with `changes` parsed in code, and never writes them. A malformed `changes` makes the trend `Not available` (16 D-18's fail-safe posture).
+- **Withdrawn risks never count** in any Phase 21 figure (16 D-14).
+- **What does not change:** the history's kinds, sources, actors, reads and their refusals, and the rule that no gate reads the history.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application reads the risk history or runs the development fixture.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** development seed data only; no contract, schema or count changes.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

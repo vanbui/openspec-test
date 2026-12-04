@@ -65,7 +65,11 @@ function listedFile(page: Page, name: string, _width?: number): Locator {
 
 /** Whether the Files list shows its table (from 768px where the table fits the list's width; D2), not its cards. */
 async function tableShown(page: Page): Promise<boolean> {
-  return filesSection(page).getByRole('table', { name: 'Files', exact: true }).isVisible();
+  const files = filesSection(page);
+  const table = files.getByRole('table', { name: 'Files', exact: true });
+  // isVisible() does not wait: right after a navigation it could read false before either layout has rendered.
+  await expect(table.or(files.getByRole('list', { name: 'Files', exact: true })).first()).toBeVisible();
+  return table.isVisible();
 }
 
 /**
@@ -903,9 +907,11 @@ test('COLLAB02_AI_INCLUSION @journey: Bob includes the security pack, generates,
   // The pilot's walk, D2 (X-21; §3.2): Bob's list, with its AI inputs, fits the section, with focus on the pack's switch.
   await expectListFits(page, files, `${label} (Bob’s list with the AI inputs at ${width}px)`, PACK);
 
+  // Read the layout before the sheet opens: the modal sheet hides the Files list behind it.
+  const cardsShown = !(await tableShown(page));
   const pack = await aiControlFor(page, PACK, width);
   // 14-UI-REVIEW UI-02: where the cards show, the actions sheet slides up with the drawer motion, through its own classes.
-  if (!(await tableShown(page))) {
+  if (cardsShown) {
     await expectDrawerMotion(pack, 'drawer-in-bottom', `${label}: the actions sheet at ${width}px`);
     // A record for the shared-UI item (.planning/WINDOWS.md): the shared overlay's own classes compute to no motion.
     console.log(`MOTION ${label}: the shared sheet overlay at ${width}px: ${await page.locator('[data-slot="sheet-overlay"][data-state="open"]').evaluate((element) => getComputedStyle(element).animationName)}`);

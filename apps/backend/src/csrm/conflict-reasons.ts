@@ -309,6 +309,40 @@ export const CONFLICT_REASONS = Object.freeze([
   "SAVED_VIEW_NAME_TAKEN",
   "SAVED_VIEW_LIMIT",
   "SAVED_VIEW_INVALID",
+  /*
+   * Phase 20 (D-03 item 10; the approved record docs/contract-gaps/phase-20-treatment-tracking.md, "Operations, Functions,
+   * Reasons and Bounds"): the post-release refusals, in the record's order, added in one contract change ahead of the plans
+   * that throw them. 400 TREATMENT_EVIDENCE_REQUIRED; the identity-relative 403s NOT_RISK_PERSON,
+   * TREATMENT_FIELD_NOT_PERMITTED and TREATMENT_ACT_NOT_PERMITTED; 409 otherwise. TREATMENT_CHANGED is served with the
+   * current tracking facts (TreatmentConflictResponse).
+   */
+  "TREATMENT_EVIDENCE_REQUIRED",
+  "NOT_RISK_PERSON",
+  "TREATMENT_FIELD_NOT_PERMITTED",
+  "TREATMENT_ACT_NOT_PERMITTED",
+  "RISK_NOT_RELEASED",
+  "TREATMENT_NOT_TRACKED",
+  "RISK_CLOSED",
+  "RISK_NOT_CLOSED",
+  "TREATMENT_CHANGED",
+  "TREATMENT_COMPLETE",
+  "TREATMENT_NOT_COMPLETE",
+  "COMPLETION_UNDO_UNAVAILABLE",
+  "ACTOR_IS_TREATMENT_OWNER",
+  "REVIEW_NOT_APPLICABLE",
+  "REVIEW_NOT_DUE",
+  "REVIEW_AUTHORITY_MISSING",
+  "CONTROL_DELIVERY_NOT_ALLOWED",
+  /*
+   * Phase 21 (D-03 item 7; 21-PLAN-CHECK ruling 13; the approved record docs/contract-gaps/phase-21-stage-history.md,
+   * "Report Keys, Drill-downs, Filters and Reasons"): the management metrics refusals, added in one contract change ahead
+   * of the plans that throw them, closing the list. 409 REQUEST_HAS_STAGE_HISTORY (a request with recorded stage history
+   * is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query its report key does not take) and
+   * 400 LIST_FILTER_INVALID (every Risk Register and review queue query refusal). The insight denial names no reason.
+   */
+  "REQUEST_HAS_STAGE_HISTORY",
+  "REPORT_RECORDS_QUERY_INVALID",
+  "LIST_FILTER_INVALID",
 ] as const);
 
 /** Phase 13 (D-10): nobody holds the request, a record-state refusal (409); request-assignment-policy.ts re-exports it. */

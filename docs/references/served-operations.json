@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T23:58:04.569Z",
+  "generatedAt": "2026-12-03T20:22:06.663Z",
   "served": [
     {
       "method": "DELETE",
@@ -666,6 +666,32 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/controls/:controlId/usage",
+      "catalogueUrl": "GET:/api/v1/controls/{controlId}/usage",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/reference-usage.ts",
+      "handler": "api::csrm-administration.csrm-administration.getControlUsage",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/controls/{controlId}/usage",
+      "policyConfig": {
+        "operation": "GET:/api/v1/controls/{controlId}/usage",
+        "requireAnalystAdministrationScope": true
+      },
+      "functionApiIds": [
+        "function.administration.control_details.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "administration/get-control-usage",
+      "webCallers": [
+        "src/features/administration/administration-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/dashboard/summary",
       "catalogueUrl": "GET:/api/v1/dashboard/summary",
       "apiName": "csrm-analyst-insight",
@@ -801,6 +827,32 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/information_assets/:informationAssetId/usage",
+      "catalogueUrl": "GET:/api/v1/information_assets/{informationAssetId}/usage",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/reference-usage.ts",
+      "handler": "api::csrm-administration.csrm-administration.getInformationAssetUsage",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/information_assets/{informationAssetId}/usage",
+      "policyConfig": {
+        "operation": "GET:/api/v1/information_assets/{informationAssetId}/usage",
+        "requireAnalystAdministrationScope": true
+      },
+      "functionApiIds": [
+        "function.administration.information_asset_details.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "administration/get-information-asset-usage",
+      "webCallers": [
+        "src/features/administration/administration-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/information_systems",
       "catalogueUrl": "GET:/api/v1/information_systems",
       "apiName": "csrm-administration",
@@ -904,6 +956,32 @@
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-information-systems",
+      "webCallers": [
+        "src/features/administration/administration-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/information_systems/:informationSystemId/usage",
+      "catalogueUrl": "GET:/api/v1/information_systems/{informationSystemId}/usage",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/reference-usage.ts",
+      "handler": "api::csrm-administration.csrm-administration.getInformationSystemUsage",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/information_systems/{informationSystemId}/usage",
+      "policyConfig": {
+        "operation": "GET:/api/v1/information_systems/{informationSystemId}/usage",
+        "requireAnalystAdministrationScope": true
+      },
+      "functionApiIds": [
+        "function.administration.information_system_details.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "administration/get-information-system-usage",
       "webCallers": [
         "src/features/administration/administration-service.ts"
       ]
@@ -1171,6 +1249,137 @@
       "specOperationId": "assessment-workflow/get-my-risk-assessment-rating-summary",
       "webCallers": [
         "src/features/assessments/assessment-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/my_risks",
+      "catalogueUrl": "GET:/api/v1/my_risks",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/my-risks.ts",
+      "handler": "api::csrm-risk.my-risks.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/my_risks",
+      "policyConfig": {
+        "operation": "GET:/api/v1/my_risks"
+      },
+      "functionApiIds": [
+        "function.risk_register.my_risks_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "my-risks/list",
+      "webCallers": [
+        "src/features/my-risks/my-risks-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/my_risks/export",
+      "catalogueUrl": "GET:/api/v1/my_risks/export",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/my-risks.ts",
+      "handler": "api::csrm-risk.my-risks.export",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/my_risks/export",
+      "policyConfig": {
+        "operation": "GET:/api/v1/my_risks/export",
+        "underlyingRead": "GET:/api/v1/my_risks"
+      },
+      "functionApiIds": [
+        "function.risk_register.my_risks_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "my-risks/export",
+      "webCallers": [
+        "src/features/my-risks/my-risks-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/my_risks/summary",
+      "catalogueUrl": "GET:/api/v1/my_risks/summary",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/my-risks.ts",
+      "handler": "api::csrm-risk.my-risks.summary",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/my_risks/summary",
+      "policyConfig": {
+        "operation": "GET:/api/v1/my_risks/summary"
+      },
+      "functionApiIds": [
+        "function.risk_register.my_risks_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "my-risks/summary",
+      "webCallers": [
+        "src/features/my-risks/my-risks-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/my_risks/:riskId",
+      "catalogueUrl": "GET:/api/v1/my_risks/{riskId}",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/my-risks.ts",
+      "handler": "api::csrm-risk.my-risks.findOne",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/my_risks/{riskId}",
+      "policyConfig": {
+        "operation": "GET:/api/v1/my_risks/{riskId}"
+      },
+      "functionApiIds": [
+        "function.risk_register.my_risks_api.api.04"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "my-risks/find-one",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/my_risks/:riskId/history",
+      "catalogueUrl": "GET:/api/v1/my_risks/{riskId}/history",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/my-risks.ts",
+      "handler": "api::csrm-risk.my-risks.history",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/my_risks/{riskId}/history",
+      "policyConfig": {
+        "operation": "GET:/api/v1/my_risks/{riskId}/history"
+      },
+      "functionApiIds": [
+        "function.risk_register.my_risks_api.api.05"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "my-risks/history",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
       ]
     },
     {
@@ -1497,6 +1706,58 @@
       "specOperationId": "analyst-insights/get-report",
       "webCallers": [
         "src/features/reports/report-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reports/:reportKey/records",
+      "catalogueUrl": "GET:/api/v1/reports/{reportKey}/records",
+      "apiName": "csrm-analyst-insight",
+      "routerFile": "csrm-analyst-insight/routes/report-records.ts",
+      "handler": "api::csrm-analyst-insight.reports.records",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/reports/{reportKey}/records",
+      "policyConfig": {
+        "operation": "GET:/api/v1/reports/{reportKey}/records",
+        "requireAnalystInsightScope": true
+      },
+      "functionApiIds": [
+        "function.reports.records_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "analyst-insights/list-report-records",
+      "webCallers": [
+        "src/features/reports/report-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/request_field_suggestions",
+      "catalogueUrl": "GET:/api/v1/request_field_suggestions",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/reference-usage.ts",
+      "handler": "api::csrm-administration.csrm-administration.listRequestFieldSuggestions",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/request_field_suggestions",
+      "policyConfig": {
+        "operation": "GET:/api/v1/request_field_suggestions"
+      },
+      "functionApiIds": [
+        "function.risk_assessment_requests.field_suggestions_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-requests/list-request-field-suggestions",
+      "webCallers": [
+        "src/features/requests/request-service.ts"
       ]
     },
     {
@@ -1897,6 +2158,33 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/risk_heat_map",
+      "catalogueUrl": "GET:/api/v1/risk_heat_map",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-heat-map.ts",
+      "handler": "api::csrm-risk.csrm-risk.heatMap",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_heat_map",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_heat_map",
+        "requireAnalystRiskRegisterScope": true,
+        "underlyingRead": "GET:/api/v1/risks"
+      },
+      "functionApiIds": [
+        "function.risk_register.heat_map_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-register/get-risk-heat-map",
+      "webCallers": [
+        "src/features/risks/risk-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/risk_proposal_jobs/:jobId",
       "catalogueUrl": "GET:/api/v1/risk_proposal_jobs/{jobId}",
       "apiName": "csrm-assessment",
@@ -2031,6 +2319,32 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/risk_types/:riskTypeId/usage",
+      "catalogueUrl": "GET:/api/v1/risk_types/{riskTypeId}/usage",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/reference-usage.ts",
+      "handler": "api::csrm-administration.csrm-administration.getRiskTypeUsage",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risk_types/{riskTypeId}/usage",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risk_types/{riskTypeId}/usage",
+        "requireAnalystAdministrationScope": true
+      },
+      "functionApiIds": [
+        "function.administration.risk_type_details.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "administration/get-risk-type-usage",
+      "webCallers": [
+        "src/features/administration/administration-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/risks",
       "catalogueUrl": "GET:/api/v1/risks",
       "apiName": "csrm-risk",
@@ -2136,6 +2450,58 @@
       "specOperationId": "assessment-workflow/get-risk-control-implementations",
       "webCallers": [
         "src/features/assessments/assessment-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risks/:riskId/evidence",
+      "catalogueUrl": "GET:/api/v1/risks/{riskId}/evidence",
+      "apiName": "csrm-treatment-evidence",
+      "routerFile": "csrm-treatment-evidence/routes/treatment-evidence.ts",
+      "handler": "api::csrm-treatment-evidence.treatment-evidence.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risks/{riskId}/evidence",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risks/{riskId}/evidence"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_evidence_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "treatment-evidence/list",
+      "webCallers": [
+        "src/features/treatment/evidence-service.ts"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/risks/:riskId/evidence/:evidenceId/content",
+      "catalogueUrl": "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+      "apiName": "csrm-treatment-evidence",
+      "routerFile": "csrm-treatment-evidence/routes/treatment-evidence.ts",
+      "handler": "api::csrm-treatment-evidence.treatment-evidence.download",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content",
+      "policyConfig": {
+        "operation": "GET:/api/v1/risks/{riskId}/evidence/{evidenceId}/content"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_evidence_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "treatment-evidence/download",
+      "webCallers": [
+        "src/features/treatment/evidence-service.ts"
       ]
     },
     {
@@ -2648,6 +3014,32 @@
       "specOperationId": "assessment-workflow/update-risk",
       "webCallers": [
         "src/features/assessments/assessment-service.ts"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/risks/:riskId/treatment",
+      "catalogueUrl": "PATCH:/api/v1/risks/{riskId}/treatment",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.change",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PATCH:/api/v1/risks/{riskId}/treatment",
+      "policyConfig": {
+        "operation": "PATCH:/api/v1/risks/{riskId}/treatment"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_api.api.05"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/change-treatment",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
       ]
     },
     {
@@ -4489,6 +4881,31 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/risks/:riskId/close",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/close",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.close",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/close",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/close"
+      },
+      "functionApiIds": [
+        "function.risk_register.post_release_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/close-risk",
+      "webCallers": [
+        "src/features/risks/risk-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/risks/:riskId/control_implementations",
       "catalogueUrl": "POST:/api/v1/risks/{riskId}/control_implementations",
       "apiName": "csrm-control-implementation",
@@ -4515,6 +4932,108 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/risks/:riskId/decision_reviews",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/decision_reviews",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.reviewDecision",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/decision_reviews",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/decision_reviews"
+      },
+      "functionApiIds": [
+        "function.risk_register.decision_review_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/review-decision",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risks/:riskId/evidence",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/evidence",
+      "apiName": "csrm-treatment-evidence",
+      "routerFile": "csrm-treatment-evidence/routes/treatment-evidence.ts",
+      "handler": "api::csrm-treatment-evidence.treatment-evidence.upload",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/evidence",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/evidence"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_evidence_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "treatment-evidence/upload",
+      "webCallers": [
+        "src/features/treatment/evidence-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risks/:riskId/reopen",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/reopen",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.reopenRisk",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/reopen",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/reopen"
+      },
+      "functionApiIds": [
+        "function.risk_register.post_release_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/reopen-risk",
+      "webCallers": [
+        "src/features/risks/risk-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risks/:riskId/residual_reviews",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/residual_reviews",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.recordResidualReview",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/residual_reviews",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/residual_reviews"
+      },
+      "functionApiIds": [
+        "function.risk_register.post_release_api.api.03"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/record-residual-review",
+      "webCallers": [
+        "src/features/risks/risk-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/risks/:riskId/rewrite",
       "catalogueUrl": "POST:/api/v1/risks/{riskId}/rewrite",
       "apiName": "csrm-assessment",
@@ -4536,6 +5055,84 @@
       "specOperationId": "risk-ai-proposals/start-risk-rewrite",
       "webCallers": [
         "src/features/risk-curation/risk-curation-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risks/:riskId/treatment/completion",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/treatment/completion",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.complete",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/treatment/completion",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/treatment/completion"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_api.api.03"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/complete-treatment",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risks/:riskId/treatment/notes",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/treatment/notes",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.addNote",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/treatment/notes",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/treatment/notes"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_api.api.02"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/add-progress-note",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risks/:riskId/treatment/reopening",
+      "catalogueUrl": "POST:/api/v1/risks/{riskId}/treatment/reopening",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.reopen",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risks/{riskId}/treatment/reopening",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risks/{riskId}/treatment/reopening"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_api.api.04"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/reopen-treatment",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
       ]
     },
     {
@@ -4859,6 +5456,83 @@
     },
     {
       "method": "PUT",
+      "path": "/api/v1/risks/:riskId/control_implementations/:controlImplementationId/delivery",
+      "catalogueUrl": "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.recordControlDelivery",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery"
+      },
+      "functionApiIds": [
+        "function.risk_register.post_release_api.api.04"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/record-control-delivery",
+      "webCallers": [
+        "src/features/risks/risk-service.ts"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/risks/:riskId/evidence/:evidenceId/removal",
+      "catalogueUrl": "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+      "apiName": "csrm-treatment-evidence",
+      "routerFile": "csrm-treatment-evidence/routes/treatment-evidence.ts",
+      "handler": "api::csrm-treatment-evidence.treatment-evidence.setRemoval",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risks/{riskId}/evidence/{evidenceId}/removal"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_evidence_api.api.04"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "treatment-evidence/set-removal",
+      "webCallers": [
+        "src/features/treatment/evidence-service.ts"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/risks/:riskId/treatment/progress",
+      "catalogueUrl": "PUT:/api/v1/risks/{riskId}/treatment/progress",
+      "apiName": "csrm-risk",
+      "routerFile": "csrm-risk/routes/risk-tracking.ts",
+      "handler": "api::csrm-risk.risk-tracking.setProgress",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/risks/{riskId}/treatment/progress",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/risks/{riskId}/treatment/progress"
+      },
+      "functionApiIds": [
+        "function.risk_register.treatment_api.api.01"
+      ],
+      "roleIds": [
+        "role.requestor",
+        "role.security_analyst"
+      ],
+      "specOperationId": "risk-tracking/set-treatment-progress",
+      "webCallers": [
+        "src/features/treatment/treatment-service.ts"
+      ]
+    },
+    {
+      "method": "PUT",
       "path": "/scim/v2/Groups",
       "catalogueUrl": "PUT:/scim/v2/Groups",
       "apiName": "iam-scim",
@@ -5135,13 +5809,6 @@
         "function.risk_assessments.risk_assessment_details.api.06"
       ],
       "reason": "reserved Phase 4 review intent: superseded by Submit final assessment (POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds) and release and close (POST /api/v1/risk_assessments/{assessmentId}/release); never served, because the product reserves the word (Phase 17.1 D-46)"
-    },
-    {
-      "catalogueUrl": "POST:/api/v1/risks/{riskId}/close",
-      "functionApiIds": [
-        "function.risk_register.risk_details.api.05"
-      ],
-      "reason": "deferred beyond this milestone: nothing closes a Risk yet"
     }
   ],
   "uncatalogued": [],
@@ -5837,6 +6504,146 @@
       },
       {
         "method": "GET",
+        "path": "/api/v1/lms/attendance",
+        "catalogueUrl": "GET:/api/v1/lms/attendance",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/timetable.ts",
+        "handler": "api::lms-session.timetable.listOwnAttendance",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.attendance.listOwnAttendance"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/list-own-attendance"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/children/:studentId/attendance",
+        "catalogueUrl": "GET:/api/v1/lms/children/{studentId}/attendance",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.listChildAttendance",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.listChildAttendance"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/list-child-attendance"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/children/:studentId/consents",
+        "catalogueUrl": "GET:/api/v1/lms/children/{studentId}/consents",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.getChildConsents",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.getChildConsents"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/get-child-consents"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/children/:studentId/progress",
+        "catalogueUrl": "GET:/api/v1/lms/children/{studentId}/progress",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.getChildProgress",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.getChildProgress"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/get-child-progress"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/children/:studentId/results",
+        "catalogueUrl": "GET:/api/v1/lms/children/{studentId}/results",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.listChildResults",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.listChildResults"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/list-child-results"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/children/:studentId/sessions",
+        "catalogueUrl": "GET:/api/v1/lms/children/{studentId}/sessions",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.listChildSessions",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.listChildSessions"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/list-child-sessions"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/children/:studentId/work",
+        "catalogueUrl": "GET:/api/v1/lms/children/{studentId}/work",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.getChildWork",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.getChildWork"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/get-child-work"
+      },
+      {
+        "method": "GET",
         "path": "/api/v1/lms/class_recordings/:recordingId",
         "catalogueUrl": "GET:/api/v1/lms/class_recordings/{recordingId}",
         "apiName": "lms-class-recording",
@@ -5897,6 +6704,26 @@
           "role.tutor"
         ],
         "specOperationId": "lms/get-class"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/classes/:classId/gradebook",
+        "catalogueUrl": "GET:/api/v1/lms/classes/{classId}/gradebook",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/tutor.ts",
+        "handler": "api::lms-class.tutor.getClassGradebook",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.classes.getClassGradebook"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-class-gradebook"
       },
       {
         "method": "GET",
@@ -5995,6 +6822,26 @@
           "role.tutor"
         ],
         "specOperationId": "lms/get-material"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/me/children",
+        "catalogueUrl": "GET:/api/v1/lms/me/children",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.listChildren",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.listChildren"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/list-children"
       },
       {
         "method": "GET",
@@ -6122,6 +6969,26 @@
       },
       {
         "method": "GET",
+        "path": "/api/v1/lms/online_tests/:testId/insights",
+        "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}/insights",
+        "apiName": "lms-online-test",
+        "routerFile": "lms-online-test/routes/attempts.ts",
+        "handler": "api::lms-online-test.attempts.getTestInsights",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.tests.getTestInsights"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-test-insights"
+      },
+      {
+        "method": "GET",
         "path": "/api/v1/lms/online_tests/:testId/kp_cohort",
         "catalogueUrl": "GET:/api/v1/lms/online_tests/{testId}/kp_cohort",
         "apiName": "lms-online-test",
@@ -6219,6 +7086,26 @@
           "role.student"
         ],
         "specOperationId": "lms/get-practice"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/practice/:subjectId/topics",
+        "catalogueUrl": "GET:/api/v1/lms/practice/{subjectId}/topics",
+        "apiName": "lms-question-set",
+        "routerFile": "lms-question-set/routes/practice.ts",
+        "handler": "api::lms-question-set.practice.listPracticeTopics",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.practice.listPracticeTopics"
+        ],
+        "roleIds": [
+          "role.student"
+        ],
+        "specOperationId": "lms/list-practice-topics"
       },
       {
         "method": "GET",
@@ -6330,6 +7217,67 @@
       },
       {
         "method": "GET",
+        "path": "/api/v1/lms/sessions",
+        "catalogueUrl": "GET:/api/v1/lms/sessions",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/timetable.ts",
+        "handler": "api::lms-session.timetable.listSessions",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.timetable.listSessions"
+        ],
+        "roleIds": [
+          "role.student",
+          "role.tutor"
+        ],
+        "specOperationId": "lms/list-sessions"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/sessions/:sessionId/roll",
+        "catalogueUrl": "GET:/api/v1/lms/sessions/{sessionId}/roll",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/timetable.ts",
+        "handler": "api::lms-session.timetable.getSessionRoll",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.attendance.getSessionRoll"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-session-roll"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/tutor/students/:studentId",
+        "catalogueUrl": "GET:/api/v1/lms/tutor/students/{studentId}",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/tutor.ts",
+        "handler": "api::lms-class.tutor.getTutoredStudent",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.classes.getTutoredStudent"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/get-tutored-student"
+      },
+      {
+        "method": "GET",
         "path": "/api/v1/lms/writing_homeworks",
         "catalogueUrl": "GET:/api/v1/lms/writing_homeworks",
         "apiName": "lms-writing-homework",
@@ -6341,10 +7289,12 @@
         "policyOperation": null,
         "policyConfig": null,
         "functionApiIds": [
-          "function.homework.homework.api.01"
+          "function.homework.homework.api.01",
+          "functionApi.homework.tutorListWritingHomeworks"
         ],
         "roleIds": [
-          "role.student"
+          "role.student",
+          "role.tutor"
         ],
         "specOperationId": "lms/list-writing-homeworks"
       },
@@ -6381,10 +7331,12 @@
         "policyOperation": null,
         "policyConfig": null,
         "functionApiIds": [
-          "function.homework.homework.api.02"
+          "function.homework.homework.api.02",
+          "functionApi.homework.tutorGetWritingHomework"
         ],
         "roleIds": [
-          "role.student"
+          "role.student",
+          "role.tutor"
         ],
         "specOperationId": "lms/get-writing-homework"
       },
@@ -6514,6 +7466,20 @@
       },
       {
         "method": "POST",
+        "path": "/api/v1/lms/family_enrolments",
+        "catalogueUrl": "POST:/api/v1/lms/family_enrolments",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/public-enrolment.ts",
+        "handler": "api::lms-enrolment.public-enrolment.createFamilyEnrolment",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/create-family-enrolment"
+      },
+      {
+        "method": "POST",
         "path": "/api/v1/lms/online_tests/:testId/attempts",
         "catalogueUrl": "POST:/api/v1/lms/online_tests/{testId}/attempts",
         "apiName": "lms-online-test",
@@ -6634,6 +7600,26 @@
       },
       {
         "method": "POST",
+        "path": "/api/v1/lms/writing_submissions/:submissionId/amend",
+        "catalogueUrl": "POST:/api/v1/lms/writing_submissions/{submissionId}/amend",
+        "apiName": "lms-writing-submission",
+        "routerFile": "lms-writing-submission/routes/tutor-writing.ts",
+        "handler": "api::lms-writing-submission.tutor-writing.amendWritingMark",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.marking.amendWritingMark"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/amend-writing-mark"
+      },
+      {
+        "method": "POST",
         "path": "/api/v1/lms/writing_submissions/:submissionId/publish",
         "catalogueUrl": "POST:/api/v1/lms/writing_submissions/{submissionId}/publish",
         "apiName": "lms-writing-submission",
@@ -6694,6 +7680,26 @@
       },
       {
         "method": "PUT",
+        "path": "/api/v1/lms/children/:studentId/consents",
+        "catalogueUrl": "PUT:/api/v1/lms/children/{studentId}/consents",
+        "apiName": "lms-guardian-link",
+        "routerFile": "lms-guardian-link/routes/family.ts",
+        "handler": "api::lms-guardian-link.family.recordChildConsents",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.family.recordChildConsents"
+        ],
+        "roleIds": [
+          "role.parent"
+        ],
+        "specOperationId": "lms/record-child-consents"
+      },
+      {
+        "method": "PUT",
         "path": "/api/v1/lms/exam/attempt",
         "catalogueUrl": "PUT:/api/v1/lms/exam/attempt",
         "apiName": "lms-online-test-attempt",
@@ -6746,6 +7752,26 @@
           "role.student"
         ],
         "specOperationId": "lms/save-online-test-attempt"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/sessions/:sessionId/roll",
+        "catalogueUrl": "PUT:/api/v1/lms/sessions/{sessionId}/roll",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/timetable.ts",
+        "handler": "api::lms-session.timetable.recordSessionRoll",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.attendance.recordSessionRoll"
+        ],
+        "roleIds": [
+          "role.tutor"
+        ],
+        "specOperationId": "lms/record-session-roll"
       },
       {
         "method": "PUT",

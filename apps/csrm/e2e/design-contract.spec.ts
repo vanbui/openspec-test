@@ -80,6 +80,20 @@ async function styleOf(locator: Locator): Promise<StyleContract> {
   });
 }
 
+/*
+ * A wide list measures its overflow after mount and re-renders with a sticky first column, which replaces each cell's
+ * content: a RecordLink found at load can be detached before its style is read, and a detached node computes empty
+ * values. Re-resolve the first visible RecordLink until its style is read from a connected node.
+ */
+async function settledRecordLinkStyle(page: Page, surface: string): Promise<StyleContract> {
+  let style: StyleContract | undefined;
+  await expect.poll(async () => {
+    style = await styleOf(await visibleRecordLink(page, surface));
+    return style.color;
+  }, { message: `${surface} RecordLink style is read from a connected link` }).not.toBe('');
+  return style as StyleContract;
+}
+
 async function headingStyleOf(locator: Locator): Promise<HeadingContract> {
   return locator.evaluate((node) => {
     const style = getComputedStyle(node);
@@ -139,7 +153,7 @@ test.describe('cross-surface design contract', () => {
       let referenceSurface = '';
       for (const surface of recordLinkSurfaces) {
         await visitAs(surface);
-        const actual = await styleOf(await visibleRecordLink(page, surface.name));
+        const actual = await settledRecordLinkStyle(page, surface.name);
         if (!reference) {
           reference = actual;
           referenceSurface = surface.name;

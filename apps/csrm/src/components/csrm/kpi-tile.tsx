@@ -15,15 +15,26 @@ export type KpiTileProps = {
   captionBadge?: ReactNode;
   /** A count the server supplied, or null when it could not supply one. */
   value: number | null;
+  /**
+   * Phase 21 (21-14; 21-UI-SPEC "Voice, formats" rates): `percent` shows the value as a rate to one decimal with a percent
+   * sign (`4.2%`); a count by default.
+   */
+  valueFormat?: 'count' | 'percent';
   /** Names what is counted, so a caption such as "Overdue" is never ambiguous. */
   supportingText?: string;
   /** Opens the list this tile summarises, filtered by the tile's own predicate. */
   href?: string;
   icon?: LucideIcon;
   iconTone?: KpiTileIconTone;
+  /**
+   * Phase 21 (21-04; UI-D5): the tile's change over time, in the frame's reserved delta position between the value and
+   * the supporting line: `KpiTileDelta` and `KpiTileSparkline` from kpi-tile-trend.tsx, which only trend views load.
+   */
+  trend?: ReactNode;
 };
 
 const kpiValueFormat = new Intl.NumberFormat('en-AU');
+const kpiRateFormat = new Intl.NumberFormat('en-AU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const iconToneClassNames = {
   muted: 'text-muted-foreground',
@@ -54,8 +65,12 @@ function KpiTileContent({
   iconTone = 'muted',
   linked,
   supportingText,
+  trend,
   value,
+  valueFormat = 'count',
 }: Omit<KpiTileProps, 'href'> & { linked: boolean }) {
+  const supporting = supportingText ? <p className="text-xs text-foreground-secondary">{supportingText}</p> : null;
+
   return (
     <>
       <div className="flex min-w-0 items-start gap-2">
@@ -72,12 +87,18 @@ function KpiTileContent({
         </p>
       ) : (
         <p className="text-display tabular-nums text-foreground" data-slot="kpi-tile-value">
-          {kpiValueFormat.format(value)}
+          {valueFormat === 'percent' ? `${kpiRateFormat.format(value)}%` : kpiValueFormat.format(value)}
         </p>
       )}
-      {/* A delta would sit here, between the value and the supporting line. None is fabricated: no
-          Phase 7 figure has an honest comparison period (UI-D6). */}
-      {supportingText ? <p className="text-xs text-foreground-secondary">{supportingText}</p> : null}
+      {/* The delta sits here, between the value and the supporting line, only where a trend is given: no
+          Phase 7 figure has an honest comparison period (UI-D6). The trend shares the last row with the
+          supporting line, so a strip's three-row subgrid still aligns. */}
+      {trend ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2" data-slot="kpi-tile-trend">{trend}</div>
+          {supporting}
+        </div>
+      ) : supporting}
     </>
   );
 }

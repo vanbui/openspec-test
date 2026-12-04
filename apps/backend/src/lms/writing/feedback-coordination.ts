@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { consentGiven } from "../family/consents";
 import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { isApplicationEnabled } from "../../platform/application-config";
@@ -38,7 +39,7 @@ const SETTINGS = "api::lms-writing-ai-settings.lms-writing-ai-settings";
 const SUBMISSION = "api::lms-writing-submission.lms-writing-submission";
 
 export type CoordinationRefusal = "context-missing" | "context-changed" | "actor-inactive" | "grant-revoked" | "not-tutor"
-  | "student-not-member" | "settings-missing";
+  | "student-not-member" | "settings-missing" | "consent-missing";
 export class WritingCoordinationRefusal extends Error {
   constructor(readonly reason: CoordinationRefusal) {
     super(`Writing feedback coordination refused: ${reason}`);
@@ -154,6 +155,9 @@ export async function lockWritingFeedbackContext(host: Core.Strapi, trx: Knex.Tr
     where: { id: fresh.lmsClass!.id, [field]: { documentId } }, select: ["id"] });
   if (!await member("tutors", actor.documentId)) return refuse("not-tutor");
   if (!await member("students", fresh.student!.documentId)) return refuse("student-not-member");
+  // lms-phase-20-ai-consent (option A): no AI work on a learner's writing without the guardian's AI_MARKING consent, read
+  // fresh under these locks at request, generation and completion alike; absent means not given.
+  if (!await consentGiven(host, fresh.student!.documentId, "AI_MARKING")) return refuse("consent-missing");
   // Uncached: never the admitted request snapshot, request memo or grant cache.
   if (!isApplicationEnabled("lms")) return refuse("grant-revoked");
   const grants = await loadEffectiveGrants(host as unknown as GrantReader, { documentId: actor.documentId }, "lms");

@@ -36,8 +36,9 @@ import {
 
 const MB = 1024 * 1024;
 const OVER_THE_CEILING = String(7 * MB);
-const ATTACHMENT_PAGES = ['/app/requests/new', '/app/requests/abc', '/app/requests/abc/edit', '/app/review/requests/abc'];
-const OUTSIDE_PAGES = ['/app/requests', '/app/risks/abc', '/sign-in', '/'];
+const ATTACHMENT_PAGES = ['/app/requests/new', '/app/requests/abc', '/app/requests/abc/edit', '/app/review/requests/abc', '/app/my-risks/abc', '/app/risks/abc'];
+/* Phase 20 (20-17): the owner page's history and the register list take no file. */
+const OUTSIDE_PAGES = ['/app/requests', '/app/my-risks/abc/history', '/app/risks', '/sign-in', '/'];
 const MULTIPART = 'multipart/form-data; boundary=----csrm-evidence';
 const URLENCODED = 'application/x-www-form-urlencoded';
 const TEXT_ACTION = { 'next-action': '7f00c0ffee', 'content-type': 'text/plain;charset=UTF-8' };
@@ -104,7 +105,7 @@ describe('the Server Action body gate (D-25)', () => {
     await expectAdmitted(path, { ...TEXT_ACTION, 'content-length': String(DEFAULT_ACTION_BODY_LIMIT_BYTES) });
   });
 
-  it.each(['/app/requests', '/app/review/questionnaires/abc', '/app/requests/abc/edit/more', '/app', '/app/risks/abc'])('refuses an action post over 6 MB on %s', (path) => {
+  it.each(['/app/requests', '/app/review/questionnaires/abc', '/app/requests/abc/edit/more', '/app', '/app/risks/abc'] )('refuses an action post over 6 MB on %s', (path) => {
     expect(exceedsActionBodyLimit(request(path, { ...TEXT_ACTION, 'content-length': '6291457' }))).toBe(true);
   });
 
@@ -156,7 +157,7 @@ describe('the Server Action body gate (D-25)', () => {
       const { response } = await adapter({
         handler: proxy,
         page: 'middleware',
-        request: { headers, method: 'POST', url: 'http://127.0.0.1:3000/app/risks/abc', signal: new AbortController().signal },
+        request: { headers, method: 'POST', url: 'http://127.0.0.1:3000/app/review/questionnaires/abc', signal: new AbortController().signal },
       });
       expect(response.status, JSON.stringify(headers)).toBe(413);
     }
@@ -203,7 +204,7 @@ describe('ordinary traffic still passes the gate (CR-401)', () => {
     it('answers an oversized or unmeasured POST 413 before the session is read: the refresh never runs (IN-604)', async () => {
       stubOidcMode();
       await expectRefusedUnread('/app/requests', { ...TEXT_ACTION, 'content-length': OVER_THE_CEILING });
-      await expectRefusedUnread('/app/risks/abc', { 'content-type': MULTIPART, 'content-length': OVER_THE_CEILING });
+      await expectRefusedUnread('/app/review/questionnaires/abc', { 'content-type': MULTIPART, 'content-length': OVER_THE_CEILING });
       await expectRefusedUnread('/api/auth/signout', { 'content-type': URLENCODED });
       expect(refreshMocks.refreshedSessionCookies).not.toHaveBeenCalled();
     });

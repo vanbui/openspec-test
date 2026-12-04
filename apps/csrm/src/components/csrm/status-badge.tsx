@@ -166,8 +166,8 @@ const questionnaireFamily = {
 } satisfies Record<QuestionnaireStatusValue, StatusPresentation>;
 
 const treatmentFamily = {
-  'Not Started': { icon: CircleDashedIcon, label: 'Not Started', tone: 'neutral' },
-  'In Progress': { icon: Clock3Icon, label: 'In Progress', tone: 'info' },
+  'Not Started': { icon: CircleDashedIcon, label: 'Not started', tone: 'neutral' },
+  'In Progress': { icon: Clock3Icon, label: 'In progress', tone: 'info' },
   Overdue: { icon: ClockAlertIcon, label: 'Overdue', tone: 'danger' },
   Complete: { icon: CircleCheckIcon, label: 'Complete', tone: 'success' },
 } satisfies Record<TreatmentStatus, StatusPresentation>;

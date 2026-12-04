@@ -8,6 +8,10 @@ export type PendingEnrolmentInput = {
   contactPhone?: string; guardianName?: string; guardianEmail?: string; guardianPhone?: string;
 };
 
+const namePart = (value: unknown) => (typeof value === "string" ? value : "").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+/** The learner part of the duplicate key: trimmed, inner spaces collapsed, case-folded first and last name. */
+export const learnerKey = (firstName: unknown, lastName: unknown) => `${namePart(firstName)}\u0000${namePart(lastName)}`;
+
 /** Serialize duplicate detection on the existing campus without adding a lead identity key. */
 export async function createPendingEnrolment(host: Core.Strapi, input: PendingEnrolmentInput): Promise<void> {
   await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
@@ -22,10 +26,13 @@ export async function createPendingEnrolment(host: Core.Strapi, input: PendingEn
     if (!locked || !await host.db.query(CAMPUS).findOne({ where: { documentId: input.campus } })) {
       throw Object.assign(new Error("Invalid LMS input: body.data.campus"), { status: 400, name: "ValidationError", expose: true });
     }
-    const existing = await host.db.query(LMS_ENROLMENT_UID).findOne({ where: {
-      enrolmentStatus: "PENDING", contactEmail: input.contactEmail, campus: { documentId: input.campus },
-    } });
-    if (existing) return;
+    // lms-phase-15-enrolment-duplicate-rule (option A): a pending lead is a duplicate only for the same learner name
+    // and contact email on the campus, so siblings who share one family email each keep their own lead (LUAT-003).
+    const sameContact = await host.db.query(LMS_ENROLMENT_UID).findMany({ where: {
+      enrolmentStatus: "PENDING", contactEmail: { $eqi: input.contactEmail }, campus: { documentId: input.campus },
+    }, select: ["firstName", "lastName"] }) as { firstName?: unknown; lastName?: unknown }[];
+    const learner = learnerKey(input.firstName, input.lastName);
+    if (sameContact.some(row => learnerKey(row.firstName, row.lastName) === learner)) return;
     // Document Service runs the ordinary pending-only people guards inside this transaction.
     await host.documents(LMS_ENROLMENT_UID).create({ data: {
       firstName: input.firstName, lastName: input.lastName, contactEmail: input.contactEmail,

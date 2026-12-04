@@ -31,6 +31,7 @@ export const lmsStateOwners = Object.freeze({
   'apps/lms/src/components/form/field.tsx': 'Field announces a submit-time error on its own message.',
   'apps/lms/src/app/(protected)/error.tsx': 'MembershipNotice is the shell banner for a failed enrolment check, not a page state.',
   'apps/lms/src/features/enrolment/enrolment-form.tsx': 'The enrolment confirmation is a success message that takes focus, not a failure state.',
+  'apps/lms/src/features/enrolment/family-form.tsx': 'The family enrolment confirmation is a success message that takes focus, not a failure state (UI20-11).',
 });
 // Primitives (Alert and the form controls) own their roles too.
 const lmsPrimitiveRoot = 'apps/lms/src/components/ui/';

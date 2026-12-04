@@ -67,8 +67,14 @@ type KeyRoute =
   | '/app/risks'
   | '/app/risks/{documentId}'
   | '/app/reports/risk-exposure'
+  | '/app/reports/cycle-times'
+  | '/app/reports/risk-trend'
+  | '/app/reports/ai-assistance'
+  | '/app/reports/{reportKey}/records'
   | '/app/admin/controls'
-  | '/app/notifications';
+  | '/app/notifications'
+  | '/app/my-risks'
+  | '/app/my-risks/{documentId}';
 
 /*
  * Only an inherent cost found by the D-24 triage earns a route its own budget: 1.5 × the measured
@@ -80,6 +86,8 @@ const ROUTE_BUDGET_OVERRIDES: Partial<Record<KeyRoute, Partial<Budget>>> = {
   '/app/questionnaires/{documentId}': { deliveredJsBytes: 500_000 },
   // Inherent: Phase 12 D-37 puts the AI review UI in the editor (field markers, per-record review bars and the decision hook beside every Risk form), measured 304,218 bytes after plan 12-16 once a duplicated chunk group was removed (quick 261007-jbs); 1.5 × that median, rounded up.
   '/app/review/assessments/{documentId}': { deliveredJsBytes: 460_000 },
+  // Inherent: Phase 18's risk table (a TanStack data grid with cell selection, in-cell editors, the keyboard model, change-set undo and redo, and the clipboard bridge) sits on the 300,000 ceiling, measured 300,175 bytes at 20-21 once Turbopack's shared chunks moved (P20-E5); 1.5 × that median, rounded up.
+  '/app/review/assessments/{documentId}/risks': { deliveredJsBytes: 460_000 },
 };
 
 type KeyRouteEntry = {
@@ -167,10 +175,21 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
      * The seeded ASM-E2E-NAV-OWNER-001 is a legacy approved assessment with no round of either kind, so the page serves
      * `No history yet`, and the route is budgeted at that render. The populated history (rounds and their events) is
      * rendered and scanned in contest-points.spec.ts's CP9, and its byte measurement goes to Phase 18's re-check (R13, R14).
+     * Phase 20 (20-23; ruling 10): the populated render is now measured by the Secondary Requestor's entry below.
      */
     route: '/app/assessments/{documentId}/history', actor: 'Requestor', title: 'History | IdamBox CSRM', heading: 'History',
     resolve: { list: '/app/assessments?q=ASM-E2E-NAV-OWNER-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-NAV-OWNER-001', exact: true }), suffix: '/history' },
     populated: (page) => main(page).getByRole('heading', { name: 'No history yet', exact: true }),
+  },
+  {
+    /*
+     * Phase 20 (20-23; ruling 10; R14; F-B17; form 14): the populated history at the default budget, with no override.
+     * Maya (the Secondary Requestor) reads 20-14's ASM-E2E-P20-HISTORY-001, with a closed response round and a closed
+     * acceptance round, so the page renders both rounds and their events.
+     */
+    route: '/app/assessments/{documentId}/history', actor: 'Secondary Requestor', title: 'History | IdamBox CSRM', heading: 'History',
+    resolve: { list: '/app/assessments?q=ASM-E2E-P20-HISTORY-001', link: (page) => main(page).getByRole('link', { name: 'ASM-E2E-P20-HISTORY-001', exact: true }), suffix: '/history' },
+    populated: (page) => main(page).getByRole('heading', { name: 'Acceptance round 1', exact: true }),
   },
   {
     route: '/app/risks', actor: 'Security Analyst', title: 'Risk register | IdamBox CSRM', heading: 'Risk register',
@@ -186,6 +205,33 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
     populated: (page) => page.locator('[data-slot="report-section"] table'),
   },
   {
+    // Phase 21 (21-08; D-29; forms 14 and 15): the Cycle times report at the default budget, with no override.
+    route: '/app/reports/cycle-times', actor: 'Security Analyst', title: 'Cycle Times Report | IdamBox CSRM', heading: 'Cycle times',
+    populated: (page) => page.getByRole('region', { name: 'Summary', exact: true }).locator('[data-slot="kpi-tile"]'),
+  },
+  {
+    // Phase 21 (21-11; D-29; forms 14 and 15; F-B23): the Risk trend report at the default budget, with no override.
+    route: '/app/reports/risk-trend', actor: 'Security Analyst', title: 'Risk Trend Report | IdamBox CSRM', heading: 'Risk trend',
+    populated: (page) => page.locator('[data-slot="report-section"] table'),
+  },
+  {
+    // Phase 21 (21-14; D-29; forms 14 and 15; F-B23): the AI assistance report at the default budget, with no override.
+    route: '/app/reports/ai-assistance', actor: 'Security Analyst', title: 'AI Assistance Report | IdamBox CSRM', heading: 'AI assistance',
+    populated: (page) => page.locator('[data-slot="report-section"] table'),
+  },
+  {
+    /*
+     * Phase 21 (21-10; D-29; forms 14 and 15; F-B23): the figure drill-down at the default budget, with no override,
+     * measured as Cycle times' intake episodes. Its link on the Reports index opens the report; `suffix` adds the
+     * drill-down. The records table, or, when the seed holds no intake episode, the cleared state: the same page modules
+     * render both.
+     */
+    route: '/app/reports/{reportKey}/records', actor: 'Security Analyst', title: 'Intake: time in stage | IdamBox CSRM', heading: 'Intake: time in stage',
+    resolve: { list: '/app/reports', link: (page) => main(page).getByRole('link', { name: 'Cycle times', exact: true }), suffix: '/records?stage=intake' },
+    populated: (page) => main(page).getByRole('table', { name: 'Intake: time in stage' })
+      .or(main(page).getByRole('heading', { name: 'No episodes', exact: true })),
+  },
+  {
     route: '/app/admin/controls', actor: 'Security Analyst', title: 'Controls | IdamBox CSRM', heading: 'Controls',
     populated: (page) => page.getByRole('table', { name: 'Controls results', exact: true }).locator('a.record-link'),
   },
@@ -197,6 +243,19 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
     route: '/app/notifications', actor: 'Requestor', title: 'Notifications | IdamBox CSRM', heading: 'Notifications',
     populated: (page) => main(page).getByRole('list', { name: 'All notifications' })
       .or(main(page).getByRole('heading', { name: 'No notifications yet', exact: true })),
+  },
+  {
+    /*
+     * Phase 20 (20-18; form 14; F-W17): My risks and treatments and its risk page at the default budget, with no override,
+     * for Maya (the Secondary Requestor), the risk owner of 20-14's released RSK-E2E-P20-LATER30-001 (resolve today+30).
+     */
+    route: '/app/my-risks', actor: 'Secondary Requestor', title: 'My risks and treatments | IdamBox CSRM', heading: 'My risks and treatments',
+    populated: (page) => page.getByRole('table', { name: 'My risks and treatments' }).getByRole('link', { name: 'RSK-E2E-P20-LATER30-001', exact: true }),
+  },
+  {
+    route: '/app/my-risks/{documentId}', actor: 'Secondary Requestor', title: 'RSK-E2E-P20-LATER30-001 | IdamBox CSRM', heading: 'RSK-E2E-P20-LATER30-001',
+    resolve: { list: '/app/my-risks?q=RSK-E2E-P20-LATER30-001', link: (page) => page.getByRole('table', { name: 'My risks and treatments' }).getByRole('link', { name: 'RSK-E2E-P20-LATER30-001', exact: true }) },
+    populated: (page) => main(page).getByRole('heading', { level: 2, name: 'Treatment', exact: true }),
   },
 ];
 

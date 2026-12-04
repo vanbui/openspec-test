@@ -3,8 +3,9 @@
  *
  * For a viewer and a released risk this module answers the parts they hold now, the acts D-13's table allows each
  * part and a Security Analyst, the analyst acts withheld for G-1 (own request) and G-11 (holds a part), and the first
- * refusal of any act, in the fixed order 404, 403, 400, 409. Readability itself is the caller's (the repository);
- * this module only orders the outcomes, so every route refuses the same way.
+ * refusal of any act, in record 1's fixed order: 404 (cannot read) → 403 (grant, part, authority, G-1, G-11's
+ * OWN_REQUEST) → 400 (body) → 409 (state, including G-11's ACTOR_IS_*). Readability itself is the caller's (the
+ * repository); this module only orders the outcomes, so every route refuses the same way.
  *
  * Pure: no Strapi import, no write and no clock.
  */
@@ -45,6 +46,7 @@ export type AnalystWithholding = "own-request" | "holds-part";
 
 /**
  * The facts of the risk an act is decided on. Every key is required.
+ * - `withdrawn`: the risk was withdrawn before its assessment's release (Phase 16 D-08); no act changes it after.
  * - `applicable`: released, Treat and not withdrawn (treatment-facts.ts); `tracked`: applicable and open.
  * - `completedByViewerWithinUndo`: the viewer completed the treatment and the Undo window has not passed.
  * - `reviewApplicable`: a standing Accept or an exception with a review date (decision-review.ts).
@@ -53,6 +55,7 @@ export type AnalystWithholding = "own-request" | "holds-part";
  */
 export type RiskActState = Readonly<{
   released: boolean;
+  withdrawn: boolean;
   applicable: boolean;
   tracked: boolean;
   closed: boolean;
@@ -119,13 +122,16 @@ export function analystActWithholding(input: Readonly<{ raisedRequest: boolean; 
   return null;
 }
 
+/** The risk owner or approver of a risk whose required reviewer is missing: not refused 403, but 409 after the body. */
+function awaitsMissingReviewer(input: RiskActInput): boolean {
+  return input.state.reviewerMissing && (input.parts.includes("risk-owner") || input.parts.includes("executive-approver"));
+}
+
+/** The 403 step: grant, part, authority, G-1 and G-11's OWN_REQUEST. Every 409 waits for the body's 400. */
 function authorityRefusal(input: RiskActInput): RiskActDecision | null {
   const { act, parts, isHumanAnalyst, state } = input;
   if (act === "review-decision") {
-    if (state.viewerIsReviewer) return null;
-    if (state.reviewerMissing && (parts.includes("risk-owner") || parts.includes("executive-approver"))) {
-      return refuse(409, "REVIEW_AUTHORITY_MISSING");
-    }
+    if (state.viewerIsReviewer || awaitsMissingReviewer(input)) return null;
     return refuse(403, "DECISION_NOT_PERMITTED");
   }
   if (parts.length === 0 && !isHumanAnalyst) return refuse(403, "NOT_RISK_PERSON");
@@ -133,8 +139,7 @@ function authorityRefusal(input: RiskActInput): RiskActDecision | null {
     // The analyst acts are human-only behind the analyst grant; a part holder who is not an analyst never reaches them.
     if (!isHumanAnalyst) return refuse(403);
     if (input.raisedRequest) return refuse(403, "OWN_REQUEST");
-    const held = WITHHOLDING_PARTS.find(([part]) => parts.includes(part));
-    return held ? refuse(409, held[1]) : null;
+    return null;
   }
   const worker = isHumanAnalyst || parts.includes("risk-owner") || parts.includes("treatment-owner");
   if (WORK_ACTS.has(act)) return worker ? null : refuse(403, "TREATMENT_ACT_NOT_PERMITTED");
@@ -145,15 +150,24 @@ function authorityRefusal(input: RiskActInput): RiskActDecision | null {
   return refuse(403);
 }
 
-function stateRefusal(act: RiskAct, state: RiskActState): RiskActDecision | null {
+/** The 409 step, after the body's 400: G-11's ACTOR_IS_* first, then the risk's state. */
+function stateRefusal(input: RiskActInput): RiskActDecision | null {
+  const { act, state } = input;
+  if (ANALYST_ACT_SET.has(act)) {
+    const held = WITHHOLDING_PARTS.find(([part]) => input.parts.includes(part));
+    if (held) return refuse(409, held[1]);
+  }
   if (!state.released) return refuse(409, "RISK_NOT_RELEASED");
   if (act === "review-decision") {
     if (state.closed) return refuse(409, "RISK_CLOSED");
-    if (!state.reviewApplicable) return refuse(409, "REVIEW_NOT_APPLICABLE");
+    if (state.withdrawn || !state.reviewApplicable) return refuse(409, "REVIEW_NOT_APPLICABLE");
+    if (!state.viewerIsReviewer) return refuse(409, "REVIEW_AUTHORITY_MISSING");
     if (!state.reviewable) return refuse(409, "REVIEW_NOT_DUE");
     return null;
   }
   if (ANALYST_ACT_SET.has(act)) {
+    // BT-05: withdrawal is pre-release (D-15), so a risk withdrawn before its assessment's release takes no analyst act.
+    if (state.withdrawn) return refuse(409, "RISK_WITHDRAWN");
     if (act === "reopen-risk") return state.closed ? null : refuse(409, "RISK_NOT_CLOSED");
     return state.closed ? refuse(409, "RISK_CLOSED") : null;
   }
@@ -169,15 +183,17 @@ function stateRefusal(act: RiskAct, state: RiskActState): RiskActDecision | null
  * The first refusal of an act, or `{ ok: true }`:
  * 1. 404 for anyone who cannot read the risk (D-21);
  * 2. 403 for the service identity, whatever it holds;
- * 3. authority: 403 `NOT_RISK_PERSON` for a reader with no part who is not a human analyst (`DECISION_NOT_PERMITTED`
- *    for `review-decision`, or 409 `REVIEW_AUTHORITY_MISSING` to its risk owner or approver when nobody eligible holds
- *    the authority); 403 `TREATMENT_ACT_NOT_PERMITTED` for a part the act table excludes, or
- *    `TREATMENT_FIELD_NOT_PERMITTED` for a change act by a treatment owner; for the analyst acts 403 `OWN_REQUEST`,
- *    then 409 `ACTOR_IS_RISK_OWNER`, `ACTOR_IS_EXECUTIVE_APPROVER`, `ACTOR_IS_TREATMENT_OWNER`;
+ * 3. authority, 403: `NOT_RISK_PERSON` for a reader with no part who is not a human analyst (`DECISION_NOT_PERMITTED`
+ *    for `review-decision`, except to the risk owner or approver of a risk whose required reviewer is missing, who
+ *    gets step 5's `REVIEW_AUTHORITY_MISSING`); `TREATMENT_ACT_NOT_PERMITTED` for a part the act table excludes, or
+ *    `TREATMENT_FIELD_NOT_PERMITTED` for a change act by a treatment owner; for the analyst acts `OWN_REQUEST`;
  * 4. 400 with the caller's body reason;
- * 5. state, 409: `RISK_NOT_RELEASED`, `TREATMENT_NOT_TRACKED`, `RISK_CLOSED` (`ATTACHMENTS_CLOSED` for evidence;
- *    `RISK_NOT_CLOSED` for reopening an open risk), `TREATMENT_COMPLETE`, `TREATMENT_NOT_COMPLETE`,
- *    `COMPLETION_UNDO_UNAVAILABLE`; for `review-decision` `RISK_CLOSED`, `REVIEW_NOT_APPLICABLE`, `REVIEW_NOT_DUE`;
+ * 5. state, 409: for the analyst acts G-11's `ACTOR_IS_RISK_OWNER`, `ACTOR_IS_EXECUTIVE_APPROVER`,
+ *    `ACTOR_IS_TREATMENT_OWNER` first; `RISK_NOT_RELEASED`; `RISK_WITHDRAWN` for an analyst act on a risk withdrawn
+ *    before release; `TREATMENT_NOT_TRACKED`, `RISK_CLOSED` (`ATTACHMENTS_CLOSED` for evidence; `RISK_NOT_CLOSED` for
+ *    reopening an open risk), `TREATMENT_COMPLETE`, `TREATMENT_NOT_COMPLETE`, `COMPLETION_UNDO_UNAVAILABLE`; for
+ *    `review-decision` `RISK_CLOSED`, `REVIEW_NOT_APPLICABLE` (a withdrawn risk too), `REVIEW_AUTHORITY_MISSING`,
+ *    `REVIEW_NOT_DUE`;
  * 6. 409 `TREATMENT_CHANGED` for a stale base.
  */
 export function decideRiskAct(input: RiskActInput): RiskActDecision {
@@ -186,7 +202,7 @@ export function decideRiskAct(input: RiskActInput): RiskActDecision {
   const authority = authorityRefusal(input);
   if (authority) return authority;
   if (input.bodyRefusal !== null) return refuse(400, input.bodyRefusal);
-  const state = stateRefusal(input.act, input.state);
+  const state = stateRefusal(input);
   if (state) return state;
   if (!input.factsMatch) return refuse(409, "TREATMENT_CHANGED");
   return ALLOWED;

@@ -20,6 +20,8 @@ const requestorCapabilities = [
   'released-assessment:export',
   // Phase 19.1 (D-37): the header's notification control, as Strapi grants the Notifications Function to role.requestor.
   'notification:read',
+  // Phase 20 (20-18; D-20): My risks and treatments, the Requestor birthright's.
+  'my-risks:read',
 ];
 
 describe('development capability projection', () => {
@@ -69,6 +71,8 @@ describe('development capability projection', () => {
       'information-assets:export',
       // Phase 19.1 (D-37): the header's notification control, as Strapi grants role.security_analyst.
       'notification:read',
+      // Phase 20 (20-18; D-20): My risks and treatments.
+      'my-risks:read',
     ]));
   });
 
@@ -81,6 +85,11 @@ describe('development capability projection', () => {
     const granted = await new DevelopmentCapabilityAdapter(role).granted();
 
     expect(granted.has('notification:read')).toBe(true);
+  });
+
+  /* Phase 20 (20-18; D-20): every development role is a person who may hold a part on a risk. */
+  it.each(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager', 'Chief Operating Officer'] as const)('grants my-risks:read to the %s', async (role) => {
+    expect((await new DevelopmentCapabilityAdapter(role).granted()).has('my-risks:read')).toBe(true);
   });
 
   it('projects the same shell capabilities for the Second Security Analyst fixture (D-31)', async () => {

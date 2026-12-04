@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { readMailConfig, type MailEnvironment } from "../../platform/mailer/config";
-import type { EmailContext, EmailTransport } from "../../platform/mailer/contracts";
+import { isMailbox, type EmailContext, type EmailTransport } from "../../platform/mailer/contracts";
 
 /*
  * csrm's email mode (Phase 20 D-28 as amended 2026-11-23; ruling 4 (A); record 2, "Email" and "Settings").
@@ -19,8 +19,16 @@ import type { EmailContext, EmailTransport } from "../../platform/mailer/contrac
  *   development identity, and send without a web origin or a sender. Under NODE_ENV test with no provider set, the
  *   mailer's own stub default is none, so the Strapi harness boots (20-01 executor decision 7).
  * An invalid CSRM_WEB_PUBLIC_ORIGIN fails boot, naming the setting and never its value (Phase 14 D-15's posture).
- * The boot checks of the pilot's ruling on RC2-B1 (MAIL_CAPTURE_NOT_ALLOWED, an invalid mail setting, the one
- * boot warning) are 20-15's, written test-first there, on CSRM-enabled boots only.
+ *
+ * The boot checks of the pilot's ruling on RC2-B1 (20-15), run only on CSRM-enabled boots (readCsrmReminderSettings):
+ * - an invalid mail setting fails boot naming the variable, never its value: an IDAMBOX_MAIL_PROVIDER other than stub
+ *   or resend, and an IDAMBOX_MAIL_FROM that is not one mailbox;
+ * - with no provider configured outside development and tests, the application runs in mode none, and register()
+ *   logs the one warning csrmEmailBootWarning gives, naming the missing setting and no value;
+ * - a stub provider outside development and tests (MAIL_CAPTURE_NOT_ALLOWED) is mode none with that one warning, not a
+ *   boot failure: executor decision 20-15-1, confirmed by the operator on 2026-11-30 (option (a); record 2's dated
+ *   amendment of 2026-12-03), because the committed Compose stack (docker/docker-compose.yaml) runs the production image
+ *   with the stub for lms's simulated mail and CSRM enabled. A simulated send is never recorded as sent either way.
  *
  * Pure: the caller passes the environment, the development identity and the backend's root directory.
  */
@@ -59,6 +67,42 @@ export class CsrmEmailConfigError extends Error {
   }
 }
 
+const MAIL_PROVIDER_SETTING = "IDAMBOX_MAIL_PROVIDER";
+const MAIL_FROM_SETTING = "IDAMBOX_MAIL_FROM";
+const MAIL_PROVIDERS: readonly string[] = Object.freeze(["stub", "resend"]);
+
+function setValue(env: CsrmEmailEnvironment, name: string): string | null {
+  const raw = env[name];
+  return raw === undefined || raw.trim() === "" ? null : raw.trim();
+}
+
+function isDevelopmentOrTest(env: CsrmEmailEnvironment): boolean {
+  const nodeEnv = env.NODE_ENV ?? "";
+  const environment = env.CSRM_ENVIRONMENT;
+  return (nodeEnv === "development" || nodeEnv === "test") && (environment === undefined || environment === "" || environment === "development");
+}
+
+/** RC2-B1: a mail setting that is set must be valid; the error names the variable, never its value. */
+function assertMailSettings(env: CsrmEmailEnvironment): void {
+  const provider = setValue(env, MAIL_PROVIDER_SETTING);
+  if (provider !== null && !MAIL_PROVIDERS.includes(provider)) throw new CsrmEmailConfigError(MAIL_PROVIDER_SETTING, "must be stub or resend.");
+  const from = setValue(env, MAIL_FROM_SETTING);
+  if (from !== null && !isMailbox(from)) throw new CsrmEmailConfigError(MAIL_FROM_SETTING, "must be one mailbox.");
+}
+
+/**
+ * The one boot warning for a CSRM-enabled boot whose reminder email cannot leave (RC2-B1), naming settings and never a
+ * value; null in capture and send modes and in development and tests, where mode none is the harness's default.
+ */
+export function csrmEmailBootWarning(env: CsrmEmailEnvironment, config: CsrmEmailConfig): string | null {
+  if (config.mode !== "none") return null;
+  if (setValue(env, MAIL_PROVIDER_SETTING) === "stub" && !isDevelopmentOrTest(env)) {
+    return "CSRM reminder email is unavailable: IDAMBOX_MAIL_PROVIDER is stub outside development and tests (MAIL_CAPTURE_NOT_ALLOWED), so no reminder email is sent or recorded as sent; in-app reminders are unaffected.";
+  }
+  if (isDevelopmentOrTest(env)) return null;
+  return "CSRM reminder email is unavailable until IDAMBOX_MAIL_PROVIDER is resend, with IDAMBOX_MAIL_FROM, IDAMBOX_MAIL_API_KEY and an https CSRM_WEB_PUBLIC_ORIGIN; in-app reminders are unaffected.";
+}
+
 const NOT_CONFIGURED: CsrmEmailConfig = Object.freeze({
   mode: "none",
   captureDir: null,
@@ -91,19 +135,20 @@ function readWebOrigin(env: CsrmEmailEnvironment, developmentIdentity: boolean):
 }
 
 /**
- * The email mode at boot. Throws CsrmEmailConfigError only for an invalid CSRM_WEB_PUBLIC_ORIGIN; a missing or
- * unusable mail configuration is mode none.
+ * The email mode at boot. Throws CsrmEmailConfigError for an invalid CSRM_WEB_PUBLIC_ORIGIN, IDAMBOX_MAIL_PROVIDER or
+ * IDAMBOX_MAIL_FROM; a missing or unusable mail configuration is mode none.
  */
 export function readCsrmEmailConfig(
   env: CsrmEmailEnvironment,
   options: Readonly<{ developmentIdentity: boolean; appRoot: string }>,
 ): CsrmEmailConfig {
   const webOrigin = readWebOrigin(env, options.developmentIdentity);
+  assertMailSettings(env);
   const mail = readMailConfig(env);
   const nodeEnv = env.NODE_ENV ?? "";
   const developmentOrTest = nodeEnv === "development" || nodeEnv === "test";
   if (mail.errorName) return NOT_CONFIGURED;
-  if (options.developmentIdentity && nodeEnv === "development" && mail.provider === "stub") {
+  if (options.developmentIdentity && nodeEnv === "development" && isDevelopmentOrTest(env) && mail.provider === "stub") {
     return Object.freeze({
       mode: "capture",
       captureDir: join(options.appRoot, ".tmp", "mail"),

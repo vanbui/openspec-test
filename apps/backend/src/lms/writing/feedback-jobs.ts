@@ -59,10 +59,15 @@ async function serve(host: Core.Strapi, ctx: AcademicContext, action: Action) {
     const where = composeLmsFilter(scope.filter, { submissionStatus: "SUBMITTED", writingHomework: {
       module: { lmsClass: { documentId: classId ?? { $notNull: true } } },
     } });
-    // All three aggregates use the same membership and complete-parent filter.
+    // All aggregates use the same membership and complete-parent filter.
+    const isReleased = { published: true, releasedAt: { $notNull: true } };
     const submitted = await query.count({ where });
-    const released = await query.count({ where: composeLmsFilter(where, { published: true, releasedAt: { $notNull: true } }) });
-    return { data: { submitted, unreleased: submitted - released, released } };
+    const released = await query.count({ where: composeLmsFilter(where, isReleased) });
+    // lms-phase-15-response-shapes: unreleased work splits on saved marking, so toMark + readyToPublish = unreleased.
+    const marked = composeLmsFilter(where, { markedAt: { $notNull: true } });
+    const readyToPublish = await query.count({ where: marked }) - await query.count({ where: composeLmsFilter(marked, isReleased) });
+    const unreleased = submitted - released;
+    return { data: { submitted, unreleased, released, toMark: unreleased - readyToPublish, readyToPublish } };
   }
   // Re-read through the current Tutor class filter rather than trusting an earlier entity decision.
   const row = await query.findOne({ where: { documentId: admitted.params.submissionId,

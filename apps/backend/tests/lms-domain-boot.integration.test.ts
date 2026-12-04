@@ -56,7 +56,8 @@ bothEngines("the whole LMS model on a real boot", async (dialect, t) => {
         await t.test(`${label}: seeds 45 FunctionAPIs only when the seed flag is on`, async () => {
           const counts = await lmsSeedCounts(strapi);
           if (seed === "true") {
-            assert.deepEqual(counts, { application: 1, roles: 2, functions: 15, functionApis: 45, levels: 6, subjectLevels: 16, strands: 9, knowledgePoints: 266,
+            // lms-phase-20-families-consent item 13: the Parent Role, two Functions and eight FunctionAPIs.
+            assert.deepEqual(counts, { application: 1, roles: 3, functions: 22, functionApis: 64, levels: 6, subjectLevels: 16, strands: 9, knowledgePoints: 266,
               classes: 2, people: 4 });
           } else {
             assert.deepEqual(counts, { application: 1, roles: 0, functions: 0, functionApis: 0, levels: 0, subjectLevels: 0, strands: 0, knowledgePoints: 0,

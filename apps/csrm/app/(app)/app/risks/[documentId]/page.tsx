@@ -5,6 +5,8 @@ import { documentIdSchema } from '@/features/assessments/assessment-schema';
 import { getAnalystAssessment, listRiskTypes } from '@/features/assessments/assessment-service';
 import { riskSheetHref } from '@/features/risk-curation/risk-curation-domain';
 import { RiskDetails, RiskDetailsSkeleton } from '@/features/risks/risk-details';
+import { analystMayAct, hasPostRelease, withholdingPartOf, type PostReleaseReads } from '@/features/risks/post-release/post-release-domain';
+import type { RiskDetail } from '@/features/risks/risk-schema';
 import { searchInformationAssetsAction, searchInformationSystemsAction } from '@/features/requests/request-actions';
 import type { RequestRelationSummary } from '@/features/requests/request-domain';
 import { getRequest } from '@/features/requests/request-service';
@@ -37,6 +39,37 @@ async function readRequestSelections(assessmentId: string): Promise<RequestSelec
   }
 }
 
+/*
+ * Phase 20 (20-22; D-11, D-13, D-18; 20-UI-SPEC §7, §7.5): what the analyst's post-release panel reads beside a released
+ * risk, each under the viewer's own grants: a tracked treatment's progress notes and evidence, and, for an analyst withheld
+ * because they hold a part, which part (their own risk read names it). A failed read leaves its section, or the part's
+ * words, out and never the page.
+ */
+async function readPostRelease(detail: RiskDetail): Promise<PostReleaseReads> {
+  const { listRiskProgressNotes } = await import('@/features/risks/risk-service');
+  const { listEvidence } = await import('@/features/treatment/evidence-service');
+  const { getMyRisk } = await import('@/features/treatment/treatment-service');
+  const treated = detail.tracking?.applicable === true && detail.treatmentAction !== 'Accept';
+  const settle = <T,>(read: Promise<{ data: T | null; error: unknown }>): Promise<T | null> => read.then((result) => (result.error ? null : result.data)).catch(() => null);
+  const [notes, evidence, ownRead, assessment] = await Promise.all([
+    treated ? settle(listRiskProgressNotes(detail.documentId)) : Promise.resolve(null),
+    treated ? settle(listEvidence(detail.documentId)) : Promise.resolve(null),
+    detail.withheldReason === 'holds-part' ? settle(getMyRisk(detail.documentId)) : Promise.resolve(null),
+    // The residual review's matrix reads the assessment's published scale (X-57), only when the server allows the review.
+    analystMayAct(detail, 'record-residual-review') ? settle(getAnalystAssessment(detail.assessment.documentId)) : Promise.resolve(null),
+  ]);
+  return {
+    notes,
+    evidence,
+    withheldPart: ownRead ? withholdingPartOf(ownRead.parts) : null,
+    // The server's UTC calendar date, the day the due state was derived on (D-09).
+    today: new Date().toISOString().slice(0, 10),
+    // WC-07: no cast: the parsed published scale is checked against the matrix's ServedScale where it is assigned.
+    riskScale: assessment?.riskScale ?? null,
+    searchOwners: searchActiveUsersAction,
+  };
+}
+
 export async function RiskDetailsContent({ params }: RiskDetailsPageProps) {
   const sessionAdapter = getSessionAdapter();
   const session = await sessionAdapter.current();
@@ -57,7 +90,8 @@ export async function RiskDetailsContent({ params }: RiskDetailsPageProps) {
     // 18-17 (ruling 18): a withdrawn Risk's way back opens its sheet under its assessment's Withdrawn view.
     const { assessment, documentId: riskId, riskNumber } = result.data;
     const withdrawnHref = result.data.withdrawal ? riskSheetHref({ assessmentId: assessment.documentId, riskNumber, riskId, withdrawn: true }) : undefined;
-    return <RiskDetails detail={result.data} ownerKey={ownerKey} withdrawnHref={withdrawnHref} />;
+    const postRelease = hasPostRelease(result.data) ? await readPostRelease(result.data) : undefined;
+    return <RiskDetails detail={result.data} ownerKey={ownerKey} {...(postRelease ? { postRelease } : {})} withdrawnHref={withdrawnHref} />;
   }
 
   // No option list is loaded whole (D-28): the pickers search the control library and the inventories, the Risk

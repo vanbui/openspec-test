@@ -16,6 +16,8 @@ import {
   updateAdministration,
 } from "../services/administration-workflow";
 import { isSelectorQuery } from "../../../utils/selector-query";
+import { readControlUsage, readInformationAssetUsage, readInformationSystemUsage, readRiskTypeUsage, usageCountsFor } from "../services/reference-usage";
+import { listRequestFieldSuggestions, parseRequestFieldSuggestionsQuery, RequestFieldSuggestionsError } from "../services/request-field-suggestions";
 import type { SecurityEventLogger } from "../../../csrm/audit/security-event-log";
 import { ExportForbiddenError } from "../../../csrm/exports/export-errors";
 import { referenceListExportView } from "../../../csrm/exports/export-views";
@@ -99,6 +101,24 @@ const unavailableHandlers = {
   async previewControlsImport(ctx: RecordValue) { return previewImportHandler(ctx, "controls"); },
   async importControls(ctx: RecordValue) { return importHandler(ctx, "controls"); },
   async listInformationSystems(ctx: RecordValue) { return selectorOrListHandler(ctx, "information-systems"); },
+  // Phase 20 (D-24; routes/reference-usage.ts): each record's Used in figures, human analysts only by grant.
+  async getInformationSystemUsage(ctx: RecordValue) { return usageHandler(ctx, "informationSystemId", readInformationSystemUsage); },
+  async getInformationAssetUsage(ctx: RecordValue) { return usageHandler(ctx, "informationAssetId", readInformationAssetUsage); },
+  async getControlUsage(ctx: RecordValue) { return usageHandler(ctx, "controlId", readControlUsage); },
+  async getRiskTypeUsage(ctx: RecordValue) { return usageHandler(ctx, "riskTypeId", readRiskTypeUsage); },
+  // Phase 20 (D-22): division and business-unit suggestions, scoped to the caller by the record rule.
+  async listRequestFieldSuggestions(ctx: RecordValue) {
+    try {
+      const query = parseRequestFieldSuggestionsQuery(ctx.query);
+      return { data: await listRequestFieldSuggestions(globalThis.strapi, ctx.state, query) };
+    } catch (error) {
+      if (error instanceof RequestFieldSuggestionsError) {
+        ctx.status = error.status;
+        return { data: null, error: { status: error.status, message: error.message } };
+      }
+      throw error;
+    }
+  },
   async createInformationSystem(ctx: RecordValue) { return createHandler(ctx, "information-systems"); },
   async getInformationSystem(ctx: RecordValue) { return getHandler(ctx, "information-systems", "informationSystemId"); },
   async updateInformationSystem(ctx: RecordValue) { return updateHandler(ctx, "information-systems", "informationSystemId"); },
@@ -217,9 +237,24 @@ async function exportHandler(ctx: RecordValue, kind: AdministrationKind): Promis
   }
 }
 
+async function usageHandler(
+  ctx: RecordValue,
+  param: string,
+  read: (strapi: unknown, state: unknown, documentId: string) => Promise<unknown>,
+): Promise<unknown> {
+  try {
+    const params = isRecord(ctx.params) ? ctx.params : {};
+    const query = isRecord(ctx.query) ? ctx.query : {};
+    if (Object.keys(query).length > 0) throw new AdministrationValidationError("CSRM usage takes no query.");
+    return { data: await read(globalThis.strapi, ctx.state, typeof params[param] === "string" ? params[param] : "") };
+  } catch (error) { return handleError(ctx, error); }
+}
+
 async function listHandler(ctx: RecordValue, kind: InventoryKind): Promise<unknown> {
   try {
-    return { data: undefined, ...(await listAdministration({ repository: createStrapiAdministrationRepository(globalThis.strapi, kind), kind, state: ctx.state, query: ctx.query })) };
+    // Phase 20 (D-24; F-W8): only this administration branch reads usage; the selector branch above never does.
+    const usage = (documentIds: readonly string[]) => usageCountsFor(globalThis.strapi, kind, documentIds);
+    return { data: undefined, ...(await listAdministration({ repository: createStrapiAdministrationRepository(globalThis.strapi, kind), kind, state: ctx.state, query: ctx.query, usage })) };
   } catch (error) { return handleError(ctx, error); }
 }
 

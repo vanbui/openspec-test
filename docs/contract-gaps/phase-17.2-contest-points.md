@@ -575,3 +575,21 @@ Decided by the pilot's ruling 7 of 2026-11-17 (18-PLAN-CHECK iteration 2; F-B12)
 - **Backward compatibility:** csrm only. `HistoryEventView` and `HistoryWindowView` are in `PHASE17_2_CONTRACT_DELTA`, which its strip removes whole, so no digest, count or before-image moves: `USER_BEARER_OPERATION_COUNT` stays 129, the iam- and lms-owned digests stay byte-identical, and `PHASE18_CONTRACT_DELTA` gains no key for them. Every stored point and snapshot keeps its version and reads unchanged; none is rewritten.
 
 Phase 18 amendment status: **approved by the pilot on 2026-11-19** (G-6). The pilot checked the reasons in field set 2 with field set 1 frozen, both versions computable, `reviewEditKind`, and the `between` and `toRoundNumber` wording.
+
+## Phase 21 amendment (2026-12-03): send back takes the request lock first and writes its stage transition
+
+Decided in Phase 21 (21-CONTEXT D-07; 21-PLAN-CHECK iteration 2, F-B9 and rulings 9 and 21) and written on 2026-12-03 by plan 21-01, before any code changes send back. The stage history and its lock order are in `docs/contract-gaps/phase-21-stage-history.md` (record 1), "The Recorder, the Acts and the Lock Order".
+
+- **One lock order.** Today `returnAcceptanceRound` runs in `withAssessmentLock` alone, while recall and release take the request lock, then the assessment lock. From 21-05, send back reads the assessment's request id, then runs its one `withAssessmentLock` inside `withRequestLock`, in `withAssignedAnalystAct`'s order and never through it, and refuses 409 `ASSESSMENT_CHANGED` when the locked assessment's request differs from the one it read. An assessment without its request keeps its 404 or 409 `ASSESSMENT_RECORD_UNAVAILABLE` under the assessment lock alone.
+- **Send back writes its transition.** The shared close `closeAcceptanceRoundAndReopen` writes a `rework` row (cause `acceptance-round-returned`) at the round's `closedAt`, with the sending participant as `enteredBy` and the round, through `withStageRecording`, which re-takes the request row send back now holds first.
+- **The published description follows.** The specification's send-back description states the request-then-assessment lock order and lists 409 `ASSESSMENT_CHANGED` (already in the reason enum), committed by 21-05 with its before-image (ruling 21).
+- **Refused alternative:** skipping the recorder's lock in send back would leave an assessment-then-request order that deadlocks on PostgreSQL, invisible on SQLite.
+- **What does not change:** who may send back, its reason, the contest points, their answers and their refusals, and the returned outcome. Contest points and answers never change the stage; the round measures read contest points per acceptance round and the median time to their first answer from this record's points.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application sends a round back or reads the stage history.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-03, at `7f275b0c` (`docs/contract-gaps/phase-21-stage-history.md`, "Affected Workstreams"): grep B, Phase 21's own names, printed nothing over any of the three (exit status 1 each), the direct callers printed nothing (exit status 1), and the showcase grep printed nothing (exit status 1).
+- **This amendment's reach:** one operation description in the specification, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)), with `USER_BEARER_OPERATION_COUNT` 129 and both digests unchanged; no route or reason value is added, so lms's counts do not move for it.
+
+Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.

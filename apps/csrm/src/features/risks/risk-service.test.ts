@@ -28,8 +28,22 @@ const registerPayload = {
     accepted: false,
     stage: 'under-assessment',
     treatmentAction: null,
+    assessmentType: null, division: null, businessUnit: null, treatmentProgress: null, resolveDate: null,
+    decisionReview: null, closedOn: null, decision: null,
   }],
-  meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, selectedLabels: {} },
+  meta: {
+    pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 }, selectedLabels: {},
+    // Phase 21 (21-12; F-W17): the served scale on the register's meta.
+    scale: {
+      schemaVersion: 1,
+      likelihoods: [{ label: 'Likely', score: 4, description: 'Likely.' }],
+      consequences: [{
+        label: 'Major', score: 4,
+        descriptions: { financial: 'f', operational: 'o', regulatoryLegal: 'r', reputational: 'p', privacy: 'v', safety: 's' },
+      }],
+      bands: [{ rating: 'High', minScore: 10, maxScore: 16 }],
+    },
+  },
 };
 const detail = {
   documentId: 'risk-1', riskNumber: 'RSK-0001', parentLock: 'mutable',
@@ -53,6 +67,7 @@ const detail = {
   withdrawal: null,
   // Phase 17.1 (D-52): no decision group under assessment.
   decision: null,
+  tracking: null, decisionReview: null, residualReview: null, closure: null, allowedActs: [], withheldReason: null,
 };
 
 describe('Risk Register generated-client boundary', () => {
@@ -174,6 +189,17 @@ describe('Risk Register generated-client boundary', () => {
     await expect(service.searchRiskRegisterOwners('a')).resolves.toEqual({ data: null, error: { message: 'Unavailable', status: 503 } });
   });
 
+  /* 20-REVIEW WT-09 / WC-02: the register's Control and Risk Type pickers search through the list operations' `q`. */
+  it('sends a Control or Risk Type search as the list operation’s q, with a bounded page', async () => {
+    get
+      .mockResolvedValueOnce(response({ data: [{ documentId: 'control-77', controlNumber: 'CTL-077', name: 'Disk encryption', description: null }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }))
+      .mockResolvedValueOnce(response({ data: [{ documentId: 'type-9', name: 'Supplier access', description: null, applicableControls: [] }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }));
+    await expect(service.listRiskRegisterControls('  encryption ')).resolves.toEqual({ data: [{ documentId: 'control-77', label: 'CTL-077 — Disk encryption' }], error: null });
+    await service.listRiskRegisterRiskTypes('supplier');
+    expect(get.mock.calls[0]).toEqual(['/v1/controls', { params: { query: { q: 'encryption', pageSize: 25 } } }]);
+    expect(get.mock.calls[1]).toEqual(['/v1/risk_types', { params: { query: { q: 'supplier', pageSize: 25 } } }]);
+  });
+
   it('rejects hostile success payloads and normalizes safe transport failures', async () => {
     normalizeTransportError.mockImplementation((_error: unknown, status?: number) => ({
       data: null,
@@ -265,6 +291,15 @@ describe('exportRiskRegister', () => {
     expect(result.data).toEqual({ fileName: 'risk-register-2026-10-01.xlsx', contentType: XLSX, bytes: PK, rowCount: 1 });
   });
 
+  /* Phase 21 (21-12; ruling 12): the export takes the register's position and exception filters, as the list does. */
+  it('sends the position and exception filters with the rest of the register query', async () => {
+    get.mockResolvedValueOnce(fileResponse(served));
+    await service.exportRiskRegister({ query: parseRiskRegisterQuery({ residualLikelihood: 'Likely', inherentConsequence: 'not-on-scale', exception: 'yes', page: '2' }), format: 'xlsx' });
+    expect(get.mock.calls[0]?.[1]?.params.query).toEqual({
+      residualLikelihood: 'Likely', inherentConsequence: 'not-on-scale', exception: 'yes', sort: 'targetDate:asc', format: 'xlsx',
+    });
+  });
+
   it('sends neither columns nor a zone when none is given', async () => {
     get.mockResolvedValueOnce(fileResponse(served));
 
@@ -306,5 +341,53 @@ describe('exportRiskRegister', () => {
     expect(service.responseParserModule.fileResponses).toEqual([
       { label: 'risks.exportRiskRegister', path: '/v1/risks/export', method: 'get', contentTypes: ['text/csv; charset=utf-8', XLSX] },
     ]);
+  });
+});
+
+/* Phase 21 (21-12; D-03 item 4, D-15; ruling 5): the register's heat map through the typed layer. */
+describe('getRiskHeatMap', () => {
+  const scale = {
+    schemaVersion: 1,
+    likelihoods: [{ label: 'Rare', score: 1, description: 'Rare.' }],
+    consequences: [{
+      label: 'Insignificant', score: 1,
+      descriptions: { financial: 'f', operational: 'o', regulatoryLegal: 'r', reputational: 'p', privacy: 'v', safety: 's' },
+    }],
+    bands: [{ rating: 'Low', minScore: 1, maxScore: 4 }],
+  };
+  const side = {
+    cells: [{ likelihood: 'Rare', consequence: 'Insignificant', band: 'Low', count: 2 }],
+    offScale: { likelihood: 1, consequence: 0, total: 1 },
+  };
+  const heatMap = { data: { available: true, total: 3, scale, inherent: side, residual: side } };
+
+  it('sends the register query without its page, page size or display and parses the served counts', async () => {
+    get.mockResolvedValueOnce(response(heatMap));
+    const query = parseRiskRegisterQuery({ stage: 'released', state: 'open', residualRating: 'High', page: '3', pageSize: '50', display: 'heat-map' });
+    await expect(service.getRiskHeatMap(query)).resolves.toEqual({ data: heatMap.data, error: null });
+    expect(get).toHaveBeenCalledWith('/v1/risk_heat_map', {
+      params: { query: { residualRating: 'High', stage: 'released', state: 'open', sort: 'targetDate:asc' } },
+    });
+    expect(JSON.stringify(get.mock.calls)).not.toMatch(/display|page/);
+  });
+
+  it('parses a map that is not available, with its total and no sides, and refuses a hostile payload', async () => {
+    get.mockResolvedValueOnce(response({ data: { available: false, total: 30_000, scale } }));
+    await expect(service.getRiskHeatMap(parseRiskRegisterQuery({}))).resolves.toEqual({ data: { available: false, total: 30_000, scale }, error: null });
+    for (const hostile of [
+      { data: { ...heatMap.data, total: -1 } },
+      { data: { ...heatMap.data, inherent: { ...side, cells: [{ ...side.cells[0], count: 1.5 }] } } },
+      { data: { ...heatMap.data, residual: { ...side, offScale: { likelihood: 1 } } } },
+      { data: { ...heatMap.data, rows: [] } },
+    ]) {
+      get.mockResolvedValueOnce(response(hostile));
+      normalizeTransportError.mockReturnValueOnce({ data: null, error: { status: 500 } });
+      const result = await service.getRiskHeatMap(parseRiskRegisterQuery({}));
+      expect(result.data).toBeNull();
+    }
+  });
+
+  it('registers the heat map with the parity guard against RiskHeatMapResponse', () => {
+    expect(service.responseParserModule.parsers.some((entry) => entry.label === 'risks.getRiskHeatMap' && entry.component === 'RiskHeatMapResponse')).toBe(true);
   });
 });
