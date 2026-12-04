@@ -30,6 +30,9 @@ git checkout .planning/workstreams/lms
 rm -rf apps/lms
 git checkout apps/lms
 
+rm -rf .agents
+git checkout .agents
+
 pnpm --dir apps/lms api:generate
 
 git checkout overlay-onto-openspec-test.sh
