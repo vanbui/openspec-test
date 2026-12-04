@@ -34,7 +34,7 @@ pnpm --dir apps/lms api:generate
 
 git checkout overlay-onto-openspec-test.sh
 
-rm -rf overlay-onto-bproton-dev-csrm.sh
+git checkout overlay-onto-bproton-dev-csrm.sh
 
 git diff apps/backend/.env.example
 git diff apps/csrm/.env.example
